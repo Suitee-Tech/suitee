@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protótipo — Aba Documentos | Suitee</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:#F8F7F2; --card:#FFFFFF; --fg:#1B1F1B; --muted:#6E756C; --faint:#9AA098;
+    --border:#E7E5DC; --border-strong:#D9D6CB;
+    --primary:#1C905B; --primary-dark:#14724A; --primary-soft:#E8F4EC;
+    --ok:#1C905B; --ok-soft:#E8F4EC;
+    --warning:#A96E16; --warning-soft:#FFF6E4;
+    --critical:#B93B35; --critical-soft:#FDECEA;
+    --info:#2F6FEB; --info-soft:#EAF1FE;
+    --violet:#6D3FD1; --violet-soft:#F3EDFF;
+    --shadow:0 1px 2px rgba(27,31,27,.04),0 8px 24px rgba(27,31,27,.04);
+  }
+  html,body{margin:0;padding:0}
+  body{background:#E9E7DF;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
+  .page{padding:28px;display:flex;justify-content:center}
+  .panel{width:1080px;max-width:100%;background:var(--bg);border:1px solid #DEDBD0;border-radius:28px;box-shadow:0 30px 80px rgba(27,31,27,.14);overflow:hidden;position:relative}
+  .deal-header{display:flex;justify-content:space-between;gap:20px;padding:22px 28px 0}
+  .deal-id{display:flex;gap:12px;align-items:flex-start;min-width:0}
+  .avatar-lg{width:44px;height:44px;border-radius:50%;background:#F1EFE7;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-weight:700;color:#6B7168;flex:none}
+  h1{font-size:24px;line-height:1.1;margin:0;letter-spacing:-.025em}
+  .title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:600;border:1px solid var(--border);background:#F4F2EB;color:#5E655C}
+  .pill.green{background:var(--primary-soft);border-color:#CBE6D6;color:var(--primary)}
+  .pill.blue{background:var(--info-soft);border-color:#D3E1FB;color:var(--info)}
+  .deal-sub{font-size:10.5px;color:var(--faint);margin-top:6px;letter-spacing:.01em}
+  .deal-meta{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:7px;font-size:11.5px;color:var(--muted)}
+  .deal-meta .sep{color:#C9C6BA}
+  .actions{display:flex;gap:7px;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:600 12px/1 Inter,sans-serif;padding:9px 12px;cursor:pointer;transition:background .15s,border-color .15s,color .15s;white-space:nowrap}
+  .btn:hover{background:#F6F5EF;border-color:var(--border-strong)}
+  .btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+  .btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn-primary:hover{background:var(--primary-dark);border-color:var(--primary-dark)}
+  .btn-soft{background:var(--primary-soft);border-color:#CBE6D6;color:var(--primary)}
+  .btn-soft:hover{background:#DDF0E4;border-color:#B9DFC8}
+  .btn-sm{padding:7px 9px;font-size:11px;border-radius:8px;gap:5px}
+  .btn-icon{width:34px;height:34px;padding:0}
+  .tabs{display:flex;gap:2px;margin:18px 28px 0;padding:4px;background:#EDEBE3;border-radius:14px;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:1;min-width:max-content;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 11px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--muted);font:600 12.5px Inter,sans-serif;cursor:pointer;white-space:nowrap}
+  .tab:hover{color:var(--fg);background:#F3F1E9}
+  .tab.active{background:var(--card);color:var(--primary);border-color:var(--border);box-shadow:0 1px 3px rgba(27,31,27,.06)}
+  .tab .count{font-size:10px;font-weight:700;background:#F3F1E9;color:var(--muted);border:1px solid var(--border);padding:2px 6px;border-radius:999px}
+  .tab.active .count{background:var(--primary-soft);color:var(--primary);border-color:#CBE6D6}
+  .tab .dot{width:7px;height:7px;border-radius:50%;background:#D9A23A}
+  .content{padding:22px 28px 0;display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow)}
+  .summary{padding:18px 20px 16px}
+  .summary-top{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+  .eyebrow{font-size:9.5px;text-transform:uppercase;letter-spacing:.09em;font-weight:700;color:var(--faint);margin-bottom:5px}
+  .summary-title{font-size:17px;font-weight:700;letter-spacing:-.015em}
+  .summary-sub{font-size:11.5px;color:var(--muted);margin-top:3px}
+  .summary-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .seg{display:flex;gap:2px;height:8px;border-radius:999px;overflow:hidden;background:#F0EEE6;margin:16px 0 10px}
+  .seg span{height:100%}
+  .seg .ok{background:var(--ok)} .seg .info{background:var(--info)} .seg .warn{background:#E4B04A} .seg .bad{background:#D46A63}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;background:#F4F2EB;border:1px solid var(--border);font-size:10px;font-weight:600;color:#5E655C}
+  .chip i{display:block;width:6px;height:6px;border-radius:50%;background:currentColor}
+  .chip.ok{background:var(--ok-soft);border-color:#CBE6D6;color:var(--ok)}
+  .chip.info{background:var(--info-soft);border-color:#D3E1FB;color:var(--info)}
+  .chip.warn{background:var(--warning-soft);border-color:#F0DDB0;color:var(--warning)}
+  .chip.bad{background:var(--critical-soft);border-color:#F3CBC7;color:var(--critical)}
+  .seg-note{font-size:9px;color:var(--faint);margin:-4px 0 10px}
+  .next{display:flex;gap:8px;align-items:flex-start;margin-top:14px;padding:10px 12px;border-radius:12px;background:#FFF9EA;border:1px solid #F0E1B8;font-size:11px;color:#7A5A12;line-height:1.45}
+  .next .ic{width:15px;height:15px;flex:none;margin-top:1px}
+  .section-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-end;margin-top:3px}
+  .section-title{font-size:14px;font-weight:700;letter-spacing:-.01em}
+  .section-sub{font-size:10.5px;color:var(--muted);margin-top:2px}
+  .tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+  .filters{display:flex;gap:3px;flex-wrap:wrap}
+  .filter{border:1px solid transparent;background:transparent;color:var(--muted);font:600 10.5px Inter,sans-serif;padding:6px 8px;border-radius:8px;cursor:pointer}
+  .filter:hover{background:#F1EFE7}
+  .filter.active{background:var(--card);border-color:var(--border);color:var(--fg);box-shadow:0 1px 2px rgba(27,31,27,.04)}
+  .filter .n{font-size:9px;color:var(--faint);margin-left:3px}
+  .search{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:7px 9px;font-size:10.5px;color:var(--muted)}
+  .search input{border:0;outline:0;background:transparent;font:500 11px Inter,sans-serif;color:var(--fg);width:122px}
+  .search input::placeholder{color:var(--faint)}
+  .party{background:var(--card);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:9px}
+  .party.hidden{display:none}
+  .party-head{display:grid;grid-template-columns:34px 1fr auto;gap:11px;align-items:center;padding:12px 14px;cursor:pointer}
+  .party-head:hover{background:#FCFBF7}
+  .avatar{width:32px;height:32px;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border:1px solid #D5EBDD;flex:none}
+  .party-name{font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .party-role{font-size:10px;color:var(--muted);margin-top:2px}
+  .party-progress{display:flex;align-items:center;gap:7px;margin-top:6px;flex-wrap:wrap}
+  .mini-bar{width:92px;height:4px;border-radius:999px;background:#F0EEE6;overflow:hidden;display:flex;gap:1px}
+  .mini-bar span{display:block;height:100%}
+  .mini-bar .ok{background:var(--ok)} .mini-bar .info{background:var(--info)}
+  .party-progress .pct{font-size:9.5px;color:var(--muted);font-weight:600}
+  .party-actions{display:flex;gap:5px;align-items:center}
+  .status-pill{display:inline-flex;align-items:center;gap:4px;font-size:9px;font-weight:700;padding:3px 7px;border-radius:999px;border:1px solid var(--border);background:#F4F2EB;color:var(--muted);white-space:nowrap}
+  .status-pill.ok{background:var(--ok-soft);border-color:#CBE6D6;color:var(--ok)}
+  .status-pill.warn{background:var(--warning-soft);border-color:#F0DDB0;color:var(--warning)}
+  .party-body{display:none;border-top:1px solid #F0EEE6;padding:3px 14px 7px}
+  .party.open .party-body{display:block}
+  .party.open .chev{transform:rotate(180deg)}
+  .chev{transition:transform .2s}
+  .item{display:grid;grid-template-columns:18px 1fr auto;gap:9px;padding:10px 2px;border-bottom:1px dashed #ECE9E0;align-items:start}
+  .item:last-child{border-bottom:0}
+  .item.hidden{display:none}
+  .status-ic{width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin-top:1px;flex:none}
+  .status-ic .ic{width:11px;height:11px}
+  .status-ic.ok{background:var(--ok-soft);color:var(--ok)}
+  .status-ic.warn{background:var(--warning-soft);color:var(--warning)}
+  .status-ic.bad{background:var(--critical-soft);color:var(--critical)}
+  .status-ic.info{background:var(--info-soft);color:var(--info)}
+  .status-ic.muted{background:#F1EFE8;color:#8A9087}
+  .item-title{font-size:12px;font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap;line-height:1.35}
+  .item-meta{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:10px;color:var(--muted)}
+  .tag{font-size:8.5px;font-weight:700;padding:2px 5px;border-radius:5px;background:#F3F1E9;color:#6B7168;border:1px solid var(--border);white-space:nowrap}
+  .tag.req{background:var(--warning-soft);color:var(--warning);border-color:#F0DDB0}
+  .tag.form{background:var(--info-soft);color:var(--info);border-color:#D3E1FB}
+  .tag.ai{background:var(--violet-soft);color:var(--violet);border-color:#E2D6FF}
+  .tag.ok{background:var(--ok-soft);color:var(--ok);border-color:#CBE6D6}
+  .item-actions{display:flex;gap:4px;align-items:center;opacity:.9;transition:opacity .15s}
+  .item:hover .item-actions,.item:focus-within .item-actions{opacity:1}
+  .item-actions .btn{padding:6px 8px;font-size:10px;border-radius:7px}
+  .link{background:none;border:0;color:var(--primary);font:600 10px Inter,sans-serif;padding:0;cursor:pointer;text-decoration:none}
+  .link:hover{text-decoration:underline}
+  .link.danger{color:var(--critical)}
+  .signed{display:flex;align-items:center;gap:13px;padding:14px 17px;background:#F2F9F4;border-color:#CDE8D7}
+  .signed-icon{width:36px;height:36px;border-radius:11px;background:#DFF2E6;color:var(--ok);display:flex;align-items:center;justify-content:center;flex:none}
+  .signed-title{font-size:12.5px;font-weight:700}
+  .signed-sub{font-size:10px;color:var(--muted);margin-top:2px;line-height:1.4}
+  .signed-file{display:flex;gap:6px;align-items:center;margin-top:6px;font-size:10.5px;font-weight:600;flex-wrap:wrap}
+  .signed-actions{margin-left:auto;display:flex;gap:6px;flex:none}
+  .docs-head{width:100%;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 16px;background:none;border:0;cursor:pointer;text-align:left}
+  .docs-title{font-size:12.5px;font-weight:700}
+  .docs-sub{font-size:10px;color:var(--muted);margin-top:2px}
+  .docs-body{display:none;padding:0 16px 11px}
+  .docs.open .docs-body{display:block}
+  .docs.open .chev{transform:rotate(180deg)}
+  .doc-row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #F1EFE7;font-size:10.5px}
+  .doc-name{font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .sticky{position:sticky;bottom:0;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 28px;background:rgba(248,247,242,.94);backdrop-filter:blur(8px);border-top:1px solid var(--border);z-index:20;margin-top:16px}
+  .sticky strong{font-size:11.5px}
+  .sticky .sub{font-size:10.5px;color:var(--muted);margin-top:2px}
+  .sticky-actions{display:flex;gap:7px;flex-wrap:wrap}
+  .overlay{position:fixed;inset:0;background:rgba(25,30,25,.38);opacity:0;pointer-events:none;transition:opacity .2s;z-index:90}
+  .overlay.show{opacity:1;pointer-events:auto}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:540px;max-width:100%;background:var(--card);z-index:100;transform:translateX(102%);transition:transform .25s;display:flex;flex-direction:column;box-shadow:-20px 0 60px rgba(27,31,27,.18)}
+  .drawer.open{transform:none}
+  .drawer-head{display:flex;justify-content:space-between;gap:12px;padding:19px 22px;border-bottom:1px solid var(--border)}
+  .drawer-head h2{font-size:17px;margin:0;letter-spacing:-.015em}
+  .drawer-head p{font-size:10.5px;color:var(--muted);margin:4px 0 0;line-height:1.5}
+  .drawer-body{padding:16px 22px;overflow:auto;flex:1;background:#FBFAF6}
+  .drawer-foot{display:flex;justify-content:space-between;gap:8px;padding:13px 22px;border-top:1px solid var(--border);background:var(--card);flex-wrap:wrap}
+  .scope{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:9px}
+  .scope-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .scope-title{font-size:12px;font-weight:700}
+  .scope-sub{font-size:9.5px;color:var(--muted);margin-top:2px}
+  .scope-current{font-size:9.5px;color:var(--muted);background:#F6F4EE;border:1px solid var(--border);border-radius:8px;padding:7px 9px;margin-top:8px;line-height:1.45}
+  .scope-current b{color:var(--fg);font-weight:600}
+  .scope-row{display:flex;gap:6px;margin-top:8px;align-items:center}
+  .scope-row select{flex:1;min-width:0}
+  .scope-links{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center;font-size:9px;color:var(--faint)}
+  select{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:8px 9px;font:500 11px Inter,sans-serif;color:var(--fg);outline:0;max-width:100%}
+  select:focus{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft)}
+  .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:120;padding:16px;background:rgba(25,30,25,.38)}
+  .modal.show{display:flex}
+  .modal-card{width:490px;max-width:100%;background:var(--card);border-radius:18px;border:1px solid var(--border);box-shadow:0 30px 80px rgba(27,31,27,.25);padding:20px;max-height:90vh;overflow:auto}
+  .modal-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .modal-card h2{font-size:16px;margin:0;letter-spacing:-.01em}
+  .modal-card p{font-size:11px;color:var(--muted);line-height:1.55}
+  .modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .check-row{display:flex;gap:8px;align-items:flex-start;padding:9px 0;border-bottom:1px solid #F1EFE7;font-size:11px}
+  .check-row:last-of-type{border-bottom:0}
+  .check-row input{margin-top:2px;accent-color:var(--primary)}
+  .check-row .who{color:var(--muted);font-size:10px;margin-top:2px}
+  .advanced{margin-top:12px;border:1px solid var(--border);border-radius:10px;background:#FBFAF6;padding:10px 12px}
+  .advanced summary{cursor:pointer;font-size:10.5px;font-weight:700;color:var(--fg)}
+  .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;margin-top:8px}
+  .field{font-size:10px;color:var(--muted);display:flex;gap:6px;align-items:center}
+  .field input{accent-color:var(--primary)}
+  .preview{margin-top:9px;background:#F4F2EB;border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:9.5px;color:var(--muted);line-height:1.45}
+  .preview b{color:var(--fg)}
+  .menu{position:fixed;z-index:130;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 30px rgba(27,31,27,.18);padding:4px;min-width:176px;display:none}
+  .menu.show{display:block}
+  .menu button{display:flex;width:100%;gap:7px;align-items:center;border:0;background:none;padding:8px 9px;border-radius:7px;font:500 10.5px Inter,sans-serif;color:var(--fg);cursor:pointer;text-align:left}
+  .menu button:hover{background:#F4F2EB}
+  .menu button.danger{color:var(--critical)}
+  .menu .ic{width:13px;height:13px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,10px);background:#1E241E;color:#fff;padding:10px 14px;border-radius:10px;font:600 11px Inter,sans-serif;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:200;box-shadow:0 10px 30px rgba(0,0,0,.2);max-width:90vw}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .ic{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  @media(max-width:900px){
+    .page{padding:0}.panel{width:100%;border-radius:0;border:0}
+    .deal-header{padding:16px 16px 0;flex-direction:column;gap:12px}
+    .actions{justify-content:flex-start;width:100%}
+    .tabs{margin:12px 16px 0}.content{padding:16px 16px 0}
+    .summary-top{flex-direction:column}.summary-actions{justify-content:flex-start}
+    .party-head{grid-template-columns:32px 1fr;gap:8px}
+    .party-actions{grid-column:2;justify-content:flex-start;flex-wrap:wrap}
+    .item{grid-template-columns:18px 1fr}
+    .item-actions{grid-column:2;opacity:1;margin-top:5px;flex-wrap:wrap}
+    .signed{flex-wrap:wrap}.signed-actions{margin-left:0}
+    .sticky{padding:10px 16px;flex-direction:column;align-items:stretch}.sticky-actions{width:100%}.sticky-actions .btn{flex:1}
+    .drawer{width:100%}.field-grid{grid-template-columns:1fr}
+  }
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.1l-8-14a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l8.6-8.6A4 4 0 1 1 18 8.8l-8.6 8.6a2 2 0 0 1-2.8-2.8l8.5-8.5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+</svg>
+
+<div class="page">
+  <div class="panel">
+    <header class="deal-header">
+      <div class="deal-id">
+        <div class="avatar-lg">L</div>
+        <div style="min-width:0">
+          <div class="title-row"><h1>Lana del Rey</h1><span class="pill green">Locação</span></div>
+          <div class="deal-sub">677d5482-4410-4879-91d8-dd8c60148653</div>
+          <div class="deal-meta">
+            <span style="display:inline-flex;align-items:center;gap:4px"><svg class="ic"><use href="#i-home"/></svg> Apê Bosque da Saúde</span>
+            <span class="sep">•</span><span>R$ 3.000</span>
+            <span class="pill">Captador</span><span class="pill">Lançamentos</span>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn"><svg class="ic"><use href="#i-sliders"/></svg> Parâmetros</button>
+        <button class="btn"><svg class="ic"><use href="#i-calendar"/></svg> Agendar visita</button>
+        <button class="btn btn-icon" title="Expandir"><svg class="ic"><use href="#i-expand"/></svg></button>
+        <button class="btn btn-icon" title="Fechar"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Seções do negócio">
+      <button class="tab" role="tab" onclick="tabClick('Propostas')"><svg class="ic"><use href="#i-file"/></svg> Propostas <span class="count">1</span></button>
+      <button class="tab" role="tab" onclick="tabClick('Partes')"><svg class="ic"><use href="#i-users"/></svg> Partes <span class="count">2</span></button>
+      <button class="tab active" role="tab" aria-selected="true"><svg class="ic"><use href="#i-upload"/></svg> Documentos <span class="count">5</span><span class="dot" title="5 pendências"></span></button>
+      <button class="tab" role="tab" onclick="tabClick('Análise')"><svg class="ic"><use href="#i-shield"/></svg> Análise</button>
+      <button class="tab" role="tab" onclick="tabClick('Assinatura')"><svg class="ic"><use href="#i-pen"/></svg> Assinatura <span class="count">2/2</span></button>
+      <button class="tab" role="tab" onclick="tabClick('Financeiro')"><svg class="ic"><use href="#i-dollar"/></svg> Financeiro</button>
+    </nav>
+
+    <main class="content">
+      <!-- RESUMO -->
+      <section class="card summary" aria-labelledby="resumo-title">
+        <div class="summary-top">
+          <div>
+            <div class="eyebrow">Documentação do negócio</div>
+            <div class="summary-title" id="resumo-title">2 de 6 obrigatórios aprovados</div>
+            <div class="summary-sub">7 documentos · 3 partes · 5 ainda não aprovados</div>
+          </div>
+          <div class="summary-actions">
+            <button class="btn" onclick="openDrawer()"><svg class="ic"><use href="#i-sliders"/></svg> Configurar pacotes</button>
+            <button class="btn btn-primary" onclick="openRequest()"><svg class="ic"><use href="#i-send"/></svg> Solicitar 4 documentos</button>
+          </div>
+        </div>
+        <div class="seg" aria-hidden="true">
+          <span class="ok" style="width:33.33%"></span><span class="info" style="width:16.66%"></span><span class="warn" style="width:33.33%"></span><span class="bad" style="width:16.66%"></span>
+        </div>
+        <div class="seg-note">Barra dos 6 documentos obrigatórios · 2 aprovados, 1 em análise, 2 pendentes, 1 rejeitado</div>
+        <div class="chips">
+          <span class="chip ok"><i></i>2 aprovados</span>
+          <span class="chip info"><i></i>1 em análise</span>
+          <span class="chip warn"><i></i>3 pendentes</span>
+          <span class="chip bad"><i></i>1 rejeitado</span>
+          <button class="link" style="margin-left:4px" onclick="toast('Abrir o item em análise: RG ou CNH — Lana')">Revisar 1 em análise</button>
+        </div>
+        <div class="next">
+          <svg class="ic"><use href="#i-alert"/></svg>
+          <div><b>Faltam 4 obrigatórios.</b> 1 está em análise, 1 foi rejeitado e 2 aguardam envio. O contrato só pode ser enviado para assinatura quando os 6 obrigatórios estiverem aprovados.</div>
+        </div>
+      </section>
+
+      <!-- PENDÊNCIAS POR PARTE -->
+      <div class="section-head">
+        <div>
+          <div class="section-title">Pendências por parte</div>
+          <div class="section-sub">A parte é o eixo: veja o que falta, para quem, e aja no contexto.</div>
+        </div>
+        <div class="tools">
+          <div class="search"><svg class="ic"><use href="#i-search"/></svg><input id="search" placeholder="Buscar documento…" oninput="applyFilters()" aria-label="Buscar documento"></div>
+        </div>
+      </div>
+      <div class="filters" id="filters" role="group" aria-label="Filtrar documentos">
+        <button class="filter active" data-filter="all" onclick="setFilter('all')">Todos <span class="n">7</span></button>
+        <button class="filter" data-filter="pending" onclick="setFilter('pending')">Pendentes <span class="n">3</span></button>
+        <button class="filter" data-filter="rejected" onclick="setFilter('rejected')">Rejeitados <span class="n">1</span></button>
+        <button class="filter" data-filter="analysis" onclick="setFilter('analysis')">Em análise <span class="n">1</span></button>
+        <button class="filter" data-filter="approved" onclick="setFilter('approved')">Aprovados <span class="n">2</span></button>
+      </div>
+
+      <div id="party-list">
+        <!-- GERAL -->
+        <article class="party" data-party="geral">
+          <div class="party-head" onclick="toggleParty(this)" role="button" tabindex="0" aria-expanded="false">
+            <div class="avatar">G</div>
+            <div style="min-width:0">
+              <div class="party-name">Geral <span class="status-pill ok"><svg class="ic" style="width:10px;height:10px"><use href="#i-check"/></svg> Completo</span></div>
+              <div class="party-role">Itens que não pertencem a uma parte específica</div>
+              <div class="party-progress"><div class="mini-bar"><span class="ok" style="width:100%"></span></div><span class="pct">1/1 aprovado</span></div>
+            </div>
+            <div class="party-actions">
+              <button class="btn btn-sm" onclick="event.stopPropagation();toggleParty(this.closest('.party'))">Ver itens</button>
+              <button class="btn btn-icon" style="width:30px;height:30px" title="Ações do escopo" onclick="event.stopPropagation();openPartyMenu(event,'Geral')"><svg class="ic"><use href="#i-more"/></svg></button>
+              <svg class="ic chev" style="color:var(--faint)"><use href="#i-chev"/></svg>
+            </div>
+          </div>
+          <div class="party-body">
+            <div class="item" data-status="approved" data-search="certidao onus imovel certidão ônus imóvel">
+              <div class="status-ic ok"><svg class="ic"><use href="#i-check"/></svg></div>
+              <div>
+                <div class="item-title">Certidão de ônus do imóvel</div>
+                <div class="item-meta"><span class="tag">Imóvel</span><span class="tag req">Obrigatório</span><span>Aprovado em 16/10</span><button class="link">Ver arquivo</button></div>
+              </div>
+              <div class="item-actions"><button class="btn btn-sm">Ver arquivo</button><button class="btn btn-icon" style="width:28px;height:28px" onclick="openItemMenu(event,'Certidão de ônus')"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- LANA -->
+        <article class="party open" data-party="lana">
+          <div class="party-head" onclick="toggleParty(this)" role="button" tabindex="0" aria-expanded="true">
+            <div class="avatar">L</div>
+            <div style="min-width:0">
+              <div class="party-name">Inquilino — Lana del Rey <span class="status-pill warn"><svg class="ic" style="width:10px;height:10px"><use href="#i-clock"/></svg> Em andamento</span></div>
+              <div class="party-role">ginaldolaranjeiras+lana@gmail.com</div>
+              <div class="party-progress"><div class="mini-bar"><span class="info" style="width:25%"></span></div><span class="pct">0/4 aprovados · 1 em análise</span></div>
+            </div>
+            <div class="party-actions">
+              <button class="btn btn-sm btn-primary" onclick="event.stopPropagation();openRequest('lana')"><svg class="ic"><use href="#i-send"/></svg> Solicitar 3</button>
+              <button class="btn btn-icon" style="width:30px;height:30px" title="Ações do escopo" onclick="event.stopPropagation();openPartyMenu(event,'Inquilino — Lana del Rey')"><svg class="ic"><use href="#i-more"/></svg></button>
+              <svg class="ic chev" style="color:var(--faint)"><use href="#i-chev"/></svg>
+            </div>
+          </div>
+          <div class="party-body">
+            <div class="item" data-status="analysis" data-search="rg cnh identidade lana">
+              <div class="status-ic info"><svg class="ic"><use href="#i-clock"/></svg></div>
+              <div>
+                <div class="item-title">RG ou CNH <span class="tag ai"><svg class="ic" style="width:8px;height:8px"><use href="#i-spark"/></svg> IA</span></div>
+                <div class="item-meta"><span class="tag">Pessoal</span><span class="tag req">Obrigatório</span><span>Enviado por Lana em 18/10</span><span>2,1 MB</span><button class="link">Revisar dados da IA</button></div>
+              </div>
+              <div class="item-actions"><button class="btn btn-sm">Revisar</button><button class="btn btn-sm btn-soft">Aprovar</button><button class="btn btn-icon" style="width:28px;height:28px" onclick="openItemMenu(event,'RG ou CNH')"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            </div>
+            <div class="item" data-status="rejected" data-search="comprovante renda financeiro lana">
+              <div class="status-ic bad"><svg class="ic"><use href="#i-x"/></svg></div>
+              <div>
+                <div class="item-title">Comprovante de renda</div>
+                <div class="item-meta"><span class="tag">Financeiro</span><span class="tag req">Obrigatório</span><span style="color:var(--critical)">Motivo: ilegível — reenvie</span><span>Solicitado em 12/10</span></div>
+              </div>
+              <div class="item-actions"><button class="btn btn-sm btn-primary" onclick="openSolicit('Comprovante de renda','Lana del Rey')">Solicitar novamente</button><button class="btn btn-icon" style="width:28px;height:28px" onclick="openItemMenu(event,'Comprovante de renda')"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            </div>
+            <div class="item" data-status="pending" data-search="comprovante residencia residência lana">
+              <div class="status-ic warn"><svg class="ic"><use href="#i-upload"/></svg></div>
+              <div>
+                <div class="item-title">Comprovante de residência</div>
+                <div class="item-meta"><span class="tag">Pessoal</span><span class="tag req">Obrigatório</span><span>Solicitado em 12/10 · aguardando envio</span></div>
+              </div>
+              <div class="item-actions"><button class="btn btn-sm" onclick="openSolicit('Comprovante de residência','Lana del Rey')">Solicitar</button><button class="btn btn-icon" style="width:28px;height:28px" onclick="openItemMenu(event,'Comprovante de residência')"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            </div>
+            <div class="item" data-status="pending" data-search="profissao profissão formulario preenchimento lana">
+              <div class="status-ic muted"><svg class="ic"><use href="#i-upload"/></svg></div>
+              <div>
+                <div class="item-title">Profissão</div>
+                <div class="item-meta"><span class="tag">Pessoal</span><span class="tag form">Apenas preenchimento</span><span>Nunca solicitado</span></div>
+              </div>
+              <div class="item-actions"><button class="btn btn-sm" onclick="openSolicit('Profissão','Lana del Rey','form')">Solicitar preenchimento</button><button class="btn btn-icon" style="width:28px;height:28px" onclick="openItemMenu(event,'Profissão')"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- DIEGO -->
+        <article class="party" data-party="diego">
+          <div class="party-head" onclick="toggleParty(this)" role="button" tabindex="0" aria-expanded="false">
+            <div class="avatar">D</div>
+            <div style="min-width:0">
+              <div class="party-name">Proprietário — Diego Santos <span class="status-pill warn"><svg class="ic" style="width:10px;height:10px"><use href="#i-clock"/></svg> Em andamento</span></div>
+              <div class="party-role">lamindasdelrey@gmail.com</div>
+              <div class="party-progress"><div class="mini-bar"><span class="ok" style="width:50%"></span></div><span class="pct">1/2 aprovados</span></div>
+            </div>
+            <div class="party-actions">
+              <button class="btn btn-sm btn-primary" onclick="event.stopPropagation();openRequest('diego')"><svg class="ic"><use href="#i-send"/></svg> Solicitar 1</button>
+              <button class="btn btn-icon" style="width:30px;height:30px" title="Ações do escopo" onclick="event.stopPropagation();openPartyMenu(event,'Proprietário — Diego Santos')"><svg class="ic"><use href="#i-more"/></svg></button>
+              <svg class="ic chev" style="color:var(--faint)"><use href="#i-chev"/></svg>
+            </div>
+          </div>
+          <div class="party-body">
+            <div class="item" data-status="approved" data-search="rg cnh diego">
+              <div class="status-ic ok"><svg class="ic"><use href="#i-check"/></svg></div>
+              <div>
+                <div class="item-title">RG ou CNH</div>
+                <div class="item-meta"><span class="tag">Pessoal</span><span class="tag req">Obrigatório</span><span>Aprovado em 15/10</span><button class="link">Ver arquivo</button></div>
+              </div>
+              <div class="item-actions"><button class="btn btn-sm">Ver arquivo</button><button class="btn btn-icon" style="width:28px;height:28px" onclick="openItemMenu(event,'RG ou CNH — Diego')"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            </div>
+            <div class="item" data-status="pending" data-search="matricula matrícula imovel imóvel diego">
+              <div class="status-ic warn"><svg class="ic"><use href="#i-upload"/></svg></div>
+              <div>
+                <div class="item-title">Matrícula do imóvel</div>
+                <div class="item-meta"><span class="tag">Imóvel</span><span class="tag req">Obrigatório</span><span>Nunca solicitado</span></div>
+              </div>
+              <div class="item-actions"><button class="btn btn-sm" onclick="openSolicit('Matrícula do imóvel','Diego Santos')">Solicitar</button><button class="btn btn-icon" style="width:28px;height:28px" onclick="openItemMenu(event,'Matrícula do imóvel')"><svg class="ic"><use href="#i-more"/></svg></button></div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- CONTRATO ASSINADO -->
+      <section class="card signed" id="signed" aria-labelledby="signed-title">
+        <div class="signed-icon"><svg class="ic" style="width:18px;height:18px"><use href="#i-shield"/></svg></div>
+        <div style="min-width:0">
+          <div class="signed-title" id="signed-title">Contrato assinado</div>
+          <div class="signed-sub">PDF final da Clicksign · inclui assinaturas, evidências de autenticação e log de auditoria.</div>
+          <div class="signed-file"><svg class="ic" style="color:var(--muted)"><use href="#i-file"/></svg> contrato-95b99f6d-0353-4cd1-88ff-6abd7e1dd8a3.pdf <span class="tag ok">Contrato principal</span><span style="color:var(--muted);font-weight:500">169 KB</span></div>
+        </div>
+        <div class="signed-actions">
+          <button class="btn btn-sm"><svg class="ic"><use href="#i-eye"/></svg> Visualizar</button>
+          <button class="btn btn-sm"><svg class="ic"><use href="#i-download"/></svg> Baixar</button>
+        </div>
+      </section>
+
+      <!-- DOCUMENTOS DO NEGÓCIO -->
+      <section class="card docs" id="docs">
+        <button class="docs-head" onclick="toggleDocs()" aria-expanded="false">
+          <div style="display:flex;gap:9px;align-items:center;min-width:0">
+            <div style="width:30px;height:30px;border-radius:9px;background:#F3F1E9;display:flex;align-items:center;justify-content:center;flex:none"><svg class="ic" style="color:var(--muted)"><use href="#i-folder"/></svg></div>
+            <div style="min-width:0">
+              <div class="docs-title">Documentos do negócio</div>
+              <div class="docs-sub">Anexos, aditivos e contratos vinculados a este negócio · 3 arquivos</div>
+            </div>
+          </div>
+          <svg class="ic chev" style="color:var(--faint)"><use href="#i-chev"/></svg>
+        </button>
+        <div class="docs-body">
+          <div class="doc-row">
+            <div class="doc-name"><svg class="ic" style="color:var(--muted)"><use href="#i-file"/></svg> matricula-imovel.pdf <span class="tag">Imóvel</span><span class="tag">Armazenado</span></div>
+            <button class="link">Abrir</button>
+          </div>
+          <div class="doc-row">
+            <div class="doc-name"><svg class="ic" style="color:var(--muted)"><use href="#i-file"/></svg> comprovante-renda.pdf <span class="tag">Financeiro</span><span class="tag" style="background:var(--info-soft);color:var(--info);border-color:#D3E1FB">Em análise</span></div>
+            <button class="link">Abrir</button>
+          </div>
+          <div class="doc-row">
+            <div class="doc-name"><svg class="ic" style="color:var(--muted)"><use href="#i-file"/></svg> contrato-95b99f6d-0353-4cd1-88ff-6abd7e1dd8a3.pdf <span class="tag">Contrato</span><span class="tag ok">Assinado</span></div>
+            <button class="link" onclick="document.getElementById('signed').scrollIntoView({behavior:'smooth'})">Ver acima</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="sticky">
+      <div>
+        <strong>2 de 6 obrigatórios aprovados</strong>
+        <div class="sub">4 documentos para solicitar · 1 em análise</div>
+      </div>
+      <div class="sticky-actions">
+        <button class="btn btn-sm" onclick="openDrawer()"><svg class="ic"><use href="#i-sliders"/></svg> Configurar pacotes</button>
+        <button class="btn btn-sm btn-primary" onclick="openRequest()"><svg class="ic"><use href="#i-send"/></svg> Solicitar 4 documentos</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- OVERLAY / DRAWER -->
+<div class="overlay" id="overlay" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer-head">
+    <div>
+      <h2 id="drawer-title">Configurar pacotes de documentos</h2>
+      <p>Aplique um modelo por parte. Depois, complemente, substitua ou limpe apenas o escopo necessário — sempre com confirmação.</p>
+    </div>
+    <button class="btn btn-icon" onclick="closeDrawer()" aria-label="Fechar"><svg class="ic"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="drawer-body">
+    <div class="scope">
+      <div class="scope-top"><div><div class="scope-title">Geral</div><div class="scope-sub">Itens que não pertencem a uma parte específica.</div></div><span class="status-pill ok">1 item</span></div>
+      <div class="scope-current">Pacote atual: <b>Checklist personalizado · 1 item</b></div>
+      <div class="scope-row">
+        <select aria-label="Modelo para Geral"><option>Selecione um modelo…</option><option>Locação padrão</option><option>Venda padrão</option><option>Documentos do proprietário</option></select>
+        <button class="btn btn-sm btn-primary" onclick="toast('Pacote aplicado ao escopo Geral (simulação)')">Aplicar</button>
+      </div>
+      <div class="scope-links"><button class="link">Ver itens</button><span>·</span><button class="link" onclick="openConfirm('replace','Geral')">Substituir pacote</button><span>·</span><button class="link danger" onclick="openConfirm('clear','Geral')">Limpar checklist</button></div>
+    </div>
+    <div class="scope">
+      <div class="scope-top"><div><div class="scope-title">Inquilino — Lana del Rey</div><div class="scope-sub">ginaldolaranjeiras+lana@gmail.com</div></div><span class="status-pill warn">4 itens</span></div>
+      <div class="scope-current">Pacote atual: <b>Locação padrão · 4 itens</b> · 1 em análise, 3 pendentes</div>
+      <div class="scope-row">
+        <select aria-label="Modelo para Lana"><option>Locação padrão</option><option>Locação compacta</option><option>Venda padrão</option><option>Documentos do inquilino</option></select>
+        <button class="btn btn-sm btn-primary" onclick="toast('Pacote aplicado ao escopo Lana (simulação)')">Aplicar</button>
+      </div>
+      <div class="scope-links"><button class="link">Ver itens</button><span>·</span><button class="link" onclick="openConfirm('replace','Inquilino — Lana del Rey')">Substituir pacote</button><span>·</span><button class="link danger" onclick="openConfirm('clear','Inquilino — Lana del Rey')">Limpar checklist</button></div>
+    </div>
+    <div class="scope">
+      <div class="scope-top"><div><div class="scope-title">Proprietário — Diego Santos</div><div class="scope-sub">lamindasdelrey@gmail.com</div></div><span class="status-pill">2 itens</span></div>
+      <div class="scope-current">Pacote atual: <b>Nenhum pacote aplicado</b> · checklist manual com 2 itens</div>
+      <div class="scope-row">
+        <select aria-label="Modelo para Diego"><option>Selecione um modelo…</option><option>Documentos do proprietário</option><option>Venda padrão</option><option>Locação padrão</option></select>
+        <button class="btn btn-sm btn-primary" onclick="toast('Pacote aplicado ao escopo Diego (simulação)')">Aplicar</button>
+      </div>
+      <div class="scope-links"><button class="link">Ver itens</button><span>·</span><button class="link" onclick="openConfirm('replace','Proprietário — Diego Santos')">Substituir pacote</button><span>·</span><button class="link danger" onclick="openConfirm('clear','Proprietário — Diego Santos')">Limpar checklist</button></div>
+    </div>
+    <div style="font-size:9.5px;color:var(--faint);line-height:1.5;padding:2px 2px 8px">Aplicar complementa o checklist; substituir remove os itens atuais e aplica o novo modelo; limpar remove todos os itens do escopo. As duas últimas ações pedem confirmação e mostram o impacto.</div>
+  </div>
+  <div class="drawer-foot">
+    <button class="btn" onclick="toast('Abrir seletor de documentos da biblioteca')"><svg class="ic"><use href="#i-paperclip"/></svg> Selecionar da biblioteca</button>
+    <button class="btn btn-primary" onclick="toast('Abrir formulário de novo documento')"><svg class="ic"><use href="#i-plus"/></svg> Adicionar documento</button>
+  </div>
+</aside>
+
+<!-- REQUEST MODAL -->
+<div class="modal" id="request-modal" role="dialog" aria-modal="true" aria-labelledby="request-title">
+  <div class="modal-card">
+    <div class="modal-top">
+      <div>
+        <div class="eyebrow">Solicitação em lote</div>
+        <h2 id="request-title">Solicitar 4 documentos</h2>
+        <p>Selecione o que será pedido. O cliente recebe no Portal do Cliente e por e-mail, com prazo e link de upload.</p>
+      </div>
+      <button class="btn btn-icon" onclick="closeRequest()" aria-label="Fechar"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div style="margin-top:10px">
+      <label class="check-row" data-party="lana"><input type="checkbox" checked><span><b>Comprovante de renda</b><div class="who">Lana del Rey · reenvio (rejeitado)</div></span></label>
+      <label class="check-row" data-party="lana"><input type="checkbox" checked><span><b>Comprovante de residência</b><div class="who">Lana del Rey · aguardando envio</div></span></label>
+      <label class="check-row" data-party="lana"><input type="checkbox" checked><span><b>Profissão</b><div class="who">Lana del Rey · apenas preenchimento</div></span></label>
+      <label class="check-row" data-party="diego"><input type="checkbox" checked><span><b>Matrícula do imóvel</b><div class="who">Diego Santos · nunca solicitado</div></span></label>
+    </div>
+    <div class="preview" style="margin-top:10px"><b>Resumo:</b> 3 documentos para Lana del Rey e 1 para Diego Santos. Prazo padrão: 5 dias úteis. Você pode ajustar os campos de cada solicitação depois.</div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeRequest()">Cancelar</button>
+      <button class="btn btn-primary" onclick="closeRequest();toast('4 solicitações enviadas (simulação)')"><svg class="ic"><use href="#i-send"/></svg> Solicitar 4 documentos</button>
+    </div>
+  </div>
+</div>
+
+<!-- SOLICIT MODAL -->
+<div class="modal" id="solicit-modal" role="dialog" aria-modal="true" aria-labelledby="solicit-title">
+  <div class="modal-card">
+    <div class="modal-top">
+      <div>
+        <div class="eyebrow">Solicitação individual</div>
+        <h2 id="solicit-title">Solicitar documento</h2>
+        <p id="solicit-sub">RG ou CNH · Lana del Rey</p>
+      </div>
+      <button class="btn btn-icon" onclick="closeSolicit()" aria-label="Fechar"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div style="margin-top:12px">
+      <div class="field-grid" style="grid-template-columns:1fr">
+        <label style="font-size:10px;font-weight:700;color:var(--muted)">Destinatário
+          <select style="width:100%;margin-top:5px"><option>Lana del Rey — Inquilino</option><option>Diego Santos — Proprietário</option></select>
+        </label>
+        <div style="font-size:10px;font-weight:700;color:var(--muted);margin-top:8px">O que o cliente deve fazer?</div>
+        <div style="display:flex;gap:6px;margin-top:5px">
+          <button class="btn btn-sm btn-soft" style="flex:1">Anexar documento</button>
+          <button class="btn btn-sm" style="flex:1">Apenas preencher</button>
+        </div>
+        <label style="font-size:10px;font-weight:700;color:var(--muted);margin-top:8px">Prazo
+          <input type="date" value="2026-10-24" style="width:100%;margin-top:5px;border:1px solid var(--border);border-radius:8px;padding:8px;font:500 11px Inter">
+        </label>
+      </div>
+      <details class="advanced">
+        <summary>Campos avançados (opcional)</summary>
+        <div class="field-grid">
+          <label class="field"><input type="checkbox" checked> Nome completo</label>
+          <label class="field"><input type="checkbox" checked> CPF</label>
+          <label class="field"><input type="checkbox"> Data de nascimento</label>
+          <label class="field"><input type="checkbox"> Telefone/WhatsApp</label>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px;flex-wrap:wrap">
+          <button class="link" onclick="toast('Adicionar campo personalizado')">+ Adicionar campo personalizado</button>
+          <label class="field"><input type="checkbox"> Mostrar chave técnica</label>
+        </div>
+        <div class="preview"><b>O cliente verá no Portal:</b> Nome completo*, CPF* e upload do documento. Campos marcados com * são obrigatórios.</div>
+      </details>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeSolicit()">Cancelar</button>
+      <button class="btn btn-primary" onclick="closeSolicit();toast('Solicitação enviada (simulação)')"><svg class="ic"><use href="#i-send"/></svg> Solicitar</button>
+    </div>
+  </div>
+</div>
+
+<!-- CONFIRM MODAL -->
+<div class="modal" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="modal-card" style="width:430px">
+    <div class="modal-top">
+      <div>
+        <div class="eyebrow" style="color:var(--critical)">Ação destrutiva</div>
+        <h2 id="confirm-title">Confirmar ação</h2>
+      </div>
+      <button class="btn btn-icon" onclick="closeConfirm()" aria-label="Fechar"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <p id="confirm-text" style="margin-top:8px"></p>
+    <div class="preview" id="confirm-impact" style="background:var(--critical-soft);border-color:#F3CBC7;color:#7A2E2A"></div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeConfirm()">Cancelar</button>
+      <button class="btn btn-primary" id="confirm-ok" style="background:var(--critical);border-color:var(--critical)" onclick="confirmAction()">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ACTION MENU -->
+<div class="menu" id="action-menu" role="menu"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  const state = { filter: 'all', query: '', confirmKind: null, confirmScope: null };
+
+  function tabClick(name) {
+    toast('Protótipo: a aba "' + name + '" não faz parte desta proposta.');
+  }
+
+  function toggleParty(el) {
+    if (!el) return;
+    const party = el.closest('.party');
+    party.classList.toggle('open');
+    const expanded = party.classList.contains('open');
+    el.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  }
+
+  function setFilter(filter) {
+    state.filter = filter;
+    document.querySelectorAll('.filter').forEach(b => b.classList.toggle('active', b.dataset.filter === filter));
+    applyFilters();
+  }
+
+  function applyFilters() {
+    const q = (document.getElementById('search').value || '').toLowerCase().trim();
+    document.querySelectorAll('.party').forEach(party => {
+      let visible = 0;
+      party.querySelectorAll('.item').forEach(item => {
+        const statusOk = state.filter === 'all' || item.dataset.status === state.filter;
+        const queryOk = !q || (item.dataset.search || '').includes(q) || item.textContent.toLowerCase().includes(q);
+        const show = statusOk && queryOk;
+        item.classList.toggle('hidden', !show);
+        if (show) visible++;
+      });
+      party.classList.toggle('hidden', visible === 0);
+      if (visible > 0 && (state.filter !== 'all' || q)) party.classList.add('open');
+    });
+  }
+
+  function toggleDocs() {
+    const docs = document.getElementById('docs');
+    docs.classList.toggle('open');
+    docs.querySelector('.docs-head').setAttribute('aria-expanded', docs.classList.contains('open') ? 'true' : 'false');
+  }
+
+  function openDrawer() {
+    document.getElementById('drawer').classList.add('open');
+    document.getElementById('overlay').classList.add('show');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeDrawer() {
+    document.getElementById('drawer').classList.remove('open');
+    document.getElementById('overlay').classList.remove('show');
+    document.body.style.overflow = '';
+  }
+
+  function openRequest(party) {
+    const modal = document.getElementById('request-modal');
+    let n = 0;
+    modal.querySelectorAll('.check-row').forEach(row => {
+      const show = !party || row.dataset.party === party;
+      row.style.display = show ? '' : 'none';
+      const cb = row.querySelector('input');
+      if (cb) cb.checked = show;
+      if (show) n++;
+    });
+    const label = n + (n === 1 ? ' documento' : ' documentos');
+    document.getElementById('request-title').textContent = 'Solicitar ' + label;
+    const btn = modal.querySelector('.modal-foot .btn-primary');
+    btn.innerHTML = '<svg class="ic"><use href="#i-send"/></svg> Solicitar ' + label;
+    const who = party === 'lana' ? 'Lana del Rey' : party === 'diego' ? 'Diego Santos' : '2 partes';
+    modal.querySelector('.preview').innerHTML = '<b>Resumo:</b> ' + label + ' para ' + who + '. Prazo padrão: 5 dias úteis. Você pode ajustar os campos de cada solicitação depois.';
+    modal.classList.add('show');
+  }
+  function closeRequest() { document.getElementById('request-modal').classList.remove('show'); }
+
+  function openSolicit(name, party, mode) {
+    document.getElementById('solicit-title').textContent = 'Solicitar ' + name;
+    document.getElementById('solicit-sub').textContent = name + ' · ' + party;
+    document.getElementById('solicit-modal').classList.add('show');
+  }
+  function closeSolicit() { document.getElementById('solicit-modal').classList.remove('show'); }
+
+  function openConfirm(kind, scope) {
+    state.confirmKind = kind; state.confirmScope = scope;
+    const isReplace = kind === 'replace';
+    document.getElementById('confirm-title').textContent = isReplace ? 'Substituir pacote' : 'Limpar checklist';
+    document.getElementById('confirm-text').textContent = isReplace
+      ? 'O checklist atual de ' + scope + ' será removido e o novo modelo será aplicado em seguida.'
+      : 'Todos os itens do checklist de ' + scope + ' serão removidos. Documentos já enviados não são apagados da biblioteca.';
+    document.getElementById('confirm-impact').textContent = isReplace
+      ? 'Impacto: os itens atuais serão substituídos. Você poderá revisar o novo pacote antes de confirmar.'
+      : 'Impacto: o escopo ficará vazio. Esta ação não pode ser desfeita.';
+    document.getElementById('confirm-ok').textContent = isReplace ? 'Substituir' : 'Limpar';
+    document.getElementById('confirm-modal').classList.add('show');
+  }
+  function closeConfirm() { document.getElementById('confirm-modal').classList.remove('show'); }
+  function confirmAction() {
+    const kind = state.confirmKind, scope = state.confirmScope;
+    closeConfirm();
+    toast((kind === 'replace' ? 'Substituição de ' : 'Limpeza de ') + scope + ' simulada.');
+  }
+
+  function openItemMenu(evt, name) {
+    evt.stopPropagation();
+    showMenu(evt.currentTarget, [
+      { label: 'Aprovar', icon: 'i-check', action: 'Aprovar ' + name },
+      { label: 'Rejeitar', icon: 'i-x', action: 'Rejeitar ' + name, danger: true },
+      { label: 'Solicitar', icon: 'i-send', action: 'Solicitar ' + name },
+      { label: 'Ver arquivo', icon: 'i-eye', action: 'Abrir arquivo de ' + name },
+      { label: 'Remover item', icon: 'i-trash', action: 'Remover ' + name, danger: true }
+    ]);
+  }
+
+  function openPartyMenu(evt, scope) {
+    evt.stopPropagation();
+    showMenu(evt.currentTarget, [
+      { label: 'Aplicar pacote', icon: 'i-plus', action: 'Abrir configuração de pacotes: ' + scope },
+      { label: 'Substituir pacote', icon: 'i-rotate', action: 'Substituir pacote: ' + scope },
+      { label: 'Limpar checklist', icon: 'i-trash', action: 'Limpar checklist: ' + scope, danger: true },
+      { label: 'Adicionar documento', icon: 'i-paperclip', action: 'Adicionar documento em ' + scope }
+    ]);
+  }
+
+  function showMenu(anchor, items) {
+    const menu = document.getElementById('action-menu');
+    menu.innerHTML = items.map(i =>
+      '<button class="' + (i.danger ? 'danger' : '') + '" onclick="menuAction(\'' + i.action.replace(/'/g, "\\'") + '\')"><svg class="ic"><use href="#' + i.icon + '"/></svg>' + i.label + '</button>'
+    ).join('');
+    menu.classList.add('show');
+    const r = anchor.getBoundingClientRect();
+    const top = Math.min(r.bottom + 6, window.innerHeight - menu.offsetHeight - 12);
+    const left = Math.min(r.right - 176, window.innerWidth - 190);
+    menu.style.top = Math.max(8, top) + 'px';
+    menu.style.left = Math.max(8, left) + 'px';
+  }
+  function menuAction(action) {
+    document.getElementById('action-menu').classList.remove('show');
+    if (action.startsWith('Substituir')) { openDrawer(); toast('Abrir confirmação de substituição no escopo.'); return; }
+    if (action.startsWith('Limpar')) { openDrawer(); toast('Abrir confirmação de limpeza no escopo.'); return; }
+    toast(action + ' (simulação)');
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  document.addEventListener('click', (e) => {
+    const menu = document.getElementById('action-menu');
+    if (!menu.contains(e.target)) menu.classList.remove('show');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeDrawer(); closeRequest(); closeSolicit(); closeConfirm();
+      document.getElementById('action-menu').classList.remove('show');
+    }
+  });
+  document.querySelectorAll('.party-head').forEach(el => {
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleParty(el); } });
+  });
+</script>
+</body>
+</html>
