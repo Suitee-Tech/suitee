@@ -400,6 +400,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     key: string;
     partyId: string | null;
     initial: string;
+    tabLabel: string;
     title: string;
     subtitle: string;
     items: DocumentChecklistItem[];
@@ -410,6 +411,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
       key: "general",
       partyId: null,
       initial: "G",
+      tabLabel: "Geral",
       title: "Geral",
       subtitle: "Itens que não pertencem a uma parte específica",
       items: checklist.filter((item) => !item.partyId),
@@ -421,6 +423,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           key: party.id,
           partyId: party.id,
           initial: (partyNameById[party.id] ?? "?").charAt(0).toUpperCase(),
+          tabLabel: partyNameById[party.id] ?? party.id,
           title: `${roleOptionLabel[party.role] ?? party.role} — ${partyNameById[party.id] ?? party.id}`,
           subtitle: party.email ?? "",
           items: checklist.filter((item) => item.partyId === party.id),
@@ -430,6 +433,13 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
         }))
       : []),
   ];
+
+  const activeScope =
+    configScopes.find((scope) => (scope.partyId ?? "") === selectedPartyId) ?? configScopes[0];
+  if (!activeScope) return null;
+  const activeTemplate = activeScope.templateId
+    ? templates.find((template) => template.id === activeScope.templateId)
+    : undefined;
 
   const groups = [
     {
@@ -1030,154 +1040,213 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           <SheetHeader>
             <SheetTitle>Configurar pacotes</SheetTitle>
             <SheetDescription>
-              Aplique um modelo por parte. Depois, complemente, substitua ou limpe apenas o escopo necessário.
+              Aplique um pacote ou adicione documentos a uma parte por vez.
             </SheetDescription>
           </SheetHeader>
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4">
-            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-              <h3 className="text-sm font-bold text-foreground">Escopo para adicionar / selecionar</h3>
-              <p className="mt-0.5 text-caption text-muted-foreground">
-                Usado pelos botões “Selecionar docs” e “Adicionar”.
-              </p>
-              <select
-                id="config-scope"
-                aria-label="Escopo para adicionar ou selecionar"
-                value={selectedPartyId}
-                onChange={(e) => setSelectedPartyId(e.target.value)}
-                className="mt-3 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-6">
+            <div>
+              <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">Parte</p>
+              <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Selecionar parte">
+                {configScopes.map((scope) => {
+                  const active = (scope.partyId ?? "") === selectedPartyId;
+                  return (
+                    <button
+                      key={scope.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setSelectedPartyId(scope.partyId ?? "");
+                        setIsAddingItem(false);
+                      }}
+                      className={clsx(
+                        "flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-caption font-semibold transition-colors",
+                        active
+                          ? "border-primary/40 bg-primary/10 text-primary"
+                          : "border-border bg-card text-muted-foreground hover:bg-muted",
+                      )}
+                    >
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-card text-micro font-bold">
+                        {scope.initial}
+                      </span>
+                      <span className="max-w-32 truncate">{scope.tabLabel}</span>
+                      <span
+                        className={clsx(
+                          "rounded-full border px-1.5 text-micro",
+                          active
+                            ? "border-primary/20 bg-card text-primary"
+                            : "border-border bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {scope.items.length}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
+                {activeScope.initial}
+              </span>
+              <div className="min-w-0">
+                <div className="break-words text-sm font-bold text-foreground">{activeScope.title}</div>
+                <div className="break-words text-caption text-muted-foreground">{activeScope.subtitle}</div>
+              </div>
+              <Badge variant="neutral" className="ml-auto shrink-0">
+                {activeScope.items.length} {activeScope.items.length === 1 ? "item" : "itens"}
+              </Badge>
+            </div>
+
+            <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-foreground">Checklist atual</h3>
+                <span className="text-caption text-muted-foreground">
+                  {activeScope.items.length} {activeScope.items.length === 1 ? "documento" : "documentos"}
+                </span>
+              </div>
+              {activeScope.items.length === 0 ? (
+                <p className="mt-2 text-caption text-muted-foreground">
+                  Nenhum item neste escopo. Aplique um pacote para começar.
+                </p>
+              ) : (
+                <ul className="mt-2 max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                  {activeScope.items.map((item) => (
+                    <li key={item.id} className="flex items-start gap-2 text-caption">
+                      <span
+                        className={clsx("mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full", checklistStatusDot(item))}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-medium text-foreground">{item.name}</span>
+                        <span className="text-micro text-muted-foreground">
+                          {CHECKLIST_CATEGORY_LABELS[item.category]}
+                          {item.required ? " · Obrigatório" : ""}
+                          {item.requestMode === "form" ? " · Apenas preenchimento" : ""}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-micro text-muted-foreground">
+                        {checklistStatusLabel(item)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-foreground">Aplicar um pacote</h3>
+                <span className="text-micro text-muted-foreground">modelo</span>
+              </div>
+              <label
+                htmlFor="config-template"
+                className="mt-2 block text-micro font-bold uppercase tracking-wide text-muted-foreground"
               >
-                <option value="">Geral</option>
-                {isMultiParty &&
-                  parties.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
+                {activeScope.templateId ? "Modelo selecionado (rascunho)" : "Modelo de documentos"}
+              </label>
+              <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+                <select
+                  id="config-template"
+                  value={activeScope.templateId}
+                  onChange={(e) => activeScope.setTemplateId(e.target.value as ChecklistTemplateId | "")}
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="">Selecione um modelo…</option>
+                  {templates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.label} ({tpl.items.length} docs)
                     </option>
                   ))}
-              </select>
-              <p className="mt-1 text-caption text-muted-foreground">
-                Vale para “Selecionar da biblioteca” e “Adicionar documento”.
-              </p>
-            </div>
-
-            <div>
-              <div>
-                <h3 className="text-sm font-bold text-foreground">Pacotes por escopo</h3>
-                <p className="text-caption text-muted-foreground">
-                  Aplicar complementa; substituir/limpar afetam os itens do escopo.
-                </p>
+                </select>
+                <Button
+                  size="sm"
+                  className="h-9 shrink-0"
+                  disabled={!activeScope.templateId}
+                  onClick={() => {
+                    if (activeScope.templateId) {
+                      void applyTemplate(
+                        activeScope.templateId as ChecklistTemplateId,
+                        activeScope.partyId,
+                        "append",
+                      );
+                    }
+                  }}
+                >
+                  Aplicar pacote
+                </Button>
               </div>
-              <div className="mt-2 space-y-3">
-                {configScopes.map((scope) => (
-                  <div key={scope.key} className="rounded-2xl border border-border bg-card p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
-                          {scope.initial}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="break-words text-sm font-bold text-foreground">{scope.title}</div>
-                          <div className="break-words text-caption text-muted-foreground">{scope.subtitle}</div>
-                        </div>
-                      </div>
-                      <Badge variant="neutral" className="shrink-0">
-                        {scope.items.length} {scope.items.length === 1 ? "item" : "itens"}
-                      </Badge>
-                    </div>
 
-                    <div className="mt-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-micro font-bold uppercase tracking-wide text-muted-foreground">
-                          Itens do checklist
-                        </span>
-                        <span className="text-micro font-semibold text-muted-foreground">
-                          {scope.items.length} {scope.items.length === 1 ? "documento" : "documentos"}
-                        </span>
-                      </div>
-                      {scope.items.length === 0 ? (
-                        <p className="mt-1 text-caption text-muted-foreground">Nenhum item neste escopo.</p>
-                      ) : (
-                        <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto pr-1">
-                          {scope.items.map((item) => (
-                            <li
-                              key={item.id}
-                              className="flex items-start gap-1.5 text-caption text-foreground"
-                              title={checklistStatusLabel(item)}
-                            >
-                              <span
-                                className={clsx(
-                                  "mt-1 h-1.5 w-1.5 shrink-0 rounded-full",
-                                  checklistStatusDot(item),
-                                )}
-                                aria-hidden="true"
-                              />
-                              <span className="min-w-0 flex-1 break-words">{item.name}</span>
-                              <span className="shrink-0 text-micro text-muted-foreground">
-                                {checklistStatusLabel(item)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-
-                    <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                      <select
-                        value={scope.templateId}
-                        onChange={(e) => scope.setTemplateId(e.target.value as ChecklistTemplateId | "")}
-                        className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                        aria-label={`Modelo para ${scope.title}`}
-                      >
-                        <option value="">Selecione um modelo…</option>
-                        {templates.map((tpl) => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.label} ({tpl.items.length} docs)
-                          </option>
-                        ))}
-                      </select>
-                      <Button
-                        size="sm"
-                        className="h-9 shrink-0"
-                        disabled={!scope.templateId}
-                        onClick={() => {
-                          if (scope.templateId) {
-                            void applyTemplate(scope.templateId as ChecklistTemplateId, scope.partyId, "append");
-                          }
-                        }}
-                      >
-                        Aplicar
-                      </Button>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-caption">
-                      <button
-                        type="button"
-                        disabled={!scope.templateId}
-                        className="font-semibold text-status-warning hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                        onClick={() => {
-                          if (scope.templateId) {
-                            setConfirmAction({
-                              kind: "replace",
-                              partyId: scope.partyId,
-                              templateId: scope.templateId as ChecklistTemplateId,
-                            });
-                          }
-                        }}
-                      >
-                        Substituir pacote
-                      </button>
-                      <button
-                        type="button"
-                        disabled={scope.items.length === 0}
-                        className="font-semibold text-status-critical hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                        onClick={() => setConfirmAction({ kind: "clear", partyId: scope.partyId })}
-                      >
-                        Limpar checklist
-                      </button>
-                    </div>
+              {activeTemplate ? (
+                <div className="mt-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-micro font-bold uppercase tracking-wide text-muted-foreground">
+                      O pacote inclui
+                    </span>
+                    <span className="text-micro text-muted-foreground">
+                      {activeTemplate.items.length} documentos
+                    </span>
                   </div>
-                ))}
-              </div>
-            </div>
+                  <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto pr-1">
+                    {activeTemplate.items.map((item, index) => (
+                      <li
+                        key={`${item.name}-${index}`}
+                        className="flex items-start gap-1.5 text-caption text-foreground"
+                      >
+                        <CheckCircle className="mt-0.5 h-3 w-3 shrink-0 text-status-ok" />
+                        <span className="min-w-0 break-words">{item.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="mt-3 rounded-xl border border-dashed border-border px-3 py-2 text-caption text-muted-foreground">
+                  Selecione um modelo para ver os documentos do pacote.
+                </p>
+              )}
+              <p className="mt-2 text-caption text-muted-foreground">
+                Aplicar complementa o checklist; não remove os itens atuais.
+              </p>
 
+              <div className="mt-3 border-t border-border pt-2">
+                <div className="text-micro font-bold uppercase tracking-wide text-muted-foreground">
+                  Ações avançadas
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={!activeScope.templateId}
+                    className="text-caption font-semibold text-status-warning hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => {
+                      if (activeScope.templateId) {
+                        setConfirmAction({
+                          kind: "replace",
+                          partyId: activeScope.partyId,
+                          templateId: activeScope.templateId as ChecklistTemplateId,
+                        });
+                      }
+                    }}
+                  >
+                    Substituir pacote
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeScope.items.length === 0}
+                    className="text-caption font-semibold text-status-critical hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => setConfirmAction({ kind: "clear", partyId: activeScope.partyId })}
+                  >
+                    Limpar checklist
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {isAddingItem && (
+              <p className="text-caption text-muted-foreground">
+                Adicionando em <b className="text-foreground">{activeScope.title}</b>
+              </p>
+            )}
             {/* Add item form */}
             {isAddingItem && (
               <div className="mb-4 p-4 bg-muted rounded-xl border border-border animate-in fade-in slide-in-from-top-2">
@@ -1231,18 +1300,21 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </div>
               </div>
             )}
-            <p className="text-caption text-muted-foreground">
-              Aplicar complementa o checklist. Substituir remove os itens atuais e aplica o novo modelo.
-              Limpar remove todos os itens do escopo; documentos já enviados permanecem na biblioteca.
-            </p>
           </div>
-          <SheetFooter className="flex-row justify-between gap-2 border-t border-border pt-3">
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setOpenPicker(true)}>
-              <Paperclip className="h-3.5 w-3.5" /> Selecionar docs
-            </Button>
-            <Button size="sm" className="gap-1.5" onClick={() => setIsAddingItem(true)}>
-              <Plus className="h-3.5 w-3.5" /> Adicionar
-            </Button>
+          <SheetFooter className="border-t border-border pt-3">
+            <div className="w-full">
+              <p className="mb-2 text-caption text-muted-foreground">
+                Adicionar em <b className="text-foreground">{activeScope.title}</b>
+              </p>
+              <div className="flex justify-between gap-2">
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setOpenPicker(true)}>
+                  <Paperclip className="h-3.5 w-3.5" /> Selecionar docs
+                </Button>
+                <Button size="sm" className="gap-1.5" onClick={() => setIsAddingItem(true)}>
+                  <Plus className="h-3.5 w-3.5" /> Adicionar documento
+                </Button>
+              </div>
+            </div>
           </SheetFooter>
         </SheetContent>
       </Sheet>
