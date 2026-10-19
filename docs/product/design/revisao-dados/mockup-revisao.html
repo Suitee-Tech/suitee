@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — Revisão de dados | Suitee</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:#F4F2EC; --panel:#FBFAF6; --card:#FFFFFF; --fg:#1B1F1B; --muted:#6E756C; --faint:#9AA098;
+    --border:#E5E2D8; --border-strong:#D8D4C7;
+    --primary:#1C905B; --primary-dark:#14724A; --primary-soft:#E8F4EC;
+    --ok:#1C905B; --ok-soft:#E8F4EC;
+    --warning:#A96E16; --warning-soft:#FFF6E4;
+    --critical:#B93B35; --critical-soft:#FDECEA;
+    --info:#2F6FEB; --info-soft:#EAF1FE;
+    --pending:#B7791F; --pending-soft:#FFF6E4;
+    --shadow:0 1px 2px rgba(27,31,27,.04),0 8px 24px rgba(27,31,27,.05);
+  }
+  html,body{margin:0;padding:0}
+  body{background:#DDD9CF;font-family:Inter,ui-sans-serif,system-ui;color:var(--fg);-webkit-font-smoothing:antialiased}
+  .stage{padding:20px;display:flex;justify-content:center}
+  .workspace{width:1280px;height:900px;background:var(--bg);border:1px solid #D8D4C7;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(27,31,27,.18)}
+  .topbar{height:64px;flex:none;background:var(--card);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:14px;padding:0 20px}
+  .back{width:30px;height:30px;border:1px solid var(--border);background:var(--card);border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);flex:none}
+  .title{min-width:0}
+  .title h1{font-size:15px;margin:0;letter-spacing:-.01em}
+  .title p{font-size:10.5px;color:var(--muted);margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar .mid{display:flex;align-items:center;gap:6px;margin-left:auto}
+  .topbar .actions{display:flex;align-items:center;gap:6px;margin-left:10px}
+  .badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 7px;font-size:9px;font-weight:700;border:1px solid var(--border);background:var(--card);color:var(--muted);white-space:nowrap}
+  .badge.ok{background:var(--ok-soft);border-color:#CBE6D6;color:var(--ok)}
+  .badge.info{background:var(--info-soft);border-color:#D3E1FB;color:var(--info)}
+  .badge.warn{background:var(--warning-soft);border-color:#F0DDB0;color:var(--warning)}
+  .badge.bad{background:var(--critical-soft);border-color:#F3CBC7;color:var(--critical)}
+  .badge.form{background:var(--info-soft);border-color:#D3E1FB;color:var(--info)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:8px;padding:7px 10px;font:600 10.5px Inter;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:#F6F5EF}
+  .btn-primary{background:var(--primary);border-color:var(--primary);color:#fff}
+  .btn-primary:hover{background:var(--primary-dark)}
+  .btn-soft{background:var(--primary-soft);border-color:#CBE6D6;color:var(--primary-dark)}
+  .btn-ghost{border-color:transparent;background:transparent;color:var(--muted)}
+  .btn-sm{padding:5px 8px;font-size:9.5px;border-radius:7px}
+  .main{flex:1;display:grid;grid-template-columns:43% 57%;min-height:0}
+  .doc-pane{background:#E9E6DD;border-right:1px solid var(--border-strong);display:flex;flex-direction:column;min-height:0;padding:12px 14px}
+  .doc-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .doc-tabs{display:flex;gap:2px;background:#DCD8CC;border-radius:8px;padding:2px}
+  .doc-tab{border:0;background:transparent;border-radius:6px;padding:5px 8px;font:600 9.5px Inter;color:var(--muted);cursor:pointer;white-space:nowrap}
+  .doc-tab.active{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(27,31,27,.08)}
+  .page-controls{display:flex;align-items:center;gap:6px;font-size:9px;color:var(--muted)}
+  .page-wrap{flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start;overflow:hidden}
+  .page{width:100%;max-width:450px;height:100%;background:#fff;border-radius:3px;box-shadow:0 8px 24px rgba(27,31,27,.14);padding:22px 24px;position:relative;overflow:hidden;font-family:Georgia,"Times New Roman",serif;color:#222}
+  .page .brand{font-family:Inter;font-size:8px;font-weight:700;letter-spacing:.12em;color:#8C938A;text-transform:uppercase;margin-bottom:12px}
+  .page h2{font-size:13px;text-align:center;letter-spacing:.04em;margin:4px 0 14px;font-weight:700}
+  .page p{font-size:8.5px;line-height:1.6;color:#4A4F49;margin:0 0 7px;text-align:justify}
+  .page .clause{font-family:Inter;font-size:8px;font-weight:700;margin:8px 0 3px;color:#2F342E}
+  .page .line{height:5px;background:#EFEFEA;border-radius:2px;margin:5px 0}
+  .page .hl{border:1.5px solid #D9A23A;background:#FFF8E8;border-radius:3px;padding:4px 6px;margin:7px 0;font-family:Inter;font-size:9px;color:#2F342E;display:flex;justify-content:space-between;gap:10px}
+  .page .hl span{font-weight:700}
+  .page .stamp{position:absolute;right:24px;bottom:24px;border:1px solid #D9A23A;color:#B7791F;border-radius:3px;padding:4px 7px;font-family:Inter;font-size:7px;font-weight:700;transform:rotate(-4deg)}
+  .page .rowline{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #EFEFEA;padding:5px 0;font-family:Inter;font-size:8.5px;color:#4A4F49}
+  .page .rowline b{font-weight:600;color:#2F342E}
+  .page .subtitle{text-align:center;font-family:Inter;font-size:8px;color:#8C938A;margin:-6px 0 12px}
+  .page .foot{position:absolute;left:24px;bottom:12px;font-family:Inter;font-size:7px;color:#9AA098}
+  .evidence{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:9px 10px;margin-top:10px;display:flex;gap:8px;align-items:flex-start}
+  .evidence .ic{width:24px;height:24px;border-radius:7px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center;flex:none}
+  .evidence h4{font-size:9px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 2px}
+  .evidence p{font-size:9.5px;margin:0;color:var(--fg);line-height:1.4}
+  .fields-pane{background:var(--panel);display:flex;flex-direction:column;min-height:0}
+  .fields-head{padding:14px 18px 10px;background:var(--panel);border-bottom:1px solid var(--border)}
+  .fields-head .row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .fields-head h2{font-size:13px;margin:0;letter-spacing:-.01em}
+  .fields-head p{font-size:10px;color:var(--muted);margin:3px 0 0}
+  .overall{text-align:right;flex:none}
+  .overall .n{font-size:18px;font-weight:700;color:var(--primary);line-height:1}
+  .overall .l{font-size:8px;color:var(--faint);margin-top:2px}
+  .seg{display:flex;gap:2px;height:5px;border-radius:999px;overflow:hidden;background:#EEECE4;margin-top:9px}
+  .seg span{height:100%}
+  .seg .ok{background:var(--ok)} .seg .warn{background:var(--warning)} .seg .bad{background:var(--critical)} .seg .form{background:var(--info)}
+  .filters{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
+  .filter{border:1px solid transparent;background:transparent;color:var(--muted);border-radius:7px;padding:4px 7px;font:600 9px Inter;cursor:pointer}
+  .filter.active{background:var(--card);border-color:var(--border);color:var(--fg);box-shadow:0 1px 2px rgba(27,31,27,.05)}
+  .filter .n{color:var(--faint);margin-left:2px}
+  .fields-scroll{flex:1;overflow:auto;padding:10px 18px 12px}
+  .group{margin-bottom:10px}
+  .group-head{display:flex;align-items:center;gap:6px;margin:0 0 5px}
+  .group-head h3{font-size:10px;font-weight:700;margin:0;text-transform:uppercase;letter-spacing:.06em;color:var(--fg)}
+  .group-head .count{font-size:8.5px;color:var(--faint)}
+  .group-head .right{margin-left:auto;display:flex;align-items:center;gap:5px}
+  .group-head .line{flex:1;height:1px;background:var(--border)}
+  .field{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 9px;margin-bottom:5px;display:flex;gap:7px;box-shadow:0 1px 1px rgba(27,31,27,.03)}
+  .field.diverge{border-left:3px solid var(--warning)}
+  .field.invalid{border-left:3px solid var(--critical)}
+  .field.formfield{border-left:3px solid var(--info)}
+  .check{margin-top:2px;accent-color:var(--primary);width:12px;height:12px;flex:none}
+  .field-body{min-width:0;flex:1}
+  .field-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .field-top .name{font-size:10.5px;font-weight:700}
+  .conf{font-size:8.5px;font-weight:700;padding:2px 5px;border-radius:999px;border:1px solid var(--border);background:var(--muted);white-space:nowrap}
+  .conf.high{background:var(--ok-soft);border-color:#CBE6D6;color:var(--ok)}
+  .conf.medium{background:var(--warning-soft);border-color:#F0DDB0;color:var(--warning)}
+  .conf.low{background:var(--critical-soft);border-color:#F3CBC7;color:var(--critical)}
+  .field-actions{margin-left:auto;display:flex;gap:3px}
+  .values{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+  .value-box{min-width:0}
+  .value-box .mini{display:block;font-size:7.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);margin-bottom:2px}
+  .input{height:26px;border:1px solid var(--border);background:var(--bg);border-radius:6px;padding:0 7px;display:flex;align-items:center;font-size:9.5px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .input.focus{border-color:var(--primary);box-shadow:0 0 0 2px rgba(28,144,91,.12);background:#fff}
+  .current-val{height:26px;border:1px dashed var(--border-strong);background:transparent;border-radius:6px;padding:0 7px;display:flex;align-items:center;font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .current-val.warn{color:var(--warning);border-color:#E7C98E;background:#FFFAF0}
+  .evidence-line{font-size:8px;color:var(--faint);margin-top:4px;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .field-foot{display:flex;align-items:center;gap:4px;margin-top:5px}
+  .field-foot .valid{font-size:8px;color:var(--ok);font-weight:600}
+  .field-foot .invalid{font-size:8px;color:var(--critical);font-weight:600}
+  .field-foot .spacer{flex:1}
+  .form-meta{font-size:8px;color:var(--info);font-weight:600}
+  .collapsed{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:7px 9px}
+  .collapsed h3{font-size:9.5px;margin:0}
+  .collapsed .n{font-size:8.5px;color:var(--faint)}
+  .collapsed .right{margin-left:auto;display:flex;gap:4px;align-items:center}
+  .fields-foot{flex:none;border-top:1px solid var(--border);background:var(--card);padding:10px 18px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .fields-foot .sel{font-size:10px;color:var(--muted)}
+  .fields-foot .sel b{color:var(--fg)}
+  .fields-foot .actions{display:flex;gap:6px}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .ic{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6M11 8v6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+</svg>
+
+<div class="stage">
+  <section class="workspace" aria-label="Revisão de dados">
+    <header class="topbar">
+      <button class="back" aria-label="Voltar para revisões"><svg class="ic"><use href="#i-back"/></svg></button>
+      <div class="title">
+        <h1>Revisão de dados</h1>
+        <p>Extrato do FGTS · Comprador — Fernando Pessoa · 1 revisão pendente</p>
+      </div>
+      <div class="mid">
+        <span class="badge info">OCR concluído</span>
+        <span class="badge ok">92% confiança geral</span>
+      </div>
+      <div class="actions">
+        <button class="btn btn-ghost">Salvar rascunho</button>
+        <button class="btn">Solicitar correção</button>
+        <button class="btn btn-ghost" aria-label="Fechar"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+    </header>
+
+    <div class="main">
+      <section class="doc-pane">
+        <div class="doc-toolbar">
+          <div class="doc-tabs" role="tablist" aria-label="Fonte da revisão">
+            <button class="doc-tab active" role="tab" aria-selected="true">Documento</button>
+            <button class="doc-tab" role="tab" aria-selected="false">Formulário do cliente</button>
+            <button class="doc-tab" role="tab" aria-selected="false">Dados atuais</button>
+          </div>
+          <div class="page-controls">
+            <span>1 / 3</span>
+            <button class="btn btn-sm btn-ghost" aria-label="Ajustar zoom"><svg class="ic"><use href="#i-zoom"/></svg></button>
+          </div>
+        </div>
+        <div class="page-wrap">
+          <div class="page">
+            <div class="brand">suitee · documentos</div>
+            <h2>EXTRATO DO FGTS</h2>
+            <div class="subtitle">Fundo de Garantia do Tempo de Serviço · Extrato do trabalhador</div>
+            <div class="clause">DADOS DO TRABALHADOR</div>
+            <div class="hl"><span>Nome:</span> Fernando Pessoa</div>
+            <div class="hl"><span>CPF:</span> 123.456.789-00</div>
+            <div class="rowline"><span>Data de nascimento</span><b>12/04/1988</b></div>
+            <div class="rowline"><span>Nome da mãe</span><b>Maria Pessoa</b></div>
+            <div class="clause">DADOS DA CONTA</div>
+            <div class="rowline"><span>Empregador</span><b>Suitee Tecnologia Ltda.</b></div>
+            <div class="rowline"><span>CNPJ</span><b>12.345.678/0001-90</b></div>
+            <div class="rowline"><span>Data de admissão</span><b>01/03/2021</b></div>
+            <div class="rowline"><span>Saldo disponível</span><b>R$ 12.480,35</b></div>
+            <div class="line"></div><div class="line"></div><div class="line"></div>
+            <p>Os valores e dados acima são informados pelo empregador e atualizados periodicamente. Este extrato reflete a posição da conta vinculada na data de emissão.</p>
+            <div class="line"></div><div class="line"></div>
+            <div class="stamp">EMITIDO EM 19/10/2026</div>
+            <div class="foot">Fernando Pessoa · Extrato do FGTS · página 1 de 3</div>
+          </div>
+        </div>
+        <div class="evidence">
+          <span class="ic"><svg class="ic"><use href="#i-spark"/></svg></span>
+          <div>
+            <h4>Evidência do campo selecionado</h4>
+            <p>“Nome: Fernando Pessoa” · página 1, bloco 2</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="fields-pane">
+        <div class="fields-head">
+          <div class="row">
+            <div>
+              <h2>Campos para revisar</h2>
+              <p>12 campos · 2 divergências · 3 baixa confiança · 2 do formulário</p>
+            </div>
+            <div class="overall"><div class="n">92%</div><div class="l">confiança geral</div></div>
+          </div>
+          <div class="seg" aria-hidden="true"><span class="ok" style="width:58%"></span><span class="warn" style="width:17%"></span><span class="bad" style="width:8%"></span><span class="form" style="width:17%"></span></div>
+          <div class="filters" role="group" aria-label="Filtrar campos">
+            <button class="filter active">Todos <span class="n">12</span></button>
+            <button class="filter">Divergências <span class="n">2</span></button>
+            <button class="filter">Baixa confiança <span class="n">3</span></button>
+            <button class="filter">Formulário <span class="n">2</span></button>
+            <button class="filter">Não identificados <span class="n">2</span></button>
+          </div>
+        </div>
+
+        <div class="fields-scroll">
+          <div class="group">
+            <div class="group-head">
+              <h3>Divergências</h3><span class="count">2 campos</span><span class="line"></span>
+            </div>
+
+            <article class="field diverge">
+              <input class="check" type="checkbox" checked aria-label="Aceitar Nome completo">
+              <div class="field-body">
+                <div class="field-top">
+                  <span class="name">Nome completo</span>
+                  <span class="badge">OCR</span>
+                  <span class="conf high">96%</span>
+                  <div class="field-actions">
+                    <button class="btn btn-sm btn-soft">Usar OCR</button>
+                    <button class="btn btn-sm">Manter atual</button>
+                    <button class="btn btn-sm btn-ghost">Ignorar</button>
+                  </div>
+                </div>
+                <div class="values">
+                  <div class="value-box"><span class="mini">Valor extraído</span><div class="input focus">Fernando Pessoa</div></div>
+                  <div class="value-box"><span class="mini">Atual na parte</span><div class="current-val warn">Fernando P.</div></div>
+                </div>
+                <div class="evidence-line">“Nome: Fernando Pessoa” · página 1</div>
+              </div>
+            </article>
+
+            <article class="field diverge">
+              <input class="check" type="checkbox" checked aria-label="Aceitar CPF">
+              <div class="field-body">
+                <div class="field-top">
+                  <span class="name">CPF</span>
+                  <span class="badge">OCR</span>
+                  <span class="conf medium">88%</span>
+                  <div class="field-actions">
+                    <button class="btn btn-sm btn-soft">Usar OCR</button>
+                    <button class="btn btn-sm">Manter atual</button>
+                    <button class="btn btn-sm btn-ghost">Ignorar</button>
+                  </div>
+                </div>
+                <div class="values">
+                  <div class="value-box"><span class="mini">Valor extraído</span><div class="input">123.456.789-00</div></div>
+                  <div class="value-box"><span class="mini">Atual na parte</span><div class="current-val warn">123.456.789-01</div></div>
+                </div>
+                <div class="field-foot"><span class="valid">CPF válido</span><span class="spacer"></span><span class="form-meta">Divergência de 1 dígito</span></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="group">
+            <div class="group-head"><h3>Baixa confiança</h3><span class="count">1 campo</span><span class="line"></span></div>
+            <article class="field">
+              <input class="check" type="checkbox" aria-label="Aceitar Data de nascimento">
+              <div class="field-body">
+                <div class="field-top">
+                  <span class="name">Data de nascimento</span>
+                  <span class="badge">OCR</span>
+                  <span class="conf low">54%</span>
+                  <div class="field-actions"><button class="btn btn-sm btn-soft">Usar OCR</button><button class="btn btn-sm">Manter atual</button><button class="btn btn-sm btn-ghost">Ignorar</button></div>
+                </div>
+                <div class="values">
+                  <div class="value-box"><span class="mini">Valor extraído</span><div class="input">12/04/1988</div></div>
+                  <div class="value-box"><span class="mini">Atual na parte</span><div class="current-val">Não informado</div></div>
+                </div>
+                <div class="evidence-line">“nascido em 12/04/1988” · página 1</div>
+              </div>
+            </article>
+          </div>
+
+          <div class="group">
+            <div class="group-head"><h3>Formulário do cliente</h3><span class="count">2 campos</span><span class="line"></span></div>
+            <article class="field formfield">
+              <input class="check" type="checkbox" checked aria-label="Aceitar Profissão">
+              <div class="field-body">
+                <div class="field-top">
+                  <span class="name">Profissão</span>
+                  <span class="badge form">Formulário</span>
+                  <span class="conf high">Preenchido</span>
+                  <div class="field-actions"><button class="btn btn-sm btn-soft">Aprovar</button><button class="btn btn-sm">Editar</button><button class="btn btn-sm btn-ghost">Ignorar</button></div>
+                </div>
+                <div class="values" style="grid-template-columns:1fr">
+                  <div class="value-box"><span class="mini">Valor preenchido</span><div class="input focus">Engenheiro</div></div>
+                </div>
+                <div class="field-foot"><span class="form-meta">Preenchido no Portal do Cliente</span><span class="spacer"></span><span class="valid">Sem documento anexado</span></div>
+              </div>
+            </article>
+            <article class="field formfield">
+              <input class="check" type="checkbox" checked aria-label="Aceitar Telefone">
+              <div class="field-body">
+                <div class="field-top">
+                  <span class="name">Telefone/WhatsApp</span>
+                  <span class="badge form">Formulário</span>
+                  <span class="conf high">Preenchido</span>
+                  <div class="field-actions"><button class="btn btn-sm btn-soft">Aprovar</button><button class="btn btn-sm">Editar</button><button class="btn btn-sm btn-ghost">Ignorar</button></div>
+                </div>
+                <div class="values" style="grid-template-columns:1fr">
+                  <div class="value-box"><span class="mini">Valor preenchido</span><div class="input">(11) 99999-9999</div></div>
+                </div>
+                <div class="field-foot"><span class="form-meta">Preenchido no Portal do Cliente</span><span class="spacer"></span><span class="valid">Item de preenchimento</span></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="collapsed">
+            <svg class="ic" style="color:var(--ok)"><use href="#i-check"/></svg>
+            <h3>Alta confiança</h3><span class="n">7 campos</span>
+            <div class="right"><span class="badge ok">Sem divergências</span><button class="btn btn-sm">Aceitar todos</button></div>
+          </div>
+        </div>
+
+        <footer class="fields-foot">
+          <div class="sel"><b>8 de 12</b> campos selecionados</div>
+          <div class="actions">
+            <button class="btn">Cancelar</button>
+            <button class="btn btn-primary">Aplicar 8 campos</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+  </section>
+</div>
+</body>
+</html>
