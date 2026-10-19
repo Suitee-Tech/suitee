@@ -732,6 +732,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   required={required}
                   requiredApproved={requiredApproved}
                   defaultOpen={group.key === "general" || group.items.some((item) => item.status !== "approved")}
+                  forceOpen={statusFilter !== "all" || !!search.trim()}
                   actions={
                     <>
                       {requestable > 0 && (
@@ -1750,6 +1751,7 @@ function PartyGroup({
   requiredApproved,
   actions,
   defaultOpen,
+  forceOpen,
   children,
 }: {
   avatar: string;
@@ -1762,9 +1764,13 @@ function PartyGroup({
   requiredApproved: number;
   actions: ReactNode;
   defaultOpen: boolean;
+  forceOpen: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
   const complete = required > 0 && requiredApproved === required;
   const pct = (value: number) => (total > 0 ? `${(value / total) * 100}%` : "0%");
 
