@@ -1,13 +1,43 @@
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle, ChevronDown, ChevronsUpDown, Clock, FileText, Plus, Send, Sparkles, Trash2, UploadCloud, XCircle } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  CheckCircle,
+  ChevronDown,
+  Clock,
+  FileText,
+  MoreHorizontal,
+  Paperclip,
+  Plus,
+  Search,
+  Send,
+  Settings2,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+  XCircle,
+} from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
 import { Button } from "../../../../shared/ui/button";
-import { PartyChecklistSection } from "../../../../shared/components/PartyChecklistSection";
+import { Badge } from "../../../../shared/ui/badge";
 import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { SignedDocumentsSection } from "../../../../shared/components/signature/SignedDocumentsSection";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../../../shared/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "../../../../shared/ui/sheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../shared/ui/dialog";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../../../shared/data";
@@ -22,6 +52,9 @@ import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
 import { useQuery } from "@tanstack/react-query";
+
+type DocStatusFilter = "all" | "pending" | "analysis" | "rejected" | "approved";
+type BatchRequestState = { partyId?: string; label: string; items: DocumentChecklistItem[] };
 
 export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {
   const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useDealChecklistsContext();
@@ -54,6 +87,11 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     | { kind: "replace"; partyId: string | null; templateId: ChecklistTemplateId }
     | { kind: "clear"; partyId: string | null }
   >(null);
+
+  const [statusFilter, setStatusFilter] = useState<DocStatusFilter>("all");
+  const [search, setSearch] = useState("");
+  const [configOpen, setConfigOpen] = useState(false);
+  const [batchRequest, setBatchRequest] = useState<BatchRequestState | null>(null);
 
   const dealId = dealDetails?.id || "";
   const parties = dealDetails?.parties ?? [];
@@ -107,7 +145,6 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     return acc;
   }, {});
   const checklist = dealChecklists[dealId] || [];
-  const approvedCount = checklist.filter((i) => i.status === "approved").length;
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
 
   // Parte-alvo da solicitação atual (diálogo "Solicitar dados") e badge de
@@ -291,138 +328,643 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     toast.success("Checklist removido.");
   };
 
-  const renderChecklistItem = (item: DocumentChecklistItem, keyPrefix: string) => (
-    <div key={`${keyPrefix}${item.id}`} className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group">
-      <div className="flex items-center gap-3">
-        {item.status === "approved" && <CheckCircle className="w-5 h-5 text-status-ok flex-shrink-0" />}
-        {item.status === "pending" && <Clock className="w-5 h-5 text-status-warning flex-shrink-0" />}
-        {item.status === "rejected" && <XCircle className="w-5 h-5 text-status-critical flex-shrink-0" />}
-        {item.status === "uploaded" && <UploadCloud className="w-5 h-5 text-status-info flex-shrink-0" />}
-        <div>
-          <p className={clsx("text-sm font-bold", item.status === "rejected" ? "text-status-critical" : "text-foreground")}>{item.name}</p>
-          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-            <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">{CHECKLIST_CATEGORY_LABELS[item.category]}</span>
-            {item.required && <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">Obrigatório</span>}
-            {flags.multiPartyUI && item.partyId && (
-              <span className="text-micro bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold border border-primary/20">
-                {(partyRoleById[item.partyId] ? `${roleOptionLabel[partyRoleById[item.partyId]] ?? partyRoleById[item.partyId]} — ` : "") + (partyNameById[item.partyId] ?? item.partyId)}
-              </span>
-            )}
-            {item.ocrValidated && <span className="text-micro bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold border border-primary/20">OCR</span>}
-            {item.requestMode === "form" && (
-              <span className="text-micro bg-status-info-soft text-status-info px-1.5 py-0.5 rounded font-bold border border-status-info/20">
-                Apenas preenchimento
-              </span>
-            )}
-            {item.solicited && <span className="text-micro text-primary font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}</span>}
-            {item.rejectionReason && <span className="text-micro text-status-critical font-medium">{item.rejectionReason}</span>}
-            {item.status === "uploaded" && <span className="text-micro text-status-info font-medium">Enviado pelo cliente</span>}
-            {item.fileUrl && (
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={(e) => {
-                  e.preventDefault();
-                  const fileUrl = item.fileUrl || (dealId && item.id ? `/api/v1/deals/${dealId}/checklist/${item.id}/download` : "");
-                  if (!fileUrl) return;
-                  setViewer({
-                    url: withGatewayToken(toGatewayUrl(fileUrl), getAccessToken()),
-                    title: item.name,
-                  });
-                }}
-                className="ml-1 h-auto p-0 text-micro font-bold text-status-ok hover:text-status-ok"
-              >
-                Ver Arquivo
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
-      <div className="flex items-center gap-1">
-        {(item.status === "uploaded" || item.status === "pending") && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => updateChecklistItemStatus(dealId, item.id, "approved")}
-            className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-status-ok hover:bg-status-ok-soft group-hover:opacity-100"
-            title="Aprovar"
-          >
-            <CheckCircle className="w-4 h-4" />
-          </Button>
-        )}
-        {(item.status === "uploaded" || item.status === "pending") && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => {
-              setRejectingId(item.id);
-              setRejectReason("");
-            }}
-            className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-status-critical hover:bg-status-critical-soft group-hover:opacity-100"
-            title="Rejeitar"
-          >
-            <XCircle className="w-4 h-4" />
-          </Button>
-        )}
-        {(item.status === "pending" || item.status === "rejected") && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => openSolicitDialog(item)}
-            className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-primary hover:bg-primary/10 group-hover:opacity-100"
-            title="Solicitar ao cliente"
-          >
-            <Send className="w-4 h-4" />
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => removeChecklistItem(dealId, item.id)}
-          className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-status-critical hover:bg-status-critical-soft group-hover:opacity-100"
-          title="Remover"
-        >
-          <Trash2 className="w-4 h-4" />
-        </Button>
-      </div>
-    </div>
+  const canRequestItem = (item: DocumentChecklistItem) =>
+    item.status === "pending" && !item.solicited && (item.requestMode !== "form" || !!item.partyId);
+
+  const statusMatches = (item: DocumentChecklistItem) => {
+    if (statusFilter === "all") return true;
+    if (statusFilter === "analysis") return item.status === "uploaded";
+    return item.status === statusFilter;
+  };
+
+  const searchMatches = (item: DocumentChecklistItem) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return item.name.toLowerCase().includes(q) || (item.description ?? "").toLowerCase().includes(q);
+  };
+
+  const openConfig = (partyId?: string | null) => {
+    setSelectedPartyId(partyId ?? "");
+    setIsAddingItem(false);
+    setConfigOpen(true);
+  };
+
+  const openBatchRequest = (partyId?: string) => {
+    const scoped = checklist.filter((item) => {
+      if (!canRequestItem(item)) return false;
+      if (partyId === undefined) return true;
+      if (partyId === "") return !item.partyId;
+      return item.partyId === partyId;
+    });
+    if (scoped.length === 0) {
+      toast.info("Não há documentos pendentes para solicitar neste escopo.");
+      return;
+    }
+    setBatchRequest({
+      partyId,
+      label:
+        partyId === undefined
+          ? "todas as partes"
+          : partyId === ""
+            ? "Geral"
+            : `${roleOptionLabel[partyRoleById[partyId]] ?? partyRoleById[partyId]} — ${partyNameById[partyId] ?? partyId}`,
+      items: scoped,
+    });
+  };
+
+  const confirmBatchRequest = async () => {
+    if (!batchRequest || !dealId) return;
+    await solicitAllPending(dealId, batchRequest.partyId);
+    setBatchRequest(null);
+  };
+
+  const requestableTotal = checklist.filter(canRequestItem).length;
+
+  const groups = [
+    {
+      key: "general",
+      partyId: "" as const,
+      avatar: "G",
+      title: "Geral",
+      subtitle: isMultiParty ? "Itens que não pertencem a uma parte específica" : "Checklist do negócio",
+      items: isMultiParty ? checklist.filter((i) => !i.partyId) : checklist,
+    },
+    ...(isMultiParty
+      ? parties.map((p) => ({
+          key: p.id,
+          partyId: p.id,
+          avatar: (partyNameById[p.id] ?? "?").charAt(0).toUpperCase(),
+          title: `${roleOptionLabel[p.role] ?? p.role} — ${partyNameById[p.id] ?? p.id}`,
+          subtitle: p.email ?? "",
+          items: checklist.filter((i) => i.partyId === p.id),
+        }))
+      : []),
+  ];
+
+  const visibleCount = groups.reduce(
+    (total, group) => total + group.items.filter((item) => statusMatches(item) && searchMatches(item)).length,
+    0,
   );
 
-  return (
-    <div className="space-y-6">
-      <ChecklistProgressBanner stats={dealDetails?.checklist_stats} fallback={checklist} />
-      <SignedDocumentsSection contract={latestContract ?? null} />
-      <DealDocumentsSection dealId={dealId} />
+  const renderChecklistItem = (item: DocumentChecklistItem) => {
+    const status = item.status;
+    const isApproved = status === "approved";
+    const isUploaded = status === "uploaded";
+    const isRejected = status === "rejected";
+    const isPending = status === "pending";
 
-      {/* Checklist de Documentos */}
-      <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-        {!isMultiParty && checklist.length === 0 ? (
-          /* Template selector when empty */
-          <div className="text-center py-8">
-            <UploadCloud className="w-10 h-10 mx-auto mb-3 text-muted-foreground/60" />
-            <h3 className="font-bold text-foreground mb-1">Checklist de Documentos</h3>
-            <p className="text-sm text-muted-foreground mb-5">Selecione um modelo para iniciar o checklist deste negócio.</p>
-            <div className="max-w-sm mx-auto space-y-2">
-              {templates.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  onClick={() => dealId && initDealChecklist(dealId, tpl.id as ChecklistTemplateId)}
-                  className="w-full text-left px-4 py-3 bg-muted border border-border rounded-xl hover:bg-primary/10 hover:border-primary/30 transition-colors group"
-                >
-                  <span className="text-sm font-bold text-foreground group-hover:text-primary">{tpl.label}</span>
-                  <span className="text-xs text-muted-foreground ml-2">({tpl.items.length} docs)</span>
-                </button>
-              ))}
+    const openFile = () => {
+      const fileUrl = item.fileUrl || (dealId && item.id ? `/api/v1/deals/${dealId}/checklist/${item.id}/download` : "");
+      if (!fileUrl) {
+        toast.error("Arquivo ainda não disponível.");
+        return;
+      }
+      setViewer({ url: withGatewayToken(toGatewayUrl(fileUrl), getAccessToken()), title: item.name });
+    };
+
+    const statusIcon = isApproved ? (
+      <CheckCircle className="h-4 w-4" />
+    ) : isUploaded ? (
+      <Clock className="h-4 w-4" />
+    ) : isRejected ? (
+      <XCircle className="h-4 w-4" />
+    ) : (
+      <UploadCloud className="h-4 w-4" />
+    );
+
+    const statusClass = isApproved
+      ? "bg-status-ok-soft text-status-ok"
+      : isUploaded
+        ? "bg-status-info-soft text-status-info"
+        : isRejected
+          ? "bg-status-critical-soft text-status-critical"
+          : "bg-status-warning-soft text-status-warning";
+
+    const partyLabel = item.partyId
+      ? `${roleOptionLabel[partyRoleById[item.partyId]] ?? partyRoleById[item.partyId]} — ${partyNameById[item.partyId] ?? item.partyId}`
+      : null;
+
+    return (
+      <div
+        key={item.id}
+        className="flex flex-col gap-2 border-b border-border/60 py-3 last:border-0 sm:flex-row sm:items-start sm:justify-between"
+      >
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className={clsx("mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full", statusClass)}>
+            {statusIcon}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-sm font-semibold text-foreground">{item.name}</p>
+              {item.ocrValidated && (
+                <Badge variant="info" className="gap-0.5">
+                  <Sparkles className="h-2.5 w-2.5" /> IA
+                </Badge>
+              )}
             </div>
-            <Button variant="link" onClick={() => setIsAddingItem(true)} className="mt-4 h-auto p-0 text-sm font-medium text-primary hover:text-primary">
-              ou crie um checklist personalizado
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+              <Badge variant="neutral">{CHECKLIST_CATEGORY_LABELS[item.category]}</Badge>
+              {item.required && <Badge variant="warning">Obrigatório</Badge>}
+              {partyLabel && <Badge variant="outline">{partyLabel}</Badge>}
+              {item.requestMode === "form" && <Badge variant="info">Apenas preenchimento</Badge>}
+              {item.solicited && (
+                <span>
+                  Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}
+                </span>
+              )}
+              {item.rejectionReason && <span className="font-medium text-status-critical">{item.rejectionReason}</span>}
+              {isUploaded && <span className="font-medium text-status-info">Enviado pelo cliente</span>}
+              {item.fileUrl && (
+                <button type="button" className="font-bold text-status-ok hover:underline" onClick={openFile}>
+                  Ver arquivo
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:justify-end">
+          {isUploaded && (
+            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={openFile}>
+              <FileText className="h-3.5 w-3.5" /> Revisar
+            </Button>
+          )}
+          {isUploaded && (
+            <Button
+              size="sm"
+              className="h-8 gap-1"
+              onClick={() => {
+                void updateChecklistItemStatus(dealId, item.id, "approved");
+              }}
+            >
+              <CheckCircle className="h-3.5 w-3.5" /> Aprovar
+            </Button>
+          )}
+          {(isPending || isRejected) && (
+            <Button
+              size="sm"
+              variant={isRejected ? "default" : "outline"}
+              className="h-8 gap-1"
+              onClick={() => openSolicitDialog(item)}
+            >
+              <Send className="h-3.5 w-3.5" /> {isRejected ? "Solicitar novamente" : "Solicitar"}
+            </Button>
+          )}
+          {isApproved && item.fileUrl && (
+            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={openFile}>
+              <FileText className="h-3.5 w-3.5" /> Ver arquivo
+            </Button>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Ações de ${item.name}`}>
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {!isApproved && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    void updateChecklistItemStatus(dealId, item.id, "approved");
+                  }}
+                >
+                  <CheckCircle className="mr-2 h-4 w-4" /> Aprovar
+                </DropdownMenuItem>
+              )}
+              {(isUploaded || isPending) && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setRejectingId(item.id);
+                    setRejectReason("");
+                  }}
+                >
+                  <XCircle className="mr-2 h-4 w-4" /> Rejeitar
+                </DropdownMenuItem>
+              )}
+              {(isPending || isRejected) && (
+                <DropdownMenuItem onSelect={() => openSolicitDialog(item)}>
+                  <Send className="mr-2 h-4 w-4" /> Solicitar
+                </DropdownMenuItem>
+              )}
+              {item.fileUrl && (
+                <DropdownMenuItem onSelect={openFile}>
+                  <FileText className="mr-2 h-4 w-4" /> Ver arquivo
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-status-critical"
+                onSelect={() => {
+                  void removeChecklistItem(dealId, item.id);
+                }}
+              >
+                <Trash2 className="mr-2 h-4 w-4" /> Remover
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      {checklist.length === 0 ? (
+        <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+          <UploadCloud className="mx-auto mb-3 h-10 w-10 text-muted-foreground/60" />
+          <h3 className="font-bold text-foreground">Checklist de Documentos</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Selecione um modelo para iniciar o checklist deste negócio ou configure por parte.
+          </p>
+          <div className="mx-auto mt-4 max-w-sm space-y-2">
+            {templates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => {
+                  if (dealId) void initDealChecklist(dealId, tpl.id as ChecklistTemplateId);
+                }}
+                className="w-full rounded-xl border border-border bg-muted px-4 py-3 text-left transition-colors hover:border-primary/30 hover:bg-primary/10"
+              >
+                <span className="text-sm font-bold text-foreground">{tpl.label}</span>
+                <span className="ml-2 text-xs text-muted-foreground">({tpl.items.length} docs)</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => openConfig()}>
+              <Settings2 className="h-3.5 w-3.5" /> Configurar pacotes
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                openConfig();
+                setIsAddingItem(true);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" /> Criar checklist personalizado
             </Button>
           </div>
-        ) : (
-          <>
-            {isMultiParty && (
-              <div className="mb-4 p-4 bg-muted rounded-xl border border-border">
+        </div>
+      ) : (
+        <>
+          <DocumentationSummary
+            stats={dealDetails?.checklist_stats}
+            checklist={checklist}
+            partiesCount={Math.max(parties.length, 1)}
+            requestableTotal={requestableTotal}
+            activeFilter={statusFilter}
+            onFilter={setStatusFilter}
+            onConfigure={() => openConfig()}
+            onBatch={() => openBatchRequest()}
+          />
+
+                      {/* Dados identificados pela IA — revisão/validação pelo operador */}
+            {extractionDocs.length > 0 && (
+              <div className="rounded-2xl border border-primary-200 bg-primary-50/40 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-primary-600" />
+                  <h4 className="text-sm font-bold text-foreground">Dados identificados pela IA</h4>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Documentos processados por OCR + IA. Revise e valide os dados antes de seguir.
+                </p>
+                <div className="space-y-2">
+                  {extractionDocs.map((doc) => {
+                    const target = resolveExtractionParty(doc);
+                    const conf = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
+                    return (
+                      <div key={doc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground truncate">{doc.name}</p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {target ? `Parte: ${partyNameById[target.id] ?? target.id}` : "Parte não identificada"} · confiança média {conf}%
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!target}
+                          onClick={() => {
+                            if (target && doc.extraction) {
+                              setReview({ party: target, extraction: doc.extraction, documentId: doc.id });
+                            }
+                          }}
+                          className="shrink-0 gap-1.5"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Revisar dados extraídos
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {review && (
+              <ReviewExtractedDataDialog
+                open={!!review}
+                onOpenChange={(o) => {
+                  if (!o) setReview(null);
+                }}
+                dealId={dealId}
+                party={review.party}
+                extraction={review.extraction}
+                documentId={review.documentId}
+                onApplied={async () => {
+                  toast.success("Dados aplicados à parte.");
+                  await extractionDocsQuery.refetch();
+                  try {
+                    await fetchDealById(dealId);
+                  } catch {
+                    /* refresh best-effort — a aba de Partes recarrega no próximo load */
+                  }
+                }}
+              />
+            )}
+
+
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h3 className="text-title font-bold text-foreground">Pendências por parte</h3>
+              <p className="text-caption text-muted-foreground">
+                A parte é o eixo: veja o que falta, para quem, e aja no contexto.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar documento…"
+                  className="h-9 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-xs text-foreground outline-none focus:border-primary sm:w-56"
+                />
+              </div>
+              <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => openConfig()}>
+                <Settings2 className="h-3.5 w-3.5" /> Configurar
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {groups.map((group) => {
+              const visible = group.items.filter((item) => statusMatches(item) && searchMatches(item));
+              if ((statusFilter !== "all" || search.trim()) && visible.length === 0) return null;
+              const approved = group.items.filter((item) => item.status === "approved").length;
+              const uploaded = group.items.filter((item) => item.status === "uploaded").length;
+              const required = group.items.filter((item) => item.required).length;
+              const requiredApproved = group.items.filter(
+                (item) => item.required && item.status === "approved",
+              ).length;
+              const requestable = group.items.filter(canRequestItem).length;
+              return (
+                <PartyGroup
+                  key={group.key}
+                  avatar={group.avatar}
+                  title={group.title}
+                  subtitle={group.subtitle}
+                  total={group.items.length}
+                  approved={approved}
+                  uploaded={uploaded}
+                  required={required}
+                  requiredApproved={requiredApproved}
+                  defaultOpen={group.key === "general" || group.items.some((item) => item.status !== "approved")}
+                  actions={
+                    <>
+                      {requestable > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 gap-1 border-primary/20 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
+                          onClick={() => openBatchRequest(group.partyId)}
+                        >
+                          <Send className="h-3.5 w-3.5" /> Solicitar {requestable}
+                        </Button>
+                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label={`Ações de ${group.title}`}
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-52">
+                          <DropdownMenuItem onSelect={() => openConfig(group.partyId)}>
+                            <Settings2 className="mr-2 h-4 w-4" /> Configurar pacotes
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setSelectedPartyId(group.partyId);
+                              setIsAddingItem(true);
+                              setConfigOpen(true);
+                            }}
+                          >
+                            <Plus className="mr-2 h-4 w-4" /> Adicionar documento
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setSelectedPartyId(group.partyId);
+                              setOpenPicker(true);
+                            }}
+                          >
+                            <Paperclip className="mr-2 h-4 w-4" /> Selecionar da biblioteca
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            className="text-status-critical"
+                            onSelect={() => setConfirmAction({ kind: "clear", partyId: group.partyId || null })}
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" /> Limpar checklist
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </>
+                  }
+                >
+                  {visible.length === 0 ? (
+                    <p className="py-3 text-xs text-muted-foreground">Nenhum documento neste escopo.</p>
+                  ) : (
+                    visible.map(renderChecklistItem)
+                  )}
+                </PartyGroup>
+              );
+            })}
+            {visibleCount === 0 && (
+              <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+                Nenhum documento encontrado com esses filtros.
+              </div>
+            )}
+          </div>
+
+                      {/* Reject reason modal inline */}
+            {rejectingId && (
+              <div className="mt-3 p-4 bg-status-critical-soft rounded-xl border border-status-critical/30 animate-in fade-in">
+                <h4 className="text-sm font-bold text-status-critical mb-2">Motivo da Rejeição</h4>
+                <input
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="Ex: Documento ilegível, fora da validade..."
+                  className="w-full px-3 py-2 bg-card border border-status-critical/30 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-status-critical mb-2"
+                  onKeyDown={(e) => e.key === "Enter" && handleReject(rejectingId)}
+                />
+                <div className="flex gap-2">
+                  <Button variant="ghost" size="sm" onClick={() => setRejectingId(null)} className="flex-1 text-xs font-bold">
+                    Cancelar
+                  </Button>
+                  <Button variant="destructive" size="sm" onClick={() => handleReject(rejectingId)} className="flex-1 text-xs font-bold">
+                    Rejeitar
+                  </Button>
+                </div>
+              </div>
+            )}
+
+
+        </>
+      )}
+
+      <SignedDocumentsSection contract={latestContract ?? null} title="Contrato assinado" />
+      <DealDocumentsSection dealId={dealId} />
+
+            <ExpandableSidePanel
+              open={openPicker}
+              onClose={() => setOpenPicker(false)}
+              defaultSize="lg"
+              expandedSize="2xl"
+              zIndex={70}
+              renderHeader={({ expandButton, closeButton }) => (
+                <div className="flex-none px-6 py-5 border-b border-border bg-card">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="text-lg font-bold text-foreground">Selecionar documentos</h2>
+                      <p className="text-sm text-muted-foreground mt-0.5">
+                        Adicione documentos ao checklist de {selectedPartyId ? "uma parte" : "Geral"} sem aplicar um pacote completo.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {expandButton}
+                      {closeButton}
+                    </div>
+                  </div>
+                </div>
+              )}
+            >
+              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-muted-foreground">Buscar</div>
+                  <input
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder="Ex: CPF, RG, certidão, procuração..."
+                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+
+                <div className="space-y-3">
+                  {templates.map((tpl) => {
+                    const items = tpl.items.filter((i) => {
+                      if (!pickerQuery.trim()) return true;
+                      const q = pickerQuery.trim().toLowerCase();
+                      return i.name.toLowerCase().includes(q) || (i.description ?? "").toLowerCase().includes(q);
+                    });
+                    if (items.length === 0) return null;
+                    return (
+                      <div key={tpl.id} className="border border-border rounded-2xl bg-card overflow-hidden">
+                        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                          <div className="text-sm font-bold text-foreground">{tpl.label}</div>
+                          <div className="text-xs text-muted-foreground">{items.length}</div>
+                        </div>
+                        <div className="divide-y divide-border">
+                          {items.map((it) => {
+                            const key = `${tpl.id}::${it.name}`;
+                            const checked = !!pickerSelected[key];
+                            return (
+                              <label key={key} className="px-4 py-3 flex items-start gap-3 cursor-pointer hover:bg-muted">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setPickerSelected((prev) => ({
+                                      ...prev,
+                                      [key]: e.target.checked,
+                                    }))
+                                  }
+                                  className="mt-1 rounded border-border text-primary focus:ring-primary"
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold text-foreground">{it.name}</div>
+                                  <div className="mt-1 flex items-center gap-2 flex-wrap">
+                                    <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
+                                      {CHECKLIST_CATEGORY_LABELS[it.category]}
+                                    </span>
+                                    {it.request_mode === "form" && (
+                                      <span className="text-micro bg-status-info-soft text-status-info px-1.5 py-0.5 rounded font-bold border border-status-info/20">
+                                        Apenas preenchimento
+                                      </span>
+                                    )}
+                                    {it.required && (
+                                      <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">
+                                        Obrigatório
+                                      </span>
+                                    )}
+                                  </div>
+                                  {it.description && <div className="text-xs text-muted-foreground mt-1">{it.description}</div>}
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex-none px-6 py-4 border-t border-border bg-card">
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPickerSelected({});
+                      setPickerQuery("");
+                      setOpenPicker(false);
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={applyPickerSelection}
+                  >
+                    Adicionar selecionados
+                  </Button>
+                </div>
+              </div>
+            </ExpandableSidePanel>
+
+      <Sheet
+        open={configOpen}
+        onOpenChange={(open) => {
+          setConfigOpen(open);
+          if (!open) setIsAddingItem(false);
+        }}
+      >
+        <SheetContent side="right" className="w-full sm:max-w-[560px]">
+          <SheetHeader>
+            <SheetTitle>Configurar pacotes</SheetTitle>
+            <SheetDescription>
+              Aplique um modelo por parte. Depois, complemente, substitua ou limpe apenas o escopo necessário.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+            <div className="mb-4 p-4 bg-muted rounded-xl border border-border">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h4 className="text-sm font-bold text-foreground">Pacotes de documentos por parte</h4>
@@ -550,183 +1092,29 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   })}
                 </div>
               </div>
-            )}
 
-            {/* Header */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between mb-4">
-              <div className="min-w-0">
-                <h3 className="font-bold text-foreground">Checklist de Documentos</h3>
-                <p className="text-xs text-muted-foreground">Gerencie os documentos exigidos para este negócio.</p>
-              </div>
-              <div className="flex flex-col gap-2 sm:items-end">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  {isMultiParty && (
-                    <select
-                      value={selectedPartyId}
-                      onChange={(e) => setSelectedPartyId(e.target.value)}
-                      className="h-9 w-full sm:w-auto max-w-full sm:max-w-[320px] min-w-0 text-xs bg-card text-foreground px-2 rounded-lg font-bold border border-border hover:bg-muted transition-colors truncate"
-                    >
-                      <option value="">Geral</option>
-                      {parties.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <span className="text-sm font-bold text-foreground whitespace-nowrap">
-                    <span className="text-status-ok text-lg">{approvedCount}</span>/{checklist.length}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 justify-start sm:justify-end">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => dealId && solicitAllPending(dealId, selectedPartyId)}
-                    className="gap-1 whitespace-nowrap border-primary/20 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
-                  >
-                    <Send className="w-3 h-3" /> Solicitar Todos
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setOpenPicker(true)}
-                    className="gap-1 whitespace-nowrap border-status-info/20 bg-status-info-soft text-xs font-bold text-status-info hover:bg-status-info-soft hover:text-status-info"
-                  >
-                    <ChevronsUpDown className="w-3 h-3" /> Selecionar docs
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setIsAddingItem(true)}
-                    className="gap-1 whitespace-nowrap text-xs font-bold"
-                  >
-                    <Plus className="w-3 h-3" /> Adicionar
-                  </Button>
-                </div>
-              </div>
+            <div className="rounded-2xl border border-border bg-card p-4">
+              <label className="text-xs font-bold text-foreground" htmlFor="config-scope">
+                Escopo para adicionar / selecionar
+              </label>
+              <select
+                id="config-scope"
+                value={selectedPartyId}
+                onChange={(e) => setSelectedPartyId(e.target.value)}
+                className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">Geral</option>
+                {parties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-caption text-muted-foreground">
+                Vale para “Selecionar da biblioteca” e “Adicionar documento”.
+              </p>
             </div>
-
-            <ExpandableSidePanel
-              open={openPicker}
-              onClose={() => setOpenPicker(false)}
-              defaultSize="lg"
-              expandedSize="2xl"
-              zIndex={70}
-              renderHeader={({ expandButton, closeButton }) => (
-                <div className="flex-none px-6 py-5 border-b border-border bg-card">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="text-lg font-bold text-foreground">Selecionar documentos</h2>
-                      <p className="text-sm text-muted-foreground mt-0.5">
-                        Adicione documentos ao checklist de {selectedPartyId ? "uma parte" : "Geral"} sem aplicar um pacote completo.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {expandButton}
-                      {closeButton}
-                    </div>
-                  </div>
-                </div>
-              )}
-            >
-              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold text-muted-foreground">Buscar</div>
-                  <input
-                    value={pickerQuery}
-                    onChange={(e) => setPickerQuery(e.target.value)}
-                    placeholder="Ex: CPF, RG, certidão, procuração..."
-                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                </div>
-
-                <div className="space-y-3">
-                  {templates.map((tpl) => {
-                    const items = tpl.items.filter((i) => {
-                      if (!pickerQuery.trim()) return true;
-                      const q = pickerQuery.trim().toLowerCase();
-                      return i.name.toLowerCase().includes(q) || (i.description ?? "").toLowerCase().includes(q);
-                    });
-                    if (items.length === 0) return null;
-                    return (
-                      <div key={tpl.id} className="border border-border rounded-2xl bg-card overflow-hidden">
-                        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-                          <div className="text-sm font-bold text-foreground">{tpl.label}</div>
-                          <div className="text-xs text-muted-foreground">{items.length}</div>
-                        </div>
-                        <div className="divide-y divide-border">
-                          {items.map((it) => {
-                            const key = `${tpl.id}::${it.name}`;
-                            const checked = !!pickerSelected[key];
-                            return (
-                              <label key={key} className="px-4 py-3 flex items-start gap-3 cursor-pointer hover:bg-muted">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={(e) =>
-                                    setPickerSelected((prev) => ({
-                                      ...prev,
-                                      [key]: e.target.checked,
-                                    }))
-                                  }
-                                  className="mt-1 rounded border-border text-primary focus:ring-primary"
-                                />
-                                <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-foreground">{it.name}</div>
-                                  <div className="mt-1 flex items-center gap-2 flex-wrap">
-                                    <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
-                                      {CHECKLIST_CATEGORY_LABELS[it.category]}
-                                    </span>
-                                    {it.request_mode === "form" && (
-                                      <span className="text-micro bg-status-info-soft text-status-info px-1.5 py-0.5 rounded font-bold border border-status-info/20">
-                                        Apenas preenchimento
-                                      </span>
-                                    )}
-                                    {it.required && (
-                                      <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">
-                                        Obrigatório
-                                      </span>
-                                    )}
-                                  </div>
-                                  {it.description && <div className="text-xs text-muted-foreground mt-1">{it.description}</div>}
-                                </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex-none px-6 py-4 border-t border-border bg-card">
-                <div className="flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setPickerSelected({});
-                      setPickerQuery("");
-                      setOpenPicker(false);
-                    }}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={applyPickerSelection}
-                  >
-                    Adicionar selecionados
-                  </Button>
-                </div>
-              </div>
-            </ExpandableSidePanel>
-
-            {/* Add item form */}
+                        {/* Add item form */}
             {isAddingItem && (
               <div className="mb-4 p-4 bg-muted rounded-xl border border-border animate-in fade-in slide-in-from-top-2">
                 <h4 className="font-bold text-sm text-foreground mb-3">Novo Documento</h4>
@@ -780,108 +1168,52 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               </div>
             )}
 
-            {/* Dados identificados pela IA — revisão/validação pelo operador */}
-            {extractionDocs.length > 0 && (
-              <div className="rounded-2xl border border-primary-200 bg-primary-50/40 p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-primary-600" />
-                  <h4 className="text-sm font-bold text-foreground">Dados identificados pela IA</h4>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Documentos processados por OCR + IA. Revise e valide os dados antes de seguir.
-                </p>
-                <div className="space-y-2">
-                  {extractionDocs.map((doc) => {
-                    const target = resolveExtractionParty(doc);
-                    const conf = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
-                    return (
-                      <div key={doc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground truncate">{doc.name}</p>
-                          <p className="text-xs text-muted-foreground truncate">
-                            {target ? `Parte: ${partyNameById[target.id] ?? target.id}` : "Parte não identificada"} · confiança média {conf}%
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!target}
-                          onClick={() => {
-                            if (target && doc.extraction) {
-                              setReview({ party: target, extraction: doc.extraction, documentId: doc.id });
-                            }
-                          }}
-                          className="shrink-0 gap-1.5"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          Revisar dados extraídos
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
-            {review && (
-              <ReviewExtractedDataDialog
-                open={!!review}
-                onOpenChange={(o) => {
-                  if (!o) setReview(null);
-                }}
-                dealId={dealId}
-                party={review.party}
-                extraction={review.extraction}
-                documentId={review.documentId}
-                onApplied={async () => {
-                  toast.success("Dados aplicados à parte.");
-                  await extractionDocsQuery.refetch();
-                  try {
-                    await fetchDealById(dealId);
-                  } catch {
-                    /* refresh best-effort — a aba de Partes recarrega no próximo load */
-                  }
-                }}
-              />
-            )}
+          </div>
+          <SheetFooter className="flex-row justify-between gap-2 border-t border-border pt-3">
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setOpenPicker(true)}>
+              <Paperclip className="h-3.5 w-3.5" /> Selecionar docs
+            </Button>
+            <Button size="sm" className="gap-1.5" onClick={() => setIsAddingItem(true)}>
+              <Plus className="h-3.5 w-3.5" /> Adicionar
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
-            {/* Checklist items */}
-            {isMultiParty ? (
-              <div className="space-y-3">
-                <PartyChecklistSection title="Geral">{checklist.filter((i) => !i.partyId).map((i) => renderChecklistItem(i, "general-"))}</PartyChecklistSection>
-                {parties.map((p) => (
-                  <PartyChecklistSection key={p.id} title={`${roleOptionLabel[p.role] ?? p.role} — ${partyNameById[p.id] ?? p.id}`} defaultOpen={false}>
-                    {checklist.filter((i) => i.partyId === p.id).map((i) => renderChecklistItem(i, `${p.id}-`))}
-                  </PartyChecklistSection>
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-2">{checklist.map((i) => renderChecklistItem(i, "all-"))}</div>
-            )}
+        <ConfirmDialog
+          open={!!confirmAction}
+          title={confirmAction?.kind === "replace" ? "Substituir checklist" : "Limpar checklist"}
+          description={
+            confirmAction?.kind === "replace"
+              ? "Isso vai remover os documentos atuais desse escopo e aplicar o novo modelo."
+              : "Isso vai remover os documentos atuais desse escopo."
+          }
+          confirmLabel={confirmAction?.kind === "replace" ? "Substituir" : "Limpar"}
+          cancelLabel="Cancelar"
+          variant={confirmAction?.kind === "replace" ? "warning" : "danger"}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={async () => {
+            const action = confirmAction;
+            setConfirmAction(null);
+            if (!action) return;
+            try {
+              if (action.kind === "clear") {
+                await clearPartyChecklist(action.partyId);
+                return;
+              }
+              await applyTemplate(action.templateId, action.partyId, "replace");
+            } catch (e) {
+              toast.error("Não foi possível aplicar a alteração no checklist.");
+            }
+          }}
+        />
 
-            {/* Reject reason modal inline */}
-            {rejectingId && (
-              <div className="mt-3 p-4 bg-status-critical-soft rounded-xl border border-status-critical/30 animate-in fade-in">
-                <h4 className="text-sm font-bold text-status-critical mb-2">Motivo da Rejeição</h4>
-                <input
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder="Ex: Documento ilegível, fora da validade..."
-                  className="w-full px-3 py-2 bg-card border border-status-critical/30 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-status-critical mb-2"
-                  onKeyDown={(e) => e.key === "Enter" && handleReject(rejectingId)}
-                />
-                <div className="flex gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => setRejectingId(null)} className="flex-1 text-xs font-bold">
-                    Cancelar
-                  </Button>
-                  <Button variant="destructive" size="sm" onClick={() => handleReject(rejectingId)} className="flex-1 text-xs font-bold">
-                    Rejeitar
-                  </Button>
-                </div>
-              </div>
-            )}
+        {viewer && (
+          <DocumentViewerDialog open={!!viewer} onOpenChange={(o) => !o && setViewer(null)} url={viewer.url} title={viewer.title} />
+        )}
 
-            <Dialog open={!!requesting} onOpenChange={(o) => !o && setRequesting(null)}>
+                  <Dialog open={!!requesting} onOpenChange={(o) => !o && setRequesting(null)}>
               <DialogContent className="max-w-lg">
                 <DialogHeader>
                   <DialogTitle>Solicitar dados antes do upload</DialogTitle>
@@ -1218,145 +1550,273 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </DialogFooter>
               </DialogContent>
             </Dialog>
-          </>
-        )}
 
-        <ConfirmDialog
-          open={!!confirmAction}
-          title={confirmAction?.kind === "replace" ? "Substituir checklist" : "Limpar checklist"}
-          description={
-            confirmAction?.kind === "replace"
-              ? "Isso vai remover os documentos atuais desse escopo e aplicar o novo modelo."
-              : "Isso vai remover os documentos atuais desse escopo."
-          }
-          confirmLabel={confirmAction?.kind === "replace" ? "Substituir" : "Limpar"}
-          cancelLabel="Cancelar"
-          variant={confirmAction?.kind === "replace" ? "warning" : "danger"}
-          onCancel={() => setConfirmAction(null)}
-          onConfirm={async () => {
-            const action = confirmAction;
-            setConfirmAction(null);
-            if (!action) return;
-            try {
-              if (action.kind === "clear") {
-                await clearPartyChecklist(action.partyId);
-                return;
-              }
-              await applyTemplate(action.templateId, action.partyId, "replace");
-            } catch (e) {
-              toast.error("Não foi possível aplicar a alteração no checklist.");
-            }
-          }}
-        />
-
-        {viewer && (
-          <DocumentViewerDialog open={!!viewer} onOpenChange={(o) => !o && setViewer(null)} url={viewer.url} title={viewer.title} />
-        )}
-      </div>
+      <Dialog open={!!batchRequest} onOpenChange={(open) => !open && setBatchRequest(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Solicitar {batchRequest?.items.length ?? 0} documentos</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              As solicitações vão para {batchRequest?.label ?? "as partes"}. O cliente recebe no Portal do Cliente e
+              por e-mail; itens já solicitados não aparecem aqui.
+            </p>
+            <ul className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-border bg-muted/30 p-3">
+              {batchRequest?.items.map((item) => (
+                <li key={item.id} className="flex items-start justify-between gap-3 text-sm">
+                  <span className="font-medium text-foreground">{item.name}</span>
+                  <span className="shrink-0 text-caption text-muted-foreground">
+                    {item.partyId ? partyNameById[item.partyId] ?? "Parte" : "Geral"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-caption text-muted-foreground">
+              Você pode ajustar campos e tipo de cada solicitação depois, no item.
+            </p>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setBatchRequest(null)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => {
+                void confirmBatchRequest();
+              }}
+              className="gap-1.5"
+            >
+              <Send className="h-3.5 w-3.5" /> Solicitar {batchRequest?.items.length ?? 0}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-/**
- * ChecklistProgressBanner — top-of-tab progress strip. Prefers the
- * backend-computed `checklist_stats` (toca-deal/W1) so the totals stay
- * consistent with server-side enforcement. Falls back to a local count
- * when the server hasn't populated it yet (older endpoints, optimistic
- * UI). Renders nothing for empty checklists so the tab doesn't show a
- * 0/0 banner before any template is picked.
- */
-function ChecklistProgressBanner({
+
+function DocumentationSummary({
   stats,
-  fallback,
+  checklist,
+  partiesCount,
+  requestableTotal,
+  activeFilter,
+  onFilter,
+  onConfigure,
+  onBatch,
 }: {
   stats?: ChecklistStatsDTO;
-  fallback: DocumentChecklistItem[];
+  checklist: DocumentChecklistItem[];
+  partiesCount: number;
+  requestableTotal: number;
+  activeFilter: DocStatusFilter;
+  onFilter: (filter: DocStatusFilter) => void;
+  onConfigure: () => void;
+  onBatch: () => void;
 }) {
   const effective = useMemo<ChecklistStatsDTO | null>(() => {
     if (stats) return stats;
-    if (!fallback || fallback.length === 0) return null;
-    const required = fallback.filter((i) => i.required).length;
-    const requiredApproved = fallback.filter((i) => i.required && i.status === "approved").length;
-    const approved = fallback.filter((i) => i.status === "approved").length;
-    const pending = fallback.filter((i) => i.status === "pending").length;
-    const uploaded = fallback.filter((i) => i.status === "uploaded").length;
-    const rejected = fallback.filter((i) => i.status === "rejected").length;
+    if (!checklist.length) return null;
+    const requiredItems = checklist.filter((i) => i.required);
+    const requiredApproved = requiredItems.filter((i) => i.status === "approved").length;
     return {
-      total: fallback.length,
-      required,
-      approved,
+      total: checklist.length,
+      required: requiredItems.length,
+      approved: checklist.filter((i) => i.status === "approved").length,
       required_approved: requiredApproved,
-      pending,
-      uploaded,
-      rejected,
-      required_complete: required === 0 || requiredApproved === required,
+      pending: checklist.filter((i) => i.status === "pending").length,
+      uploaded: checklist.filter((i) => i.status === "uploaded").length,
+      rejected: checklist.filter((i) => i.status === "rejected").length,
+      required_complete: requiredItems.length === 0 || requiredApproved === requiredItems.length,
     };
-  }, [stats, fallback]);
+  }, [stats, checklist]);
 
   if (!effective || effective.total === 0) return null;
 
-  const pct = effective.required > 0
-    ? Math.round((effective.required_approved / effective.required) * 100)
-    : 100;
+  const requiredItems = checklist.filter((i) => i.required);
+  const required = requiredItems.length || effective.required;
+  const reqApproved = requiredItems.filter((i) => i.status === "approved").length;
+  const reqUploaded = requiredItems.filter((i) => i.status === "uploaded").length;
+  const reqPending = requiredItems.filter((i) => i.status === "pending").length;
+  const reqRejected = requiredItems.filter((i) => i.status === "rejected").length;
+  const complete = required === 0 || reqApproved >= required;
+  const remaining = Math.max(0, required - reqApproved);
+  const pct = (value: number) => (required > 0 ? `${(value / required) * 100}%` : "0%");
+  const chips: Array<{ id: DocStatusFilter; label: string; count: number; dot: string }> = [
+    { id: "approved", label: "Aprovados", count: effective.approved, dot: "bg-status-ok" },
+    { id: "analysis", label: "Em análise", count: effective.uploaded, dot: "bg-status-info" },
+    { id: "pending", label: "Pendentes", count: effective.pending, dot: "bg-status-warning" },
+    { id: "rejected", label: "Rejeitados", count: effective.rejected, dot: "bg-status-critical" },
+  ];
 
   return (
-    <div
+    <section
       className={clsx(
-        "p-4 rounded-2xl border shadow-sm",
-        effective.required_complete
-          ? "bg-status-ok-soft border-status-ok/30"
-          : "bg-card border-border",
+        "rounded-2xl border p-5 shadow-sm",
+        complete ? "border-status-ok/30 bg-status-ok-soft" : "border-border bg-card",
       )}
     >
-      <div className="flex items-start justify-between gap-3 mb-2">
-        <div className="flex items-center gap-2">
-          <CheckCircle
-            className={clsx(
-              "w-4 h-4",
-              effective.required_complete ? "text-status-ok" : "text-muted-foreground",
-            )}
-          />
-          <h3 className="text-sm font-bold text-foreground">
-            {effective.required_complete
-              ? "Documentação obrigatória completa"
-              : "Documentação obrigatória em andamento"}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">Documentação do negócio</p>
+          <h3 className="mt-1 text-title-lg font-bold text-foreground">
+            {complete ? "Documentação obrigatória completa" : `${reqApproved} de ${required} obrigatórios aprovados`}
           </h3>
+          <p className="mt-1 text-caption text-muted-foreground">
+            {effective.total} documentos · {partiesCount} {partiesCount === 1 ? "parte" : "partes"} ·{" "}
+            {Math.max(0, effective.total - effective.approved)} ainda não aprovados
+          </p>
         </div>
-        <span className="text-xs font-bold text-muted-foreground">
-          {effective.required_approved}/{effective.required} obrigatórios · {effective.total} no total
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={onConfigure} className="gap-1.5">
+            <Settings2 className="h-3.5 w-3.5" /> Configurar pacotes
+          </Button>
+          <Button size="sm" onClick={onBatch} disabled={requestableTotal === 0} className="gap-1.5">
+            <Send className="h-3.5 w-3.5" />{" "}
+            {requestableTotal > 0 ? `Solicitar ${requestableTotal}` : "Nada a solicitar"}
+          </Button>
+        </div>
+      </div>
+      <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-muted">
+        <span className="block bg-status-ok" style={{ width: pct(reqApproved) }} />
+        <span className="block bg-status-info" style={{ width: pct(reqUploaded) }} />
+        <span className="block bg-status-warning" style={{ width: pct(reqPending) }} />
+        <span className="block bg-status-critical" style={{ width: pct(reqRejected) }} />
+      </div>
+      <p className="mt-1.5 text-micro text-muted-foreground">
+        Barra dos {required} documentos obrigatórios · {reqApproved} aprovados, {reqUploaded} em análise, {reqPending}{" "}
+        pendentes, {reqRejected} rejeitados
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        {chips.map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            onClick={() => onFilter(chip.id)}
+            className={clsx(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-micro font-bold transition-colors",
+              activeFilter === chip.id
+                ? "border-foreground/20 bg-background text-foreground shadow-sm"
+                : "border-border bg-muted/40 text-muted-foreground hover:bg-muted",
+            )}
+          >
+            <span className={clsx("h-1.5 w-1.5 rounded-full", chip.dot)} />
+            {chip.count} {chip.label}
+          </button>
+        ))}
+        {activeFilter !== "all" && (
+          <button
+            type="button"
+            onClick={() => onFilter("all")}
+            className="text-micro font-bold text-primary hover:underline"
+          >
+            Limpar filtro
+          </button>
+        )}
+      </div>
+      <div
+        className={clsx(
+          "mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-caption leading-relaxed",
+          complete
+            ? "border-status-ok/20 bg-status-ok-soft text-status-ok"
+            : "border-status-warning/20 bg-status-warning-soft text-status-warning",
+        )}
+      >
+        {complete ? (
+          <CheckCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        ) : (
+          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        )}
+        <span>
+          {complete
+            ? "Tudo pronto para a assinatura."
+            : `Faltam ${remaining} obrigatórios.${reqUploaded ? ` ${reqUploaded} em análise.` : ""}${
+                reqRejected ? ` ${reqRejected} rejeitado(s).` : ""
+              }`}
         </span>
       </div>
-      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-        <div
-          className={clsx(
-            "h-full transition-all",
-            effective.required_complete ? "bg-status-ok" : "bg-primary-500",
-          )}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      {(effective.pending > 0 || effective.uploaded > 0 || effective.rejected > 0) && (
-        <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
-          {effective.pending > 0 && <span>{effective.pending} pendente{effective.pending === 1 ? "" : "s"}</span>}
-          {effective.uploaded > 0 && <span>{effective.uploaded} aguardando aprovação</span>}
-          {effective.rejected > 0 && (
-            <span className="text-status-critical">{effective.rejected} rejeitado{effective.rejected === 1 ? "" : "s"}</span>
-          )}
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
 
-/**
- * DealDocumentsSection — collapsible list of every document in the
- * central repository tied to the deal (directly or via one of its
- * contracts). Uses the deal-scoped endpoint that
- * `ListByDealIncludingContracts` powers, so signed PDFs, aditivos and
- * attachment vistorias all surface here without duplicating the
- * Central de Documentos UI. Collapsed by default to avoid pushing the
- * checklist below the fold.
- */
+function PartyGroup({
+  avatar,
+  title,
+  subtitle,
+  total,
+  approved,
+  uploaded,
+  required,
+  requiredApproved,
+  actions,
+  defaultOpen,
+  children,
+}: {
+  avatar: string;
+  title: string;
+  subtitle: string;
+  total: number;
+  approved: number;
+  uploaded: number;
+  required: number;
+  requiredApproved: number;
+  actions: ReactNode;
+  defaultOpen: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const complete = required > 0 && requiredApproved === required;
+  const pct = (value: number) => (total > 0 ? `${(value / total) * 100}%` : "0%");
+
+  return (
+    <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex items-start justify-between gap-3 p-4">
+        <button
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-start gap-3 text-left"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
+            {avatar}
+          </span>
+          <span className="min-w-0">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-foreground">{title}</span>
+              {total > 0 && (
+                <Badge variant={complete ? "success" : "warning"}>
+                  {complete ? "Completo" : "Em andamento"}
+                </Badge>
+              )}
+            </span>
+            {subtitle && <span className="mt-0.5 block truncate text-caption text-muted-foreground">{subtitle}</span>}
+            <span className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="flex h-1.5 w-28 overflow-hidden rounded-full bg-muted">
+                <span className="block bg-status-ok" style={{ width: pct(approved) }} />
+                <span className="block bg-status-info" style={{ width: pct(uploaded) }} />
+              </span>
+              <span className="text-caption font-medium text-muted-foreground">
+                {approved}/{total} aprovados{uploaded > 0 ? ` · ${uploaded} em análise` : ""}
+              </span>
+            </span>
+          </span>
+          <ChevronDown
+            className={clsx(
+              "mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-180",
+            )}
+          />
+        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {actions}
+        </div>
+      </div>
+      {open && <div className="border-t border-border px-4 pb-2">{children}</div>}
+    </section>
+  );
+}
+
+
 function DealDocumentsSection({ dealId }: { dealId: string }) {
   const [docs, setDocs] = useState<DocumentDTO[] | null>(null);
   const [loading, setLoading] = useState(false);
