@@ -332,11 +332,12 @@ func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, bro
 // especial o Document (CPF/CNPJ) — direto pelo painel de partes da
 // Esteira, que antes não tinha caminho de edição para esses campos.
 type PartyIdentityPatch struct {
-	Name      *string
-	Email     *string
-	Phone     *string
-	Document  *string
-	BirthDate *string
+	Name         *string
+	Email        *string
+	Phone        *string
+	Document     *string
+	BirthDate    *string
+	CustomFields map[string]string
 }
 
 func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, signatureRequired *bool, identity *PartyIdentityPatch, userID string) (*deal.Deal, error) {
@@ -373,20 +374,68 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 			d.Parties[idx].SignatureRequired = &val
 		}
 		if identity != nil {
+			now := time.Now()
+			markManual := func(key string) {
+				if d.Parties[idx].FieldProvenance == nil {
+					d.Parties[idx].FieldProvenance = map[string]deal.FieldProvenance{}
+				}
+				d.Parties[idx].FieldProvenance[key] = deal.FieldProvenance{
+					Source:      deal.ProvenanceManual,
+					ValidatedBy: userID,
+					UpdatedAt:   now,
+				}
+			}
 			if identity.Name != nil {
-				d.Parties[idx].Name = strings.TrimSpace(*identity.Name)
+				next := strings.TrimSpace(*identity.Name)
+				if next != d.Parties[idx].Name {
+					markManual("name")
+				}
+				d.Parties[idx].Name = next
 			}
 			if identity.Email != nil {
-				d.Parties[idx].Email = strings.TrimSpace(*identity.Email)
+				next := strings.TrimSpace(*identity.Email)
+				if next != d.Parties[idx].Email {
+					markManual("email")
+				}
+				d.Parties[idx].Email = next
 			}
 			if identity.Phone != nil {
-				d.Parties[idx].Phone = strings.TrimSpace(*identity.Phone)
+				next := strings.TrimSpace(*identity.Phone)
+				if next != d.Parties[idx].Phone {
+					markManual("phone")
+				}
+				d.Parties[idx].Phone = next
 			}
 			if identity.Document != nil {
-				d.Parties[idx].Document = strings.TrimSpace(*identity.Document)
+				next := strings.TrimSpace(*identity.Document)
+				if next != d.Parties[idx].Document {
+					markManual("document")
+				}
+				d.Parties[idx].Document = next
 			}
 			if identity.BirthDate != nil {
-				d.Parties[idx].BirthDate = strings.TrimSpace(*identity.BirthDate)
+				next := strings.TrimSpace(*identity.BirthDate)
+				if next != d.Parties[idx].BirthDate {
+					markManual("birth_date")
+				}
+				d.Parties[idx].BirthDate = next
+			}
+			if identity.CustomFields != nil {
+				if d.Parties[idx].CustomFields == nil {
+					d.Parties[idx].CustomFields = map[string]string{}
+				}
+				for key, value := range identity.CustomFields {
+					key = strings.TrimSpace(key)
+					if key == "" {
+						continue
+					}
+					next := strings.TrimSpace(value)
+					if d.Parties[idx].CustomFields[key] == next {
+						continue
+					}
+					d.Parties[idx].CustomFields[key] = next
+					markManual(key)
+				}
 			}
 		}
 		d.Parties[idx].UpdatedAt = time.Now()

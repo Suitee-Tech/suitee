@@ -338,9 +338,10 @@ func TestUpdateParty_SetsIdentityFields(t *testing.T) {
 	doc := "111.444.777-35"
 	name := "Inquilino Corrigido"
 	birthDate := "1993-04-06"
+	custom := map[string]string{"profissao": "Engenheiro"}
 	updated, err := svc.UpdateParty(context.Background(), d.TenantID, d.ID, "", "p-tenant",
 		nil, nil, nil, nil,
-		&PartyIdentityPatch{Name: &name, Document: &doc, BirthDate: &birthDate}, "user-1")
+		&PartyIdentityPatch{Name: &name, Document: &doc, BirthDate: &birthDate, CustomFields: custom}, "user-1")
 	if err != nil {
 		t.Fatalf("UpdateParty: %v", err)
 	}
@@ -361,6 +362,18 @@ func TestUpdateParty_SetsIdentityFields(t *testing.T) {
 	}
 	if tenant.BirthDate != birthDate {
 		t.Errorf("BirthDate = %q, want %q", tenant.BirthDate, birthDate)
+	}
+	if tenant.CustomFields["profissao"] != "Engenheiro" {
+		t.Errorf("CustomFields[profissao] = %q, want Engenheiro", tenant.CustomFields["profissao"])
+	}
+	if prov := tenant.FieldProvenance["profissao"]; prov.Source != deal.ProvenanceManual {
+		t.Errorf("provenance profissao = %q, want manual", prov.Source)
+	}
+	if prov := tenant.FieldProvenance["name"]; prov.Source != deal.ProvenanceManual {
+		t.Errorf("provenance name = %q, want manual", prov.Source)
+	}
+	if _, touched := tenant.FieldProvenance["email"]; touched {
+		t.Error("email não foi alterado; não deveria ganhar proveniência manual")
 	}
 	// Campos não enviados no patch permanecem intactos.
 	if tenant.Email != "tenant@example.com" {
