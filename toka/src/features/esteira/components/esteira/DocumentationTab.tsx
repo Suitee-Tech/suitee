@@ -207,6 +207,19 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     setRequesting({ itemId: item.id, partyId: item.partyId });
   };
 
+  const openFormReview = (item: DocumentChecklistItem) => {
+    if (!item.partyId) {
+      toast.error("Vincule uma parte a este formulário antes de revisar os campos.");
+      return;
+    }
+    const target = parties.find((party) => party.id === item.partyId);
+    if (!target) {
+      toast.error("Parte do formulário não encontrada.");
+      return;
+    }
+    setFormReview({ party: target, item });
+  };
+
   const confirmSolicit = async () => {
     if (!dealId || !requesting) return;
     if (requestedMode === "form" && !requesting.partyId) {
@@ -563,11 +576,16 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:justify-end">
           {isUploaded && (
-            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={openFile}>
-              <FileText className="h-3.5 w-3.5" /> Revisar
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1"
+              onClick={() => (item.requestMode === "form" ? openFormReview(item) : openFile())}
+            >
+              <FileText className="h-3.5 w-3.5" /> {item.requestMode === "form" ? "Revisar campos" : "Revisar"}
             </Button>
           )}
-          {isUploaded && (
+          {isUploaded && item.requestMode !== "form" && (
             <Button
               size="sm"
               className="h-8 gap-1"
@@ -598,6 +616,11 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               <FileText className="h-3.5 w-3.5" /> Ver arquivo
             </Button>
           )}
+          {item.requestMode === "form" && !isUploaded && (
+            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => openFormReview(item)}>
+              <FileText className="h-3.5 w-3.5" /> Ver campos
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Ações de ${item.name}`}>
@@ -605,7 +628,12 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
-              {!isApproved && (
+              {item.requestMode === "form" && (
+                <DropdownMenuItem onSelect={() => openFormReview(item)}>
+                  <FileText className="mr-2 h-4 w-4" /> {isUploaded ? "Revisar campos" : "Ver campos"}
+                </DropdownMenuItem>
+              )}
+              {!isApproved && item.requestMode !== "form" && (
                 <DropdownMenuItem
                   onSelect={() => {
                     void updateChecklistItemStatus(dealId, item.id, "approved");
