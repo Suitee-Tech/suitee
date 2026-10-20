@@ -21,9 +21,13 @@ COPY requirements.txt .
 RUN pip install --timeout 300 --retries 10 -r requirements.txt
 
 # Pré-baixa os modelos do docling no build, evitando cold-start/rede em runtime.
-# Best-effort: tenta o downloader oficial e cai para a construção do conversor.
+# O download_models() default não garante o layout-heron nem o RapidOCR torch;
+# sem eles o /ocr/parse falha em runtime com "RapidOCR artifacts not found" ou
+# "Model docling-layout-heron not found". Baixamos explicitamente e falhamos o
+# build se algum não vier (melhor falhar no build do que servir OCR quebrado).
 RUN python -c "from docling.utils.model_downloader import download_models; download_models()" \
-    || python -c "from docling.document_converter import DocumentConverter; DocumentConverter()"
+    && docling-tools models download layout tableformer -o /root/.cache/docling \
+    && docling-tools models download rapidocr --rapidocr-backend-lang torch:ch -o /root/.cache/docling
 
 COPY app ./app
 
