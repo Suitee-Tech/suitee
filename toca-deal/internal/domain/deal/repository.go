@@ -95,3 +95,8 @@ type PortalAccountRepairRepository interface {
 // ErrIdempotencyConflict sinaliza que a inserção colidiu com a chave de
 // idempotência (ou com a PK) e o vencedor deve ser relido pela chave.
 var ErrIdempotencyConflict = errors.New("deal idempotency conflict: an active deal with this key already exists")
+
+// ErrChecklistItemNotFound evita que o DELETE de um item inexistente devolva
+// 200 com o item ainda no payload — o frontend acabava reinserindo o item e o
+// operador via a remoção "não funcionar".
+var ErrChecklistItemNotFound = errors.New("checklist item not found")

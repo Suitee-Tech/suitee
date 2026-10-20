@@ -197,6 +197,9 @@ func (s *DealService) RemoveChecklistItem(ctx context.Context, tenantID, dealID,
 	if err != nil {
 		return nil, err
 	}
+	if d.ChecklistItemByID(itemID) == nil {
+		return nil, deal.ErrChecklistItemNotFound
+	}
 	d.RemoveChecklistItem(itemID)
 	d.AddHistory(d.Status, userID, "Checklist item removed")
 	if err := s.repo.Update(ctx, d); err != nil {
