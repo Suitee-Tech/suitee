@@ -619,6 +619,11 @@ class DealService {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
   }
 
+  /** Reconcilia no painel os documentos enviados pelo cliente na esteira. */
+  async backfillChecklistDocuments() {
+    return api.post<{ data: unknown }>(`${this.baseUrl}/backfill-checklist-documents`, {});
+  }
+
   async solicitChecklistItem(
     id: string,
     itemId: string,
