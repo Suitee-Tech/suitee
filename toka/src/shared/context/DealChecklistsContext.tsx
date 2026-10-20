@@ -230,7 +230,15 @@ export function DealChecklistsProvider({
 
       try {
         const deal = await removeChecklistItemDTO(dealId, itemId);
-        if (deal) updateChecklistFromDeal(dealId, deal);
+        if (deal) {
+          // O endpoint devolve o deal inteiro; blindamos a lista contra um
+          // payload que ainda traga o item (ID divergente/legado), senão o
+          // update otimista era desfeito na mesma hora.
+          updateChecklistFromDeal(dealId, {
+            ...deal,
+            checklist: (deal.checklist ?? []).filter((i) => i.id !== itemId),
+          });
+        }
       } catch (error) {
         console.error("Erro ao remover item:", error);
         if (removedItem) {
