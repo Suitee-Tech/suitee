@@ -43,6 +43,7 @@ export interface DueDiligence {
   score_serasa?: number;
   cnd_status: string;
   legal_opinion?: string;
+  monthly_income?: number;
   status: string;
   updated_at: string;
 }
@@ -347,6 +348,7 @@ export interface UpdateDueDiligenceDTO {
   score_serasa?: number;
   cnd_status?: string;
   legal_opinion?: string;
+  monthly_income?: number;
   status?: string;
 }
 

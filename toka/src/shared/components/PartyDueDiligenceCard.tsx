@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type SVGProps } from "react";
 import {
   BadgeCheck,
+  Banknote,
   FileCheck2,
   FileText,
   Gauge,
@@ -68,6 +69,12 @@ const CRITERION_META: Record<
     emptyLabel: "Parecer ainda não informado",
     icon: Scale,
   },
+  income: {
+    label: "Renda",
+    description: "Comprovantes de renda e capacidade financeira",
+    emptyLabel: "Renda ainda não informada",
+    icon: Banknote,
+  },
 };
 
 export type AnalysisEvidenceByCriterion = Partial<Record<AnalysisCriterion, DocumentDTO[]>>;
@@ -112,6 +119,9 @@ export function PartyDueDiligenceCard({
   const [scoreSerasa, setScoreSerasa] = useState<string>(dd?.score_serasa != null ? String(dd.score_serasa) : "");
   const [cndStatus, setCndStatus] = useState<string>(dd?.cnd_status ?? "");
   const [legalOpinion, setLegalOpinion] = useState<string>(dd?.legal_opinion ?? "");
+  const [monthlyIncome, setMonthlyIncome] = useState<string>(
+    dd?.monthly_income != null ? String(dd.monthly_income) : "",
+  );
   const [status, setStatus] = useState<string>((dd?.status ?? "PENDING").toUpperCase());
 
   useEffect(() => {
@@ -125,8 +135,9 @@ export function PartyDueDiligenceCard({
     setScoreSerasa(dd?.score_serasa != null ? String(dd.score_serasa) : "");
     setCndStatus(dd?.cnd_status ?? "");
     setLegalOpinion(dd?.legal_opinion ?? "");
+    setMonthlyIncome(dd?.monthly_income != null ? String(dd.monthly_income) : "");
     setStatus((dd?.status ?? "PENDING").toUpperCase());
-  }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.status, editing, loading]);
+  }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.monthly_income, dd?.status, editing, loading]);
 
   const run = async (data: UpdateDueDiligenceDTO) => {
     if (saveRequestPending.current) return;
@@ -152,6 +163,7 @@ export function PartyDueDiligenceCard({
     score: dd?.score_serasa,
     cnd: dd?.cnd_status,
     legal_opinion: dd?.legal_opinion,
+    income: dd?.monthly_income,
   };
 
   return (
@@ -188,7 +200,7 @@ export function PartyDueDiligenceCard({
         </Button>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:p-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
         {ANALYSIS_CRITERIA.map((criterion) => (
           <CriterionEvidenceCard
             key={criterion}
@@ -235,6 +247,16 @@ export function PartyDueDiligenceCard({
               <span className="text-xs font-semibold text-muted-foreground">Situação da CND</span>
               <Input value={cndStatus} onChange={(event) => setCndStatus(event.target.value)} placeholder="Ex: NEGATIVA" />
             </label>
+            <label className="space-y-1" htmlFor={`due-diligence-income-${party.id}`}>
+              <span className="text-xs font-semibold text-muted-foreground">Renda mensal (R$)</span>
+              <Input
+                id={`due-diligence-income-${party.id}`}
+                value={monthlyIncome}
+                onChange={(event) => setMonthlyIncome(event.target.value)}
+                placeholder="Ex: 5000"
+                inputMode="numeric"
+              />
+            </label>
             <label className="space-y-1 md:col-span-2 lg:col-span-3">
               <span className="text-xs font-semibold text-muted-foreground">Parecer jurídico</span>
               <Textarea value={legalOpinion} onChange={(event) => setLegalOpinion(event.target.value)} rows={3} placeholder="Descreva o parecer..." />
@@ -247,10 +269,12 @@ export function PartyDueDiligenceCard({
             <Button
               onClick={() => {
                 const score = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
+                const income = monthlyIncome.trim() ? Number(monthlyIncome.trim()) : undefined;
                 void run({
                   score_serasa: Number.isFinite(score) ? score : undefined,
                   cnd_status: cndStatus.trim() || undefined,
                   legal_opinion: legalOpinion.trim() || undefined,
+                  monthly_income: Number.isFinite(income) ? income : undefined,
                   status,
                 });
               }}
@@ -295,6 +319,11 @@ function CriterionEvidenceCard({
   const meta = CRITERION_META[criterion];
   const CriterionIcon = meta.icon;
   const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
+  const displayValue =
+    criterion === "income" && typeof value === "number"
+      ? value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+      : String(value);
+  const uploadNoun = criterion === "income" ? "comprovante" : "evidência";
 
   return (
     <section className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-3.5" aria-label={`Quesito ${meta.label}`}>
@@ -321,7 +350,7 @@ function CriterionEvidenceCard({
 
       <div className="mt-3 min-h-10 rounded-lg bg-muted/60 px-3 py-2">
         <p className={`break-words text-sm ${hasValue ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-          {hasValue ? String(value) : meta.emptyLabel}
+          {hasValue ? displayValue : meta.emptyLabel}
         </p>
       </div>
 
@@ -399,10 +428,10 @@ function CriterionEvidenceCard({
             className="w-full gap-2 text-primary hover:bg-primary/10"
             onClick={() => inputRef.current?.click()}
             disabled={uploading}
-            aria-label={`${documents.length > 0 ? "Adicionar" : "Anexar"} evidência de ${meta.label}`}
+            aria-label={`${documents.length > 0 ? "Adicionar" : "Anexar"} ${uploadNoun} de ${meta.label}`}
           >
             {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Paperclip className="h-3.5 w-3.5" />}
-            {uploading ? "Enviando…" : documents.length > 0 ? "Adicionar evidência" : "Anexar evidência"}
+            {uploading ? "Enviando…" : documents.length > 0 ? `Adicionar ${uploadNoun}` : `Anexar ${uploadNoun}`}
           </Button>
           <p className="mt-1.5 text-center text-micro text-muted-foreground">PDF, DOC, DOCX, JPG ou PNG · até 25 MB</p>
         </div>

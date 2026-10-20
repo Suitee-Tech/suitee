@@ -852,10 +852,11 @@ func (h *DealHandler) Delete(c *gin.Context) {
 }
 
 type UpdateDueDiligenceRequest struct {
-	ScoreSerasa  *int   `json:"score_serasa"`
-	CNDStatus    string `json:"cnd_status"`
-	LegalOpinion string `json:"legal_opinion"`
-	Status       string `json:"status"`
+	ScoreSerasa   *int   `json:"score_serasa"`
+	CNDStatus     string `json:"cnd_status"`
+	LegalOpinion  string `json:"legal_opinion"`
+	MonthlyIncome *int   `json:"monthly_income"`
+	Status        string `json:"status"`
 }
 
 // UpdateDueDiligence godoc
@@ -890,7 +891,7 @@ func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.UpdateDueDiligence(c.Request.Context(), tenantID, id, brokerID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
+	d, err := h.service.UpdateDueDiligence(c.Request.Context(), tenantID, id, brokerID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.MonthlyIncome, req.Status, userID)
 	if err != nil {
 		response.InternalError(c, err)
 		return

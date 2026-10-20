@@ -20,6 +20,7 @@ const CRITERION_UPLOAD_META: Record<
   score: { label: "Score", category: "comprovante" },
   cnd: { label: "CND", category: "fiscal" },
   legal_opinion: { label: "Parecer", category: "juridico" },
+  income: { label: "Renda", category: "comprovante" },
 };
 
 function isScopedAnalysisDocument(document: DocumentDTO): boolean {
@@ -32,7 +33,7 @@ function isScopedAnalysisDocument(document: DocumentDTO): boolean {
 
 function countFilledCriteria(dueDiligence?: DueDiligence): number {
   if (!dueDiligence) return 0;
-  return [dueDiligence.score_serasa, dueDiligence.cnd_status, dueDiligence.legal_opinion].filter(
+  return [dueDiligence.score_serasa, dueDiligence.cnd_status, dueDiligence.legal_opinion, dueDiligence.monthly_income].filter(
     (value) => value !== undefined && value !== null && String(value).trim() !== "",
   ).length;
 }
@@ -220,7 +221,7 @@ export function MultiPartyAnalysis({
         </header>
         <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
           <AnalysisSummaryMetric label="Partes analisadas" value={String(relevantParties.length)} helper="por papel no negócio" />
-          <AnalysisSummaryMetric label="Quesitos preenchidos" value={`${filledCriteria}/${totalCriteria}`} helper="Score, CND e Parecer" />
+          <AnalysisSummaryMetric label="Quesitos preenchidos" value={`${filledCriteria}/${totalCriteria}`} helper="Score, CND, Parecer e Renda" />
           <AnalysisSummaryMetric label="Evidências vinculadas" value={String(scopedDocumentsCount)} helper="por parte e quesito" />
         </div>
         <p className="border-t border-border px-4 py-3 text-caption text-muted-foreground sm:px-5">
@@ -418,7 +419,7 @@ function AnalysisAttachments({
       </header>
       <div className="px-4 py-3 sm:px-5">
         <p className="mb-3 text-caption text-muted-foreground">
-          Para Score, CND ou Parecer de uma pessoa específica, anexe o arquivo diretamente no quesito correspondente abaixo.
+          Para Score, CND, Parecer ou Renda de uma pessoa específica, anexe o arquivo diretamente no quesito correspondente abaixo.
         </p>
         {loading && <p className="text-xs text-muted-foreground">Carregando documentos…</p>}
         {!loading && error && (
