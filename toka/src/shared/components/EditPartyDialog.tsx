@@ -7,7 +7,7 @@ import { PhoneInput } from "../ui/phone-input";
 import { DocumentInput } from "../ui/document-input";
 import type { PartyDTO, UpdatePartyDTO } from "../services/deal.service";
 import { parsePhoneBR, parseCpfCnpj, isValidCpfCnpj, toDateInputValue } from "../utils/masks";
-import { FieldProvenanceIndicator } from "../ui/FieldWithProvenance";
+import { FieldProvenanceBadge } from "../ui/FieldWithProvenance";
 
 export function EditPartyDialog({
   open,
@@ -25,6 +25,8 @@ export function EditPartyDialog({
   const [phone, setPhone] = useState("");
   const [docValue, setDocValue] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [customFields, setCustomFields] = useState<Record<string, string>>({});
+  const [newCustomKey, setNewCustomKey] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -34,8 +36,31 @@ export function EditPartyDialog({
     setPhone(parsePhoneBR(party.phone ?? ""));
     setDocValue(parseCpfCnpj(party.document ?? ""));
     setBirthDate(toDateInputValue(party.birth_date ?? ""));
+    setCustomFields({ ...(party.custom_fields ?? {}) });
+    setNewCustomKey("");
     setSaving(false);
   }, [open, party]);
+
+  const nameChanged = (party?.name ?? "") !== name;
+  const emailChanged = (party?.email ?? "") !== email;
+  const phoneChanged = parsePhoneBR(party?.phone ?? "") !== phone;
+  const docChanged = parseCpfCnpj(party?.document ?? "") !== docValue;
+  const birthChanged = toDateInputValue(party?.birth_date ?? "") !== birthDate;
+
+  const origin = (
+    changed: boolean,
+    provenance: NonNullable<PartyDTO["field_provenance"]>[string] | undefined,
+  ) =>
+    changed ? (
+      <span className="text-micro font-bold uppercase tracking-wide text-status-warning">
+        Editado agora
+      </span>
+    ) : (
+      <FieldProvenanceBadge provenance={provenance} />
+    );
+
+  const customFieldLabel = (key: string) =>
+    key.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   const documentValid = !docValue || isValidCpfCnpj(docValue);
   const canSubmit = name.trim() !== "" && email.trim() !== "" && documentValid && !saving;
@@ -68,7 +93,7 @@ export function EditPartyDialog({
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
             <Label>Nome</Label>
-            <FieldProvenanceIndicator provenance={party?.field_provenance?.name} />
+            {origin(nameChanged, party?.field_provenance?.name)}
           </div>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Maria Silva" />
           {!name.trim() && <p className="text-xs text-status-critical mt-1">Nome é obrigatório.</p>}
@@ -76,7 +101,7 @@ export function EditPartyDialog({
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
             <Label>Email</Label>
-            <FieldProvenanceIndicator provenance={party?.field_provenance?.email} />
+            {origin(emailChanged, party?.field_provenance?.email)}
           </div>
           <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="maria@exemplo.com" />
           {!email.trim() && <p className="text-xs text-status-critical mt-1">E-mail é obrigatório.</p>}
@@ -84,14 +109,14 @@ export function EditPartyDialog({
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
             <Label>Telefone</Label>
-            <FieldProvenanceIndicator provenance={party?.field_provenance?.phone} />
+            {origin(phoneChanged, party?.field_provenance?.phone)}
           </div>
           <PhoneInput value={phone} onChange={setPhone} placeholder="(00) 00000-0000" className={inputClassNames} />
         </div>
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
             <Label>Data de nascimento</Label>
-            <FieldProvenanceIndicator provenance={party?.field_provenance?.birth_date} />
+            {origin(birthChanged, party?.field_provenance?.birth_date)}
           </div>
           <Input
             type="date"
@@ -106,7 +131,7 @@ export function EditPartyDialog({
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
             <Label>Documento (CPF/CNPJ)</Label>
-            <FieldProvenanceIndicator provenance={party?.field_provenance?.document} />
+            {origin(docChanged, party?.field_provenance?.document)}
           </div>
           <DocumentInput
             value={docValue}
@@ -116,31 +141,63 @@ export function EditPartyDialog({
           />
           {docValue && !documentValid && <p className="text-xs text-status-critical mt-1">CPF/CNPJ inválido.</p>}
         </div>
-        {party?.custom_fields && Object.keys(party.custom_fields).length > 0 && (
-          <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
-            <div className="flex items-center gap-1.5">
-              <Label>Outros dados da parte</Label>
-              <span className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">
-                consulta
-              </span>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {Object.entries(party.custom_fields).map(([key, value]) => (
-                <div key={key} className="min-w-0">
-                  <span className="mb-0.5 block text-micro font-bold uppercase tracking-wide text-muted-foreground">
-                    {key}
-                  </span>
-                  <div
-                    className="truncate rounded-md border border-border bg-card px-2 py-1.5 text-sm"
-                    title={value}
-                  >
-                    {value || "Não informado"}
-                  </div>
-                </div>
-              ))}
-            </div>
+        <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+          <div className="flex items-center gap-1.5">
+            <Label>Outros dados da parte</Label>
+            <span className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">
+              editável · com origem
+            </span>
           </div>
-        )}
+          {Object.keys(customFields).length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Nenhum campo adicional. Adicione um campo abaixo (ex.: profissão, endereço).
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {Object.entries(customFields).map(([key, value]) => {
+                const changed = (party?.custom_fields?.[key] ?? "") !== value;
+                return (
+                  <div key={key} className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <Label>{customFieldLabel(key)}</Label>
+                      {origin(changed, party?.field_provenance?.[key])}
+                    </div>
+                    <Input
+                      value={value}
+                      onChange={(e) =>
+                        setCustomFields((prev) => ({ ...prev, [key]: e.target.value }))
+                      }
+                      placeholder="Não informado"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex items-center gap-2 pt-1">
+            <Input
+              value={newCustomKey}
+              onChange={(e) => setNewCustomKey(e.target.value)}
+              placeholder="Novo campo (ex.: profissão)"
+              className="h-8"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 shrink-0"
+              disabled={!newCustomKey.trim()}
+              onClick={() => {
+                const key = newCustomKey.trim();
+                if (!key) return;
+                setCustomFields((prev) => (key in prev ? prev : { ...prev, [key]: "" }));
+                setNewCustomKey("");
+              }}
+            >
+              Adicionar
+            </Button>
+          </div>
+        </div>
       </div>
 
       <div className="flex-none px-6 py-4 border-t border-border bg-card">
@@ -160,6 +217,7 @@ export function EditPartyDialog({
                   phone: phone.trim(),
                   document: docValue,
                   birth_date: birthDate,
+                  custom_fields: customFields,
                 });
                 onOpenChange(false);
               } finally {

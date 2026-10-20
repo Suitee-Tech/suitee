@@ -362,6 +362,7 @@ export interface UpdatePartyDTO {
   phone?: string;
   document?: string;
   birth_date?: string;
+  custom_fields?: Record<string, string>;
 }
 
 export interface AddSignerDTO {
