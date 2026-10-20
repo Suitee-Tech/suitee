@@ -237,6 +237,7 @@ export interface DocumentChecklistItem {
  reviewedAt?: string;
  ocrValidated?: boolean;
  fileUrl?: string;
+ fileName?: string;
  solicited?: boolean;
  solicitedAt?: string;
  /** Snapshot do formulário no momento do envio pelo cliente. */
