@@ -65,6 +65,25 @@ export function ReviewFormSubmissionDialog({
 
   const submission = item.formSubmission;
   const hasSnapshot = !!submission;
+  const readOnly = item.status !== "uploaded";
+  const statusLabel =
+    item.status === "approved"
+      ? "Aprovado"
+      : item.status === "rejected"
+        ? "Rejeitado"
+        : item.status === "uploaded"
+          ? "Em análise"
+          : "Aguardando cliente";
+  const statusClass =
+    item.status === "approved"
+      ? "bg-status-ok-soft text-status-ok"
+      : item.status === "rejected"
+        ? "bg-status-critical-soft text-status-critical"
+        : item.status === "uploaded"
+          ? "bg-status-info-soft text-status-info"
+          : "bg-status-warning-soft text-status-warning";
+  const submittedAt = submission?.submittedAt ?? item.uploadedAt;
+  const submittedBy = submission?.submittedBy ?? "Cliente";
 
   useEffect(() => {
     if (!open) return;
@@ -82,14 +101,14 @@ export function ReviewFormSubmissionDialog({
   const missing = missingRequiredCorrections(fields, corrections);
   const divergences = fields.filter((field) => !sameFormValue(field.key, field.submitted, field.current));
   const changedCount = correctionsList.length;
-  const canApprove = !!party && missing.length === 0 && !saving;
+  const canApprove = !!party && !readOnly && missing.length === 0 && !saving;
 
   const setCorrection = (field: FormReviewField, value: string) => {
     setCorrections((prev) => ({ ...prev, [field.key]: value }));
   };
 
   const approve = async () => {
-    if (!party || missing.length > 0) return;
+    if (!party || readOnly || missing.length > 0) return;
     setSaving(true);
     setError("");
     try {
@@ -107,6 +126,7 @@ export function ReviewFormSubmissionDialog({
   };
 
   const requestCorrection = async () => {
+    if (readOnly) return;
     if (!correctionReason.trim()) {
       setCorrectionError("Informe o motivo da correção.");
       return;
@@ -147,10 +167,13 @@ export function ReviewFormSubmissionDialog({
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <span className="hidden rounded-full bg-status-info-soft px-2 py-1 text-micro font-bold text-status-info sm:inline">
-              Formulário do cliente
+              Formulário
+            </span>
+            <span className={cn("hidden rounded-full px-2 py-1 text-micro font-bold sm:inline", statusClass)}>
+              {statusLabel}
             </span>
             <span className="hidden rounded-full border border-border bg-card px-2 py-1 text-micro font-bold text-muted-foreground sm:inline">
-              {hasSnapshot ? `Enviado em ${formatDateTime(submission.submittedAt)}` : "Sem snapshot"}
+              {submittedAt ? `Enviado em ${formatDateTime(submittedAt)}` : "Sem snapshot"}
             </span>
             <button
               type="button"
@@ -172,7 +195,11 @@ export function ReviewFormSubmissionDialog({
               <p className="mt-1 text-sm font-bold text-foreground">{item.name}</p>
               {hasSnapshot ? (
                 <p className="mt-0.5 text-caption text-muted-foreground">
-                  {submission.submittedBy || "Cliente"} · {formatDateTime(submission.submittedAt)}
+                  {submittedBy} · {formatDateTime(submittedAt)}
+                </p>
+              ) : submittedAt ? (
+                <p className="mt-0.5 text-caption text-status-warning">
+                  Enviado em {formatDateTime(submittedAt)} · sem snapshot
                 </p>
               ) : (
                 <p className="mt-0.5 text-caption text-status-warning">Submissão sem snapshot</p>
@@ -182,7 +209,9 @@ export function ReviewFormSubmissionDialog({
               {!hasSnapshot && (
                 <div className="mb-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft/40 p-2.5 text-caption text-status-warning">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  Este item foi enviado antes do snapshot. Exibindo os valores atuais da parte; a revisão e a correção continuam disponíveis.
+                  {item.status === "pending"
+                    ? "Aguardando o cliente preencher. Os campos abaixo são os solicitados."
+                    : "Este item foi enviado antes do snapshot. Exibindo os valores atuais da parte; a revisão e a correção continuam disponíveis."}
                 </div>
               )}
               <div className="space-y-2">
@@ -222,9 +251,18 @@ export function ReviewFormSubmissionDialog({
                   {hasSnapshot ? "Snapshot" : "Sem snapshot"}
                 </span>
               </div>
-              {missing.length > 0 && (
+              {!readOnly && missing.length > 0 && (
                 <p className="mt-2 rounded-md bg-status-critical-soft/50 px-2 py-1.5 text-caption text-status-critical">
                   Preencha os campos obrigatórios: {missing.map((field) => field.label).join(", ")}.
+                </p>
+              )}
+              {readOnly && (
+                <p className="mt-2 rounded-md border border-status-warning/30 bg-status-warning-soft/30 px-2 py-1.5 text-caption text-status-warning">
+                  {item.status === "pending"
+                    ? "Aguardando o cliente preencher e enviar. Os campos abaixo são os solicitados."
+                    : item.status === "approved"
+                      ? "Formulário aprovado. Exibindo os valores disponíveis para consulta."
+                      : "Formulário rejeitado. Aguardando o cliente reenviar."}
                 </p>
               )}
             </div>
@@ -319,6 +357,7 @@ export function ReviewFormSubmissionDialog({
                             }
                             aria-label={`Corrigir ${field.label}`}
                             className="h-9 text-sm"
+                            disabled={readOnly}
                           />
                         </div>
 
@@ -329,6 +368,7 @@ export function ReviewFormSubmissionDialog({
                             variant="outline"
                             className="h-7 border-primary/30 bg-primary/5 px-2 text-caption text-primary hover:bg-primary/10"
                             onClick={() => setCorrection(field, field.submitted)}
+                            disabled={readOnly}
                           >
                             Usar valor enviado
                           </Button>
@@ -338,6 +378,7 @@ export function ReviewFormSubmissionDialog({
                             variant="outline"
                             className="h-7 px-2 text-caption"
                             onClick={() => setCorrection(field, field.current)}
+                            disabled={readOnly}
                           >
                             Manter atual
                           </Button>
@@ -349,7 +390,7 @@ export function ReviewFormSubmissionDialog({
               )}
             </div>
 
-            {correctionOpen && (
+            {correctionOpen && !readOnly && (
               <div className="flex-none border-t border-border bg-status-warning-soft/30 px-4 py-3">
                 <label htmlFor="form-correction-reason" className="text-caption font-bold text-foreground">
                   Motivo da correção
@@ -373,31 +414,43 @@ export function ReviewFormSubmissionDialog({
               </div>
             )}
 
-            <footer className="flex flex-none flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-caption text-muted-foreground">
-                  <b className="text-foreground">{changedCount}</b> correção(ões) · {fields.length} campos
+            {readOnly ? (
+              <footer className="flex flex-none flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
+                <p className="min-w-0 text-caption text-muted-foreground">
+                  Somente leitura · {statusLabel}.
+                  {item.status === "pending" ? " Use “Solicitar” no item do checklist para reenviar." : ""}
                 </p>
-                {error && <p className="text-caption text-status-critical">{error}</p>}
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCorrectionOpen((value) => !value)}
-                  disabled={saving}
-                >
-                  Solicitar correção
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Fechar
                 </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={saving}>
-                  Cancelar
-                </Button>
-                <Button type="button" size="sm" disabled={!canApprove} onClick={() => void approve()}>
-                  {saving ? "Aprovando..." : changedCount > 0 ? "Salvar correções e aprovar" : "Aprovar formulário"}
-                </Button>
-              </div>
-            </footer>
+              </footer>
+            ) : (
+              <footer className="flex flex-none flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-caption text-muted-foreground">
+                    <b className="text-foreground">{changedCount}</b> correção(ões) · {fields.length} campos
+                  </p>
+                  {error && <p className="text-caption text-status-critical">{error}</p>}
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCorrectionOpen((value) => !value)}
+                    disabled={saving}
+                  >
+                    Solicitar correção
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={saving}>
+                    Cancelar
+                  </Button>
+                  <Button type="button" size="sm" disabled={!canApprove} onClick={() => void approve()}>
+                    {saving ? "Aprovando..." : changedCount > 0 ? "Salvar correções e aprovar" : "Aprovar formulário"}
+                  </Button>
+                </div>
+              </footer>
+            )}
           </section>
         </div>
       </DialogContent>
