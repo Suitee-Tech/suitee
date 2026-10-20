@@ -58,6 +58,63 @@ import { useQuery } from "@tanstack/react-query";
 type DocStatusFilter = "all" | "pending" | "solicited" | "analysis" | "rejected" | "approved";
 type BatchRequestState = { partyId?: string; label: string; items: DocumentChecklistItem[] };
 
+type PendingReviewRisk = "divergence" | "low" | "review" | "failed" | "empty" | "form";
+type PendingReviewFilter = "all" | "divergence" | "low" | "failed" | "form";
+type PendingReviewItem = {
+  key: string;
+  kind: "ocr" | "form";
+  partyId: string;
+  partyName: string;
+  partyRole?: string;
+  party?: PartyDTO;
+  title: string;
+  risk: PendingReviewRisk;
+  summary: string;
+  age: string;
+  document?: DocumentDTO;
+  item?: DocumentChecklistItem;
+};
+type PendingReviewGroup = {
+  partyId: string;
+  partyName: string;
+  partyRole?: string;
+  items: PendingReviewItem[];
+};
+
+const pendingRiskMeta: Record<
+  PendingReviewRisk,
+  { label: string; variant: "warning" | "critical" | "info" | "neutral" }
+> = {
+  divergence: { label: "Divergência", variant: "warning" },
+  low: { label: "Baixa confiança", variant: "warning" },
+  review: { label: "OCR", variant: "neutral" },
+  failed: { label: "Falha de OCR", variant: "critical" },
+  empty: { label: "Sem dados", variant: "warning" },
+  form: { label: "Formulário", variant: "info" },
+};
+
+const pendingRiskOrder: Record<PendingReviewRisk, number> = {
+  divergence: 0,
+  failed: 1,
+  empty: 2,
+  low: 3,
+  form: 4,
+  review: 5,
+};
+
+function formatReviewAge(value?: string): string {
+  if (!value) return "";
+  const timestamp = new Date(value).getTime();
+  if (Number.isNaN(timestamp)) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+  if (minutes < 1) return "agora";
+  if (minutes < 60) return `há ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `há ${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `há ${days} d`;
+}
+
 function checklistStatusDot(item: DocumentChecklistItem) {
   if (item.status === "approved") return "bg-status-ok";
   if (item.status === "uploaded") return "bg-status-info";
@@ -114,8 +171,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   // OCR + IA: documentos do negócio já extraídos, para o operador revisar/validar.
   const { fetchDealById } = useDealsContext();
-  const [review, setReview] = useState<{ party: PartyDTO; document: DocumentDTO } | null>(null);
+  const [review, setReview] = useState<{ party: PartyDTO; document: DocumentDTO; item?: DocumentChecklistItem } | null>(null);
   const [formReview, setFormReview] = useState<{ party: PartyDTO; item: DocumentChecklistItem } | null>(null);
+  const [reviewFilter, setReviewFilter] = useState<PendingReviewFilter>("all");
   const [extractionBusy, setExtractionBusy] = useState<Record<string, boolean>>({});
   const extractionDocsQuery = useQuery({
     queryKey: ["deal-extraction-docs", dealId],
@@ -131,9 +189,6 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
         : false;
     },
   });
-  const extractionDocs = (extractionDocsQuery.data?.data ?? []).filter(
-    (d) => d.extraction_status === "completed" && (d.extraction?.fields?.length ?? 0) > 0,
-  );
   const resolveExtractionParty = (doc: DocumentDTO): PartyDTO | undefined =>
     parties.find((p) => p.id === doc.extraction?.applied_party_id) ?? (parties.length === 1 ? parties[0] : undefined);
   const allDocuments = extractionDocsQuery.data?.data ?? [];
@@ -200,19 +255,148 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     (item) => item.requestMode === "form" && item.status === "uploaded" && !!item.partyId,
   );
 
-  // “Revisões pendentes” é uma fila acionável: some quando o item do
-  // checklist já foi aprovado ou quando a extração já foi aplicada à parte.
-  // Sem isso a fila ficava eternamente mostrando documentos já aprovados
-  // (o documento continua extraction_status=completed).
+  // “Revisões pendentes” é uma fila acionável por parte: some quando o item
+  // do checklist já foi aprovado ou quando a extração já foi aplicada. Inclui
+  // OCR concluído, falha e vazio, além dos formulários aguardando revisão.
   const approvedDocumentIds = new Set<string>(
     checklist
       .filter((item) => item.status === "approved")
       .map((item) => findLinkedDocument(item)?.id)
       .filter((id): id is string => Boolean(id)),
   );
-  const pendingExtractionDocs = extractionDocs.filter(
-    (doc) => !approvedDocumentIds.has(doc.id) && !doc.extraction?.applied_party_id,
+  const rejectedDocumentIds = new Set<string>(
+    checklist
+      .filter((item) => item.status === "rejected")
+      .map((item) => findLinkedDocument(item)?.id)
+      .filter((id): id is string => Boolean(id)),
   );
+
+  const reviewableDocs = (extractionDocsQuery.data?.data ?? []).filter(
+    (doc) =>
+      !approvedDocumentIds.has(doc.id) &&
+      !rejectedDocumentIds.has(doc.id) &&
+      !doc.extraction?.applied_party_id &&
+      (doc.extraction_status === "completed" ||
+        doc.extraction_status === "failed" ||
+        doc.extraction_status === "empty"),
+  );
+
+  const reviewQueueItems: PendingReviewItem[] = [
+    ...reviewableDocs.map((doc) => {
+      const linkedItem = checklist.find((entry) => findLinkedDocument(entry)?.id === doc.id);
+      const target =
+        resolveExtractionParty(doc) ??
+        (linkedItem?.partyId
+          ? parties.find((party) => party.id === linkedItem.partyId)
+          : undefined);
+      const summary = summarizeExtraction(doc.extraction, target ?? null);
+      const confidence = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
+      const risk: PendingReviewRisk =
+        doc.extraction_status === "failed"
+          ? "failed"
+          : doc.extraction_status === "empty" || (doc.extraction?.fields?.length ?? 0) === 0
+            ? "empty"
+            : summary.divergences > 0
+              ? "divergence"
+              : summary.low > 0
+                ? "low"
+                : "review";
+      const summaryText =
+        risk === "failed"
+          ? `Falha de OCR${doc.extraction_error ? ` · ${doc.extraction_error}` : ""}`
+          : risk === "empty"
+            ? "Sem valores identificados — revise ou preencha manualmente"
+            : `OCR · ${summary.total} campos · ${summary.divergences} divergências · ${summary.low} baixa · ${confidence}%`;
+      return {
+        key: `ocr:${doc.id}`,
+        kind: "ocr" as const,
+        partyId: target?.id ?? "",
+        partyName: target ? partyNameById[target.id] ?? target.name : "Parte não identificada",
+        partyRole: target?.role,
+        party: target,
+        title: doc.name,
+        risk,
+        summary: summaryText,
+        age: formatReviewAge(doc.extraction?.extracted_at ?? doc.updated_at),
+        document: doc,
+        item: linkedItem,
+      };
+    }),
+    ...formReviewItems.map((item) => {
+      const target = parties.find((p) => p.id === item.partyId);
+      const submittedAt = item.formSubmission?.submittedAt;
+      const fieldCount =
+        item.formSubmission?.requestedFields?.length ?? item.requestedFields?.length ?? 0;
+      return {
+        key: `form:${item.id}`,
+        kind: "form" as const,
+        partyId: item.partyId ?? "",
+        partyName: target ? partyNameById[target.id] ?? target.name : "Parte não identificada",
+        partyRole: target?.role,
+        party: target,
+        title: item.name,
+        risk: "form" as const,
+        summary: `Formulário · ${fieldCount} campos${
+          submittedAt
+            ? ` · enviado em ${new Date(submittedAt).toLocaleDateString("pt-BR")}`
+            : " · sem snapshot"
+        }`,
+        age: formatReviewAge(submittedAt),
+        item,
+      };
+    }),
+  ];
+
+  const reviewQueueGroups = Array.from(
+    reviewQueueItems
+      .reduce((map, item) => {
+        const key = item.partyId || "__unassigned__";
+        const existing = map.get(key);
+        if (existing) {
+          existing.items.push(item);
+        } else {
+          map.set(key, {
+            partyId: item.partyId,
+            partyName: item.partyName,
+            partyRole: item.partyRole,
+            items: [item],
+          });
+        }
+        return map;
+      }, new Map<string, PendingReviewGroup>())
+      .values(),
+  )
+    .map((group) => ({
+      ...group,
+      items: [...group.items].sort(
+        (a, b) => pendingRiskOrder[a.risk] - pendingRiskOrder[b.risk],
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        (a.partyId ? 0 : 1) - (b.partyId ? 0 : 1) ||
+        a.partyName.localeCompare(b.partyName),
+    );
+
+  const reviewCounts = {
+    all: reviewQueueItems.length,
+    divergence: reviewQueueItems.filter((item) => item.risk === "divergence").length,
+    low: reviewQueueItems.filter((item) => item.risk === "low").length,
+    failed: reviewQueueItems.filter((item) => item.risk === "failed" || item.risk === "empty").length,
+    form: reviewQueueItems.filter((item) => item.risk === "form").length,
+  };
+
+  const visibleReviewGroups = reviewQueueGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          reviewFilter === "all" ||
+          item.risk === reviewFilter ||
+          (reviewFilter === "failed" && item.risk === "empty"),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
 
   // Parte-alvo da solicitação atual (diálogo "Solicitar dados") e badge de
@@ -306,7 +490,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     const hasFields =
       doc.extraction_status === "completed" && (doc.extraction?.fields?.length ?? 0) > 0;
     if (hasFields) {
-      setReview({ party: target, document: doc });
+      setReview({ party: target, document: doc, item });
       return;
     }
     if (doc.extraction_status === "pending" || doc.extraction_status === "processing") {
@@ -865,103 +1049,22 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             onBatch={() => openBatchRequest()}
           />
 
-            {/* Revisões pendentes — OCR + formulários preenchidos */}
-            {(pendingExtractionDocs.length > 0 || formReviewItems.length > 0) && (
-              <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-start gap-2">
-                    <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                    <div className="min-w-0">
-                      <h4 className="text-sm font-bold text-foreground">Revisões pendentes</h4>
-                      <p className="text-caption text-muted-foreground">
-                        Documentos de OCR e formulários preenchidos aguardando revisão.
-                      </p>
-                    </div>
-                  </div>
-                  <Badge variant="info" className="shrink-0">
-                    {pendingExtractionDocs.length + formReviewItems.length}
-                  </Badge>
-                </div>
-                <div className="mt-3 space-y-2">
-                  {pendingExtractionDocs.map((doc) => {
-                    const target = resolveExtractionParty(doc);
-                    const summary = summarizeExtraction(doc.extraction, target ?? null);
-                    const conf = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
-                    return (
-                      <div
-                        key={doc.id}
-                        className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-foreground">{doc.name}</p>
-                          <p className="text-caption text-muted-foreground">
-                            {target
-                              ? `OCR · Parte: ${partyNameById[target.id] ?? target.id}`
-                              : "OCR · Parte não identificada"}{" "}
-                            · {summary.total} campos · {summary.divergences} divergências · {summary.low} baixa
-                            confiança · {conf}%
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!target || !doc.extraction}
-                          onClick={() => {
-                            if (target && doc.extraction) {
-                              setReview({ party: target, document: doc });
-                            }
-                          }}
-                          className="shrink-0 gap-1.5"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          Revisar
-                        </Button>
-                      </div>
-                    );
-                  })}
-                  {formReviewItems.map((item) => {
-                    const target = parties.find((p) => p.id === item.partyId);
-                    const submittedAt = item.formSubmission?.submittedAt;
-                    const fieldCount = item.formSubmission?.requestedFields?.length ?? item.requestedFields?.length ?? 0;
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-foreground">{item.name}</p>
-                          <p className="text-caption text-muted-foreground">
-                            Formulário ·{" "}
-                            {target ? `Parte: ${partyNameById[target.id] ?? target.id}` : "Parte não identificada"} ·{" "}
-                            {fieldCount} campos
-                            {submittedAt
-                              ? ` · enviado em ${new Date(submittedAt).toLocaleString("pt-BR", {
-                                  day: "2-digit",
-                                  month: "2-digit",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })}`
-                              : " · sem snapshot"}
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!target}
-                          onClick={() => {
-                            if (target) setFormReview({ party: target, item });
-                          }}
-                          className="shrink-0 gap-1.5"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          Revisar
-                        </Button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <PendingReviewsQueue
+              groups={visibleReviewGroups}
+              counts={reviewCounts}
+              filter={reviewFilter}
+              onFilter={setReviewFilter}
+              onReviewOcr={(item) => {
+                if (item.document && item.party) {
+                  setReview({ party: item.party, document: item.document, item: item.item });
+                }
+              }}
+              onReviewForm={(item) => {
+                if (item.party && item.item) {
+                  setFormReview({ party: item.party, item: item.item });
+                }
+              }}
+            />
 
             {review && (
               <ReviewExtractedDataDialog
@@ -973,6 +1076,27 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 party={review.party}
                 document={review.document}
                 extraction={review.document.extraction}
+                item={review.item}
+                onApprove={review.item ? async () => {
+                  await updateChecklistItemStatus(dealId, review.item!.id, "approved");
+                  toast.success("Documento aprovado.");
+                  await extractionDocsQuery.refetch();
+                  try {
+                    await fetchDealById(dealId);
+                  } catch {
+                    /* refresh best-effort */
+                  }
+                } : undefined}
+                onRequestCorrection={review.item ? async (reason) => {
+                  await updateChecklistItemStatus(dealId, review.item!.id, "rejected", reason);
+                  toast.success("Correção solicitada ao cliente.");
+                  await extractionDocsQuery.refetch();
+                  try {
+                    await fetchDealById(dealId);
+                  } catch {
+                    /* refresh best-effort */
+                  }
+                } : undefined}
                 onReprocess={async () => {
                   if (!review.document) return;
                   await documentService.reExtract(review.document.id);
@@ -2132,6 +2256,143 @@ function DocumentationSummary({
         </span>
       </div>
     </section>
+  );
+}
+
+function PendingReviewsQueue({
+  groups,
+  counts,
+  filter,
+  onFilter,
+  onReviewOcr,
+  onReviewForm,
+}: {
+  groups: PendingReviewGroup[];
+  counts: { all: number; divergence: number; low: number; failed: number; form: number };
+  filter: PendingReviewFilter;
+  onFilter: (filter: PendingReviewFilter) => void;
+  onReviewOcr: (item: PendingReviewItem) => void;
+  onReviewForm: (item: PendingReviewItem) => void;
+}) {
+  if (counts.all === 0) return null;
+
+  const filters: Array<{ key: PendingReviewFilter; label: string; count: number }> = [
+    { key: "all", label: "Pendentes", count: counts.all },
+    { key: "divergence", label: "Divergências", count: counts.divergence },
+    { key: "low", label: "Baixa confiança", count: counts.low },
+    { key: "failed", label: "Falha / sem dados", count: counts.failed },
+    { key: "form", label: "Formulário", count: counts.form },
+  ];
+
+  return (
+    <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <div className="min-w-0">
+            <h4 className="text-sm font-bold text-foreground">Revisões pendentes</h4>
+            <p className="text-caption text-muted-foreground">
+              OCR e formulários aguardando revisão, agrupados por parte.
+            </p>
+          </div>
+        </div>
+        <Badge variant="info" className="shrink-0">
+          {counts.all}
+        </Badge>
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-1">
+        {filters.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => onFilter(item.key)}
+            className={clsx(
+              "shrink-0 rounded-md border px-2 py-1 text-micro font-semibold transition-colors",
+              filter === item.key
+                ? "border-primary/20 bg-primary/10 text-primary"
+                : "border-transparent text-muted-foreground hover:bg-muted",
+            )}
+            aria-pressed={filter === item.key}
+          >
+            {item.label} <span className="opacity-60">{item.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {groups.length === 0 ? (
+        <p className="mt-3 rounded-lg border border-dashed border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          Nenhuma revisão com este filtro.
+        </p>
+      ) : (
+        <div className="mt-3 space-y-2.5">
+          {groups.map((group) => (
+            <section
+              key={group.partyId || "unassigned"}
+              className="overflow-hidden rounded-xl border border-border bg-card"
+            >
+              <div className="flex items-center gap-2 border-b border-border bg-muted/20 px-3 py-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-micro font-bold text-primary">
+                  {group.partyName.charAt(0).toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-foreground">{group.partyName}</p>
+                  <p className="text-micro text-muted-foreground">
+                    {group.partyRole
+                      ? PARTY_ROLE_LABELS[group.partyRole as PartyDTO["role"]] ?? group.partyRole
+                      : "Sem parte"}
+                  </p>
+                </div>
+                <span className="text-micro font-semibold text-muted-foreground">
+                  {group.items.length}
+                </span>
+              </div>
+              <div className="divide-y divide-border/60">
+                {group.items.map((item) => {
+                  const meta = pendingRiskMeta[item.risk];
+                  return (
+                    <div
+                      key={item.key}
+                      className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="break-words text-sm font-semibold text-foreground">
+                            {item.title}
+                          </p>
+                          <Badge variant={meta.variant}>{meta.label}</Badge>
+                          {item.age && (
+                            <span className="text-micro text-muted-foreground">{item.age}</span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                          {item.summary}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0 gap-1.5"
+                        onClick={() =>
+                          item.kind === "ocr" ? onReviewOcr(item) : onReviewForm(item)
+                        }
+                      >
+                        {item.kind === "ocr" ? (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        ) : (
+                          <FileText className="h-3.5 w-3.5" />
+                        )}
+                        Revisar
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

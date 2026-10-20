@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../ui/utils";
 import type { PartyDTO } from "../services/deal.service";
+import type { DocumentChecklistItem } from "../data";
 import { dealService } from "../services/deal.service";
 import type { DocumentDTO, ExtractedDocumentDTO, ExtractedFieldDTO } from "../services/document.service";
 import { DocumentInlinePreview } from "./review/DocumentInlinePreview";
@@ -73,6 +74,9 @@ export function ReviewExtractedDataDialog({
   extraction,
   onApplied,
   onReprocess,
+  item,
+  onApprove,
+  onRequestCorrection,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -82,6 +86,9 @@ export function ReviewExtractedDataDialog({
   extraction: ExtractedDocumentDTO | null | undefined;
   onApplied?: () => void;
   onReprocess?: () => void | Promise<void>;
+  item?: DocumentChecklistItem | null;
+  onApprove?: () => void | Promise<void>;
+  onRequestCorrection?: (reason: string) => void | Promise<void>;
 }) {
   const fields = useMemo(() => extraction?.fields ?? [], [extraction]);
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -93,6 +100,12 @@ export function ReviewExtractedDataDialog({
   const [saveError, setSaveError] = useState("");
   const [reprocessing, setReprocessing] = useState(false);
   const [reprocessError, setReprocessError] = useState("");
+  const [applied, setApplied] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [showCorrection, setShowCorrection] = useState(false);
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionSending, setCorrectionSending] = useState(false);
+  const [mobileView, setMobileView] = useState<"document" | "fields">("fields");
 
   useEffect(() => {
     if (!open) return;
@@ -121,9 +134,16 @@ export function ReviewExtractedDataDialog({
     setSaveError("");
     setReprocessing(false);
     setReprocessError("");
+    setApplied(false);
+    setApproving(false);
+    setShowCorrection(false);
+    setCorrectionReason("");
+    setCorrectionSending(false);
+    setMobileView("fields");
   }, [open, document?.id, fields, party]);
 
   const updateRow = (name: string, patch: Partial<RowState>) => {
+    setApplied(false);
     setRows((prev) => {
       const current = prev[name] ?? { decision: "pending", value: "" };
       return { ...prev, [name]: { ...current, ...patch } };
@@ -240,11 +260,39 @@ export function ReviewExtractedDataDialog({
         })),
       });
       onApplied?.();
-      onOpenChange(false);
+      setApplied(true);
     } catch {
       setSaveError("Não foi possível aplicar os campos. Tente novamente.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const approve = async () => {
+    if (!onApprove || approving) return;
+    setApproving(true);
+    setSaveError("");
+    try {
+      await onApprove();
+      onOpenChange(false);
+    } catch {
+      setSaveError("Não foi possível aprovar o documento. Tente novamente.");
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const requestCorrection = async () => {
+    if (!onRequestCorrection || !correctionReason.trim() || correctionSending) return;
+    setCorrectionSending(true);
+    setSaveError("");
+    try {
+      await onRequestCorrection(correctionReason.trim());
+      onOpenChange(false);
+    } catch {
+      setSaveError("Não foi possível solicitar a correção. Tente novamente.");
+    } finally {
+      setCorrectionSending(false);
     }
   };
 
@@ -520,8 +568,40 @@ export function ReviewExtractedDataDialog({
           </div>
         </header>
 
+        <div className="flex flex-none gap-1 border-b border-border bg-card px-3 py-2 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileView("document")}
+            className={cn(
+              "rounded-md px-3 py-1 text-caption font-semibold transition-colors",
+              mobileView === "document"
+                ? "bg-primary/10 text-primary"
+                : "text-muted-foreground hover:bg-muted",
+            )}
+          >
+            Documento
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileView("fields")}
+            className={cn(
+              "rounded-md px-3 py-1 text-caption font-semibold transition-colors",
+              mobileView === "fields"
+                ? "bg-primary/10 text-primary"
+                : "text-muted-foreground hover:bg-muted",
+            )}
+          >
+            Campos
+          </button>
+        </div>
+
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,42%)_minmax(0,58%)]">
-          <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/20 lg:flex">
+          <aside
+            className={cn(
+              "min-h-0 flex-col border-r border-border bg-muted/20 lg:flex",
+              mobileView === "document" ? "flex" : "hidden",
+            )}
+          >
             <div className="min-h-0 flex-1">
               <DocumentInlinePreview document={document} />
             </div>
@@ -544,7 +624,12 @@ export function ReviewExtractedDataDialog({
             </div>
           </aside>
 
-          <section className="flex min-h-0 flex-col">
+          <section
+            className={cn(
+              "flex min-h-0 flex-col",
+              mobileView === "fields" ? "flex" : "hidden lg:flex",
+            )}
+          >
             <div className="flex-none border-b border-border bg-card px-4 py-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -731,34 +816,121 @@ export function ReviewExtractedDataDialog({
               )}
             </div>
 
+            {showCorrection && onRequestCorrection && (
+              <div className="flex-none border-t border-border bg-status-warning-soft/40 px-4 py-3">
+                <p className="text-caption font-bold text-status-warning">Motivo da correção</p>
+                <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    value={correctionReason}
+                    onChange={(event) => setCorrectionReason(event.target.value)}
+                    placeholder="Ex.: documento ilegível, CPF divergente, foto faltando..."
+                    className="h-8"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowCorrection(false)}
+                    disabled={correctionSending}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!correctionReason.trim() || correctionSending}
+                    onClick={() => void requestCorrection()}
+                  >
+                    {correctionSending ? "Enviando..." : "Enviar correção"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
             <footer className="flex flex-none flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">
-                  <b className="text-foreground">{selected.length}</b> de {fields.length} campos para aplicar
-                </p>
-                {pending > 0 && (
-                  <p className="text-micro text-status-warning">{pending} campo(s) ainda sem decisão</p>
-                )}
-                {missing.length > 0 && pending === 0 && selected.length === 0 && (
-                  <p className="text-micro text-muted-foreground">
-                    Nenhum valor para aplicar. Preencha manualmente ou ignore os não identificados.
-                  </p>
-                )}
-                {selectedInvalid.length > 0 && (
-                  <p className="text-micro text-status-critical">
-                    {selectedInvalid.length} inválido(s) não serão aplicados
-                  </p>
-                )}
-                {saveError && <p className="text-micro text-status-critical">{saveError}</p>}
-              </div>
-              <div className="flex shrink-0 gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={saving}>
-                  Cancelar
-                </Button>
-                <Button type="button" size="sm" disabled={!canApply} onClick={() => void apply()}>
-                  {saving ? "Aplicando..." : `Aplicar ${selected.length} ${selected.length === 1 ? "campo" : "campos"}`}
-                </Button>
-              </div>
+              {applied ? (
+                <>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-status-ok">Campos aplicados à parte.</p>
+                    <p className="text-micro text-muted-foreground">
+                      Confira o documento e conclua a revisão.
+                    </p>
+                    {saveError && <p className="text-micro text-status-critical">{saveError}</p>}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                    {onRequestCorrection && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowCorrection((value) => !value)}
+                        disabled={approving || correctionSending}
+                      >
+                        Solicitar correção
+                      </Button>
+                    )}
+                    {onApprove && item && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void approve()}
+                        disabled={approving}
+                      >
+                        {approving ? "Aprovando..." : "Aprovar documento"}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onOpenChange(false)}
+                      disabled={approving}
+                    >
+                      Fechar
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">
+                      <b className="text-foreground">{selected.length}</b> de {fields.length} campos para aplicar
+                    </p>
+                    {pending > 0 && (
+                      <p className="text-micro text-status-warning">{pending} campo(s) ainda sem decisão</p>
+                    )}
+                    {missing.length > 0 && pending === 0 && selected.length === 0 && (
+                      <p className="text-micro text-muted-foreground">
+                        Nenhum valor para aplicar. Preencha manualmente ou ignore os não identificados.
+                      </p>
+                    )}
+                    {selectedInvalid.length > 0 && (
+                      <p className="text-micro text-status-critical">
+                        {selectedInvalid.length} inválido(s) não serão aplicados
+                      </p>
+                    )}
+                    {saveError && <p className="text-micro text-status-critical">{saveError}</p>}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                    {onRequestCorrection && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowCorrection((value) => !value)}
+                      >
+                        Solicitar correção
+                      </Button>
+                    )}
+                    <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={saving}>
+                      Cancelar
+                    </Button>
+                    <Button type="button" size="sm" disabled={!canApply} onClick={() => void apply()}>
+                      {saving ? "Aplicando..." : `Aplicar ${selected.length} ${selected.length === 1 ? "campo" : "campos"}`}
+                    </Button>
+                  </div>
+                </>
+              )}
             </footer>
           </section>
         </div>
