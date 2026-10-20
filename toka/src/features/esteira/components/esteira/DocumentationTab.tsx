@@ -116,16 +116,38 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const { fetchDealById } = useDealsContext();
   const [review, setReview] = useState<{ party: PartyDTO; document: DocumentDTO } | null>(null);
   const [formReview, setFormReview] = useState<{ party: PartyDTO; item: DocumentChecklistItem } | null>(null);
+  const [extractionBusy, setExtractionBusy] = useState<Record<string, boolean>>({});
   const extractionDocsQuery = useQuery({
     queryKey: ["deal-extraction-docs", dealId],
     queryFn: () => documentService.getByEntity(dealId, "deal"),
     enabled: !!dealId,
+    // Enquanto a IA processa, a fila e o botão do item se atualizam sozinhos.
+    refetchInterval: (query) => {
+      const docs = query.state.data?.data ?? [];
+      return docs.some(
+        (doc) => doc.extraction_status === "pending" || doc.extraction_status === "processing",
+      )
+        ? 5000
+        : false;
+    },
   });
   const extractionDocs = (extractionDocsQuery.data?.data ?? []).filter(
     (d) => d.extraction_status === "completed" && (d.extraction?.fields?.length ?? 0) > 0,
   );
   const resolveExtractionParty = (doc: DocumentDTO): PartyDTO | undefined =>
     parties.find((p) => p.id === doc.extraction?.applied_party_id) ?? (parties.length === 1 ? parties[0] : undefined);
+  const allDocuments = extractionDocsQuery.data?.data ?? [];
+  const findLinkedDocument = (item: DocumentChecklistItem): DocumentDTO | undefined => {
+    if (item.fileUrl) {
+      const byUrl = allDocuments.find((doc) => doc.file_url === item.fileUrl);
+      if (byUrl) return byUrl;
+    }
+    if (item.fileName) {
+      const byName = allDocuments.find((doc) => doc.name === item.fileName);
+      if (byName) return byName;
+    }
+    return allDocuments.find((doc) => doc.name === item.name);
+  };
 
   // Phase 4/W4 — fetch the canonical template set from the backend.
   // Falls back to the bundled DEFAULT_CHECKLIST_TEMPLATES on error so
@@ -218,6 +240,43 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
       return;
     }
     setFormReview({ party: target, item });
+  };
+
+  const requestExtraction = async (doc: DocumentDTO) => {
+    setExtractionBusy((prev) => ({ ...prev, [doc.id]: true }));
+    try {
+      await documentService.reExtract(doc.id);
+      toast.success("Extração de IA solicitada. Os campos aparecerão nesta tela.");
+      await extractionDocsQuery.refetch();
+    } catch {
+      toast.error("Não foi possível solicitar a extração de IA.");
+    } finally {
+      setExtractionBusy((prev) => ({ ...prev, [doc.id]: false }));
+    }
+  };
+
+  const openDocumentReview = async (item: DocumentChecklistItem) => {
+    const doc = findLinkedDocument(item);
+    if (!doc) {
+      toast.error("Documento do checklist ainda não está disponível para revisão.");
+      return;
+    }
+    const target = parties.find((party) => party.id === item.partyId) ?? resolveExtractionParty(doc);
+    if (!target) {
+      toast.error("Parte do documento não identificada.");
+      return;
+    }
+    const hasFields =
+      doc.extraction_status === "completed" && (doc.extraction?.fields?.length ?? 0) > 0;
+    if (hasFields) {
+      setReview({ party: target, document: doc });
+      return;
+    }
+    if (doc.extraction_status === "pending" || doc.extraction_status === "processing") {
+      toast.success("A IA já está processando este documento.");
+      return;
+    }
+    await requestExtraction(doc);
   };
 
   const confirmSolicit = async () => {
@@ -493,6 +552,16 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     const isRejected = status === "rejected";
     const isPending = status === "pending";
     const requested = isPending && !!item.solicited;
+    const linkedDocument = item.requestMode === "form" ? undefined : findLinkedDocument(item);
+    const extractionProcessing =
+      !!linkedDocument &&
+      (!!extractionBusy[linkedDocument.id] ||
+        linkedDocument.extraction_status === "pending" ||
+        linkedDocument.extraction_status === "processing");
+    const extractionReady =
+      !!linkedDocument &&
+      linkedDocument.extraction_status === "completed" &&
+      (linkedDocument.extraction?.fields?.length ?? 0) > 0;
 
     const openFile = () => {
       const fileUrl = item.fileUrl || (dealId && item.id ? `/api/v1/deals/${dealId}/checklist/${item.id}/download` : "");
@@ -580,9 +649,30 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               size="sm"
               variant="outline"
               className="h-8 gap-1"
-              onClick={() => (item.requestMode === "form" ? openFormReview(item) : openFile())}
+              disabled={item.requestMode !== "form" && (extractionProcessing || !linkedDocument)}
+              title={!linkedDocument && item.requestMode !== "form" ? "Documento ainda não disponível no painel" : undefined}
+              onClick={() => {
+                if (item.requestMode === "form") openFormReview(item);
+                else void openDocumentReview(item);
+              }}
             >
-              <FileText className="h-3.5 w-3.5" /> {item.requestMode === "form" ? "Revisar campos" : "Revisar"}
+              {item.requestMode === "form" ? (
+                <FileText className="h-3.5 w-3.5" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {item.requestMode === "form"
+                ? "Revisar campos"
+                : extractionProcessing
+                  ? "IA processando..."
+                  : extractionReady
+                    ? "Revisar dados"
+                    : "Extrair com IA"}
+            </Button>
+          )}
+          {isUploaded && item.requestMode !== "form" && (
+            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={openFile}>
+              <FileText className="h-3.5 w-3.5" /> Ver arquivo
             </Button>
           )}
           {isUploaded && item.requestMode !== "form" && (

@@ -109,6 +109,7 @@ export function DealChecklistsProvider({
       solicited: dto.solicited,
       solicitedAt: dto.solicited_at,
       fileUrl: dto.file_url,
+      fileName: dto.file_name,
       formSubmission: dto.form_submission
         ? {
             values: dto.form_submission.values ?? {},
