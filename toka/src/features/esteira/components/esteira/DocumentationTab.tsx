@@ -138,12 +138,21 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     parties.find((p) => p.id === doc.extraction?.applied_party_id) ?? (parties.length === 1 ? parties[0] : undefined);
   const allDocuments = extractionDocsQuery.data?.data ?? [];
   const findLinkedDocument = (item: DocumentChecklistItem): DocumentDTO | undefined => {
+    // O file_url do documento espelhado carrega o ID do item do checklist:
+    // /api/v1/deals/:dealId/checklist/:itemId/download. É o vínculo mais estável
+    // porque o nome do item ("Documento de Identidade") difere do arquivo ("RG.pdf").
+    const byItemId = allDocuments.find((doc) =>
+      doc.file_url?.includes(`/checklist/${item.id}/download`),
+    );
+    if (byItemId) return byItemId;
     if (item.fileUrl) {
       const byUrl = allDocuments.find((doc) => doc.file_url === item.fileUrl);
       if (byUrl) return byUrl;
     }
     if (item.fileName) {
-      const byName = allDocuments.find((doc) => doc.name === item.fileName);
+      const byName = allDocuments.find(
+        (doc) => doc.name === item.fileName || doc.name.endsWith(item.fileName as string),
+      );
       if (byName) return byName;
     }
     return allDocuments.find((doc) => doc.name === item.name);
