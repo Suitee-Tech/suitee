@@ -379,6 +379,24 @@ func TestUpdateParty_SetsIdentityFields(t *testing.T) {
 	if tenant.Email != "tenant@example.com" {
 		t.Errorf("Email should be untouched, got %q", tenant.Email)
 	}
+
+	removed, err := svc.UpdateParty(context.Background(), d.TenantID, d.ID, "", "p-tenant",
+		nil, nil, nil, nil,
+		&PartyIdentityPatch{RemovedCustomFields: []string{"profissao"}}, "user-2")
+	if err != nil {
+		t.Fatalf("UpdateParty remove custom field: %v", err)
+	}
+	for i := range removed.Parties {
+		if removed.Parties[i].ID != "p-tenant" {
+			continue
+		}
+		if _, ok := removed.Parties[i].CustomFields["profissao"]; ok {
+			t.Error("custom field profissao deveria ter sido removido")
+		}
+		if _, ok := removed.Parties[i].FieldProvenance["profissao"]; ok {
+			t.Error("proveniência de profissao deveria ter sido removida")
+		}
+	}
 }
 
 func contains(s, substr string) bool {
