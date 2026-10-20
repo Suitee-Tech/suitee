@@ -7,6 +7,7 @@ import {
   MoreHorizontal,
   Paperclip,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings2,
@@ -49,7 +50,7 @@ import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
 import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
 import { ReviewExtractedDataDialog } from "../../../../shared/components/ReviewExtractedDataDialog";
 import { ReviewFormSubmissionDialog } from "../../../../shared/components/review/ReviewFormSubmissionDialog";
-import { summarizeExtraction } from "../../../../shared/components/review/review-utils";
+import { describeExtractionError, summarizeExtraction } from "../../../../shared/components/review/review-utils";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
@@ -70,6 +71,7 @@ type PendingReviewItem = {
   title: string;
   risk: PendingReviewRisk;
   summary: string;
+  technicalError?: string;
   age: string;
   document?: DocumentDTO;
   item?: DocumentChecklistItem;
@@ -299,6 +301,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             : undefined);
         const summary = summarizeExtraction(doc.extraction, target ?? null);
         const confidence = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
+        const errorInfo = describeExtractionError(
+          doc.extraction_error ?? doc.extraction?.error,
+        );
         const risk: PendingReviewRisk =
           doc.extraction_status === "failed"
             ? "failed"
@@ -311,7 +316,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   : "review";
         const summaryText =
           risk === "failed"
-            ? `Falha de OCR${doc.extraction_error ? ` · ${doc.extraction_error}` : ""}`
+            ? errorInfo.message
             : risk === "empty"
               ? "Sem valores identificados — revise ou preencha manualmente"
               : `OCR · ${summary.total} campos · ${summary.divergences} divergências · ${summary.low} baixa · ${confidence}%`;
@@ -325,6 +330,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           title: doc.name,
           risk,
           summary: summaryText,
+          technicalError: risk === "failed" ? errorInfo.detail : undefined,
           age: formatReviewAge(doc.extraction?.extracted_at ?? doc.updated_at),
           document: doc,
           item: linkedItem,
@@ -1080,6 +1086,16 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               onReviewForm={(item) => {
                 if (item.party && item.item) {
                   setFormReview({ party: item.party, item: item.item });
+                }
+              }}
+              onReprocessOcr={async (item) => {
+                if (!item.document) return;
+                try {
+                  await documentService.reExtract(item.document.id);
+                  toast.success("OCR reenfileirado. A revisão será atualizada quando terminar.");
+                  await extractionDocsQuery.refetch();
+                } catch {
+                  toast.error("Não foi possível reenfileirar o OCR.");
                 }
               }}
             />
@@ -2284,6 +2300,7 @@ function PendingReviewsQueue({
   onFilter,
   onReviewOcr,
   onReviewForm,
+  onReprocessOcr,
 }: {
   groups: PendingReviewGroup[];
   counts: { all: number; divergence: number; low: number; failed: number; form: number };
@@ -2291,6 +2308,7 @@ function PendingReviewsQueue({
   onFilter: (filter: PendingReviewFilter) => void;
   onReviewOcr: (item: PendingReviewItem) => void;
   onReviewForm: (item: PendingReviewItem) => void;
+  onReprocessOcr?: (item: PendingReviewItem) => void | Promise<void>;
 }) {
   if (counts.all === 0) return <></>;
 
@@ -2386,24 +2404,46 @@ function PendingReviewsQueue({
                         <p className="mt-0.5 break-words text-caption text-muted-foreground">
                           {item.summary}
                         </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="shrink-0 gap-1.5"
-                        disabled={!item.party}
-                        title={!item.party ? "Vincule o documento a uma parte para revisar" : undefined}
-                        onClick={() =>
-                          item.kind === "ocr" ? onReviewOcr(item) : onReviewForm(item)
-                        }
-                      >
-                        {item.kind === "ocr" ? (
-                          <Sparkles className="h-3.5 w-3.5" />
-                        ) : (
-                          <FileText className="h-3.5 w-3.5" />
+                        {item.technicalError && (
+                          <details className="mt-1">
+                            <summary className="cursor-pointer select-none text-micro text-muted-foreground hover:text-foreground">
+                              Detalhes técnicos
+                            </summary>
+                            <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 p-2 text-micro text-muted-foreground">
+                              {item.technicalError}
+                            </pre>
+                          </details>
                         )}
-                        Revisar
-                      </Button>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-start justify-end gap-1.5">
+                        {item.risk === "failed" && onReprocessOcr && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="gap-1.5"
+                            onClick={() => void onReprocessOcr(item)}
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" /> Reprocessar
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5"
+                          disabled={!item.party}
+                          title={!item.party ? "Vincule o documento a uma parte para revisar" : undefined}
+                          onClick={() =>
+                            item.kind === "ocr" ? onReviewOcr(item) : onReviewForm(item)
+                          }
+                        >
+                          {item.kind === "ocr" ? (
+                            <Sparkles className="h-3.5 w-3.5" />
+                          ) : (
+                            <FileText className="h-3.5 w-3.5" />
+                          )}
+                          Revisar
+                        </Button>
+                      </div>
                     </div>
                   );
                 })}
