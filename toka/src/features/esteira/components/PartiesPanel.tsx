@@ -18,7 +18,7 @@ import {
 import { Crown, Loader2, MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 import { useNavigate } from "react-router";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
-import { formatCpfCnpj } from "../../../shared/utils/masks";
+import { formatCpfCnpj, formatDateBR, formatPhoneBR } from "../../../shared/utils/masks";
 import { FieldProvenanceIndicator } from "../../../shared/ui/FieldWithProvenance";
 import { notifyApiError } from "../../../shared/services/errorToast";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
@@ -497,6 +497,31 @@ export function PartiesPanel({
                                 </p>
                               ) : null}
 
+                              {/* Consulta dos campos que antes só existiam no
+                                  formulário: telefone e data de nascimento ficam
+                                  visíveis no cartão da parte, com proveniência. */}
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-caption text-muted-foreground">
+                                    Telefone: {p.phone ? formatPhoneBR(p.phone) : "Não informado"}
+                                  </p>
+                                  <FieldProvenanceIndicator
+                                    provenance={p.field_provenance?.phone}
+                                    className="shrink-0"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-caption text-muted-foreground">
+                                    Nascimento:{" "}
+                                    {p.birth_date ? formatDateBR(p.birth_date) : "Não informado"}
+                                  </p>
+                                  <FieldProvenanceIndicator
+                                    provenance={p.field_provenance?.birth_date}
+                                    className="shrink-0"
+                                  />
+                                </div>
+                              </div>
+
                               {/* Relational pills (spouse / representation) — only when relevant */}
                               {(needsSpouse || isRepresented || represents.length > 0) && (
                                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -555,7 +580,7 @@ export function PartiesPanel({
                                 <DropdownMenuContent align="end" className="w-56">
                                   <DropdownMenuItem onSelect={() => setEditingParty(p)}>
                                     <Pencil className="w-4 h-4 mr-2" />
-                                    Editar dados
+                                    Editar / ver dados
                                   </DropdownMenuItem>
                                   {canInvite && !inviteDisabledByRep && (
                                     <DropdownMenuItem
