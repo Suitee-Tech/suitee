@@ -231,6 +231,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
   const { can } = usePermissionsContext();
   const [repairOpen, setRepairOpen] = useState(false);
   const repairMutation = useRepairRentalAllocationsMutation(charge?.contract_id ?? null);
+  const isSale = charge?.type === "SALE";
 
   // Pré-condições baratas (tipo/status/permissão) antes de consultar o backend:
   // a elegibilidade real (plano congelado com saldo + pagamento sem
@@ -355,7 +356,12 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                     {breakdown.desconto > 0 && <BreakdownRow label="Descontos incidentes" value={-breakdown.desconto} negative />}
                     <BreakdownRow label="Total" value={breakdown.total} bold />
                     <BreakdownRow label="Baixa (pago)" value={breakdown.pago} tone={breakdown.pago > 0 ? "ok" : "muted"} />
-                    <BreakdownRow label="Para a imobiliária (taxa adm.)" value={breakdown.imobiliaria} prefix="→" tone="primary" />
+                    <BreakdownRow
+                      label={isSale ? "Para a imobiliária (taxa de interm.)" : "Para a imobiliária (taxa adm.)"}
+                      value={breakdown.imobiliaria}
+                      prefix="→"
+                      tone="primary"
+                    />
                     <BreakdownRow label="Para o corretor (intermediação)" value={breakdown.corretor} prefix="→" tone="primary" />
                     <BreakdownRow label="Repasse ao proprietário" value={breakdown.proprietario} prefix="→" tone="ok" />
                     {breakdown.parceiro > 0 && <BreakdownRow label="Repasse ao parceiro" value={breakdown.parceiro} prefix="→" />}
