@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import type { PartyDTO, UpdateDueDiligenceDTO } from "../services/deal.service";
 import type { AnalysisCriterion, DocumentDTO } from "../services/document.service";
-import { ANALYSIS_CRITERIA } from "../documents/types";
+import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../documents/types";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { notifyApiError } from "../services/errorToast";
 import { Button } from "../ui/button";
@@ -45,32 +45,32 @@ const STATUS_META = {
 } as const;
 
 /** Fonte única da lista de critérios: `shared/documents/types`. */
-export { ANALYSIS_CRITERIA } from "../documents/types";
+export { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../documents/types";
 
 const CRITERION_META: Record<
   AnalysisCriterion,
   { label: string; description: string; emptyLabel: string; icon: IconComponent }
 > = {
   score: {
-    label: "Score",
+    label: ANALYSIS_CRITERION_LABELS.score,
     description: "Consulta de crédito e risco financeiro",
     emptyLabel: "Score ainda não informado",
     icon: Gauge,
   },
   cnd: {
-    label: "CND",
+    label: ANALYSIS_CRITERION_LABELS.cnd,
     description: "Certidões e situação de regularidade",
     emptyLabel: "Situação da CND não informada",
     icon: FileCheck2,
   },
   legal_opinion: {
-    label: "Parecer",
+    label: ANALYSIS_CRITERION_LABELS.legal_opinion,
     description: "Conclusão e respaldo jurídico",
     emptyLabel: "Parecer ainda não informado",
     icon: Scale,
   },
   income: {
-    label: "Renda",
+    label: ANALYSIS_CRITERION_LABELS.income,
     description: "Comprovantes de renda e capacidade financeira",
     emptyLabel: "Renda ainda não informada",
     icon: Banknote,
@@ -97,6 +97,24 @@ function parseBRLInput(digits: string): number | undefined {
   if (!digits) return undefined;
   const value = Number(digits);
   return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${value.toFixed(index === 0 || value >= 10 ? 0 : 1)} ${units[index]}`;
+}
+
+function formatUploadDate(value?: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("pt-BR");
 }
 
 type PartyDueDiligenceCardProps = {
@@ -193,6 +211,10 @@ export function PartyDueDiligenceCard({
       incomeValue > MAX_MONTHLY_INCOME)
       ? "Informe um valor entre R$ 1 e R$ 1.000.000."
       : "";
+  const filledCount = ANALYSIS_CRITERIA.filter((criterion) => {
+    const value = values[criterion];
+    return value !== undefined && value !== null && String(value).trim() !== "";
+  }).length;
 
   return (
     <article className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -213,6 +235,32 @@ export function PartyDueDiligenceCard({
             <StatusIcon className="h-3.5 w-3.5" aria-hidden="true" />
             {statusMeta.label}
           </span>
+
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full bg-muted px-2 py-0.5 text-micro font-bold text-muted-foreground">
+              {filledCount}/{ANALYSIS_CRITERIA.length} critérios
+            </span>
+            {ANALYSIS_CRITERIA.map((criterion) => {
+              const value = values[criterion];
+              const hasValue =
+                value !== undefined && value !== null && String(value).trim() !== "";
+              const documents = evidenceByCriterion[criterion]?.length ?? 0;
+              return (
+                <span
+                  key={criterion}
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-micro font-semibold text-muted-foreground"
+                >
+                  {ANALYSIS_CRITERION_LABELS[criterion]}
+                  <span className={hasValue ? "text-status-ok" : "text-muted-foreground"} aria-hidden="true">
+                    {hasValue ? "✓" : "—"}
+                  </span>
+                  {documents > 0 && (
+                    <span className="tabular-nums text-primary">· {documents}</span>
+                  )}
+                </span>
+              );
+            })}
+          </div>
         </div>
 
         <Button
@@ -249,9 +297,9 @@ export function PartyDueDiligenceCard({
       {editing && (
         <section className="space-y-4 border-t border-border p-4 sm:p-5" aria-label="Editar análise da parte">
           <div>
-            <h6 className="text-sm font-bold text-foreground">Dados da análise</h6>
+            <h6 className="text-sm font-bold text-foreground">Preencher análise</h6>
             <p className="mt-0.5 text-caption text-muted-foreground">
-              Atualize os resultados. Os comprovantes permanecem vinculados a cada quesito acima.
+              Preencha os valores e anexe os comprovantes no mesmo critério.
             </p>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -304,7 +352,7 @@ export function PartyDueDiligenceCard({
               <Textarea value={legalOpinion} onChange={(event) => setLegalOpinion(event.target.value)} rows={3} placeholder="Descreva o parecer..." />
             </label>
           </div>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <div className="sticky bottom-0 z-10 -mx-4 flex flex-col-reverse gap-2 border-t border-border bg-card/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:flex-row sm:justify-end sm:px-5">
             <Button variant="outline" onClick={() => setEditing(false)} disabled={loading} className="w-full sm:w-auto">
               Cancelar
             </Button>
@@ -366,10 +414,10 @@ function CriterionEvidenceCard({
     criterion === "income" && typeof value === "number"
       ? value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
       : String(value);
-  const uploadNoun = criterion === "income" ? "comprovante" : "evidência";
+  const uploadNoun = "comprovante";
 
   return (
-    <section className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-3.5" aria-label={`Quesito ${meta.label}`}>
+    <section className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-3.5" aria-label={`Critério ${meta.label}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -399,8 +447,8 @@ function CriterionEvidenceCard({
 
       <div className="mt-3 flex-1 border-t border-border pt-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-foreground">Evidências</span>
-          <span className="text-micro tabular-nums text-muted-foreground">
+          <span className="text-xs font-bold text-foreground">Comprovantes</span>
+          <span className="text-micro tabular-nums text-muted-foreground" aria-live="polite">
             {documents.length} {documents.length === 1 ? "arquivo" : "arquivos"}
           </span>
         </div>
@@ -416,22 +464,34 @@ function CriterionEvidenceCard({
           </p>
         ) : documents.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-            Nenhum comprovante anexado.
+            {hasValue
+              ? "Nenhum comprovante. Anexe o arquivo que comprova este critério."
+              : "Comece informando o valor ou anexe um comprovante."}
           </p>
         ) : (
           <ul className="space-y-1.5">
             {documents.map((document) => (
               <li key={document.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-2">
                 <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <button
-                  type="button"
-                  onClick={() => onOpen?.(document)}
-                  disabled={!onOpen}
-                  className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
-                  title={document.name}
-                >
-                  {document.name}
-                </button>
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpen?.(document)}
+                    disabled={!onOpen}
+                    className="block w-full truncate text-left text-xs font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                    title={document.name}
+                  >
+                    {document.name}
+                  </button>
+                  <p className="truncate text-micro text-muted-foreground">
+                    {[
+                      formatFileSize(document.file_size),
+                      formatUploadDate(document.upload_date),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
                 {onRemove && (
                   <Button
                     type="button"

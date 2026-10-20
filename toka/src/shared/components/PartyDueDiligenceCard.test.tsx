@@ -167,10 +167,10 @@ describe("PartyDueDiligenceCard async state", () => {
       />,
     );
 
-    expect(screen.getByRole("region", { name: "Quesito Score" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Quesito CND" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Quesito Parecer" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Quesito Renda" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério Score" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério CND" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério Parecer" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério Renda" })).toBeInTheDocument();
     expect(screen.getByText("consulta-score.pdf")).toBeInTheDocument();
     expect(screen.getByText("R$ 5.000,00")).toBeInTheDocument();
 
