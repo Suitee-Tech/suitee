@@ -137,22 +137,27 @@ export function ReviewExtractedDataDialog({
 
   const rowFor = (field: ExtractedFieldDTO): RowState =>
     rows[field.name] ?? { decision: "pending", value: field.value ?? "" };
-  const valueFor = (field: ExtractedFieldDTO): string => rowFor(field).value;
+
+  // A classificação dos grupos usa o valor ORIGINAL da extração, não o valor
+  // que o operador está digitando. Se usássemos o valor vivo, cada tecla podia
+  // mover o campo de "Não identificados" para "Divergências" (ou vice-versa),
+  // remontando o input e perdendo o foco no meio da digitação.
+  const originalFor = (field: ExtractedFieldDTO): string => field.value ?? "";
 
   const divergences = fields.filter((field) => {
-    const value = valueFor(field);
-    return value.trim() !== "" && fieldDiverges(party, field, value);
+    const original = originalFor(field);
+    return original.trim() !== "" && fieldDiverges(party, field, original);
   });
-  const missing = fields.filter((field) => valueFor(field).trim() === "");
+  const missing = fields.filter((field) => originalFor(field).trim() === "");
   const low = fields.filter((field) => {
-    const value = valueFor(field);
-    if (value.trim() === "" || fieldDiverges(party, field, value)) return false;
-    return field.tier !== "high" || isFieldInvalid(field, value);
+    const original = originalFor(field);
+    if (original.trim() === "" || fieldDiverges(party, field, original)) return false;
+    return field.tier !== "high" || isFieldInvalid(field, original);
   });
   const high = fields.filter((field) => {
-    const value = valueFor(field);
-    if (value.trim() === "" || fieldDiverges(party, field, value)) return false;
-    return field.tier === "high" && !isFieldInvalid(field, value);
+    const original = originalFor(field);
+    if (original.trim() === "" || fieldDiverges(party, field, original)) return false;
+    return field.tier === "high" && !isFieldInvalid(field, original);
   });
 
   const selected = fields.filter((field) => {
