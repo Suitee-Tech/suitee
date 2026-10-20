@@ -17,7 +17,7 @@ import (
 // Party, signer and due-diligence mutations share the same aggregate boundary
 // and remain together so identity projections stay discoverable.
 
-func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, brokerID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
+func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, brokerID string, score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -32,7 +32,7 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, 
 		return nil, errors.New("primary party not found")
 	}
 
-	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(primary.ID, score, cndStatus, legalOpinion, status)
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(primary.ID, score, cndStatus, legalOpinion, monthlyIncome, status)
 	if err != nil {
 		return nil, err
 	}
@@ -66,13 +66,13 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, 
 	return d, nil
 }
 
-func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dealID, brokerID, partyID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
+func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dealID, brokerID, partyID string, score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
 	}
 
-	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(partyID, score, cndStatus, legalOpinion, status)
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(partyID, score, cndStatus, legalOpinion, monthlyIncome, status)
 	if err != nil {
 		return nil, err
 	}
