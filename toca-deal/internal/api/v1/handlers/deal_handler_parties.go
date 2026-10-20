@@ -28,6 +28,10 @@ type UpdatePartyRequest struct {
 	Phone     *string `json:"phone,omitempty"`
 	Document  *string `json:"document,omitempty"`
 	BirthDate *string `json:"birth_date,omitempty"`
+	// CustomFields permite editar os campos livres da parte (ex.: profissão,
+	// endereço) diretamente no painel. O serviço registra proveniência manual
+	// apenas nos valores que realmente mudaram.
+	CustomFields map[string]string `json:"custom_fields,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -149,11 +153,12 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		return
 	}
 	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, req.SignatureRequired, &service.PartyIdentityPatch{
-		Name:      req.Name,
-		Email:     req.Email,
-		Phone:     req.Phone,
-		Document:  req.Document,
-		BirthDate: req.BirthDate,
+		Name:         req.Name,
+		Email:        req.Email,
+		Phone:        req.Phone,
+		Document:     req.Document,
+		BirthDate:    req.BirthDate,
+		CustomFields: req.CustomFields,
 	}, userID)
 	if err != nil {
 		response.InternalError(c, err)

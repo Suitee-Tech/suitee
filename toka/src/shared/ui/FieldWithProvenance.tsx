@@ -94,6 +94,55 @@ export function FieldProvenanceIndicator({
 }
 
 /**
+ * Versão textual do indicador, para deixar a origem explícita sem depender do
+ * tooltip: “IA 92%”, “Validado”, “Manual” ou “Cliente”. Usada no painel da
+ * parte, onde o operador precisa distinguir dado validado por OCR/IA de dado
+ * editado por ele.
+ */
+export function FieldProvenanceBadge({
+  provenance,
+  className,
+}: {
+  provenance?: FieldProvenanceLike | null;
+  className?: string;
+}) {
+  if (!provenance) return null;
+  const { Icon, color, label } = resolveVisual(provenance);
+  const pct =
+    typeof provenance.confidence === "number"
+      ? Math.round(Math.max(0, Math.min(1, provenance.confidence)) * 100)
+      : null;
+  const short =
+    provenance.source === "validated"
+      ? "Validado"
+      : provenance.source === "manual"
+        ? "Manual"
+        : provenance.source === "client"
+          ? "Cliente"
+          : `IA${pct !== null ? ` ${pct}%` : ""}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-micro font-bold",
+            color,
+            className,
+          )}
+          aria-label={label}
+          title={label}
+          role="img"
+        >
+          <Icon className="h-3 w-3" />
+          {short}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
  * Envolve um campo (ex.: <Input/>) posicionando o indicador de origem como
  * sufixo absoluto à direita. O input base (ui/input) não tem slot de adorno, então
  * o consumidor deve adicionar padding à direita (ex.: `pr-9`) para o texto não
