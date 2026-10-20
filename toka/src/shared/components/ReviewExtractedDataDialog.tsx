@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  RefreshCw,
   Sparkles,
   X,
 } from "lucide-react";
@@ -14,13 +15,15 @@ import { cn } from "../ui/utils";
 import type { PartyDTO } from "../services/deal.service";
 import { dealService } from "../services/deal.service";
 import type { DocumentDTO, ExtractedDocumentDTO, ExtractedFieldDTO } from "../services/document.service";
-import { formatCpfCnpj, parseCpfCnpj } from "../utils/masks";
 import { DocumentInlinePreview } from "./review/DocumentInlinePreview";
 import {
   currentPartyValue,
   fieldDiverges,
-  isCpfCnpjField,
+  fieldFormat,
+  formatFieldValue,
   isFieldInvalid,
+  parseFieldInput,
+  toDateInputValue,
 } from "./review/review-utils";
 
 type Decision = "pending" | "apply" | "keep" | "ignore";
@@ -69,6 +72,7 @@ export function ReviewExtractedDataDialog({
   document,
   extraction,
   onApplied,
+  onReprocess,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -77,31 +81,46 @@ export function ReviewExtractedDataDialog({
   document: DocumentDTO | null;
   extraction: ExtractedDocumentDTO | null | undefined;
   onApplied?: () => void;
+  onReprocess?: () => void | Promise<void>;
 }) {
   const fields = useMemo(() => extraction?.fields ?? [], [extraction]);
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const [filter, setFilter] = useState<ReviewFilter>("all");
   const [highExpanded, setHighExpanded] = useState(false);
+  const [missingExpanded, setMissingExpanded] = useState(false);
   const [activeField, setActiveField] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [reprocessing, setReprocessing] = useState(false);
+  const [reprocessError, setReprocessError] = useState("");
 
   useEffect(() => {
     if (!open) return;
     const initial: Record<string, RowState> = {};
     for (const field of fields) {
       const value = field.value ?? "";
+      const current = currentPartyValue(party, field).trim();
       const invalid = isFieldInvalid(field, value);
       const diverges = fieldDiverges(party, field, value);
       const autoApply = field.tier === "high" && !invalid && !diverges && value.trim() !== "";
-      initial[field.name] = { decision: autoApply ? "apply" : "pending", value };
+      // Extração vazia + valor atual existente: o padrão é MANTER o atual, não
+      // deixar "Pendente". Sem valor extraído e sem atual, o campo é "Não
+      // identificado" e só vira Aplicar se o operador digitar.
+      const keepCurrent = value.trim() === "" && current !== "" && !invalid;
+      initial[field.name] = {
+        decision: autoApply ? "apply" : keepCurrent ? "keep" : "pending",
+        value,
+      };
     }
     setRows(initial);
     setFilter("all");
     setHighExpanded(false);
+    setMissingExpanded(false);
     setActiveField(fields.find((field) => field.evidence)?.name ?? fields[0]?.name ?? null);
     setSaving(false);
     setSaveError("");
+    setReprocessing(false);
+    setReprocessError("");
   }, [open, document?.id, fields, party]);
 
   const updateRow = (name: string, patch: Partial<RowState>) => {
@@ -146,6 +165,9 @@ export function ReviewExtractedDataDialog({
     return row?.decision === "apply" && row.value.trim() !== "" && isFieldInvalid(field, row.value);
   });
   const pending = fields.filter((field) => rowFor(field).decision === "pending").length;
+  const extractedCount = fields.filter((field) => (field.value ?? "").trim() !== "").length;
+  const noExtraction = fields.length > 0 && extractedCount === 0;
+  const missingPending = missing.filter((field) => rowFor(field).decision === "pending").length;
   const overall = Math.round(Math.max(0, Math.min(1, extraction?.overall_confidence ?? 0)) * 100);
   const totalForBar = fields.length || 1;
   const segWidth = (count: number) => `${Math.round((count / totalForBar) * 100)}%`;
@@ -155,6 +177,37 @@ export function ReviewExtractedDataDialog({
     fields.find((field) => field.name === activeField) ??
     fields.find((field) => field.evidence) ??
     fields[0];
+
+  const handleDecision = (field: ExtractedFieldDTO, decision: Decision) => {
+    if (decision === "apply" && !rowFor(field).value.trim()) return;
+    setDecision(field.name, decision);
+  };
+
+  const ignoreMissing = () => {
+    setRows((prev) => {
+      const next = { ...prev };
+      for (const field of missing) {
+        const current = next[field.name] ?? { decision: "pending" as Decision, value: field.value ?? "" };
+        if (current.decision === "pending") {
+          next[field.name] = { ...current, decision: "ignore" };
+        }
+      }
+      return next;
+    });
+  };
+
+  const reprocess = async () => {
+    if (!onReprocess || reprocessing) return;
+    setReprocessing(true);
+    setReprocessError("");
+    try {
+      await onReprocess();
+    } catch {
+      setReprocessError("Não foi possível reenfileirar a extração. Tente novamente.");
+    } finally {
+      setReprocessing(false);
+    }
+  };
 
   const acceptHighConfidence = () => {
     setRows((prev) => {
@@ -194,13 +247,31 @@ export function ReviewExtractedDataDialog({
     const row = rowFor(field);
     const value = row.value;
     const current = currentPartyValue(party, field);
-    const diverges = value.trim() !== "" && fieldDiverges(party, field, value);
+    const format = fieldFormat(field);
+    const hasExtracted = (field.value ?? "").trim() !== "";
+    const hasValue = value.trim() !== "";
+    const hasCurrent = current.trim() !== "";
+    const diverges = hasValue && fieldDiverges(party, field, value);
     const invalid = isFieldInvalid(field, value);
+    const notIdentified = !hasExtracted && !hasValue && !hasCurrent;
+    const manual = !hasExtracted && hasValue;
     const tier = tierChip(field.tier);
     const decision = decisionChip(row.decision);
-    const cpfField = isCpfCnpjField(field);
-    const displayValue = cpfField ? formatCpfCnpj(parseCpfCnpj(value)) : value;
-    const displayCurrent = cpfField ? formatCpfCnpj(parseCpfCnpj(current)) : current;
+    const displayValue = formatFieldValue(field, value);
+    const displayCurrent = formatFieldValue(field, current);
+    const dateInputValue = format === "date" ? toDateInputValue(value) : "";
+    const invalidMessage =
+      format === "cpf"
+        ? "CPF/CNPJ inválido. Corrija o valor ou mantenha o atual."
+        : format === "date"
+          ? "Data inválida. Use o formato dd/mm/aaaa."
+          : format === "phone"
+            ? "Telefone incompleto. Informe DDD + número."
+            : format === "cep"
+              ? "CEP inválido. Informe os 8 dígitos."
+              : format === "uf"
+                ? "UF inválida. Use a sigla com 2 letras."
+                : field.validation_message || "Valor inválido.";
 
     return (
       <article
@@ -211,15 +282,19 @@ export function ReviewExtractedDataDialog({
             ? "border-status-warning/40"
             : invalid
               ? "border-status-critical/40"
-              : "border-border",
+              : notIdentified
+                ? "border-dashed border-border bg-muted/20"
+                : "border-border",
           row.decision === "ignore" && "opacity-70",
         )}
       >
         <div className="flex items-start gap-2">
           <input
             type="checkbox"
-            className="mt-1 h-4 w-4 accent-primary"
+            className="mt-1 h-4 w-4 accent-primary disabled:cursor-not-allowed disabled:opacity-40"
             checked={row.decision === "apply"}
+            disabled={!hasValue}
+            title={!hasValue ? "Preencha um valor para aplicar" : undefined}
             onChange={(event) =>
               setDecision(field.name, event.target.checked ? "apply" : "pending")
             }
@@ -230,37 +305,59 @@ export function ReviewExtractedDataDialog({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-sm font-bold text-foreground">{field.label || field.name}</span>
               <span className="rounded-full border border-border bg-muted/50 px-1.5 py-0.5 text-micro font-bold uppercase tracking-wide text-muted-foreground">
-                OCR
+                {hasExtracted ? "OCR" : manual ? "Manual" : "Sem valor"}
               </span>
-              <span className={cn("rounded-full px-1.5 py-0.5 text-micro font-bold", tier.cls)}>
-                {tier.label} · {pct(field.confidence)}
-              </span>
+              {hasExtracted ? (
+                <span className={cn("rounded-full px-1.5 py-0.5 text-micro font-bold", tier.cls)}>
+                  {tier.label} · {pct(field.confidence)}
+                </span>
+              ) : (
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-micro font-bold text-muted-foreground">
+                  {notIdentified ? "Não identificado" : "Sem extração"}
+                </span>
+              )}
               {diverges && (
                 <span className="rounded-full bg-status-warning-soft px-1.5 py-0.5 text-micro font-bold text-status-warning">
                   Divergente
                 </span>
               )}
-              <span className={cn("rounded-full border px-1.5 py-0.5 text-micro font-bold", decision.cls)}>
-                {decision.label}
+              <span
+                className={cn(
+                  "rounded-full border px-1.5 py-0.5 text-micro font-bold",
+                  notIdentified
+                    ? "border-border bg-muted text-muted-foreground"
+                    : decision.cls,
+                )}
+              >
+                {notIdentified ? "Não identificado" : decision.label}
               </span>
             </div>
 
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               <div className="min-w-0">
                 <span className="mb-1 block text-micro font-bold uppercase tracking-wide text-muted-foreground">
-                  Valor extraído
+                  {hasExtracted ? "Valor extraído" : "Valor do campo"}
                 </span>
                 <Input
-                  value={displayValue}
+                  type={format === "date" ? "date" : format === "phone" ? "tel" : "text"}
+                  inputMode={format === "phone" || format === "cep" || format === "cpf" ? "numeric" : undefined}
+                  maxLength={format === "uf" ? 2 : undefined}
+                  value={format === "date" ? dateInputValue : displayValue}
                   onChange={(event) =>
-                    setValue(
-                      field.name,
-                      cpfField ? parseCpfCnpj(event.target.value) : event.target.value,
-                    )
+                    setValue(field.name, parseFieldInput(field, event.target.value))
                   }
                   onFocus={() => setActiveField(field.name)}
-                  aria-label={`Valor extraído de ${field.label || field.name}`}
-                  className="h-9 text-sm"
+                  placeholder={
+                    hasCurrent
+                      ? "Sem valor extraído — digite para substituir"
+                      : "Não identificado — preencha manualmente"
+                  }
+                  aria-label={`Valor de ${field.label || field.name}`}
+                  className={cn(
+                    "h-9 text-sm",
+                    notIdentified && "border-dashed",
+                    invalid && "border-status-critical",
+                  )}
                 />
               </div>
               <div className="min-w-0">
@@ -282,11 +379,7 @@ export function ReviewExtractedDataDialog({
             </div>
 
             {invalid && (
-              <p className="mt-1 text-caption font-medium text-status-critical">
-                {cpfField
-                  ? "CPF/CNPJ inválido. Corrija o valor ou mantenha o atual."
-                  : field.validation_message || "Valor inválido."}
-              </p>
+              <p className="mt-1 text-caption font-medium text-status-critical">{invalidMessage}</p>
             )}
             {!invalid && field.validation_status === "invalid" && (
               <p className="mt-1 text-caption font-medium text-status-warning">
@@ -301,37 +394,41 @@ export function ReviewExtractedDataDialog({
             )}
 
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 border-primary/30 bg-primary/5 px-2 text-caption text-primary hover:bg-primary/10"
-                disabled={!field.value?.trim()}
-                onClick={() => applyExtractedValue(field)}
-                onFocus={() => setActiveField(field.name)}
-              >
-                Usar OCR
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2 text-caption"
-                onClick={() => setDecision(field.name, "keep")}
-                onFocus={() => setActiveField(field.name)}
-              >
-                Manter atual
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2 text-caption text-muted-foreground"
-                onClick={() => setDecision(field.name, "ignore")}
-                onFocus={() => setActiveField(field.name)}
-              >
-                Ignorar
-              </Button>
+              <label className="flex items-center gap-1.5 text-micro font-semibold text-muted-foreground">
+                <span className="sr-only">Decisão para {field.label || field.name}</span>
+                <select
+                  value={row.decision}
+                  onChange={(event) => handleDecision(field, event.target.value as Decision)}
+                  onFocus={() => setActiveField(field.name)}
+                  className="h-8 rounded-md border border-border bg-card px-2 text-caption font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  aria-label={`Decisão de ${field.label || field.name}`}
+                >
+                  <option value="pending" disabled>
+                    Pendente — escolha
+                  </option>
+                  <option value="apply" disabled={!hasValue || invalid}>
+                    {hasExtracted ? "Aplicar OCR" : "Aplicar valor"}
+                  </option>
+                  <option value="keep" disabled={!hasCurrent}>
+                    Manter atual
+                  </option>
+                  <option value="ignore">Ignorar</option>
+                </select>
+              </label>
+              {hasExtracted && value !== field.value && (
+                <button
+                  type="button"
+                  onClick={() => applyExtractedValue(field)}
+                  className="rounded-md px-1.5 py-1 text-micro font-semibold text-primary hover:bg-primary/5 hover:underline"
+                >
+                  Restaurar OCR
+                </button>
+              )}
+              {!hasValue && !hasCurrent && (
+                <span className="text-micro text-muted-foreground">
+                  Digite acima para habilitar “Aplicar valor”.
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -395,9 +492,15 @@ export function ReviewExtractedDataDialog({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="hidden rounded-full bg-status-ok-soft px-2 py-1 text-micro font-bold text-status-ok sm:inline">
-              OCR concluído
-            </span>
+            {noExtraction ? (
+              <span className="hidden rounded-full bg-status-warning-soft px-2 py-1 text-micro font-bold text-status-warning sm:inline">
+                Extração sem valores
+              </span>
+            ) : (
+              <span className="hidden rounded-full bg-status-ok-soft px-2 py-1 text-micro font-bold text-status-ok sm:inline">
+                OCR concluído
+              </span>
+            )}
             <span className="hidden rounded-full border border-border bg-card px-2 py-1 text-micro font-bold text-muted-foreground sm:inline">
               {overall}% confiança
             </span>
@@ -442,7 +545,7 @@ export function ReviewExtractedDataDialog({
                 <div className="min-w-0">
                   <h2 className="text-sm font-bold text-foreground">Campos para revisar</h2>
                   <p className="mt-0.5 text-caption text-muted-foreground">
-                    {fields.length} campos · {divergences.length} divergências · {low.length} baixa confiança
+                    {fields.length} campos · {divergences.length} divergências · {low.length} baixa · {missing.length} não identificados
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
@@ -463,7 +566,10 @@ export function ReviewExtractedDataDialog({
                   <button
                     key={item.key}
                     type="button"
-                    onClick={() => setFilter(item.key)}
+                    onClick={() => {
+                      setFilter(item.key);
+                      if (item.key === "missing") setMissingExpanded(true);
+                    }}
                     className={cn(
                       "shrink-0 rounded-md border px-2 py-1 text-micro font-semibold transition-colors",
                       filter === item.key
@@ -483,6 +589,39 @@ export function ReviewExtractedDataDialog({
                 <div className="mb-3 flex items-start gap-2 rounded-lg border border-status-critical/30 bg-status-critical-soft/40 p-2.5 text-caption text-status-critical">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   Parte não identificada. Não é possível aplicar os campos; feche e vincule a parte antes de revisar.
+                </div>
+              )}
+
+              {noExtraction && (
+                <div className="mb-3 rounded-xl border border-status-warning/30 bg-status-warning-soft/40 p-3">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-status-warning">
+                        A IA não identificou valores neste documento.
+                      </p>
+                      <p className="mt-0.5 text-caption text-muted-foreground">
+                        Preencha os campos manualmente ou reprocesse a extração. Os valores atuais da
+                        parte continuam disponíveis em “Manter atual”.
+                      </p>
+                      {reprocessError && (
+                        <p className="mt-1 text-caption font-medium text-status-critical">{reprocessError}</p>
+                      )}
+                    </div>
+                    {onReprocess && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 border-status-warning/40 bg-card text-caption text-status-warning hover:bg-status-warning-soft/60"
+                        onClick={() => void reprocess()}
+                        disabled={reprocessing}
+                      >
+                        <RefreshCw className={cn("h-3.5 w-3.5", reprocessing && "animate-spin")} />
+                        {reprocessing ? "Reenfileirando..." : "Reprocessar IA"}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -537,7 +676,52 @@ export function ReviewExtractedDataDialog({
                       )}
                     </section>
                   )}
-                  {renderGroup("missing", "Não identificados", missing, "Nenhum campo ausente no documento.")}
+
+                  {(missing.length > 0 || filter === "missing") && (
+                    <section>
+                      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-caption font-bold uppercase tracking-wide text-foreground">
+                          Não identificados
+                        </h3>
+                        <span className="text-micro text-muted-foreground">{missing.length}</span>
+                        <span className="h-px flex-1 bg-border" />
+                        {missingPending > 0 && (
+                          <button
+                            type="button"
+                            onClick={ignoreMissing}
+                            className="rounded-md border border-border px-2 py-1 text-micro font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            Ignorar pendentes ({missingPending})
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setMissingExpanded((value) => !value)}
+                          className="flex items-center gap-0.5 text-micro font-semibold text-muted-foreground hover:text-foreground"
+                          aria-expanded={missingExpanded || filter === "missing"}
+                        >
+                          {missingExpanded || filter === "missing" ? (
+                            <ChevronDown className="h-3 w-3" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3" />
+                          )}
+                          {missingExpanded || filter === "missing" ? "Recolher" : "Revisar"}
+                        </button>
+                      </div>
+                      {missing.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                          Nenhum campo ausente no documento.
+                        </p>
+                      ) : missingExpanded || filter === "missing" ? (
+                        <div className="space-y-2">{missing.map((field) => renderField(field))}</div>
+                      ) : (
+                        <p className="rounded-lg border border-border bg-card px-3 py-2 text-caption text-muted-foreground">
+                          {missing.length} campos sem valor extraído. Os que já têm valor atual ficam em
+                          “Manter atual”; abra para preencher os demais manualmente.
+                        </p>
+                      )}
+                    </section>
+                  )}
                 </div>
               )}
             </div>
@@ -545,10 +729,15 @@ export function ReviewExtractedDataDialog({
             <footer className="flex flex-none flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground">
-                  <b className="text-foreground">{selected.length}</b> de {fields.length} campos selecionados
+                  <b className="text-foreground">{selected.length}</b> de {fields.length} campos para aplicar
                 </p>
                 {pending > 0 && (
                   <p className="text-micro text-status-warning">{pending} campo(s) ainda sem decisão</p>
+                )}
+                {missing.length > 0 && pending === 0 && selected.length === 0 && (
+                  <p className="text-micro text-muted-foreground">
+                    Nenhum valor para aplicar. Preencha manualmente ou ignore os não identificados.
+                  </p>
                 )}
                 {selectedInvalid.length > 0 && (
                   <p className="text-micro text-status-critical">
@@ -562,7 +751,7 @@ export function ReviewExtractedDataDialog({
                   Cancelar
                 </Button>
                 <Button type="button" size="sm" disabled={!canApply} onClick={() => void apply()}>
-                  {saving ? "Aplicando..." : `Aplicar ${selected.length} campos`}
+                  {saving ? "Aplicando..." : `Aplicar ${selected.length} ${selected.length === 1 ? "campo" : "campos"}`}
                 </Button>
               </div>
             </footer>
