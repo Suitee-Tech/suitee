@@ -335,7 +335,9 @@ describe("ChargeDetailDrawer", () => {
       </MemoryRouter>,
     );
     await screen.findByRole("dialog");
-    expect(screen.getByText("Para a imobiliária (taxa de interm.)")).toBeInTheDocument();
-    expect(screen.queryByText("Para a imobiliária (taxa adm.)")).not.toBeInTheDocument();
+    expect(screen.getByText("Total de Intermediação da Venda")).toBeInTheDocument();
+    expect(screen.getByText("Para o Corretor Intermediação da Venda")).toBeInTheDocument();
+    expect(screen.queryByText("Para a imobiliária (taxa de admin.)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Para o corretor (intermediação)")).not.toBeInTheDocument();
   });
 });
