@@ -10,6 +10,7 @@ import type { Contract, SignatureEnvelope, SignatureEnvelopeDocument } from "../
 
 interface Props {
   contract: Contract | null;
+  title?: string;
 }
 
 interface ViewerState {
@@ -17,7 +18,7 @@ interface ViewerState {
   title: string;
 }
 
-export function SignedDocumentsSection({ contract }: Props) {
+export function SignedDocumentsSection({ contract, title = "Documentos assinados pelas partes" }: Props) {
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const signedDocument = useSignedContractDocument(contract?.id);
@@ -85,7 +86,7 @@ export function SignedDocumentsSection({ contract }: Props) {
             <ShieldCheck className="w-4 h-4 text-status-ok" />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground">Documentos assinados pelas partes</h3>
+            <h3 className="text-sm font-bold text-foreground">{title}</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
               PDF final emitido pela Clicksign — inclui as assinaturas, evidências de autenticação e log de auditoria.
             </p>

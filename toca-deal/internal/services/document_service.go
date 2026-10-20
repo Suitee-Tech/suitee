@@ -217,15 +217,16 @@ func (s *DocumentService) Delete(ctx context.Context, id, tenantID string) error
 
 // ── OCR / AI extraction ──
 
-// shouldExtract gates which uploads trigger OCR+AI extraction: only data-bearing
-// personal documents (identidade/comprovante) that are PDF or image. Skips
-// contracts, signed PDFs, photos and system-generated docs.
+// shouldExtract gates which uploads trigger OCR+AI extraction: only
+// data-bearing personal documents (identidade/comprovante) and certidões
+// (juridico) that are PDF or image. Skips contracts, signed PDFs, photos and
+// system-generated docs.
 func shouldExtract(d *document.Document) bool {
 	if d == nil {
 		return false
 	}
 	switch d.Category {
-	case document.CategoryIdentidade, document.CategoryComprovante:
+	case document.CategoryIdentidade, document.CategoryComprovante, document.CategoryJuridico:
 	default:
 		return false
 	}

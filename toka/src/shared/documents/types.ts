@@ -54,9 +54,16 @@ export type DocumentPersistenceStatus = "pending" | "stored" | "failed";
  * evidência. Permite rotular o documento pelo que ele realmente comprova
  * ("CND", "Score", "Parecer") em vez de um nome de arquivo cru.
  */
-export type AnalysisCriterion = "score" | "cnd" | "legal_opinion";
+export type AnalysisCriterion = "score" | "cnd" | "legal_opinion" | "income";
 
-export const ANALYSIS_CRITERIA: readonly AnalysisCriterion[] = ["score", "cnd", "legal_opinion"] as const;
+export const ANALYSIS_CRITERIA: readonly AnalysisCriterion[] = ["score", "cnd", "legal_opinion", "income"] as const;
+
+export const ANALYSIS_CRITERION_LABELS: Record<AnalysisCriterion, string> = {
+  score: "Score",
+  cnd: "CND",
+  legal_opinion: "Parecer",
+  income: "Renda",
+};
 
 export const DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
   "contrato",

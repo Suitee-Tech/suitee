@@ -109,6 +109,15 @@ export function DealChecklistsProvider({
       solicited: dto.solicited,
       solicitedAt: dto.solicited_at,
       fileUrl: dto.file_url,
+      fileName: dto.file_name,
+      formSubmission: dto.form_submission
+        ? {
+            values: dto.form_submission.values ?? {},
+            requestedFields: dto.form_submission.requested_fields,
+            submittedBy: dto.form_submission.submitted_by,
+            submittedAt: dto.form_submission.submitted_at,
+          }
+        : undefined,
     }),
     [],
   );
@@ -211,18 +220,39 @@ export function DealChecklistsProvider({
 
   const removeChecklistItem = useCallback(
     async (dealId: string, itemId: string) => {
+      // Remoção otimista: o item sai da lista imediatamente (fila e cards
+      // reagem na hora), sem esperar o round-trip da API/refresh do deal.
+      const removedItem = (dealChecklists[dealId] ?? []).find((i) => i.id === itemId);
+      setDealChecklists((prev) => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).filter((i) => i.id !== itemId),
+      }));
+
       try {
         const deal = await removeChecklistItemDTO(dealId, itemId);
-        if (deal) updateChecklistFromDeal(dealId, deal);
+        if (deal) {
+          // O endpoint devolve o deal inteiro; blindamos a lista contra um
+          // payload que ainda traga o item (ID divergente/legado), senão o
+          // update otimista era desfeito na mesma hora.
+          updateChecklistFromDeal(dealId, {
+            ...deal,
+            checklist: (deal.checklist ?? []).filter((i) => i.id !== itemId),
+          });
+        }
       } catch (error) {
         console.error("Erro ao remover item:", error);
-        setDealChecklists((prev) => ({
-          ...prev,
-          [dealId]: (prev[dealId] || []).filter((i) => i.id !== itemId),
-        }));
+        if (removedItem) {
+          setDealChecklists((prev) => ({
+            ...prev,
+            [dealId]: [
+              removedItem,
+              ...(prev[dealId] || []).filter((i) => i.id !== itemId),
+            ],
+          }));
+        }
       }
     },
-    [removeChecklistItemDTO, updateChecklistFromDeal],
+    [dealChecklists, removeChecklistItemDTO, updateChecklistFromDeal],
   );
 
   const updateChecklistItemStatus = useCallback(

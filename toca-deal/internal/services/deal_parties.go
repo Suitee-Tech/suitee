@@ -17,7 +17,7 @@ import (
 // Party, signer and due-diligence mutations share the same aggregate boundary
 // and remain together so identity projections stay discoverable.
 
-func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, brokerID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
+func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, brokerID string, score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -32,7 +32,7 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, 
 		return nil, errors.New("primary party not found")
 	}
 
-	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(primary.ID, score, cndStatus, legalOpinion, status)
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(primary.ID, score, cndStatus, legalOpinion, monthlyIncome, status)
 	if err != nil {
 		return nil, err
 	}
@@ -66,13 +66,13 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, 
 	return d, nil
 }
 
-func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dealID, brokerID, partyID string, score *int, cndStatus, legalOpinion, status string, userID string) (*deal.Deal, error) {
+func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dealID, brokerID, partyID string, score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
 	}
 
-	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(partyID, score, cndStatus, legalOpinion, status)
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligence(partyID, score, cndStatus, legalOpinion, monthlyIncome, status)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +104,65 @@ func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dea
 		}
 	}
 
+	return d, nil
+}
+
+var validDueDiligenceCriteria = map[string]bool{
+	"score": true, "cnd": true, "legal_opinion": true, "income": true,
+}
+
+var validDueDiligenceReviewStatuses = map[string]bool{
+	"pending": true, "in_review": true, "approved": true, "rejected": true, "waived": true,
+}
+
+// UpdatePartyDueDiligenceCriterion registra a revisão de um critério e
+// recalcula o status da parte a partir dos quatro critérios.
+func (s *DealService) UpdatePartyDueDiligenceCriterion(ctx context.Context, tenantID, dealID, brokerID, partyID, criterion, status, notes, userID string) (*deal.Deal, error) {
+	criterion = strings.ToLower(strings.TrimSpace(criterion))
+	status = strings.ToLower(strings.TrimSpace(status))
+	if !validDueDiligenceCriteria[criterion] {
+		return nil, fmt.Errorf("invalid due diligence criterion")
+	}
+	if !validDueDiligenceReviewStatuses[status] {
+		return nil, fmt.Errorf("invalid due diligence criterion status")
+	}
+
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligenceCriterion(partyID, criterion, status, userID, notes)
+	if err != nil {
+		return nil, err
+	}
+
+	d.DueDiligence = d.AggregatedDueDiligence()
+	d.AddHistory(d.Status, userID, "Due diligence criterion "+criterion+" updated to "+status)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		accountID := ""
+		if idx := findPartyIndexByID(d.Parties, partyID); idx != -1 {
+			accountID = d.Parties[idx].AccountID
+		}
+		evt := contracts.DealPartyDueDiligenceUpdatedEvent{
+			Data: contracts.DealPartyDueDiligenceUpdatedEventPayload{
+				DealID:    d.ID,
+				PartyID:   partyID,
+				TenantID:  d.TenantID,
+				AccountID: accountID,
+				OldStatus: oldStatus,
+				NewStatus: newStatus,
+				UpdatedAt: time.Now().Format(time.RFC3339),
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.party.due_diligence.updated (criterion) for deal=%s party=%s: %v", d.ID, partyID, err)
+		}
+	}
 	return d, nil
 }
 
@@ -332,10 +391,13 @@ func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, bro
 // especial o Document (CPF/CNPJ) — direto pelo painel de partes da
 // Esteira, que antes não tinha caminho de edição para esses campos.
 type PartyIdentityPatch struct {
-	Name     *string
-	Email    *string
-	Phone    *string
-	Document *string
+	Name                *string
+	Email               *string
+	Phone               *string
+	Document            *string
+	BirthDate           *string
+	CustomFields        map[string]string
+	RemovedCustomFields []string
 }
 
 func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, signatureRequired *bool, identity *PartyIdentityPatch, userID string) (*deal.Deal, error) {
@@ -372,17 +434,78 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 			d.Parties[idx].SignatureRequired = &val
 		}
 		if identity != nil {
+			now := time.Now()
+			markManual := func(key string) {
+				if d.Parties[idx].FieldProvenance == nil {
+					d.Parties[idx].FieldProvenance = map[string]deal.FieldProvenance{}
+				}
+				d.Parties[idx].FieldProvenance[key] = deal.FieldProvenance{
+					Source:      deal.ProvenanceManual,
+					ValidatedBy: userID,
+					UpdatedAt:   now,
+				}
+			}
 			if identity.Name != nil {
-				d.Parties[idx].Name = strings.TrimSpace(*identity.Name)
+				next := strings.TrimSpace(*identity.Name)
+				if next != d.Parties[idx].Name {
+					markManual("name")
+				}
+				d.Parties[idx].Name = next
 			}
 			if identity.Email != nil {
-				d.Parties[idx].Email = strings.TrimSpace(*identity.Email)
+				next := strings.TrimSpace(*identity.Email)
+				if next != d.Parties[idx].Email {
+					markManual("email")
+				}
+				d.Parties[idx].Email = next
 			}
 			if identity.Phone != nil {
-				d.Parties[idx].Phone = strings.TrimSpace(*identity.Phone)
+				next := strings.TrimSpace(*identity.Phone)
+				if next != d.Parties[idx].Phone {
+					markManual("phone")
+				}
+				d.Parties[idx].Phone = next
 			}
 			if identity.Document != nil {
-				d.Parties[idx].Document = strings.TrimSpace(*identity.Document)
+				next := strings.TrimSpace(*identity.Document)
+				if next != d.Parties[idx].Document {
+					markManual("document")
+				}
+				d.Parties[idx].Document = next
+			}
+			if identity.BirthDate != nil {
+				next := strings.TrimSpace(*identity.BirthDate)
+				if next != d.Parties[idx].BirthDate {
+					markManual("birth_date")
+				}
+				d.Parties[idx].BirthDate = next
+			}
+			if len(identity.RemovedCustomFields) > 0 {
+				for _, key := range identity.RemovedCustomFields {
+					key = strings.TrimSpace(key)
+					if key == "" {
+						continue
+					}
+					delete(d.Parties[idx].CustomFields, key)
+					delete(d.Parties[idx].FieldProvenance, key)
+				}
+			}
+			if identity.CustomFields != nil {
+				if d.Parties[idx].CustomFields == nil {
+					d.Parties[idx].CustomFields = map[string]string{}
+				}
+				for key, value := range identity.CustomFields {
+					key = strings.TrimSpace(key)
+					if key == "" {
+						continue
+					}
+					next := strings.TrimSpace(value)
+					if d.Parties[idx].CustomFields[key] == next {
+						continue
+					}
+					d.Parties[idx].CustomFields[key] = next
+					markManual(key)
+				}
 			}
 		}
 		d.Parties[idx].UpdatedAt = time.Now()

@@ -93,6 +93,7 @@ const (
 	ProvenanceOCR       = "ocr"       // identificado pela IA a partir do OCR
 	ProvenanceAI        = "ai"        // auto-aplicado pela IA (alta confiança)
 	ProvenanceManual    = "manual"    // digitado por um humano
+	ProvenanceClient    = "client"    // preenchido pelo cliente no Portal
 	ProvenanceValidated = "validated" // confirmado/corrigido pelo operador
 )
 
@@ -291,11 +292,24 @@ type Proposal struct {
 }
 
 type DueDiligence struct {
-	ScoreSerasa  *int      `json:"score_serasa,omitempty" bson:"score_serasa,omitempty"`
-	CNDStatus    string    `json:"cnd_status" bson:"cnd_status"` // "PENDING", "CLEAN", "RESTRICTED"
-	LegalOpinion string    `json:"legal_opinion,omitempty" bson:"legal_opinion,omitempty"`
-	Status       string    `json:"status" bson:"status"` // "PENDING", "APPROVED", "REJECTED"
-	UpdatedAt    time.Time `json:"updated_at" bson:"updated_at"`
+	ScoreSerasa   *int                                   `json:"score_serasa,omitempty" bson:"score_serasa,omitempty"`
+	CNDStatus     string                                 `json:"cnd_status" bson:"cnd_status"` // "PENDING", "CLEAN", "RESTRICTED"
+	LegalOpinion  string                                 `json:"legal_opinion,omitempty" bson:"legal_opinion,omitempty"`
+	MonthlyIncome *int                                   `json:"monthly_income,omitempty" bson:"monthly_income,omitempty"`
+	Criteria      map[string]DueDiligenceCriterionReview `json:"criteria,omitempty" bson:"criteria,omitempty"`
+	Status        string                                 `json:"status" bson:"status"` // "PENDING", "APPROVED", "REJECTED"
+	UpdatedAt     time.Time                              `json:"updated_at" bson:"updated_at"`
+}
+
+// DueDiligenceCriterionReview é a decisão por critério (Score, CND, Parecer,
+// Renda). O status da parte é derivado dos quatro critérios: qualquer
+// reprovação reprova; todos aprovados/dispensados aprovam; o resto fica
+// pendente. O status manual continua existindo como fallback.
+type DueDiligenceCriterionReview struct {
+	Status     string     `json:"status" bson:"status"`
+	ReviewedBy string     `json:"reviewed_by,omitempty" bson:"reviewed_by,omitempty"`
+	ReviewedAt *time.Time `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
+	Notes      string     `json:"notes,omitempty" bson:"notes,omitempty"`
 }
 
 // SignatoryRole defines the role of a signer in a deal/contract
@@ -723,7 +737,7 @@ func (d *Deal) AddProposal(value float64, paymentMethod string, installments int
 	d.Proposals = append(d.Proposals, p)
 }
 
-func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status string) {
+func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string) {
 	if d.DueDiligence == nil {
 		d.DueDiligence = &DueDiligence{}
 	}
@@ -737,12 +751,15 @@ func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status st
 	if legalOpinion != "" {
 		d.DueDiligence.LegalOpinion = legalOpinion
 	}
+	if monthlyIncome != nil {
+		d.DueDiligence.MonthlyIncome = monthlyIncome
+	}
 	if status != "" {
 		d.DueDiligence.Status = status
 	}
 }
 
-func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, legalOpinion, status string) (string, string, error) {
+func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string) (string, string, error) {
 	idx := d.findPartyIndexByID(partyID)
 	if idx == -1 {
 		return "", "", fmt.Errorf("party not found")
@@ -763,11 +780,66 @@ func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, le
 	if legalOpinion != "" {
 		d.Parties[idx].DueDiligence.LegalOpinion = legalOpinion
 	}
+	if monthlyIncome != nil {
+		d.Parties[idx].DueDiligence.MonthlyIncome = monthlyIncome
+	}
 	if status != "" {
 		d.Parties[idx].DueDiligence.Status = status
 	}
 	d.Parties[idx].UpdatedAt = time.Now()
 	return oldStatus, d.Parties[idx].DueDiligence.Status, nil
+}
+
+// UpdatePartyDueDiligenceCriterion registra a decisão de um critério e
+// deriva o status da parte (REJECTED > PENDING > APPROVED). A decisão fica
+// com revisor e data para auditoria.
+func (d *Deal) UpdatePartyDueDiligenceCriterion(partyID, criterion, status, reviewer, notes string) (string, string, error) {
+	idx := d.findPartyIndexByID(partyID)
+	if idx == -1 {
+		return "", "", fmt.Errorf("party not found")
+	}
+	if d.Parties[idx].DueDiligence == nil {
+		d.Parties[idx].DueDiligence = &DueDiligence{}
+	}
+	dd := d.Parties[idx].DueDiligence
+	if dd.Criteria == nil {
+		dd.Criteria = map[string]DueDiligenceCriterionReview{}
+	}
+	oldStatus := dd.Status
+	now := time.Now()
+	dd.Criteria[criterion] = DueDiligenceCriterionReview{
+		Status:     strings.ToLower(strings.TrimSpace(status)),
+		ReviewedBy: reviewer,
+		ReviewedAt: &now,
+		Notes:      notes,
+	}
+	dd.Status = deriveDueDiligenceStatus(dd.Criteria)
+	dd.UpdatedAt = now
+	d.Parties[idx].UpdatedAt = now
+	return oldStatus, dd.Status, nil
+}
+
+func deriveDueDiligenceStatus(criteria map[string]DueDiligenceCriterionReview) string {
+	pending := false
+	for _, key := range []string{"score", "cnd", "legal_opinion", "income"} {
+		review, ok := criteria[key]
+		if !ok {
+			pending = true
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(review.Status)) {
+		case "rejected":
+			return "REJECTED"
+		case "approved", "waived":
+			// completo
+		default:
+			pending = true
+		}
+	}
+	if pending {
+		return "PENDING"
+	}
+	return "APPROVED"
 }
 
 func (d *Deal) AggregatedDueDiligence() *DueDiligence {
@@ -1011,6 +1083,9 @@ type ChecklistItem struct {
 	ReviewedAt      *time.Time                `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
 	Solicited       bool                      `json:"solicited" bson:"solicited"`
 	SolicitedAt     *time.Time                `json:"solicited_at,omitempty" bson:"solicited_at,omitempty"`
+	// FormSubmission preserva o que o cliente enviou no formulário (snapshot
+	// imutável da submissão), separado do valor atual da party.
+	FormSubmission *ChecklistFormSubmission `json:"form_submission,omitempty" bson:"form_submission,omitempty"`
 }
 
 type ChecklistRequestedField struct {
@@ -1018,6 +1093,16 @@ type ChecklistRequestedField struct {
 	Label    string `json:"label" bson:"label"`
 	Type     string `json:"type" bson:"type"`
 	Required bool   `json:"required" bson:"required"`
+}
+
+// ChecklistFormSubmission é o snapshot do formulário no momento em que o
+// cliente o enviou. Permite revisar/auditar o que foi enviado mesmo depois de
+// o operador corrigir a party.
+type ChecklistFormSubmission struct {
+	Values          map[string]string         `json:"values" bson:"values"`
+	RequestedFields []ChecklistRequestedField `json:"requested_fields,omitempty" bson:"requested_fields,omitempty"`
+	SubmittedBy     string                    `json:"submitted_by" bson:"submitted_by"`
+	SubmittedAt     time.Time                 `json:"submitted_at" bson:"submitted_at"`
 }
 
 // InitChecklist replaces the entire checklist (used when applying a template).

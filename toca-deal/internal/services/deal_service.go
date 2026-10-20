@@ -157,6 +157,10 @@ type DealService struct {
 // DocumentService; interface local para os testes injetarem um dublê.
 type ChecklistDocumentSyncer interface {
 	EnsureForChecklistItem(ctx context.Context, in ChecklistDocumentInput) (*document.Document, error)
+	// PublishUploaded enfileira o documento para OCR+IA. O espelho do checklist
+	// precisa publicar explicitamente: diferente do upload pela aba Documentos,
+	// esse caminho não passa pelo PublishUploaded do DocumentService.
+	PublishUploaded(ctx context.Context, d *document.Document)
 }
 
 // WithChecklistDocumentSync liga o espelho dos documentos da esteira no painel
@@ -211,8 +215,13 @@ func (s *DealService) mirrorChecklistDocument(ctx context.Context, d *deal.Deal,
 		UploadedBy:           uploadedBy,
 		UploadedAt:           uploadedAt,
 	}
-	if _, err := s.checklistDocs.EnsureForChecklistItem(ctx, in); err != nil {
+	doc, err := s.checklistDocs.EnsureForChecklistItem(ctx, in)
+	if err != nil {
 		log.Printf("WARN: checklist document mirror failed for deal=%s item=%s: %v", d.ID, item.ID, err)
+		return
+	}
+	if doc != nil {
+		s.checklistDocs.PublishUploaded(ctx, doc)
 	}
 }
 

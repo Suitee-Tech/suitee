@@ -23,10 +23,18 @@ type UpdatePartyRequest struct {
 	// para o operador completar o cadastro de uma parte. O documento
 	// (CPF/CNPJ) em particular é exigido pelo gate de transição para
 	// CONTRACT e não tinha caminho de edição antes.
-	Name     *string `json:"name,omitempty"`
-	Email    *string `json:"email,omitempty"`
-	Phone    *string `json:"phone,omitempty"`
-	Document *string `json:"document,omitempty"`
+	Name      *string `json:"name,omitempty"`
+	Email     *string `json:"email,omitempty"`
+	Phone     *string `json:"phone,omitempty"`
+	Document  *string `json:"document,omitempty"`
+	BirthDate *string `json:"birth_date,omitempty"`
+	// CustomFields permite editar os campos livres da parte (ex.: profissão,
+	// endereço) diretamente no painel. O serviço registra proveniência manual
+	// apenas nos valores que realmente mudaram.
+	CustomFields map[string]string `json:"custom_fields,omitempty"`
+	// RemovedCustomFields são chaves que o operador removeu no painel. O
+	// serviço apaga o valor e a proveniência correspondente.
+	RemovedCustomFields []string `json:"removed_custom_fields,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -148,10 +156,13 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		return
 	}
 	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, req.SignatureRequired, &service.PartyIdentityPatch{
-		Name:     req.Name,
-		Email:    req.Email,
-		Phone:    req.Phone,
-		Document: req.Document,
+		Name:                req.Name,
+		Email:               req.Email,
+		Phone:               req.Phone,
+		Document:            req.Document,
+		BirthDate:           req.BirthDate,
+		CustomFields:        req.CustomFields,
+		RemovedCustomFields: req.RemovedCustomFields,
 	}, userID)
 	if err != nil {
 		response.InternalError(c, err)
@@ -180,12 +191,47 @@ func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.UpdatePartyDueDiligence(c.Request.Context(), tenantID, id, brokerID, partyID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
+	d, err := h.service.UpdatePartyDueDiligence(c.Request.Context(), tenantID, id, brokerID, partyID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.MonthlyIncome, req.Status, userID)
 	if err != nil {
 		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Party due diligence updated successfully", d)
+}
+
+type UpdateDueDiligenceCriterionRequest struct {
+	Status string `json:"status" binding:"required"`
+	Notes  string `json:"notes"`
+}
+
+// UpdatePartyDueDiligenceCriterion registra a revisão de um critério
+// (score, cnd, legal_opinion, income) e deriva o status da parte.
+func (h *DealHandler) UpdatePartyDueDiligenceCriterion(c *gin.Context) {
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	criterion := c.Param("criterion")
+	var req UpdateDueDiligenceCriterionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.UpdatePartyDueDiligenceCriterion(
+		c.Request.Context(), tenantID, id, brokerID, partyID, criterion, req.Status, req.Notes, userID,
+	)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Party due diligence criterion updated successfully", d)
 }
 
 // ApplyExtractionField é um campo identificado pela IA que o operador aceita

@@ -1266,6 +1266,35 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	return d, nil
 }
 
+// formSubmissionValues monta o snapshot apenas com os campos pedidos no item,
+// usando os valores que o cliente enviou (não o valor posterior da party).
+func formSubmissionValues(
+	requested []deal.ChecklistRequestedField,
+	name, document, birthDate, phone string,
+	customFields map[string]string,
+) map[string]string {
+	values := make(map[string]string, len(requested))
+	for _, field := range requested {
+		key := strings.TrimSpace(field.Key)
+		if key == "" {
+			continue
+		}
+		switch key {
+		case "full_name":
+			values[key] = strings.TrimSpace(name)
+		case "cpf":
+			values[key] = strings.TrimSpace(document)
+		case "birth_date":
+			values[key] = strings.TrimSpace(birthDate)
+		case "phone":
+			values[key] = strings.TrimSpace(phone)
+		default:
+			values[key] = strings.TrimSpace(customFields[key])
+		}
+	}
+	return values
+}
+
 func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountID, email, dealID, itemID string, name string, document string, birthDate string, phone string, customFields map[string]string) (*deal.Deal, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
@@ -1389,7 +1418,7 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 	// cumpridas com os campos preenchidos — sem anexo. Quando todos os
 	// campos obrigatórios existirem na parte, o item vai para UPLOADED
 	// para o operador aprovar/rejeitar como nos demais.
-	if item.RequestMode == deal.RequestModeForm && item.Status == deal.ChecklistPending {
+	if item.RequestMode == deal.RequestModeForm && (item.Status == deal.ChecklistPending || item.Status == deal.ChecklistRejected) {
 		allFilled := true
 		for _, f := range item.RequestedFields {
 			key := strings.TrimSpace(f.Key)
@@ -1408,6 +1437,39 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 			item.UploadedAt = &now
 			item.FileURL = "" // preenchimento puro — não há arquivo
 			item.StorageKey = ""
+			item.RejectionReason = ""
+			item.FormSubmission = &deal.ChecklistFormSubmission{
+				Values:          formSubmissionValues(item.RequestedFields, name, document, birthDate, phone, customFields),
+				RequestedFields: append([]deal.ChecklistRequestedField(nil), item.RequestedFields...),
+				SubmittedBy:     uploadedBy,
+				SubmittedAt:     now,
+			}
+			if d.Parties[partyIdx].FieldProvenance == nil {
+				d.Parties[partyIdx].FieldProvenance = map[string]deal.FieldProvenance{}
+			}
+			markClient := func(key string) {
+				d.Parties[partyIdx].FieldProvenance[key] = deal.FieldProvenance{
+					Source:    deal.ProvenanceClient,
+					UpdatedAt: now,
+				}
+			}
+			if strings.TrimSpace(name) != "" {
+				markClient("name")
+			}
+			if strings.TrimSpace(document) != "" {
+				markClient("document")
+			}
+			if strings.TrimSpace(birthDate) != "" {
+				markClient("birth_date")
+			}
+			if strings.TrimSpace(phone) != "" {
+				markClient("phone")
+			}
+			for key := range customFields {
+				if clean := strings.TrimSpace(key); clean != "" {
+					markClient(clean)
+				}
+			}
 			d.AddHistory(d.Status, uploadedBy, "Checklist item submitted via form: "+item.Name)
 		}
 	}

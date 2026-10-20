@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -39,6 +40,14 @@ type OCRClient struct {
 // NewOCRClient cria o cliente do toca-ocr. baseURL vem de OCR_SERVICE_URL.
 func NewOCRClient(baseURL string) *OCRClient {
 	bc := clients.NewBaseClient(baseURL)
+	// O toca-ocr valida X-Internal-Key contra INTERNAL_API_KEY (chave
+	// compartilhada), não contra INTERNAL_SERVICE_KEYS. O BaseClient prioriza
+	// INTERNAL_CALLER_KEY, que oscila entre recriações do serviço e fazia o OCR
+	// responder 401 (X-Internal-Key inválida ou ausente). Aqui usamos a chave
+	// compartilhada estável, que é a mesma configurada no toca-ocr.
+	if shared := strings.TrimSpace(os.Getenv("INTERNAL_API_KEY")); shared != "" {
+		bc.InternalAPIKey = shared
+	}
 	// OCR (docling) pode levar dezenas de segundos; o timeout interno padrão (5s)
 	// é agressivo demais — espelha o bump do signature_client.
 	bc.HTTPClient.Timeout = 90 * time.Second
