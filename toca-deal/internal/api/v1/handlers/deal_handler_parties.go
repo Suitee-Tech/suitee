@@ -23,10 +23,11 @@ type UpdatePartyRequest struct {
 	// para o operador completar o cadastro de uma parte. O documento
 	// (CPF/CNPJ) em particular é exigido pelo gate de transição para
 	// CONTRACT e não tinha caminho de edição antes.
-	Name     *string `json:"name,omitempty"`
-	Email    *string `json:"email,omitempty"`
-	Phone    *string `json:"phone,omitempty"`
-	Document *string `json:"document,omitempty"`
+	Name      *string `json:"name,omitempty"`
+	Email     *string `json:"email,omitempty"`
+	Phone     *string `json:"phone,omitempty"`
+	Document  *string `json:"document,omitempty"`
+	BirthDate *string `json:"birth_date,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -148,10 +149,11 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		return
 	}
 	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, req.SignatureRequired, &service.PartyIdentityPatch{
-		Name:     req.Name,
-		Email:    req.Email,
-		Phone:    req.Phone,
-		Document: req.Document,
+		Name:      req.Name,
+		Email:     req.Email,
+		Phone:     req.Phone,
+		Document:  req.Document,
+		BirthDate: req.BirthDate,
 	}, userID)
 	if err != nil {
 		response.InternalError(c, err)

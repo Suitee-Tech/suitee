@@ -332,10 +332,11 @@ func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, bro
 // especial o Document (CPF/CNPJ) — direto pelo painel de partes da
 // Esteira, que antes não tinha caminho de edição para esses campos.
 type PartyIdentityPatch struct {
-	Name     *string
-	Email    *string
-	Phone    *string
-	Document *string
+	Name      *string
+	Email     *string
+	Phone     *string
+	Document  *string
+	BirthDate *string
 }
 
 func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, signatureRequired *bool, identity *PartyIdentityPatch, userID string) (*deal.Deal, error) {
@@ -383,6 +384,9 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 			}
 			if identity.Document != nil {
 				d.Parties[idx].Document = strings.TrimSpace(*identity.Document)
+			}
+			if identity.BirthDate != nil {
+				d.Parties[idx].BirthDate = strings.TrimSpace(*identity.BirthDate)
 			}
 		}
 		d.Parties[idx].UpdatedAt = time.Now()

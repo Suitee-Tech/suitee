@@ -337,9 +337,10 @@ func TestUpdateParty_SetsIdentityFields(t *testing.T) {
 	svc := testService(d)
 	doc := "111.444.777-35"
 	name := "Inquilino Corrigido"
+	birthDate := "1993-04-06"
 	updated, err := svc.UpdateParty(context.Background(), d.TenantID, d.ID, "", "p-tenant",
 		nil, nil, nil, nil,
-		&PartyIdentityPatch{Name: &name, Document: &doc}, "user-1")
+		&PartyIdentityPatch{Name: &name, Document: &doc, BirthDate: &birthDate}, "user-1")
 	if err != nil {
 		t.Fatalf("UpdateParty: %v", err)
 	}
@@ -357,6 +358,9 @@ func TestUpdateParty_SetsIdentityFields(t *testing.T) {
 	}
 	if tenant.Name != name {
 		t.Errorf("Name = %q, want %q", tenant.Name, name)
+	}
+	if tenant.BirthDate != birthDate {
+		t.Errorf("BirthDate = %q, want %q", tenant.BirthDate, birthDate)
 	}
 	// Campos não enviados no patch permanecem intactos.
 	if tenant.Email != "tenant@example.com" {
