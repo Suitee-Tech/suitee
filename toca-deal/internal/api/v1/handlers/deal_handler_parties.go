@@ -32,6 +32,9 @@ type UpdatePartyRequest struct {
 	// endereço) diretamente no painel. O serviço registra proveniência manual
 	// apenas nos valores que realmente mudaram.
 	CustomFields map[string]string `json:"custom_fields,omitempty"`
+	// RemovedCustomFields são chaves que o operador removeu no painel. O
+	// serviço apaga o valor e a proveniência correspondente.
+	RemovedCustomFields []string `json:"removed_custom_fields,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -153,12 +156,13 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		return
 	}
 	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, req.SignatureRequired, &service.PartyIdentityPatch{
-		Name:         req.Name,
-		Email:        req.Email,
-		Phone:        req.Phone,
-		Document:     req.Document,
-		BirthDate:    req.BirthDate,
-		CustomFields: req.CustomFields,
+		Name:                req.Name,
+		Email:               req.Email,
+		Phone:               req.Phone,
+		Document:            req.Document,
+		BirthDate:           req.BirthDate,
+		CustomFields:        req.CustomFields,
+		RemovedCustomFields: req.RemovedCustomFields,
 	}, userID)
 	if err != nil {
 		response.InternalError(c, err)

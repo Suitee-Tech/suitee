@@ -363,6 +363,7 @@ export interface UpdatePartyDTO {
   document?: string;
   birth_date?: string;
   custom_fields?: Record<string, string>;
+  removed_custom_fields?: string[];
 }
 
 export interface AddSignerDTO {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
 import { Input, inputClassNames } from "../ui/input";
@@ -26,6 +27,7 @@ export function EditPartyDialog({
   const [docValue, setDocValue] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
+  const [removedCustomFields, setRemovedCustomFields] = useState<string[]>([]);
   const [newCustomKey, setNewCustomKey] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -37,6 +39,7 @@ export function EditPartyDialog({
     setDocValue(parseCpfCnpj(party.document ?? ""));
     setBirthDate(toDateInputValue(party.birth_date ?? ""));
     setCustomFields({ ...(party.custom_fields ?? {}) });
+    setRemovedCustomFields([]);
     setNewCustomKey("");
     setSaving(false);
   }, [open, party]);
@@ -60,7 +63,22 @@ export function EditPartyDialog({
     );
 
   const customFieldLabel = (key: string) =>
-    key.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+    key
+      .replace(/_/g, " ")
+      .replace(/(^|\s)(\S)/g, (_, prefix: string, first: string) =>
+        prefix + first.toLocaleUpperCase("pt-BR"),
+      );
+
+  const removeCustomField = (key: string) => {
+    setCustomFields((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    if (party?.custom_fields && key in party.custom_fields) {
+      setRemovedCustomFields((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    }
+  };
 
   const documentValid = !docValue || isValidCpfCnpj(docValue);
   const canSubmit = name.trim() !== "" && email.trim() !== "" && documentValid && !saving;
@@ -158,9 +176,20 @@ export function EditPartyDialog({
                 const changed = (party?.custom_fields?.[key] ?? "") !== value;
                 return (
                   <div key={key} className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      <Label>{customFieldLabel(key)}</Label>
-                      {origin(changed, party?.field_provenance?.[key])}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Label className="truncate">{customFieldLabel(key)}</Label>
+                        {origin(changed, party?.field_provenance?.[key])}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeCustomField(key)}
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-status-critical"
+                        aria-label={`Remover ${customFieldLabel(key)}`}
+                        title={`Remover ${customFieldLabel(key)}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                     <Input
                       value={value}
@@ -191,6 +220,7 @@ export function EditPartyDialog({
                 const key = newCustomKey.trim();
                 if (!key) return;
                 setCustomFields((prev) => (key in prev ? prev : { ...prev, [key]: "" }));
+                setRemovedCustomFields((prev) => prev.filter((removed) => removed !== key));
                 setNewCustomKey("");
               }}
             >
@@ -218,6 +248,7 @@ export function EditPartyDialog({
                   document: docValue,
                   birth_date: birthDate,
                   custom_fields: customFields,
+                  removed_custom_fields: removedCustomFields,
                 });
                 onOpenChange(false);
               } finally {
