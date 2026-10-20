@@ -959,6 +959,13 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 party={review.party}
                 document={review.document}
                 extraction={review.document.extraction}
+                onReprocess={async () => {
+                  if (!review.document) return;
+                  await documentService.reExtract(review.document.id);
+                  toast.success("Extração de IA reenfileirada.");
+                  setReview(null);
+                  await extractionDocsQuery.refetch();
+                }}
                 onApplied={async () => {
                   toast.success("Dados aplicados à parte.");
                   await extractionDocsQuery.refetch();
