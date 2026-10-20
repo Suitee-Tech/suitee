@@ -79,6 +79,26 @@ const CRITERION_META: Record<
 
 export type AnalysisEvidenceByCriterion = Partial<Record<AnalysisCriterion, DocumentDTO[]>>;
 
+const MIN_MONTHLY_INCOME = 1;
+const MAX_MONTHLY_INCOME = 1_000_000;
+
+function formatBRLInput(digits: string): string {
+  if (!digits) return "";
+  const value = Number(digits);
+  if (!Number.isFinite(value)) return "";
+  return value.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    maximumFractionDigits: 0,
+  });
+}
+
+function parseBRLInput(digits: string): number | undefined {
+  if (!digits) return undefined;
+  const value = Number(digits);
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
 type PartyDueDiligenceCardProps = {
   dealId: string;
   party: PartyDTO;
@@ -165,6 +185,14 @@ export function PartyDueDiligenceCard({
     legal_opinion: dd?.legal_opinion,
     income: dd?.monthly_income,
   };
+  const incomeValue = parseBRLInput(monthlyIncome);
+  const incomeError =
+    monthlyIncome.trim() !== "" &&
+    (incomeValue === undefined ||
+      incomeValue < MIN_MONTHLY_INCOME ||
+      incomeValue > MAX_MONTHLY_INCOME)
+      ? "Informe um valor entre R$ 1 e R$ 1.000.000."
+      : "";
 
   return (
     <article className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -200,7 +228,7 @@ export function PartyDueDiligenceCard({
         </Button>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5">
         {ANALYSIS_CRITERIA.map((criterion) => (
           <CriterionEvidenceCard
             key={criterion}
@@ -251,11 +279,25 @@ export function PartyDueDiligenceCard({
               <span className="text-xs font-semibold text-muted-foreground">Renda mensal (R$)</span>
               <Input
                 id={`due-diligence-income-${party.id}`}
-                value={monthlyIncome}
-                onChange={(event) => setMonthlyIncome(event.target.value)}
-                placeholder="Ex: 5000"
+                value={formatBRLInput(monthlyIncome)}
+                onChange={(event) =>
+                  setMonthlyIncome(event.target.value.replace(/\D/g, "").slice(0, 9))
+                }
+                placeholder="R$ 0"
                 inputMode="numeric"
+                aria-invalid={Boolean(incomeError)}
+                aria-describedby={
+                  incomeError ? `due-diligence-income-${party.id}-error` : undefined
+                }
               />
+              {incomeError && (
+                <p
+                  id={`due-diligence-income-${party.id}-error`}
+                  className="text-micro text-status-critical"
+                >
+                  {incomeError}
+                </p>
+              )}
             </label>
             <label className="space-y-1 md:col-span-2 lg:col-span-3">
               <span className="text-xs font-semibold text-muted-foreground">Parecer jurídico</span>
@@ -268,18 +310,19 @@ export function PartyDueDiligenceCard({
             </Button>
             <Button
               onClick={() => {
+                if (incomeError) return;
                 const score = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
-                const income = monthlyIncome.trim() ? Number(monthlyIncome.trim()) : undefined;
                 void run({
                   score_serasa: Number.isFinite(score) ? score : undefined,
                   cnd_status: cndStatus.trim() || undefined,
                   legal_opinion: legalOpinion.trim() || undefined,
-                  monthly_income: Number.isFinite(income) ? income : undefined,
+                  monthly_income: incomeValue,
                   status,
                 });
               }}
               loading={loading}
               loadingText="Salvando…"
+              disabled={Boolean(incomeError)}
               className="w-full gap-2 sm:w-auto"
             >
               <Save className="h-4 w-4" />
