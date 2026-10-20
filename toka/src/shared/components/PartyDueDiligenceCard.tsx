@@ -278,6 +278,11 @@ export function PartyDueDiligenceCard({
     const value = values[criterion];
     return value !== undefined && value !== null && String(value).trim() !== "";
   }).length;
+  const completedCount = ANALYSIS_CRITERIA.filter((criterion) => {
+    const value = values[criterion];
+    const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
+    return hasValue && (evidenceByCriterion[criterion]?.length ?? 0) > 0;
+  }).length;
 
   const criterionEditors: Record<AnalysisCriterion, ReactNode> = {
     score: (
@@ -353,7 +358,7 @@ export function PartyDueDiligenceCard({
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="rounded-full bg-muted px-2 py-0.5 text-micro font-bold text-muted-foreground">
-              {filledCount}/{ANALYSIS_CRITERIA.length} critérios
+              {filledCount}/{ANALYSIS_CRITERIA.length} valores · {completedCount}/{ANALYSIS_CRITERIA.length} completos
             </span>
             {ANALYSIS_CRITERIA.map((criterion) => {
               const value = values[criterion];
@@ -390,7 +395,7 @@ export function PartyDueDiligenceCard({
             aria-expanded={isOpen}
           >
             <ChevronDown className={cn("h-4 w-4 transition-transform", isOpen && "rotate-180")} />
-            {isOpen ? "Fechar análise" : "Abrir análise"}
+            {isOpen ? "Recolher análise" : "Abrir análise"}
           </Button>
           {isOpen && (
             <Button
@@ -402,7 +407,7 @@ export function PartyDueDiligenceCard({
               aria-expanded={editing}
             >
               <Pencil className="h-4 w-4" />
-              {editing ? "Fechar edição" : "Editar análise"}
+              {editing ? "Concluir edição" : "Editar análise"}
             </Button>
           )}
         </div>
@@ -559,11 +564,13 @@ function CriterionEvidenceCard({
         </span>
       </div>
 
-      <div className="mt-3 min-h-10 rounded-lg bg-muted/60 px-3 py-2">
-        <p className={`break-words text-sm ${hasValue ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-          {hasValue ? displayValue : meta.emptyLabel}
-        </p>
-      </div>
+      {!editor && (
+        <div className="mt-3 min-h-10 rounded-lg bg-muted/60 px-3 py-2">
+          <p className={`break-words text-sm ${hasValue ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+            {hasValue ? displayValue : meta.emptyLabel}
+          </p>
+        </div>
+      )}
 
       {editor && <div className="mt-2">{editor}</div>}
 
@@ -588,10 +595,14 @@ function CriterionEvidenceCard({
           {reviewing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />}
         </div>
       )}
+      {review?.status === "approved" && documents.length === 0 && (
+        <p className="mt-1 text-micro font-semibold text-status-warning">
+          Aprovado sem comprovante. Anexe para completar.
+        </p>
+      )}
       {review?.reviewed_at && (
         <p className="mt-1 text-micro text-muted-foreground">
-          {review.reviewed_by ? `${review.reviewed_by} · ` : ""}
-          {formatUploadDate(review.reviewed_at)}
+          Revisado em {formatUploadDate(review.reviewed_at)}
         </p>
       )}
 

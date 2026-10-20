@@ -229,19 +229,29 @@ export function MultiPartyAnalysis({
     0,
   );
   const totalCriteria = relevantParties.length * ANALYSIS_CRITERIA.length;
+  const completedCriteria = totalCriteria - pendingCriteria.length;
   const aggregateStatus = (aggregateDueDiligence?.status ?? "PENDING").toUpperCase();
+  const effectiveStatus =
+    aggregateStatus === "REJECTED"
+      ? "REJECTED"
+      : pendingCriteria.length > 0
+        ? aggregateStatus === "APPROVED"
+          ? "APPROVED_WITH_PENDING"
+          : "PENDING"
+        : "APPROVED";
   const aggregateTone: StatusTone =
-    aggregateStatus === "APPROVED"
+    effectiveStatus === "APPROVED"
       ? "ok"
-      : aggregateStatus === "REJECTED"
+      : effectiveStatus === "REJECTED"
         ? "critical"
-        : aggregateStatus === "PENDING"
-          ? "pending"
-          : "neutral";
+        : effectiveStatus === "APPROVED_WITH_PENDING"
+          ? "warning"
+          : "pending";
   const aggregateLabel: Record<string, string> = {
     APPROVED: "Aprovado",
+    APPROVED_WITH_PENDING: "Aprovado com pendências",
     REJECTED: "Reprovado",
-    PENDING: "Pendente",
+    PENDING: "Em andamento",
   };
 
   return (
@@ -252,15 +262,16 @@ export function MultiPartyAnalysis({
             <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <h3 className="text-label font-bold uppercase tracking-wide text-foreground">Resumo da análise</h3>
           </div>
-          <StatusPill tone={aggregateTone}>{aggregateLabel[aggregateStatus] ?? aggregateStatus}</StatusPill>
+          <StatusPill tone={aggregateTone}>{aggregateLabel[effectiveStatus] ?? effectiveStatus}</StatusPill>
         </header>
-        <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 xl:grid-cols-4">
           <AnalysisSummaryMetric label="Partes analisadas" value={String(relevantParties.length)} helper="por papel no negócio" />
           <AnalysisSummaryMetric label="Critérios preenchidos" value={`${filledCriteria}/${totalCriteria}`} helper="Score, CND, Parecer e Renda" />
+          <AnalysisSummaryMetric label="Critérios completos" value={`${completedCriteria}/${totalCriteria}`} helper="valor + comprovante" />
           <AnalysisSummaryMetric label="Comprovantes anexados" value={String(scopedDocumentsCount)} helper="por parte e critério" />
         </div>
         <p className="border-t border-border px-4 py-3 text-caption text-muted-foreground sm:px-5">
-          O status geral é derivado das análises individuais. Preencha os critérios e anexe os comprovantes no mesmo card.
+          O status geral é derivado das análises individuais. Enquanto houver pendências, ele fica em andamento; anexe os comprovantes para concluir.
         </p>
 
         <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -381,6 +392,30 @@ export function MultiPartyAnalysis({
             0,
           );
           const roleTotal = roleParties.length * ANALYSIS_CRITERIA.length;
+          const roleCompleted = roleParties.reduce((total, party) => {
+            const dd = party.due_diligence;
+            return (
+              total +
+              ANALYSIS_CRITERIA.filter((criterion) => {
+                const value =
+                  criterion === "score"
+                    ? dd?.score_serasa
+                    : criterion === "cnd"
+                      ? dd?.cnd_status
+                      : criterion === "legal_opinion"
+                        ? dd?.legal_opinion
+                        : dd?.monthly_income;
+                const hasValue =
+                  value !== undefined && value !== null && String(value).trim() !== "";
+                const evidenceCount = documents.filter(
+                  (document) =>
+                    document.analysis_party_id === party.id &&
+                    document.analysis_criterion === criterion,
+                ).length;
+                return hasValue && evidenceCount > 0;
+              }).length
+            );
+          }, 0);
 
           return (
             <section key={role} className="overflow-hidden rounded-2xl border border-border bg-muted/20">
@@ -402,7 +437,7 @@ export function MultiPartyAnalysis({
                   </div>
                 </div>
                 <span className="text-xs font-semibold tabular-nums text-muted-foreground">
-                  {roleFilled} de {roleTotal} critérios preenchidos
+                  {roleFilled} de {roleTotal} valores · {roleCompleted} completos
                 </span>
               </header>
               <div className="space-y-3 p-3 sm:p-4">
