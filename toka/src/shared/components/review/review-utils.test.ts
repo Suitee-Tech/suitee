@@ -3,6 +3,7 @@ import type { PartyDTO } from "../../services/deal.service";
 import type { ExtractedDocumentDTO, ExtractedFieldDTO } from "../../services/document.service";
 import {
   currentPartyValue,
+  describeExtractionError,
   fieldDiverges,
   fieldFormat,
   formatFieldValue,
@@ -107,5 +108,19 @@ describe("review-utils", () => {
 
     const summary = summarizeExtraction(extraction, p);
     expect(summary).toMatchObject({ total: 4, divergences: 1, low: 1, high: 1, missing: 1 });
+  });
+
+  it("traduz falha de OCR em mensagem acionável e preserva detalhe técnico", () => {
+    const info = describeExtractionError(
+      "falha no OCR: RapidOCR artifacts not found in /root/.cache/docling/RapidOcr",
+    );
+    expect(info.message).toContain("modelo de leitura");
+    expect(info.message).not.toContain("/root/.cache");
+    expect(info.detail).toContain("RapidOCR");
+
+    expect(describeExtractionError("upstream returned status 502").message).toContain(
+      "indisponível",
+    );
+    expect(describeExtractionError("").message).toContain("dados legíveis");
   });
 });

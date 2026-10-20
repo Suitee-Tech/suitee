@@ -224,3 +224,58 @@ export function summarizeExtraction(
 
   return { total: fields.length, divergences, low, high, missing, invalid };
 }
+
+export type ExtractionErrorInfo = { message: string; detail: string };
+
+/**
+ * Traduz erros crus do OCR/IA em uma mensagem acionável para o operador.
+ * O detalhe técnico (paths, upstream, stack) fica separado e só é exibido
+ * sob demanda — nunca como texto principal do card/fila.
+ */
+export function describeExtractionError(error?: string | null): ExtractionErrorInfo {
+  const detail = (error ?? "").trim();
+  if (!detail) {
+    return {
+      message: "O OCR não encontrou dados legíveis. Revise ou preencha manualmente.",
+      detail: "",
+    };
+  }
+
+  const lower = detail.toLowerCase();
+  if (lower.includes("rapidocr artifacts") || lower.includes("artifacts not found")) {
+    return {
+      message:
+        "O modelo de leitura do OCR não carregou. Reprocesse; se persistir, acione o suporte.",
+      detail,
+    };
+  }
+  if (lower.includes("upstream returned status 502") || lower.includes(" 502")) {
+    return {
+      message: "O serviço de OCR está indisponível no momento. Tente novamente em instantes.",
+      detail,
+    };
+  }
+  if (lower.includes("timeout") || lower.includes("timed out")) {
+    return {
+      message: "O OCR demorou mais que o esperado. Tente reprocessar.",
+      detail,
+    };
+  }
+  if (lower.includes("401") || lower.includes("unauthorized") || lower.includes("internal key")) {
+    return {
+      message: "Falha de autenticação interna do OCR. Acione o suporte.",
+      detail,
+    };
+  }
+  if (lower.includes("password") || lower.includes("senha") || lower.includes("encrypted")) {
+    return {
+      message: "O PDF parece protegido por senha. Envie uma versão sem senha.",
+      detail,
+    };
+  }
+
+  return {
+    message: "Não foi possível ler este documento. Reprocesse ou envie um arquivo mais nítido.",
+    detail,
+  };
+}

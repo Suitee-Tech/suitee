@@ -21,13 +21,14 @@ COPY requirements.txt .
 RUN pip install --timeout 300 --retries 10 -r requirements.txt
 
 # Pré-baixa os modelos do docling no build, evitando cold-start/rede em runtime.
-# O download_models() default não garante o layout-heron nem o RapidOCR torch;
-# sem eles o /ocr/parse falha em runtime com "RapidOCR artifacts not found" ou
-# "Model docling-layout-heron not found". Baixamos explicitamente e falhamos o
-# build se algum não vier (melhor falhar no build do que servir OCR quebrado).
+# O download_models() default não garante o layout-heron nem o RapidOCR;
+# sem eles o /ocr/parse falha em runtime com "RapidOCR artifacts not found".
+# Não restringir o backend/língua: o docling 2.135 baixa RapidOcr/PP-OCRv6
+# (torch + onnxruntime) com `rapidocr` puro; a flag antiga deixava o diretório
+# RapidOcr ausente e o OCR quebrava em produção.
 RUN python -c "from docling.utils.model_downloader import download_models; download_models()" \
     && docling-tools models download layout tableformer -o /root/.cache/docling \
-    && docling-tools models download rapidocr --rapidocr-backend-lang torch:ch -o /root/.cache/docling
+    && docling-tools models download rapidocr -o /root/.cache/docling
 
 COPY app ./app
 
