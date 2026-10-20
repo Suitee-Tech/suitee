@@ -326,4 +326,16 @@ describe("ChargeDetailDrawer", () => {
     // Cobrança fora das pré-condições nem consulta a elegibilidade.
     expect(eligibilityMock.calls.every((call) => call.enabled === false)).toBe(true);
   });
+
+  it("rotula a taxa da imobiliária como intermediação em venda", async () => {
+    const sale: Charge = { ...caseGuideCharge, type: "SALE" };
+    render(
+      <MemoryRouter>
+        <ChargeDetailDrawer charge={sale} onClose={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.getByText("Para a imobiliária (taxa de interm.)")).toBeInTheDocument();
+    expect(screen.queryByText("Para a imobiliária (taxa adm.)")).not.toBeInTheDocument();
+  });
 });
