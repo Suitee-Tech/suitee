@@ -1,14 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ExternalLink, FileText, Loader2, RotateCw } from "lucide-react";
-import type { DocumentDTO } from "../../services/document.service";
-import {
-  fetchPrivateContent,
-  getAccessToken,
-  getGatewayOrigin,
-  toGatewayUrl,
-  withGatewayToken,
-} from "../../services/api";
-import { cn } from "../../ui/utils";
+import { documentService, type DocumentDTO } from "../../services/document.service";
 
 type FileKind = "pdf" | "image" | "other";
 
@@ -23,18 +15,6 @@ function inferFileKind(fileType: string | undefined, name: string | undefined): 
   return "other";
 }
 
-function isPrivateApiUrl(url: string): boolean {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url, getGatewayOrigin());
-    if (parsed.origin !== getGatewayOrigin()) return false;
-    if (parsed.pathname.startsWith("/storage/v1/")) return false;
-    return parsed.pathname.startsWith("/api/");
-  } catch {
-    return false;
-  }
-}
-
 function formatBytes(bytes: number | undefined): string {
   if (!bytes || bytes <= 0) return "";
   if (bytes < 1024) return `${bytes} B`;
@@ -45,19 +25,12 @@ function formatBytes(bytes: number | undefined): string {
 /**
  * Preview inline para o workspace de revisão.
  *
- * Reutiliza a mesma autenticação do DocumentViewerDialog (fetch autenticado
- * para rotas /api/), mas em um iframe/img simples para caber ao lado dos campos.
+ * Usa a MESMA rota pré-assinada do “Ver arquivo”/Documentos do negócio, em vez
+ * de tentar baixar a URL do checklist com fetch autenticado (que redireciona
+ * para o Storage e falhava com “sessão expirada”). A URL pré-assinada já
+ * carrega o token e funciona em iframe/img, sem depender de header.
  */
 export function DocumentInlinePreview({ document }: { document: DocumentDTO | null }) {
-  // A URL do endpoint privado precisa do token também na query: o download
-  // redireciona para o storage e o link "Abrir" (nova aba) não carrega o
-  // header Authorization do fetch. Sem isso, o preview/abrir falha mesmo com
-  // a sessão válida.
-  const effectiveUrl = useMemo(() => {
-    if (!document?.file_url) return "";
-    const gatewayUrl = toGatewayUrl(document.file_url);
-    return withGatewayToken(gatewayUrl, getAccessToken());
-  }, [document?.file_url]);
   const [displayUrl, setDisplayUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -65,17 +38,9 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
 
   useEffect(() => {
     let cancelled = false;
-    let objectUrl: string | null = null;
 
-    if (!effectiveUrl) {
+    if (!document?.id) {
       setDisplayUrl("");
-      setLoading(false);
-      setError(false);
-      return;
-    }
-
-    if (!isPrivateApiUrl(effectiveUrl)) {
-      setDisplayUrl(effectiveUrl);
       setLoading(false);
       setError(false);
       return;
@@ -84,11 +49,17 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
     setDisplayUrl("");
     setLoading(true);
     setError(false);
-    fetchPrivateContent(effectiveUrl)
-      .then(({ blob }) => {
+
+    documentService
+      .getPresignedDownloadUrl(document.id)
+      .then((url) => {
         if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setDisplayUrl(objectUrl);
+        if (!url) {
+          setLoading(false);
+          setError(true);
+          return;
+        }
+        setDisplayUrl(url);
         setLoading(false);
       })
       .catch(() => {
@@ -99,13 +70,13 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
 
     return () => {
       cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [effectiveUrl, reloadKey]);
+  }, [document?.id, reloadKey]);
 
   const kind = inferFileKind(document?.file_type, document?.name);
-  const openUrl = effectiveUrl;
+  const openUrl = displayUrl;
   const size = formatBytes(document?.file_size);
+  const hasDocument = !!document?.id;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -130,7 +101,7 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
       </div>
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/30 p-2">
-        {!effectiveUrl && (
+        {!hasDocument && (
           <div className="max-w-[240px] text-center">
             <FileText className="mx-auto mb-2 h-8 w-8 text-muted-foreground/60" />
             <p className="text-xs font-medium text-foreground">Arquivo sem URL de visualização</p>
@@ -140,18 +111,18 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
           </div>
         )}
 
-        {effectiveUrl && loading && (
+        {hasDocument && loading && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Carregando documento…
           </div>
         )}
 
-        {effectiveUrl && error && (
+        {hasDocument && !loading && error && (
           <div className="max-w-[280px] text-center">
             <FileText className="mx-auto mb-2 h-8 w-8 text-status-critical/60" />
             <p className="text-xs font-medium text-foreground">Não foi possível carregar o documento</p>
             <p className="mt-1 text-caption text-muted-foreground">
-              Sua sessão pode ter expirado ou o arquivo não está disponível.
+              O arquivo pode estar indisponível ou a sessão expirou.
             </p>
             <div className="mt-2 flex items-center justify-center gap-2">
               <button
@@ -175,23 +146,23 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
           </div>
         )}
 
-        {effectiveUrl && !loading && !error && kind === "pdf" && (
+        {hasDocument && !loading && !error && displayUrl && kind === "pdf" && (
           <iframe
             title={document?.name || "Documento"}
             src={displayUrl}
-            className={cn("h-full w-full rounded-md border border-border bg-white", !displayUrl && "hidden")}
+            className="h-full w-full rounded-md border border-border bg-white"
           />
         )}
 
-        {effectiveUrl && !loading && !error && kind === "image" && (
+        {hasDocument && !loading && !error && displayUrl && kind === "image" && (
           <img
             src={displayUrl}
             alt={document?.name || "Documento"}
-            className={cn("max-h-full max-w-full rounded-md object-contain", !displayUrl && "hidden")}
+            className="max-h-full max-w-full rounded-md object-contain"
           />
         )}
 
-        {effectiveUrl && !loading && !error && kind === "other" && (
+        {hasDocument && !loading && !error && displayUrl && kind === "other" && (
           <div className="max-w-[260px] text-center">
             <FileText className="mx-auto mb-2 h-8 w-8 text-muted-foreground/60" />
             <p className="text-xs font-medium text-foreground">Pré-visualização não disponível</p>
