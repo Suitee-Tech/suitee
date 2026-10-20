@@ -58,6 +58,13 @@ export type AnalysisCriterion = "score" | "cnd" | "legal_opinion" | "income";
 
 export const ANALYSIS_CRITERIA: readonly AnalysisCriterion[] = ["score", "cnd", "legal_opinion", "income"] as const;
 
+export const ANALYSIS_CRITERION_LABELS: Record<AnalysisCriterion, string> = {
+  score: "Score",
+  cnd: "CND",
+  legal_opinion: "Parecer",
+  income: "Renda",
+};
+
 export const DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
   "contrato",
   "aditivo",
