@@ -361,6 +361,7 @@ export interface UpdatePartyDTO {
   email?: string;
   phone?: string;
   document?: string;
+  birth_date?: string;
 }
 
 export interface AddSignerDTO {
