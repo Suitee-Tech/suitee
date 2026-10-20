@@ -137,26 +137,29 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const resolveExtractionParty = (doc: DocumentDTO): PartyDTO | undefined =>
     parties.find((p) => p.id === doc.extraction?.applied_party_id) ?? (parties.length === 1 ? parties[0] : undefined);
   const allDocuments = extractionDocsQuery.data?.data ?? [];
-  const findLinkedDocument = (item: DocumentChecklistItem): DocumentDTO | undefined => {
+  const findLinkedDocumentIn = (
+    documents: DocumentDTO[],
+    item: DocumentChecklistItem,
+  ): DocumentDTO | undefined => {
     // O file_url do documento espelhado carrega o ID do item do checklist:
     // /api/v1/deals/:dealId/checklist/:itemId/download. É o vínculo mais estável
     // porque o nome do item ("Documento de Identidade") difere do arquivo ("RG.pdf").
-    const byItemId = allDocuments.find((doc) =>
-      doc.file_url?.includes(`/checklist/${item.id}/download`),
-    );
+    const byItemId = documents.find((doc) => doc.file_url?.includes(`/checklist/${item.id}/download`));
     if (byItemId) return byItemId;
     if (item.fileUrl) {
-      const byUrl = allDocuments.find((doc) => doc.file_url === item.fileUrl);
+      const byUrl = documents.find((doc) => doc.file_url === item.fileUrl);
       if (byUrl) return byUrl;
     }
     if (item.fileName) {
-      const byName = allDocuments.find(
+      const byName = documents.find(
         (doc) => doc.name === item.fileName || doc.name.endsWith(item.fileName as string),
       );
       if (byName) return byName;
     }
-    return allDocuments.find((doc) => doc.name === item.name);
+    return documents.find((doc) => doc.name === item.name);
   };
+  const findLinkedDocument = (item: DocumentChecklistItem): DocumentDTO | undefined =>
+    findLinkedDocumentIn(allDocuments, item);
 
   // Phase 4/W4 — fetch the canonical template set from the backend.
   // Falls back to the bundled DEFAULT_CHECKLIST_TEMPLATES on error so
@@ -265,10 +268,21 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   };
 
   const openDocumentReview = async (item: DocumentChecklistItem) => {
-    const doc = findLinkedDocument(item);
+    let doc = findLinkedDocument(item);
     if (!doc) {
-      toast.error("Documento do checklist ainda não está disponível para revisão.");
-      return;
+      try {
+        toast.success("Reconciliando o documento do checklist…");
+        await dealService.backfillChecklistDocuments();
+        const refreshed = await extractionDocsQuery.refetch();
+        doc = findLinkedDocumentIn(refreshed.data?.data ?? [], item);
+      } catch {
+        toast.error("Não foi possível reconciliar o documento. Reenvie o arquivo ou tente novamente.");
+        return;
+      }
+      if (!doc) {
+        toast.error("Documento do checklist não encontrado após a reconciliação.");
+        return;
+      }
     }
     const target = parties.find((party) => party.id === item.partyId) ?? resolveExtractionParty(doc);
     if (!target) {
@@ -658,8 +672,12 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               size="sm"
               variant="outline"
               className="h-8 gap-1"
-              disabled={item.requestMode !== "form" && (extractionProcessing || !linkedDocument)}
-              title={!linkedDocument && item.requestMode !== "form" ? "Documento ainda não disponível no painel" : undefined}
+              disabled={item.requestMode !== "form" && extractionProcessing}
+              title={
+                !linkedDocument && item.requestMode !== "form"
+                  ? "Reconcilia o documento no painel e dispara a IA"
+                  : undefined
+              }
               onClick={() => {
                 if (item.requestMode === "form") openFormReview(item);
                 else void openDocumentReview(item);
@@ -676,7 +694,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   ? "IA processando..."
                   : extractionReady
                     ? "Revisar dados"
-                    : "Extrair com IA"}
+                    : linkedDocument
+                      ? "Extrair com IA"
+                      : "Reparar e extrair"}
             </Button>
           )}
           {isUploaded && item.requestMode !== "form" && (
