@@ -1,4 +1,5 @@
 import api from './api';
+import type { AnalysisCriterion } from '../documents/types';
 
 export type DealStatus =
   | 'NEGOTIATION'
@@ -39,11 +40,26 @@ export interface Proposal {
   }>;
 }
 
+export type DueDiligenceCriterionStatus =
+  | 'pending'
+  | 'in_review'
+  | 'approved'
+  | 'rejected'
+  | 'waived';
+
+export interface DueDiligenceCriterionReview {
+  status: DueDiligenceCriterionStatus;
+  reviewed_by?: string;
+  reviewed_at?: string;
+  notes?: string;
+}
+
 export interface DueDiligence {
   score_serasa?: number;
   cnd_status: string;
   legal_opinion?: string;
   monthly_income?: number;
+  criteria?: Partial<Record<AnalysisCriterion, DueDiligenceCriterionReview>>;
   status: string;
   updated_at: string;
 }
@@ -532,6 +548,18 @@ class DealService {
 
   async updatePartyDueDiligence(id: string, partyId: string, data: UpdateDueDiligenceDTO) {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}/due-diligence`, data);
+  }
+
+  async updatePartyDueDiligenceCriterion(
+    id: string,
+    partyId: string,
+    criterion: AnalysisCriterion,
+    data: { status: DueDiligenceCriterionStatus; notes?: string },
+  ) {
+    return api.patch<{ data: DealDTO }>(
+      `${this.baseUrl}/${id}/parties/${partyId}/due-diligence/criteria/${criterion}`,
+      data,
+    );
   }
 
   /** Aplica/valida na party os campos identificados pela IA (origem = validated). */

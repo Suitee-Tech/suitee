@@ -107,6 +107,65 @@ func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dea
 	return d, nil
 }
 
+var validDueDiligenceCriteria = map[string]bool{
+	"score": true, "cnd": true, "legal_opinion": true, "income": true,
+}
+
+var validDueDiligenceReviewStatuses = map[string]bool{
+	"pending": true, "in_review": true, "approved": true, "rejected": true, "waived": true,
+}
+
+// UpdatePartyDueDiligenceCriterion registra a revisão de um critério e
+// recalcula o status da parte a partir dos quatro critérios.
+func (s *DealService) UpdatePartyDueDiligenceCriterion(ctx context.Context, tenantID, dealID, brokerID, partyID, criterion, status, notes, userID string) (*deal.Deal, error) {
+	criterion = strings.ToLower(strings.TrimSpace(criterion))
+	status = strings.ToLower(strings.TrimSpace(status))
+	if !validDueDiligenceCriteria[criterion] {
+		return nil, fmt.Errorf("invalid due diligence criterion")
+	}
+	if !validDueDiligenceReviewStatuses[status] {
+		return nil, fmt.Errorf("invalid due diligence criterion status")
+	}
+
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligenceCriterion(partyID, criterion, status, userID, notes)
+	if err != nil {
+		return nil, err
+	}
+
+	d.DueDiligence = d.AggregatedDueDiligence()
+	d.AddHistory(d.Status, userID, "Due diligence criterion "+criterion+" updated to "+status)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		accountID := ""
+		if idx := findPartyIndexByID(d.Parties, partyID); idx != -1 {
+			accountID = d.Parties[idx].AccountID
+		}
+		evt := contracts.DealPartyDueDiligenceUpdatedEvent{
+			Data: contracts.DealPartyDueDiligenceUpdatedEventPayload{
+				DealID:    d.ID,
+				PartyID:   partyID,
+				TenantID:  d.TenantID,
+				AccountID: accountID,
+				OldStatus: oldStatus,
+				NewStatus: newStatus,
+				UpdatedAt: time.Now().Format(time.RFC3339),
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.party.due_diligence.updated (criterion) for deal=%s party=%s: %v", d.ID, partyID, err)
+		}
+	}
+	return d, nil
+}
+
 func (s *DealService) AddSigner(ctx context.Context, tenantID, dealID, brokerID, name, email string, role deal.SignatoryRole, isRequired *bool, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {

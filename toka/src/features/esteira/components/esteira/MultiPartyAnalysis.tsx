@@ -6,7 +6,7 @@ import { DocumentViewerDialog } from "../../../../shared/components/DocumentView
 import { partyRoleLabel } from "../../../../shared/deals/partyLabels";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
-import type { DealDTO, DueDiligence, UpdateDueDiligenceDTO } from "../../../../shared/services/deal.service";
+import type { DealDTO, DueDiligence, DueDiligenceCriterionStatus, UpdateDueDiligenceDTO } from "../../../../shared/services/deal.service";
 import { documentService, type AnalysisCriterion, type DocumentDTO } from "../../../../shared/services/document.service";
 import { Button } from "../../../../shared/ui/button";
 import { StatusPill, type StatusTone } from "./PanelPrimitives";
@@ -42,6 +42,7 @@ export function MultiPartyAnalysis({
   dealDetails,
   aggregateDueDiligence,
   onUpdatePartyDueDiligence,
+  onUpdateCriterion,
 }: {
   dealDetails: DealDTO;
   aggregateDueDiligence?: DueDiligence;
@@ -50,6 +51,11 @@ export function MultiPartyAnalysis({
     partyId: string,
     data: UpdateDueDiligenceDTO,
   ) => Promise<unknown>;
+  onUpdateCriterion: (
+    partyId: string,
+    criterion: AnalysisCriterion,
+    status: DueDiligenceCriterionStatus,
+  ) => Promise<void>;
 }) {
   const relevantParties = useMemo(
     () => (dealDetails.parties ?? []).filter((party) => party.role !== "witness"),
@@ -59,6 +65,7 @@ export function MultiPartyAnalysis({
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState(false);
   const [showPending, setShowPending] = useState(false);
+  const [openPartyId, setOpenPartyId] = useState<string | null>(null);
   const [uploadingKeys, setUploadingKeys] = useState<Set<string>>(() => new Set());
   const [deletingDocumentId, setDeletingDocumentId] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
@@ -89,6 +96,7 @@ export function MultiPartyAnalysis({
     setDeletingDocumentId(null);
     setViewer(null);
     setShowPending(false);
+    setOpenPartyId(null);
     void loadDocuments();
     // loadDocuments is scoped by dealDetails.id and guarded against stale responses.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -299,11 +307,12 @@ export function MultiPartyAnalysis({
                   size="sm"
                   variant="ghost"
                   className="h-8 self-start sm:self-auto"
-                  onClick={() =>
+                  onClick={() => {
+                    setOpenPartyId(party.id);
                     document
                       .getElementById(`analysis-party-${party.id}`)
-                      ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                  }
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
                 >
                   Abrir
                 </Button>
@@ -323,11 +332,12 @@ export function MultiPartyAnalysis({
             size="sm"
             variant="outline"
             className="w-full gap-2 sm:w-auto"
-            onClick={() =>
+            onClick={() => {
+              setOpenPartyId(relevantParties[0].id);
               document
                 .getElementById(`analysis-party-${relevantParties[0].id}`)
-                ?.scrollIntoView({ behavior: "smooth", block: "start" })
-            }
+                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
           >
             Abrir primeira parte
           </Button>
@@ -413,7 +423,12 @@ export function MultiPartyAnalysis({
                       <PartyDueDiligenceCard
                         dealId={dealDetails.id}
                         party={party}
+                        open={openPartyId === party.id}
+                        onOpenChange={(open) => setOpenPartyId(open ? party.id : null)}
                         onUpdatePartyDueDiligence={onUpdatePartyDueDiligence}
+                        onUpdateCriterion={(criterion, status) =>
+                          onUpdateCriterion(party.id, criterion, status)
+                        }
                         evidenceByCriterion={evidenceByCriterion}
                         evidenceLoading={documentsLoading}
                         evidenceUnavailable={documentsError}
