@@ -220,18 +220,31 @@ export function DealChecklistsProvider({
 
   const removeChecklistItem = useCallback(
     async (dealId: string, itemId: string) => {
+      // Remoção otimista: o item sai da lista imediatamente (fila e cards
+      // reagem na hora), sem esperar o round-trip da API/refresh do deal.
+      const removedItem = (dealChecklists[dealId] ?? []).find((i) => i.id === itemId);
+      setDealChecklists((prev) => ({
+        ...prev,
+        [dealId]: (prev[dealId] || []).filter((i) => i.id !== itemId),
+      }));
+
       try {
         const deal = await removeChecklistItemDTO(dealId, itemId);
         if (deal) updateChecklistFromDeal(dealId, deal);
       } catch (error) {
         console.error("Erro ao remover item:", error);
-        setDealChecklists((prev) => ({
-          ...prev,
-          [dealId]: (prev[dealId] || []).filter((i) => i.id !== itemId),
-        }));
+        if (removedItem) {
+          setDealChecklists((prev) => ({
+            ...prev,
+            [dealId]: [
+              removedItem,
+              ...(prev[dealId] || []).filter((i) => i.id !== itemId),
+            ],
+          }));
+        }
       }
     },
-    [removeChecklistItemDTO, updateChecklistFromDeal],
+    [dealChecklists, removeChecklistItemDTO, updateChecklistFromDeal],
   );
 
   const updateChecklistItemStatus = useCallback(
