@@ -70,7 +70,7 @@ export interface PartyRepresentationDTO {
 }
 
 /** Origem de um campo da party: identificado pela IA (ocr/ai), digitado (manual) ou confirmado pelo operador (validated). */
-export type ProvenanceSource = 'ocr' | 'ai' | 'manual' | 'validated';
+export type ProvenanceSource = 'ocr' | 'ai' | 'manual' | 'client' | 'validated';
 
 export interface FieldProvenanceDTO {
   source: ProvenanceSource;
@@ -153,6 +153,13 @@ export interface ChecklistRequestedFieldDTO {
   required: boolean;
 }
 
+export interface ChecklistFormSubmissionDTO {
+  values: Record<string, string>;
+  requested_fields?: ChecklistRequestedFieldDTO[];
+  submitted_by: string;
+  submitted_at: string;
+}
+
 export interface ChecklistItemDTO {
   storage_key: string;
   id: string;
@@ -175,6 +182,8 @@ export interface ChecklistItemDTO {
   reviewed_at?: string;
   solicited: boolean;
   solicited_at?: string;
+  /** Snapshot do formulário no momento do envio pelo cliente. */
+  form_submission?: ChecklistFormSubmissionDTO;
 }
 
 export interface InitChecklistItemDTO {

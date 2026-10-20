@@ -1,10 +1,10 @@
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Pencil, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, Pencil, Sparkles, UserRound } from "lucide-react";
 
 import { cn } from "./utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
-export type ProvenanceSource = "ocr" | "ai" | "manual" | "validated";
+export type ProvenanceSource = "ocr" | "ai" | "manual" | "client" | "validated";
 
 /** Forma mínima do provenance de um campo (espelha FieldProvenanceDTO). */
 export interface FieldProvenanceLike {
@@ -41,6 +41,10 @@ function resolveVisual(p: FieldProvenanceLike): Visual {
       color: "text-status-ok",
       label: `Validado${who}${when ? ` · ${when}` : ""}`,
     };
+  }
+
+  if (p.source === "client") {
+    return { Icon: UserRound, color: "text-status-info", label: "Preenchido pelo cliente no Portal" };
   }
 
   if (p.source === "manual") {

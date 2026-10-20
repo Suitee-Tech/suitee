@@ -109,6 +109,14 @@ export function DealChecklistsProvider({
       solicited: dto.solicited,
       solicitedAt: dto.solicited_at,
       fileUrl: dto.file_url,
+      formSubmission: dto.form_submission
+        ? {
+            values: dto.form_submission.values ?? {},
+            requestedFields: dto.form_submission.requested_fields,
+            submittedBy: dto.form_submission.submitted_by,
+            submittedAt: dto.form_submission.submitted_at,
+          }
+        : undefined,
     }),
     [],
   );
