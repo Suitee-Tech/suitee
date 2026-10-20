@@ -32,7 +32,7 @@ vi.mock("../../../../shared/config/flags", () => ({
 }));
 
 vi.mock("../../../../shared/components/PartyDueDiligenceCard", () => ({
-  ANALYSIS_CRITERIA: ["score", "cnd", "legal_opinion"],
+  ANALYSIS_CRITERIA: ["score", "cnd", "legal_opinion", "income"],
   PartyDueDiligenceCard: ({
     party,
     onUploadEvidence,
@@ -184,7 +184,7 @@ describe("AnalysisTab async state", () => {
     view.rerender(<AnalysisTab dealDetails={makeDeal(true)} />);
 
     expect(screen.getByText("Análise individual: Fernando Pessoa")).toBeInTheDocument();
-    expect(screen.getByText("Due Diligence agregada")).toBeInTheDocument();
+    expect(screen.getByText("Resumo da análise")).toBeInTheDocument();
   });
 
   it("links an uploaded criterion document to the deal, party and CND", async () => {

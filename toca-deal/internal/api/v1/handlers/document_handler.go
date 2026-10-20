@@ -158,7 +158,7 @@ func applyAnalysisReference(d *document.Document, partyID string, criterion docu
 		return fmt.Errorf("analysis_party_id is required when analysis_criterion is set")
 	}
 	if !criterion.IsValid() {
-		return fmt.Errorf("analysis_criterion must be score, cnd, or legal_opinion")
+		return fmt.Errorf("analysis_criterion must be score, cnd, legal_opinion, or income")
 	}
 	d.AnalysisPartyID = partyID
 	d.AnalysisCriterion = criterion

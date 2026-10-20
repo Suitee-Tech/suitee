@@ -5,19 +5,24 @@ import { flags } from "../../../../shared/config/flags";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { notifyApiError } from "../../../../shared/services/errorToast";
-import type { DealDTO } from "../../../../shared/services/deal.service";
+import type { DealDTO, DueDiligenceCriterionStatus } from "../../../../shared/services/deal.service";
+import { dealService } from "../../../../shared/services/deal.service";
+import type { AnalysisCriterion } from "../../../../shared/documents/types";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill } from "./PanelPrimitives";
 import { MultiPartyAnalysis } from "./MultiPartyAnalysis";
 
 export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
-  const { updateDueDiligence, updatePartyDueDiligence } = useDealsContext();
+  const { updateDueDiligence, updatePartyDueDiligence, fetchDealById } = useDealsContext();
   const dd = dealDetails?.due_diligence;
   const parties = dealDetails?.parties ?? [];
   const [editing, setEditing] = useState(false);
   const [scoreSerasa, setScoreSerasa] = useState(dd?.score_serasa != null ? String(dd.score_serasa) : "");
   const [cndStatus, setCndStatus] = useState(dd?.cnd_status ?? "");
   const [legalOpinion, setLegalOpinion] = useState(dd?.legal_opinion ?? "");
+  const [monthlyIncome, setMonthlyIncome] = useState(
+    dd?.monthly_income != null ? String(dd.monthly_income) : "",
+  );
   const [status, setStatus] = useState((dd?.status ?? "PENDING").toUpperCase());
   const [saving, setSaving] = useState(false);
   const saveRequestPending = useRef(false);
@@ -34,8 +39,9 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
     setScoreSerasa(dd?.score_serasa != null ? String(dd.score_serasa) : "");
     setCndStatus(dd?.cnd_status ?? "");
     setLegalOpinion(dd?.legal_opinion ?? "");
+    setMonthlyIncome(dd?.monthly_income != null ? String(dd.monthly_income) : "");
     setStatus((dd?.status ?? "PENDING").toUpperCase());
-  }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.status, editing, saving]);
+  }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.monthly_income, dd?.status, editing, saving]);
 
   const handleSaveAggregate = async () => {
     if (!dealDetails || saveRequestPending.current) return;
@@ -44,10 +50,12 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
     setSaving(true);
     try {
       const n = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
+      const income = monthlyIncome.trim() ? Number(monthlyIncome.trim()) : undefined;
       await updateDueDiligence(dealDetails.id, {
         score_serasa: Number.isFinite(n as any) ? (n as number) : undefined,
         cnd_status: cndStatus.trim() || undefined,
         legal_opinion: legalOpinion.trim() || undefined,
+        monthly_income: Number.isFinite(income as any) ? (income as number) : undefined,
         status,
       });
       if (!isCurrent()) return;
@@ -64,12 +72,30 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
     }
   };
 
+  const handleUpdateCriterion = async (
+    partyId: string,
+    criterion: AnalysisCriterion,
+    status: DueDiligenceCriterionStatus,
+  ) => {
+    if (!dealDetails) return;
+    try {
+      await dealService.updatePartyDueDiligenceCriterion(dealDetails.id, partyId, criterion, {
+        status,
+      });
+      await fetchDealById(dealDetails.id);
+      toast.success("Status do critério atualizado.");
+    } catch (error) {
+      notifyApiError(error, { context: "Atualizar critério da análise" });
+    }
+  };
+
   if (dealDetails && flags.multiPartyUI && parties.length > 0) {
     return (
       <MultiPartyAnalysis
         dealDetails={dealDetails}
         aggregateDueDiligence={dd}
         onUpdatePartyDueDiligence={updatePartyDueDiligence}
+        onUpdateCriterion={handleUpdateCriterion}
       />
     );
   }
@@ -140,6 +166,16 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
                   value={cndStatus}
                   onChange={(e) => setCndStatus(e.target.value)}
                   placeholder="Ex: OK / PENDENTE"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-muted-foreground">Renda mensal (R$)</div>
+                <input
+                  value={monthlyIncome}
+                  onChange={(e) => setMonthlyIncome(e.target.value.replace(/\D/g, ""))}
+                  placeholder="Ex: 5000"
+                  inputMode="numeric"
                   className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>

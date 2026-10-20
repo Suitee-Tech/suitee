@@ -144,6 +144,24 @@ export const formatCep = (value: string) => {
   return `${p1}-${p2}`;
 };
 
+/** Converte uma data ISO ou dd/mm/aaaa para o valor de <input type="date">. */
+export const toDateInputValue = (value: string) => {
+  const raw = (value ?? "").trim();
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const br = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  return "";
+};
+
+/** Apresenta uma data ISO/dd-mm-aaaa como dd/mm/aaaa. */
+export const formatDateBR = (value: string) => {
+  const iso = toDateInputValue(value);
+  if (!iso) return "";
+  const [year, month, day] = iso.split("-");
+  return `${day}/${month}/${year}`;
+};
+
 // Percentual como NÚMERO HUMANO (50 = 50%, não a fração 0,5). Todos os
 // campos de % do app usam 0–100 (comissão, juros, multa), então não há
 // divisão por 100 aqui — o clamp de faixa fica no zod.

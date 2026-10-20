@@ -33,6 +33,7 @@ function makeParty(id = "party-1"): PartyDTO {
       score_serasa: 700,
       cnd_status: "OK",
       legal_opinion: "Sem restrições",
+      monthly_income: 5000,
       status: "PENDING",
       updated_at: "2026-07-28T12:00:00.000Z",
     },
@@ -166,15 +167,62 @@ describe("PartyDueDiligenceCard async state", () => {
       />,
     );
 
-    expect(screen.getByRole("region", { name: "Quesito Score" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Quesito CND" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Quesito Parecer" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério Score" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério CND" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério Parecer" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Critério Renda" })).toBeInTheDocument();
     expect(screen.getByText("consulta-score.pdf")).toBeInTheDocument();
+    expect(screen.getByText("R$ 5.000,00")).toBeInTheDocument();
 
     const inputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    expect(inputs).toHaveLength(4);
     const cndFile = new File(["cnd"], "cnd.pdf", { type: "application/pdf" });
     await user.upload(inputs[1], cndFile);
 
     expect(uploadEvidence).toHaveBeenCalledWith("cnd", cndFile);
+
+    const incomeFile = new File(["renda"], "comprovante.pdf", { type: "application/pdf" });
+    await user.upload(inputs[3], incomeFile);
+    expect(uploadEvidence).toHaveBeenCalledWith("income", incomeFile);
+  });
+
+  it("salva a renda mensal no formulário de edição", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn().mockResolvedValue(undefined);
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={makeParty()}
+        onUpdatePartyDueDiligence={update}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Editar/i }));
+    const income = screen.getByLabelText("Renda mensal (R$)");
+    await user.clear(income);
+    await user.type(income, "6000");
+    await user.click(screen.getByRole("button", { name: "Salvar análise" }));
+
+    expect(update).toHaveBeenCalledWith(
+      "deal-1",
+      "party-1",
+      expect.objectContaining({ monthly_income: 6000 }),
+    );
+  });
+
+  it("atualiza o status de um critério", async () => {
+    const user = userEvent.setup();
+    const updateCriterion = vi.fn().mockResolvedValue(undefined);
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={makeParty()}
+        onUpdatePartyDueDiligence={vi.fn()}
+        onUpdateCriterion={updateCriterion}
+      />,
+    );
+
+    await user.selectOptions(screen.getByLabelText("Status do critério Score"), "approved");
+    expect(updateCriterion).toHaveBeenCalledWith("score", "approved");
   });
 });
