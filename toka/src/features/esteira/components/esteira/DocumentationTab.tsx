@@ -282,46 +282,54 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   );
 
   const reviewQueueItems: PendingReviewItem[] = [
-    ...reviewableDocs.map((doc) => {
-      const linkedItem = checklist.find((entry) => findLinkedDocument(entry)?.id === doc.id);
-      const target =
-        resolveExtractionParty(doc) ??
-        (linkedItem?.partyId
-          ? parties.find((party) => party.id === linkedItem.partyId)
-          : undefined);
-      const summary = summarizeExtraction(doc.extraction, target ?? null);
-      const confidence = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
-      const risk: PendingReviewRisk =
-        doc.extraction_status === "failed"
-          ? "failed"
-          : doc.extraction_status === "empty" || (doc.extraction?.fields?.length ?? 0) === 0
-            ? "empty"
-            : summary.divergences > 0
-              ? "divergence"
-              : summary.low > 0
-                ? "low"
-                : "review";
-      const summaryText =
-        risk === "failed"
-          ? `Falha de OCR${doc.extraction_error ? ` · ${doc.extraction_error}` : ""}`
-          : risk === "empty"
-            ? "Sem valores identificados — revise ou preencha manualmente"
-            : `OCR · ${summary.total} campos · ${summary.divergences} divergências · ${summary.low} baixa · ${confidence}%`;
-      return {
-        key: `ocr:${doc.id}`,
-        kind: "ocr" as const,
-        partyId: target?.id ?? "",
-        partyName: target ? partyNameById[target.id] ?? target.name : "Parte não identificada",
-        partyRole: target?.role,
-        party: target,
-        title: doc.name,
-        risk,
-        summary: summaryText,
-        age: formatReviewAge(doc.extraction?.extracted_at ?? doc.updated_at),
-        document: doc,
-        item: linkedItem,
-      };
-    }),
+    ...reviewableDocs
+      .map((doc) => ({
+        doc,
+        linkedItem: checklist.find((entry) => findLinkedDocument(entry)?.id === doc.id),
+      }))
+      .filter(
+        (entry): entry is { doc: DocumentDTO; linkedItem: DocumentChecklistItem } =>
+          !!entry.linkedItem,
+      )
+      .map(({ doc, linkedItem }) => {
+        const target =
+          resolveExtractionParty(doc) ??
+          (linkedItem.partyId
+            ? parties.find((party) => party.id === linkedItem.partyId)
+            : undefined);
+        const summary = summarizeExtraction(doc.extraction, target ?? null);
+        const confidence = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
+        const risk: PendingReviewRisk =
+          doc.extraction_status === "failed"
+            ? "failed"
+            : doc.extraction_status === "empty" || (doc.extraction?.fields?.length ?? 0) === 0
+              ? "empty"
+              : summary.divergences > 0
+                ? "divergence"
+                : summary.low > 0
+                  ? "low"
+                  : "review";
+        const summaryText =
+          risk === "failed"
+            ? `Falha de OCR${doc.extraction_error ? ` · ${doc.extraction_error}` : ""}`
+            : risk === "empty"
+              ? "Sem valores identificados — revise ou preencha manualmente"
+              : `OCR · ${summary.total} campos · ${summary.divergences} divergências · ${summary.low} baixa · ${confidence}%`;
+        return {
+          key: `ocr:${doc.id}`,
+          kind: "ocr" as const,
+          partyId: target?.id ?? "",
+          partyName: target ? partyNameById[target.id] ?? target.name : "Parte não identificada",
+          partyRole: target?.role,
+          party: target,
+          title: doc.name,
+          risk,
+          summary: summaryText,
+          age: formatReviewAge(doc.extraction?.extracted_at ?? doc.updated_at),
+          document: doc,
+          item: linkedItem,
+        };
+      }),
     ...formReviewItems.map((item) => {
       const target = parties.find((p) => p.id === item.partyId);
       const submittedAt = item.formSubmission?.submittedAt;
@@ -561,6 +569,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
       for (const item of current) {
         await removeChecklistItem(dealId, item.id);
       }
+      setReview(null);
+      setFormReview(null);
+      await extractionDocsQuery.refetch();
     }
 
     const existingNames = new Set(
@@ -638,6 +649,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     for (const item of current) {
       await removeChecklistItem(dealId, item.id);
     }
+    setReview(null);
+    setFormReview(null);
+    await extractionDocsQuery.refetch();
     toast.success("Checklist removido.");
   };
 
@@ -984,7 +998,11 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               <DropdownMenuItem
                 className="text-status-critical"
                 onSelect={() => {
-                  void removeChecklistItem(dealId, item.id);
+                  if (review?.item?.id === item.id) setReview(null);
+                  if (formReview?.item.id === item.id) setFormReview(null);
+                  void removeChecklistItem(dealId, item.id).then(() =>
+                    extractionDocsQuery.refetch(),
+                  );
                 }}
               >
                 <Trash2 className="mr-2 h-4 w-4" /> Remover
@@ -2274,7 +2292,7 @@ function PendingReviewsQueue({
   onReviewOcr: (item: PendingReviewItem) => void;
   onReviewForm: (item: PendingReviewItem) => void;
 }) {
-  if (counts.all === 0) return null;
+  if (counts.all === 0) return <></>;
 
   const filters: Array<{ key: PendingReviewFilter; label: string; count: number }> = [
     { key: "all", label: "Pendentes", count: counts.all },
@@ -2373,6 +2391,8 @@ function PendingReviewsQueue({
                         size="sm"
                         variant="outline"
                         className="shrink-0 gap-1.5"
+                        disabled={!item.party}
+                        title={!item.party ? "Vincule o documento a uma parte para revisar" : undefined}
                         onClick={() =>
                           item.kind === "ocr" ? onReviewOcr(item) : onReviewForm(item)
                         }
