@@ -191,7 +191,7 @@ func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.UpdatePartyDueDiligence(c.Request.Context(), tenantID, id, brokerID, partyID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
+	d, err := h.service.UpdatePartyDueDiligence(c.Request.Context(), tenantID, id, brokerID, partyID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.MonthlyIncome, req.Status, userID)
 	if err != nil {
 		response.InternalError(c, err)
 		return

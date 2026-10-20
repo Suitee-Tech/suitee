@@ -292,11 +292,12 @@ type Proposal struct {
 }
 
 type DueDiligence struct {
-	ScoreSerasa  *int      `json:"score_serasa,omitempty" bson:"score_serasa,omitempty"`
-	CNDStatus    string    `json:"cnd_status" bson:"cnd_status"` // "PENDING", "CLEAN", "RESTRICTED"
-	LegalOpinion string    `json:"legal_opinion,omitempty" bson:"legal_opinion,omitempty"`
-	Status       string    `json:"status" bson:"status"` // "PENDING", "APPROVED", "REJECTED"
-	UpdatedAt    time.Time `json:"updated_at" bson:"updated_at"`
+	ScoreSerasa   *int      `json:"score_serasa,omitempty" bson:"score_serasa,omitempty"`
+	CNDStatus     string    `json:"cnd_status" bson:"cnd_status"` // "PENDING", "CLEAN", "RESTRICTED"
+	LegalOpinion  string    `json:"legal_opinion,omitempty" bson:"legal_opinion,omitempty"`
+	MonthlyIncome *int      `json:"monthly_income,omitempty" bson:"monthly_income,omitempty"`
+	Status        string    `json:"status" bson:"status"` // "PENDING", "APPROVED", "REJECTED"
+	UpdatedAt     time.Time `json:"updated_at" bson:"updated_at"`
 }
 
 // SignatoryRole defines the role of a signer in a deal/contract
@@ -724,7 +725,7 @@ func (d *Deal) AddProposal(value float64, paymentMethod string, installments int
 	d.Proposals = append(d.Proposals, p)
 }
 
-func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status string) {
+func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string) {
 	if d.DueDiligence == nil {
 		d.DueDiligence = &DueDiligence{}
 	}
@@ -738,12 +739,15 @@ func (d *Deal) UpdateDueDiligence(score *int, cndStatus, legalOpinion, status st
 	if legalOpinion != "" {
 		d.DueDiligence.LegalOpinion = legalOpinion
 	}
+	if monthlyIncome != nil {
+		d.DueDiligence.MonthlyIncome = monthlyIncome
+	}
 	if status != "" {
 		d.DueDiligence.Status = status
 	}
 }
 
-func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, legalOpinion, status string) (string, string, error) {
+func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, legalOpinion string, monthlyIncome *int, status string) (string, string, error) {
 	idx := d.findPartyIndexByID(partyID)
 	if idx == -1 {
 		return "", "", fmt.Errorf("party not found")
@@ -763,6 +767,9 @@ func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, le
 	}
 	if legalOpinion != "" {
 		d.Parties[idx].DueDiligence.LegalOpinion = legalOpinion
+	}
+	if monthlyIncome != nil {
+		d.Parties[idx].DueDiligence.MonthlyIncome = monthlyIncome
 	}
 	if status != "" {
 		d.Parties[idx].DueDiligence.Status = status

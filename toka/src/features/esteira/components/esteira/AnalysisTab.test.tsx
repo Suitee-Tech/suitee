@@ -32,7 +32,7 @@ vi.mock("../../../../shared/config/flags", () => ({
 }));
 
 vi.mock("../../../../shared/components/PartyDueDiligenceCard", () => ({
-  ANALYSIS_CRITERIA: ["score", "cnd", "legal_opinion"],
+  ANALYSIS_CRITERIA: ["score", "cnd", "legal_opinion", "income"],
   PartyDueDiligenceCard: ({
     party,
     onUploadEvidence,
