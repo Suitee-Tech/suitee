@@ -1034,7 +1034,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          <div className="flex flex-col gap-3">
             {groups.map((group) => {
               const visible = group.items.filter((item) => statusMatches(item) && searchMatches(item));
               if ((statusFilter !== "all" || search.trim()) && visible.length === 0) return null;
@@ -1123,7 +1123,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               );
             })}
             {visibleCount === 0 && (
-              <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground xl:col-span-2">
+              <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
                 Nenhum documento encontrado com esses filtros.
               </div>
             )}
@@ -2170,7 +2170,7 @@ function PartyGroup({
   const pct = (value: number) => (total > 0 ? `${(value / total) * 100}%` : "0%");
 
   return (
-    <section className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+    <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3 p-4">
         <button
           type="button"
