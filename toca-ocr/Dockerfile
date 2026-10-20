@@ -29,6 +29,8 @@ RUN pip install --timeout 300 --retries 10 -r requirements.txt
 RUN python -c "from docling.utils.model_downloader import download_models; download_models()" \
     && docling-tools models download layout tableformer -o /root/.cache/docling \
     && docling-tools models download-hf-repo docling-project/docling-layout-heron -o /root/.cache/docling \
+    && ln -sfn /root/.cache/docling/models/docling-project--docling-models/model_artifacts/tableformer/accurate /root/.cache/docling/accurate \
+    && ln -sfn /root/.cache/docling/models/docling-project--docling-models/model_artifacts/tableformer/fast /root/.cache/docling/fast \
     && docling-tools models download rapidocr -o /root/.cache/docling
 
 COPY app ./app
