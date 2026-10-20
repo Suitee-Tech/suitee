@@ -199,6 +199,41 @@ func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
 	response.Success(c, "Party due diligence updated successfully", d)
 }
 
+type UpdateDueDiligenceCriterionRequest struct {
+	Status string `json:"status" binding:"required"`
+	Notes  string `json:"notes"`
+}
+
+// UpdatePartyDueDiligenceCriterion registra a revisão de um critério
+// (score, cnd, legal_opinion, income) e deriva o status da parte.
+func (h *DealHandler) UpdatePartyDueDiligenceCriterion(c *gin.Context) {
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	criterion := c.Param("criterion")
+	var req UpdateDueDiligenceCriterionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.UpdatePartyDueDiligenceCriterion(
+		c.Request.Context(), tenantID, id, brokerID, partyID, criterion, req.Status, req.Notes, userID,
+	)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Party due diligence criterion updated successfully", d)
+}
+
 // ApplyExtractionField é um campo identificado pela IA que o operador aceita
 // (possivelmente corrigido) para gravar na party.
 type ApplyExtractionField struct {

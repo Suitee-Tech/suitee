@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentType, type SVGProps } from "
 import {
   BadgeCheck,
   Banknote,
+  ChevronDown,
   FileCheck2,
   FileText,
   Gauge,
@@ -14,7 +15,12 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import type { PartyDTO, UpdateDueDiligenceDTO } from "../services/deal.service";
+import type {
+  DueDiligenceCriterionReview,
+  DueDiligenceCriterionStatus,
+  PartyDTO,
+  UpdateDueDiligenceDTO,
+} from "../services/deal.service";
 import type { AnalysisCriterion, DocumentDTO } from "../services/document.service";
 import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../documents/types";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
@@ -23,6 +29,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
 import { Textarea } from "../ui/textarea";
+import { cn } from "../ui/utils";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -44,7 +51,31 @@ const STATUS_META = {
   },
 } as const;
 
-/** Fonte única da lista de critérios: `shared/documents/types`. */
+const CRITERION_REVIEW_META: Record<
+  DueDiligenceCriterionStatus,
+  { label: string; className: string }
+> = {
+  pending: {
+    label: "Pendente",
+    className: "bg-status-pending-soft text-status-pending border-status-pending/20",
+  },
+  in_review: {
+    label: "Em análise",
+    className: "bg-status-info-soft text-status-info border-status-info/20",
+  },
+  approved: {
+    label: "Aprovado",
+    className: "bg-status-ok-soft text-status-ok border-status-ok/20",
+  },
+  rejected: {
+    label: "Reprovado",
+    className: "bg-status-critical-soft text-status-critical border-status-critical/20",
+  },
+  waived: {
+    label: "Dispensado",
+    className: "bg-muted text-muted-foreground border-border",
+  },
+};
 export { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../documents/types";
 
 const CRITERION_META: Record<
@@ -129,6 +160,13 @@ type PartyDueDiligenceCardProps = {
   onUploadEvidence?: (criterion: AnalysisCriterion, file: File) => Promise<void>;
   onOpenEvidence?: (document: DocumentDTO) => void;
   onRemoveEvidence?: (document: DocumentDTO) => void;
+  onUpdateCriterion?: (
+    criterion: AnalysisCriterion,
+    status: DueDiligenceCriterionStatus,
+  ) => Promise<void>;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 export function PartyDueDiligenceCard({
@@ -143,13 +181,25 @@ export function PartyDueDiligenceCard({
   onUploadEvidence,
   onOpenEvidence,
   onRemoveEvidence,
+  onUpdateCriterion,
+  defaultOpen = true,
+  open: controlledOpen,
+  onOpenChange,
 }: PartyDueDiligenceCardProps) {
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [reviewingCriterion, setReviewingCriterion] = useState<AnalysisCriterion | null>(null);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isOpen = controlledOpen ?? internalOpen;
+  const setOpen = (value: boolean) => {
+    onOpenChange?.(value);
+    if (controlledOpen === undefined) setInternalOpen(value);
+  };
   const saveRequestPending = useRef(false);
   const beginScopedRequest = useRequestScopeGuard(`${dealId}:${party.id}`);
 
   const dd = party.due_diligence;
+  const criterionReviews = dd?.criteria ?? {};
   const normalizedStatus = (dd?.status ?? "PENDING").toUpperCase() as keyof typeof STATUS_META;
   const statusMeta = STATUS_META[normalizedStatus] ?? STATUS_META.PENDING;
   const StatusIcon = statusMeta.icon;
@@ -194,6 +244,19 @@ export function PartyDueDiligenceCard({
         saveRequestPending.current = false;
         setLoading(false);
       }
+    }
+  };
+
+  const reviewCriterion = async (
+    criterion: AnalysisCriterion,
+    status: DueDiligenceCriterionStatus,
+  ) => {
+    if (!onUpdateCriterion) return;
+    setReviewingCriterion(criterion);
+    try {
+      await onUpdateCriterion(criterion, status);
+    } finally {
+      setReviewingCriterion(null);
     }
   };
 
@@ -263,20 +326,39 @@ export function PartyDueDiligenceCard({
           </div>
         </div>
 
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setEditing((value) => !value)}
-          disabled={loading}
-          className="w-full gap-2 sm:w-auto"
-          aria-expanded={editing}
-        >
-          <Pencil className="h-4 w-4" />
-          {editing ? "Fechar edição" : "Editar análise"}
-        </Button>
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (isOpen) setEditing(false);
+              setOpen(!isOpen);
+            }}
+            className="w-full gap-2 sm:w-auto"
+            aria-expanded={isOpen}
+          >
+            <ChevronDown className={cn("h-4 w-4 transition-transform", isOpen && "rotate-180")} />
+            {isOpen ? "Fechar análise" : "Abrir análise"}
+          </Button>
+          {isOpen && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setEditing((value) => !value)}
+              disabled={loading}
+              className="w-full gap-2 sm:w-auto"
+              aria-expanded={editing}
+            >
+              <Pencil className="h-4 w-4" />
+              {editing ? "Fechar edição" : "Editar análise"}
+            </Button>
+          )}
+        </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5">
+      {isOpen && (
+        <>
+          <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5">
         {ANALYSIS_CRITERIA.map((criterion) => (
           <CriterionEvidenceCard
             key={criterion}
@@ -287,6 +369,9 @@ export function PartyDueDiligenceCard({
             unavailable={evidenceUnavailable}
             uploading={uploadingCriterion === criterion}
             deletingDocumentId={deletingDocumentId}
+            review={criterionReviews[criterion]}
+            onReview={onUpdateCriterion ? reviewCriterion : undefined}
+            reviewing={reviewingCriterion === criterion}
             onUpload={onUploadEvidence}
             onOpen={onOpenEvidence}
             onRemove={onRemoveEvidence}
@@ -379,6 +464,8 @@ export function PartyDueDiligenceCard({
           </div>
         </section>
       )}
+        </>
+      )}
     </article>
   );
 }
@@ -394,6 +481,9 @@ function CriterionEvidenceCard({
   onUpload,
   onOpen,
   onRemove,
+  review,
+  onReview,
+  reviewing,
 }: {
   criterion: AnalysisCriterion;
   value?: string | number;
@@ -405,6 +495,12 @@ function CriterionEvidenceCard({
   onUpload?: (criterion: AnalysisCriterion, file: File) => Promise<void>;
   onOpen?: (document: DocumentDTO) => void;
   onRemove?: (document: DocumentDTO) => void;
+  review?: DueDiligenceCriterionReview;
+  onReview?: (
+    criterion: AnalysisCriterion,
+    status: DueDiligenceCriterionStatus,
+  ) => Promise<void>;
+  reviewing: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const meta = CRITERION_META[criterion];
@@ -415,6 +511,7 @@ function CriterionEvidenceCard({
       ? value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
       : String(value);
   const uploadNoun = "comprovante";
+  const reviewMeta = review ? CRITERION_REVIEW_META[review.status] : null;
 
   return (
     <section className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-3.5" aria-label={`Critério ${meta.label}`}>
@@ -430,12 +527,14 @@ function CriterionEvidenceCard({
         </div>
         <span
           className={`shrink-0 rounded-full border px-2 py-0.5 text-micro font-bold ${
-            hasValue
-              ? "border-status-ok/20 bg-status-ok-soft text-status-ok"
-              : "border-border bg-muted text-muted-foreground"
+            reviewMeta
+              ? reviewMeta.className
+              : hasValue
+                ? "border-status-ok/20 bg-status-ok-soft text-status-ok"
+                : "border-border bg-muted text-muted-foreground"
           }`}
         >
-          {hasValue ? "Preenchido" : "Pendente"}
+          {reviewMeta?.label ?? (hasValue ? "Preenchido" : "Pendente")}
         </span>
       </div>
 
@@ -444,6 +543,34 @@ function CriterionEvidenceCard({
           {hasValue ? displayValue : meta.emptyLabel}
         </p>
       </div>
+
+      {onReview && (
+        <div className="mt-2 flex items-center gap-2 text-micro">
+          <span className="shrink-0 font-semibold text-muted-foreground">Status</span>
+          <select
+            value={review?.status ?? "pending"}
+            onChange={(event) =>
+              void onReview(criterion, event.target.value as DueDiligenceCriterionStatus)
+            }
+            disabled={reviewing}
+            aria-label={`Status do critério ${meta.label}`}
+            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            {(Object.keys(CRITERION_REVIEW_META) as DueDiligenceCriterionStatus[]).map((status) => (
+              <option key={status} value={status}>
+                {CRITERION_REVIEW_META[status].label}
+              </option>
+            ))}
+          </select>
+          {reviewing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />}
+        </div>
+      )}
+      {review?.reviewed_at && (
+        <p className="mt-1 text-micro text-muted-foreground">
+          {review.reviewed_by ? `${review.reviewed_by} · ` : ""}
+          {formatUploadDate(review.reviewed_at)}
+        </p>
+      )}
 
       <div className="mt-3 flex-1 border-t border-border pt-3">
         <div className="mb-2 flex items-center justify-between gap-2">
