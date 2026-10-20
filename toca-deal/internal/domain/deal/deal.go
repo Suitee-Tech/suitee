@@ -93,6 +93,7 @@ const (
 	ProvenanceOCR       = "ocr"       // identificado pela IA a partir do OCR
 	ProvenanceAI        = "ai"        // auto-aplicado pela IA (alta confiança)
 	ProvenanceManual    = "manual"    // digitado por um humano
+	ProvenanceClient    = "client"    // preenchido pelo cliente no Portal
 	ProvenanceValidated = "validated" // confirmado/corrigido pelo operador
 )
 
@@ -1011,6 +1012,9 @@ type ChecklistItem struct {
 	ReviewedAt      *time.Time                `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
 	Solicited       bool                      `json:"solicited" bson:"solicited"`
 	SolicitedAt     *time.Time                `json:"solicited_at,omitempty" bson:"solicited_at,omitempty"`
+	// FormSubmission preserva o que o cliente enviou no formulário (snapshot
+	// imutável da submissão), separado do valor atual da party.
+	FormSubmission *ChecklistFormSubmission `json:"form_submission,omitempty" bson:"form_submission,omitempty"`
 }
 
 type ChecklistRequestedField struct {
@@ -1018,6 +1022,16 @@ type ChecklistRequestedField struct {
 	Label    string `json:"label" bson:"label"`
 	Type     string `json:"type" bson:"type"`
 	Required bool   `json:"required" bson:"required"`
+}
+
+// ChecklistFormSubmission é o snapshot do formulário no momento em que o
+// cliente o enviou. Permite revisar/auditar o que foi enviado mesmo depois de
+// o operador corrigir a party.
+type ChecklistFormSubmission struct {
+	Values          map[string]string         `json:"values" bson:"values"`
+	RequestedFields []ChecklistRequestedField `json:"requested_fields,omitempty" bson:"requested_fields,omitempty"`
+	SubmittedBy     string                    `json:"submitted_by" bson:"submitted_by"`
+	SubmittedAt     time.Time                 `json:"submitted_at" bson:"submitted_at"`
 }
 
 // InitChecklist replaces the entire checklist (used when applying a template).
