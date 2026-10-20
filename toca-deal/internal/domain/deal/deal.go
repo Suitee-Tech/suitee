@@ -292,12 +292,24 @@ type Proposal struct {
 }
 
 type DueDiligence struct {
-	ScoreSerasa   *int      `json:"score_serasa,omitempty" bson:"score_serasa,omitempty"`
-	CNDStatus     string    `json:"cnd_status" bson:"cnd_status"` // "PENDING", "CLEAN", "RESTRICTED"
-	LegalOpinion  string    `json:"legal_opinion,omitempty" bson:"legal_opinion,omitempty"`
-	MonthlyIncome *int      `json:"monthly_income,omitempty" bson:"monthly_income,omitempty"`
-	Status        string    `json:"status" bson:"status"` // "PENDING", "APPROVED", "REJECTED"
-	UpdatedAt     time.Time `json:"updated_at" bson:"updated_at"`
+	ScoreSerasa   *int                                   `json:"score_serasa,omitempty" bson:"score_serasa,omitempty"`
+	CNDStatus     string                                 `json:"cnd_status" bson:"cnd_status"` // "PENDING", "CLEAN", "RESTRICTED"
+	LegalOpinion  string                                 `json:"legal_opinion,omitempty" bson:"legal_opinion,omitempty"`
+	MonthlyIncome *int                                   `json:"monthly_income,omitempty" bson:"monthly_income,omitempty"`
+	Criteria      map[string]DueDiligenceCriterionReview `json:"criteria,omitempty" bson:"criteria,omitempty"`
+	Status        string                                 `json:"status" bson:"status"` // "PENDING", "APPROVED", "REJECTED"
+	UpdatedAt     time.Time                              `json:"updated_at" bson:"updated_at"`
+}
+
+// DueDiligenceCriterionReview é a decisão por critério (Score, CND, Parecer,
+// Renda). O status da parte é derivado dos quatro critérios: qualquer
+// reprovação reprova; todos aprovados/dispensados aprovam; o resto fica
+// pendente. O status manual continua existindo como fallback.
+type DueDiligenceCriterionReview struct {
+	Status     string     `json:"status" bson:"status"`
+	ReviewedBy string     `json:"reviewed_by,omitempty" bson:"reviewed_by,omitempty"`
+	ReviewedAt *time.Time `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
+	Notes      string     `json:"notes,omitempty" bson:"notes,omitempty"`
 }
 
 // SignatoryRole defines the role of a signer in a deal/contract
@@ -776,6 +788,58 @@ func (d *Deal) UpdatePartyDueDiligence(partyID string, score *int, cndStatus, le
 	}
 	d.Parties[idx].UpdatedAt = time.Now()
 	return oldStatus, d.Parties[idx].DueDiligence.Status, nil
+}
+
+// UpdatePartyDueDiligenceCriterion registra a decisão de um critério e
+// deriva o status da parte (REJECTED > PENDING > APPROVED). A decisão fica
+// com revisor e data para auditoria.
+func (d *Deal) UpdatePartyDueDiligenceCriterion(partyID, criterion, status, reviewer, notes string) (string, string, error) {
+	idx := d.findPartyIndexByID(partyID)
+	if idx == -1 {
+		return "", "", fmt.Errorf("party not found")
+	}
+	if d.Parties[idx].DueDiligence == nil {
+		d.Parties[idx].DueDiligence = &DueDiligence{}
+	}
+	dd := d.Parties[idx].DueDiligence
+	if dd.Criteria == nil {
+		dd.Criteria = map[string]DueDiligenceCriterionReview{}
+	}
+	oldStatus := dd.Status
+	now := time.Now()
+	dd.Criteria[criterion] = DueDiligenceCriterionReview{
+		Status:     strings.ToLower(strings.TrimSpace(status)),
+		ReviewedBy: reviewer,
+		ReviewedAt: &now,
+		Notes:      notes,
+	}
+	dd.Status = deriveDueDiligenceStatus(dd.Criteria)
+	dd.UpdatedAt = now
+	d.Parties[idx].UpdatedAt = now
+	return oldStatus, dd.Status, nil
+}
+
+func deriveDueDiligenceStatus(criteria map[string]DueDiligenceCriterionReview) string {
+	pending := false
+	for _, key := range []string{"score", "cnd", "legal_opinion", "income"} {
+		review, ok := criteria[key]
+		if !ok {
+			pending = true
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(review.Status)) {
+		case "rejected":
+			return "REJECTED"
+		case "approved", "waived":
+			// completo
+		default:
+			pending = true
+		}
+	}
+	if pending {
+		return "PENDING"
+	}
+	return "APPROVED"
 }
 
 func (d *Deal) AggregatedDueDiligence() *DueDiligence {

@@ -209,4 +209,20 @@ describe("PartyDueDiligenceCard async state", () => {
       expect.objectContaining({ monthly_income: 6000 }),
     );
   });
+
+  it("atualiza o status de um critério", async () => {
+    const user = userEvent.setup();
+    const updateCriterion = vi.fn().mockResolvedValue(undefined);
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={makeParty()}
+        onUpdatePartyDueDiligence={vi.fn()}
+        onUpdateCriterion={updateCriterion}
+      />,
+    );
+
+    await user.selectOptions(screen.getByLabelText("Status do critério Score"), "approved");
+    expect(updateCriterion).toHaveBeenCalledWith("score", "approved");
+  });
 });

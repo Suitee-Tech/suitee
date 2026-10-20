@@ -5,13 +5,15 @@ import { flags } from "../../../../shared/config/flags";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { notifyApiError } from "../../../../shared/services/errorToast";
-import type { DealDTO } from "../../../../shared/services/deal.service";
+import type { DealDTO, DueDiligenceCriterionStatus } from "../../../../shared/services/deal.service";
+import { dealService } from "../../../../shared/services/deal.service";
+import type { AnalysisCriterion } from "../../../../shared/documents/types";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill } from "./PanelPrimitives";
 import { MultiPartyAnalysis } from "./MultiPartyAnalysis";
 
 export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
-  const { updateDueDiligence, updatePartyDueDiligence } = useDealsContext();
+  const { updateDueDiligence, updatePartyDueDiligence, fetchDealById } = useDealsContext();
   const dd = dealDetails?.due_diligence;
   const parties = dealDetails?.parties ?? [];
   const [editing, setEditing] = useState(false);
@@ -70,12 +72,30 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
     }
   };
 
+  const handleUpdateCriterion = async (
+    partyId: string,
+    criterion: AnalysisCriterion,
+    status: DueDiligenceCriterionStatus,
+  ) => {
+    if (!dealDetails) return;
+    try {
+      await dealService.updatePartyDueDiligenceCriterion(dealDetails.id, partyId, criterion, {
+        status,
+      });
+      await fetchDealById(dealDetails.id);
+      toast.success("Status do critério atualizado.");
+    } catch (error) {
+      notifyApiError(error, { context: "Atualizar critério da análise" });
+    }
+  };
+
   if (dealDetails && flags.multiPartyUI && parties.length > 0) {
     return (
       <MultiPartyAnalysis
         dealDetails={dealDetails}
         aggregateDueDiligence={dd}
         onUpdatePartyDueDiligence={updatePartyDueDiligence}
+        onUpdateCriterion={handleUpdateCriterion}
       />
     );
   }
