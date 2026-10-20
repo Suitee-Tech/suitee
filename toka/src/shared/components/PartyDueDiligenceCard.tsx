@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type SVGProps } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import {
   BadgeCheck,
   Banknote,
@@ -279,6 +279,58 @@ export function PartyDueDiligenceCard({
     return value !== undefined && value !== null && String(value).trim() !== "";
   }).length;
 
+  const criterionEditors: Record<AnalysisCriterion, ReactNode> = {
+    score: (
+      <Input
+        value={scoreSerasa}
+        onChange={(event) => setScoreSerasa(event.target.value)}
+        placeholder="Ex: 750"
+        inputMode="numeric"
+        aria-label="Score Serasa"
+      />
+    ),
+    cnd: (
+      <Input
+        value={cndStatus}
+        onChange={(event) => setCndStatus(event.target.value)}
+        placeholder="Ex: NEGATIVA"
+        aria-label="Situação da CND"
+      />
+    ),
+    legal_opinion: (
+      <Textarea
+        value={legalOpinion}
+        onChange={(event) => setLegalOpinion(event.target.value)}
+        rows={3}
+        placeholder="Descreva o parecer..."
+        aria-label="Parecer jurídico"
+      />
+    ),
+    income: (
+      <div>
+        <Input
+          value={formatBRLInput(monthlyIncome)}
+          onChange={(event) =>
+            setMonthlyIncome(event.target.value.replace(/\D/g, "").slice(0, 9))
+          }
+          placeholder="R$ 0"
+          inputMode="numeric"
+          aria-label="Renda mensal (R$)"
+          aria-invalid={Boolean(incomeError)}
+          aria-describedby={incomeError ? `due-diligence-income-${party.id}-error` : undefined}
+        />
+        {incomeError && (
+          <p
+            id={`due-diligence-income-${party.id}-error`}
+            className="mt-1 text-micro text-status-critical"
+          >
+            {incomeError}
+          </p>
+        )}
+      </div>
+    ),
+  };
+
   return (
     <article className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
@@ -372,6 +424,7 @@ export function PartyDueDiligenceCard({
             review={criterionReviews[criterion]}
             onReview={onUpdateCriterion ? reviewCriterion : undefined}
             reviewing={reviewingCriterion === criterion}
+            editor={editing ? criterionEditors[criterion] : undefined}
             onUpload={onUploadEvidence}
             onOpen={onOpenEvidence}
             onRemove={onRemoveEvidence}
@@ -380,15 +433,12 @@ export function PartyDueDiligenceCard({
       </div>
 
       {editing && (
-        <section className="space-y-4 border-t border-border p-4 sm:p-5" aria-label="Editar análise da parte">
-          <div>
-            <h6 className="text-sm font-bold text-foreground">Preencher análise</h6>
-            <p className="mt-0.5 text-caption text-muted-foreground">
-              Preencha os valores e anexe os comprovantes no mesmo critério.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            <label className="space-y-1">
+        <section className="space-y-3 border-t border-border p-4 sm:p-5" aria-label="Status geral da análise da parte">
+          <p className="text-caption text-muted-foreground">
+            Os valores e comprovantes ficam em cada critério acima.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <label className="space-y-1 sm:max-w-xs">
               <span className="text-xs font-semibold text-muted-foreground">Status geral da parte</span>
               <select
                 value={status}
@@ -400,67 +450,36 @@ export function PartyDueDiligenceCard({
                 <option value="REJECTED">Reprovado</option>
               </select>
             </label>
-            <label className="space-y-1">
-              <span className="text-xs font-semibold text-muted-foreground">Score Serasa</span>
-              <Input value={scoreSerasa} onChange={(event) => setScoreSerasa(event.target.value)} placeholder="Ex: 750" inputMode="numeric" />
-            </label>
-            <label className="space-y-1">
-              <span className="text-xs font-semibold text-muted-foreground">Situação da CND</span>
-              <Input value={cndStatus} onChange={(event) => setCndStatus(event.target.value)} placeholder="Ex: NEGATIVA" />
-            </label>
-            <label className="space-y-1" htmlFor={`due-diligence-income-${party.id}`}>
-              <span className="text-xs font-semibold text-muted-foreground">Renda mensal (R$)</span>
-              <Input
-                id={`due-diligence-income-${party.id}`}
-                value={formatBRLInput(monthlyIncome)}
-                onChange={(event) =>
-                  setMonthlyIncome(event.target.value.replace(/\D/g, "").slice(0, 9))
-                }
-                placeholder="R$ 0"
-                inputMode="numeric"
-                aria-invalid={Boolean(incomeError)}
-                aria-describedby={
-                  incomeError ? `due-diligence-income-${party.id}-error` : undefined
-                }
-              />
-              {incomeError && (
-                <p
-                  id={`due-diligence-income-${party.id}-error`}
-                  className="text-micro text-status-critical"
-                >
-                  {incomeError}
-                </p>
-              )}
-            </label>
-            <label className="space-y-1 md:col-span-2 lg:col-span-3">
-              <span className="text-xs font-semibold text-muted-foreground">Parecer jurídico</span>
-              <Textarea value={legalOpinion} onChange={(event) => setLegalOpinion(event.target.value)} rows={3} placeholder="Descreva o parecer..." />
-            </label>
-          </div>
-          <div className="sticky bottom-0 z-10 -mx-4 flex flex-col-reverse gap-2 border-t border-border bg-card/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:flex-row sm:justify-end sm:px-5">
-            <Button variant="outline" onClick={() => setEditing(false)} disabled={loading} className="w-full sm:w-auto">
-              Cancelar
-            </Button>
-            <Button
-              onClick={() => {
-                if (incomeError) return;
-                const score = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
-                void run({
-                  score_serasa: Number.isFinite(score) ? score : undefined,
-                  cnd_status: cndStatus.trim() || undefined,
-                  legal_opinion: legalOpinion.trim() || undefined,
-                  monthly_income: incomeValue,
-                  status,
-                });
-              }}
-              loading={loading}
-              loadingText="Salvando…"
-              disabled={Boolean(incomeError)}
-              className="w-full gap-2 sm:w-auto"
-            >
-              <Save className="h-4 w-4" />
-              Salvar análise
-            </Button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                variant="outline"
+                onClick={() => setEditing(false)}
+                disabled={loading}
+                className="w-full sm:w-auto"
+              >
+                Cancelar
+              </Button>
+              <Button
+                onClick={() => {
+                  if (incomeError) return;
+                  const score = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
+                  void run({
+                    score_serasa: Number.isFinite(score) ? score : undefined,
+                    cnd_status: cndStatus.trim() || undefined,
+                    legal_opinion: legalOpinion.trim() || undefined,
+                    monthly_income: incomeValue,
+                    status,
+                  });
+                }}
+                loading={loading}
+                loadingText="Salvando…"
+                disabled={Boolean(incomeError)}
+                className="w-full gap-2 sm:w-auto"
+              >
+                <Save className="h-4 w-4" />
+                Salvar análise
+              </Button>
+            </div>
           </div>
         </section>
       )}
@@ -484,6 +503,7 @@ function CriterionEvidenceCard({
   review,
   onReview,
   reviewing,
+  editor,
 }: {
   criterion: AnalysisCriterion;
   value?: string | number;
@@ -501,6 +521,7 @@ function CriterionEvidenceCard({
     status: DueDiligenceCriterionStatus,
   ) => Promise<void>;
   reviewing: boolean;
+  editor?: ReactNode;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const meta = CRITERION_META[criterion];
@@ -543,6 +564,8 @@ function CriterionEvidenceCard({
           {hasValue ? displayValue : meta.emptyLabel}
         </p>
       </div>
+
+      {editor && <div className="mt-2">{editor}</div>}
 
       {onReview && (
         <div className="mt-2 flex items-center gap-2 text-micro">
