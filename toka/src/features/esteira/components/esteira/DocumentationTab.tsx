@@ -199,6 +199,20 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const formReviewItems = checklist.filter(
     (item) => item.requestMode === "form" && item.status === "uploaded" && !!item.partyId,
   );
+
+  // “Revisões pendentes” é uma fila acionável: some quando o item do
+  // checklist já foi aprovado ou quando a extração já foi aplicada à parte.
+  // Sem isso a fila ficava eternamente mostrando documentos já aprovados
+  // (o documento continua extraction_status=completed).
+  const approvedDocumentIds = new Set<string>(
+    checklist
+      .filter((item) => item.status === "approved")
+      .map((item) => findLinkedDocument(item)?.id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const pendingExtractionDocs = extractionDocs.filter(
+    (doc) => !approvedDocumentIds.has(doc.id) && !doc.extraction?.applied_party_id,
+  );
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
 
   // Parte-alvo da solicitação atual (diálogo "Solicitar dados") e badge de
@@ -632,7 +646,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     return (
       <div
         key={item.id}
-        className="flex flex-col gap-2 border-b border-border/60 py-3 last:border-0 sm:flex-row sm:items-start sm:justify-between"
+        className="flex flex-col gap-2 border-b border-border/60 py-3 last:border-0 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
       >
         <div className="flex min-w-0 items-start gap-2.5">
           <span className={clsx("mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full", statusClass)}>
@@ -640,7 +654,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <p className="text-sm font-semibold text-foreground">{item.name}</p>
+              <p className="break-words text-sm font-semibold text-foreground">{item.name}</p>
               {item.ocrValidated && (
                 <Badge variant="info" className="gap-0.5">
                   <Sparkles className="h-2.5 w-2.5" /> IA
@@ -651,7 +665,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
               <Badge variant="neutral">{CHECKLIST_CATEGORY_LABELS[item.category]}</Badge>
               {item.required && <Badge variant="warning">Obrigatório</Badge>}
-              {partyLabel && <Badge variant="outline">{partyLabel}</Badge>}
+              {partyLabel && <Badge variant="outline" className="max-w-full truncate">{partyLabel}</Badge>}
               {item.requestMode === "form" && <Badge variant="info">Apenas preenchimento</Badge>}
               {requested && item.solicitedAt && (
                 <span>Solicitado em {new Date(item.solicitedAt).toLocaleDateString("pt-BR")}</span>
@@ -852,7 +866,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           />
 
             {/* Revisões pendentes — OCR + formulários preenchidos */}
-            {(extractionDocs.length > 0 || formReviewItems.length > 0) && (
+            {(pendingExtractionDocs.length > 0 || formReviewItems.length > 0) && (
               <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2">
@@ -865,11 +879,11 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     </div>
                   </div>
                   <Badge variant="info" className="shrink-0">
-                    {extractionDocs.length + formReviewItems.length}
+                    {pendingExtractionDocs.length + formReviewItems.length}
                   </Badge>
                 </div>
                 <div className="mt-3 space-y-2">
-                  {extractionDocs.map((doc) => {
+                  {pendingExtractionDocs.map((doc) => {
                     const target = resolveExtractionParty(doc);
                     const summary = summarizeExtraction(doc.extraction, target ?? null);
                     const conf = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
@@ -1020,7 +1034,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
             {groups.map((group) => {
               const visible = group.items.filter((item) => statusMatches(item) && searchMatches(item));
               if ((statusFilter !== "all" || search.trim()) && visible.length === 0) return null;
@@ -1109,7 +1123,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               );
             })}
             {visibleCount === 0 && (
-              <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+              <div className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground xl:col-span-2">
                 Nenhum documento encontrado com esses filtros.
               </div>
             )}
@@ -2156,8 +2170,8 @@ function PartyGroup({
   const pct = (value: number) => (total > 0 ? `${(value / total) * 100}%` : "0%");
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-      <div className="flex items-start justify-between gap-3 p-4">
+    <section className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3 p-4">
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
@@ -2194,11 +2208,11 @@ function PartyGroup({
             )}
           />
         </button>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {actions}
         </div>
       </div>
-      {open && <div className="border-t border-border px-4 pb-2">{children}</div>}
+      {open && <div className="flex-1 border-t border-border px-4 pb-2">{children}</div>}
     </section>
   );
 }
