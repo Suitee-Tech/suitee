@@ -72,6 +72,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave
   });
 
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const isSale = charge?.type === "SALE";
 
   // Estado e envio do comprovante vêm do hook compartilhado (N-06): o arquivo
   // enviado é reaproveitado se a gravação financeira falhar e o operador repetir.
@@ -100,7 +101,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave
     // operador precisa enxergar os centavos que está registrando.
     const effects: SettlementEffectRow[] = [{ label: "Valor desta baixa", value: formatCurrencyBRL(paidAmount) }];
     if (bd.desconto > 0) effects.push({ label: "Descontos incidentes", value: `-${formatCurrencyBRL(bd.desconto)}`, accent: "critical" });
-    if (bd.imobiliaria > 0) effects.push({ label: "Para a imobiliária (taxa adm.)", value: formatCurrencyBRL(bd.imobiliaria), accent: "primary" });
+    if (bd.imobiliaria > 0) effects.push({ label: isSale ? "Para a imobiliária (taxa de interm.)" : "Para a imobiliária (taxa adm.)", value: formatCurrencyBRL(bd.imobiliaria), accent: "primary" });
     if (bd.corretor > 0) effects.push({ label: "Para o corretor (intermediação)", value: formatCurrencyBRL(bd.corretor), accent: "primary" });
     if (bd.proprietario > 0) effects.push({ label: "Repasse ao proprietário", value: formatCurrencyBRL(bd.proprietario), accent: "ok" });
     if (bd.parceiro > 0) effects.push({ label: "Repasse ao parceiro", value: formatCurrencyBRL(bd.parceiro) });
@@ -116,7 +117,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave
       impactNote:
         "A baixa distribui o valor entre os destinos do valor. Se houver mais de um item em aberto, a alocação é proporcional ao saldo de cada um.",
     };
-  }, [charge, paidAmount]);
+  }, [charge, paidAmount, isSale]);
 
   const onSubmit = async (values: FormValues) => {
     setSubmitError(null);
