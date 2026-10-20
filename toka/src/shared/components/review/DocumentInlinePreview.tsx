@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, FileText, Loader2 } from "lucide-react";
+import { ExternalLink, FileText, Loader2, RotateCw } from "lucide-react";
 import type { DocumentDTO } from "../../services/document.service";
-import { fetchPrivateContent, getGatewayOrigin, toGatewayUrl } from "../../services/api";
+import {
+  fetchPrivateContent,
+  getAccessToken,
+  getGatewayOrigin,
+  toGatewayUrl,
+  withGatewayToken,
+} from "../../services/api";
 import { cn } from "../../ui/utils";
 
 type FileKind = "pdf" | "image" | "other";
@@ -43,13 +49,19 @@ function formatBytes(bytes: number | undefined): string {
  * para rotas /api/), mas em um iframe/img simples para caber ao lado dos campos.
  */
 export function DocumentInlinePreview({ document }: { document: DocumentDTO | null }) {
-  const effectiveUrl = useMemo(
-    () => (document?.file_url ? toGatewayUrl(document.file_url) : ""),
-    [document?.file_url],
-  );
+  // A URL do endpoint privado precisa do token também na query: o download
+  // redireciona para o storage e o link "Abrir" (nova aba) não carrega o
+  // header Authorization do fetch. Sem isso, o preview/abrir falha mesmo com
+  // a sessão válida.
+  const effectiveUrl = useMemo(() => {
+    if (!document?.file_url) return "";
+    const gatewayUrl = toGatewayUrl(document.file_url);
+    return withGatewayToken(gatewayUrl, getAccessToken());
+  }, [document?.file_url]);
   const [displayUrl, setDisplayUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,10 +101,10 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [effectiveUrl]);
+  }, [effectiveUrl, reloadKey]);
 
   const kind = inferFileKind(document?.file_type, document?.name);
-  const openUrl = displayUrl || effectiveUrl;
+  const openUrl = effectiveUrl;
   const size = formatBytes(document?.file_size);
 
   return (
@@ -135,12 +147,31 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
         )}
 
         {effectiveUrl && error && (
-          <div className="max-w-[260px] text-center">
+          <div className="max-w-[280px] text-center">
             <FileText className="mx-auto mb-2 h-8 w-8 text-status-critical/60" />
             <p className="text-xs font-medium text-foreground">Não foi possível carregar o documento</p>
             <p className="mt-1 text-caption text-muted-foreground">
               Sua sessão pode ter expirado ou o arquivo não está disponível.
             </p>
+            <div className="mt-2 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setReloadKey((key) => key + 1)}
+                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-caption font-semibold text-foreground hover:bg-muted"
+              >
+                <RotateCw className="h-3 w-3" /> Tentar novamente
+              </button>
+              {openUrl && (
+                <a
+                  href={openUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-caption font-semibold text-primary hover:underline"
+                >
+                  <ExternalLink className="h-3 w-3" /> Abrir
+                </a>
+              )}
+            </div>
           </div>
         )}
 

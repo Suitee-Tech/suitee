@@ -4,8 +4,12 @@ import type { ExtractedDocumentDTO, ExtractedFieldDTO } from "../../services/doc
 import {
   currentPartyValue,
   fieldDiverges,
+  fieldFormat,
+  formatFieldValue,
   isFieldInvalid,
+  parseFieldInput,
   summarizeExtraction,
+  toDateInputValue,
 } from "./review-utils";
 
 function party(overrides: Partial<PartyDTO> = {}): PartyDTO {
@@ -57,6 +61,34 @@ describe("review-utils", () => {
     const invalid = field({ name: "birth_date", validation_status: "invalid", value: "31/02/1990" });
     expect(isFieldInvalid(invalid, invalid.value)).toBe(true);
     expect(isFieldInvalid(invalid, "12/04/1988")).toBe(false);
+  });
+
+  it("formata e normaliza data, telefone, CEP e UF", () => {
+    const birth = field({ name: "birth_date", target: "party.birth_date", value: "1993-04-06" });
+    expect(fieldFormat(birth)).toBe("date");
+    expect(toDateInputValue("1993-04-06")).toBe("1993-04-06");
+    expect(formatFieldValue(birth, "1993-04-06")).toBe("06/04/1993");
+    expect(toDateInputValue("06/04/1993")).toBe("1993-04-06");
+
+    const phone = field({ name: "phone", target: "party.phone", value: "11999998888" });
+    expect(formatFieldValue(phone, "11999998888")).toBe("(11) 99999-8888");
+    expect(parseFieldInput(phone, "(11) 99999-8888")).toBe("11999998888");
+
+    const cep = field({ name: "cep", target: "party.custom_fields.cep", value: "01310100" });
+    expect(formatFieldValue(cep, "01310100")).toBe("01310-100");
+    expect(parseFieldInput(cep, "01310-100")).toBe("01310100");
+
+    const uf = field({ name: "uf", target: "party.custom_fields.uf", value: "sp" });
+    expect(formatFieldValue(uf, "sp")).toBe("SP");
+    expect(parseFieldInput(uf, "s1p")).toBe("SP");
+  });
+
+  it("valida formato de data, telefone e CEP", () => {
+    expect(isFieldInvalid(field({ name: "birth_date", target: "party.birth_date" }), "31/02/1990")).toBe(true);
+    expect(isFieldInvalid(field({ name: "birth_date", target: "party.birth_date" }), "06/04/1993")).toBe(false);
+    expect(isFieldInvalid(field({ name: "phone", target: "party.phone" }), "11999")).toBe(true);
+    expect(isFieldInvalid(field({ name: "phone", target: "party.phone" }), "11999998888")).toBe(false);
+    expect(isFieldInvalid(field({ name: "cep", target: "party.custom_fields.cep" }), "0131")).toBe(true);
   });
 
   it("resume divergência, baixa confiança, alta confiança e ausentes", () => {
