@@ -232,6 +232,12 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
   const [repairOpen, setRepairOpen] = useState(false);
   const repairMutation = useRepairRentalAllocationsMutation(charge?.contract_id ?? null);
   const isSale = charge?.type === "SALE";
+  const agencyFeeLabel = isSale
+    ? "Total de Intermediação da Venda"
+    : "Para a imobiliária (taxa de admin.)";
+  const brokerFeeLabel = isSale
+    ? "Para o Corretor Intermediação da Venda"
+    : "Para o corretor (intermediação)";
 
   // Pré-condições baratas (tipo/status/permissão) antes de consultar o backend:
   // a elegibilidade real (plano congelado com saldo + pagamento sem
@@ -357,12 +363,12 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                     <BreakdownRow label="Total" value={breakdown.total} bold />
                     <BreakdownRow label="Baixa (pago)" value={breakdown.pago} tone={breakdown.pago > 0 ? "ok" : "muted"} />
                     <BreakdownRow
-                      label={isSale ? "Para a imobiliária (taxa de interm.)" : "Para a imobiliária (taxa adm.)"}
+                      label={agencyFeeLabel}
                       value={breakdown.imobiliaria}
                       prefix="→"
                       tone="primary"
                     />
-                    <BreakdownRow label="Para o corretor (intermediação)" value={breakdown.corretor} prefix="→" tone="primary" />
+                    <BreakdownRow label={brokerFeeLabel} value={breakdown.corretor} prefix="→" tone="primary" />
                     <BreakdownRow label="Repasse ao proprietário" value={breakdown.proprietario} prefix="→" tone="ok" />
                     {breakdown.parceiro > 0 && <BreakdownRow label="Repasse ao parceiro" value={breakdown.parceiro} prefix="→" />}
                     {breakdown.tributario > 0 && <BreakdownRow label="Tributo retido" value={breakdown.tributario} prefix="→" />}
