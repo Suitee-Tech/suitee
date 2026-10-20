@@ -19,6 +19,7 @@ import type { DocumentDTO, ExtractedDocumentDTO, ExtractedFieldDTO } from "../se
 import { DocumentInlinePreview } from "./review/DocumentInlinePreview";
 import {
   currentPartyValue,
+  describeExtractionError,
   fieldDiverges,
   fieldFormat,
   formatFieldValue,
@@ -192,6 +193,9 @@ export function ReviewExtractedDataDialog({
   const pending = fields.filter((field) => rowFor(field).decision === "pending").length;
   const extractedCount = fields.filter((field) => (field.value ?? "").trim() !== "").length;
   const noExtraction = fields.length > 0 && extractedCount === 0;
+  const extractionError = extraction?.error ?? document?.extraction_error ?? "";
+  const extractionFailed = extraction?.status === "failed" || Boolean(extractionError);
+  const errorInfo = describeExtractionError(extractionError);
   const missingPending = missing.filter((field) => rowFor(field).decision === "pending").length;
   const overall = Math.round(Math.max(0, Math.min(1, extraction?.overall_confidence ?? 0)) * 100);
   const totalForBar = fields.length || 1;
@@ -545,7 +549,11 @@ export function ReviewExtractedDataDialog({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {noExtraction ? (
+            {extractionFailed ? (
+              <span className="hidden rounded-full bg-status-critical-soft px-2 py-1 text-micro font-bold text-status-critical sm:inline">
+                Falha de OCR
+              </span>
+            ) : noExtraction ? (
               <span className="hidden rounded-full bg-status-warning-soft px-2 py-1 text-micro font-bold text-status-warning sm:inline">
                 Extração sem valores
               </span>
@@ -682,7 +690,47 @@ export function ReviewExtractedDataDialog({
                 </div>
               )}
 
-              {noExtraction && (
+              {extractionFailed && (
+                <div className="mb-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/40 p-3">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-critical" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-status-critical">
+                        Não foi possível ler este documento.
+                      </p>
+                      <p className="mt-0.5 text-caption text-muted-foreground">{errorInfo.message}</p>
+                      {errorInfo.detail && (
+                        <details className="mt-1">
+                          <summary className="cursor-pointer select-none text-micro text-muted-foreground hover:text-foreground">
+                            Detalhes técnicos
+                          </summary>
+                          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md bg-card/60 p-2 text-micro text-muted-foreground">
+                            {errorInfo.detail}
+                          </pre>
+                        </details>
+                      )}
+                      {reprocessError && (
+                        <p className="mt-1 text-caption font-medium text-status-critical">{reprocessError}</p>
+                      )}
+                    </div>
+                    {onReprocess && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 border-status-critical/40 bg-card text-caption text-status-critical hover:bg-status-critical-soft/60"
+                        onClick={() => void reprocess()}
+                        disabled={reprocessing}
+                      >
+                        <RefreshCw className={cn("h-3.5 w-3.5", reprocessing && "animate-spin")} />
+                        {reprocessing ? "Reenfileirando..." : "Reprocessar IA"}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {noExtraction && !extractionFailed && (
                 <div className="mb-3 rounded-xl border border-status-warning/30 bg-status-warning-soft/40 p-3">
                   <div className="flex flex-wrap items-start gap-2">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
