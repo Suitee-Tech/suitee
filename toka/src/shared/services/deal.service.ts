@@ -1,4 +1,5 @@
 import api from './api';
+import type { AnalysisCriterion } from '../documents/types';
 
 export type DealStatus =
   | 'NEGOTIATION'
@@ -39,10 +40,26 @@ export interface Proposal {
   }>;
 }
 
+export type DueDiligenceCriterionStatus =
+  | 'pending'
+  | 'in_review'
+  | 'approved'
+  | 'rejected'
+  | 'waived';
+
+export interface DueDiligenceCriterionReview {
+  status: DueDiligenceCriterionStatus;
+  reviewed_by?: string;
+  reviewed_at?: string;
+  notes?: string;
+}
+
 export interface DueDiligence {
   score_serasa?: number;
   cnd_status: string;
   legal_opinion?: string;
+  monthly_income?: number;
+  criteria?: Partial<Record<AnalysisCriterion, DueDiligenceCriterionReview>>;
   status: string;
   updated_at: string;
 }
@@ -70,7 +87,7 @@ export interface PartyRepresentationDTO {
 }
 
 /** Origem de um campo da party: identificado pela IA (ocr/ai), digitado (manual) ou confirmado pelo operador (validated). */
-export type ProvenanceSource = 'ocr' | 'ai' | 'manual' | 'validated';
+export type ProvenanceSource = 'ocr' | 'ai' | 'manual' | 'client' | 'validated';
 
 export interface FieldProvenanceDTO {
   source: ProvenanceSource;
@@ -153,6 +170,13 @@ export interface ChecklistRequestedFieldDTO {
   required: boolean;
 }
 
+export interface ChecklistFormSubmissionDTO {
+  values: Record<string, string>;
+  requested_fields?: ChecklistRequestedFieldDTO[];
+  submitted_by: string;
+  submitted_at: string;
+}
+
 export interface ChecklistItemDTO {
   storage_key: string;
   id: string;
@@ -175,6 +199,8 @@ export interface ChecklistItemDTO {
   reviewed_at?: string;
   solicited: boolean;
   solicited_at?: string;
+  /** Snapshot do formulário no momento do envio pelo cliente. */
+  form_submission?: ChecklistFormSubmissionDTO;
 }
 
 export interface InitChecklistItemDTO {
@@ -338,6 +364,7 @@ export interface UpdateDueDiligenceDTO {
   score_serasa?: number;
   cnd_status?: string;
   legal_opinion?: string;
+  monthly_income?: number;
   status?: string;
 }
 
@@ -352,6 +379,9 @@ export interface UpdatePartyDTO {
   email?: string;
   phone?: string;
   document?: string;
+  birth_date?: string;
+  custom_fields?: Record<string, string>;
+  removed_custom_fields?: string[];
 }
 
 export interface AddSignerDTO {
@@ -520,6 +550,18 @@ class DealService {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}/due-diligence`, data);
   }
 
+  async updatePartyDueDiligenceCriterion(
+    id: string,
+    partyId: string,
+    criterion: AnalysisCriterion,
+    data: { status: DueDiligenceCriterionStatus; notes?: string },
+  ) {
+    return api.patch<{ data: DealDTO }>(
+      `${this.baseUrl}/${id}/parties/${partyId}/due-diligence/criteria/${criterion}`,
+      data,
+    );
+  }
+
   /** Aplica/valida na party os campos identificados pela IA (origem = validated). */
   async applyExtractedFields(
     id: string,
@@ -608,6 +650,11 @@ class DealService {
 
   async updateChecklistItemStatus(id: string, itemId: string, data: UpdateChecklistItemStatusDTO) {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
+  }
+
+  /** Reconcilia no painel os documentos enviados pelo cliente na esteira. */
+  async backfillChecklistDocuments() {
+    return api.post<{ data: unknown }>(`${this.baseUrl}/backfill-checklist-documents`, {});
   }
 
   async solicitChecklistItem(

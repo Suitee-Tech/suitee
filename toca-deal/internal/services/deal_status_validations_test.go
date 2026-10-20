@@ -337,9 +337,11 @@ func TestUpdateParty_SetsIdentityFields(t *testing.T) {
 	svc := testService(d)
 	doc := "111.444.777-35"
 	name := "Inquilino Corrigido"
+	birthDate := "1993-04-06"
+	custom := map[string]string{"profissao": "Engenheiro"}
 	updated, err := svc.UpdateParty(context.Background(), d.TenantID, d.ID, "", "p-tenant",
 		nil, nil, nil, nil,
-		&PartyIdentityPatch{Name: &name, Document: &doc}, "user-1")
+		&PartyIdentityPatch{Name: &name, Document: &doc, BirthDate: &birthDate, CustomFields: custom}, "user-1")
 	if err != nil {
 		t.Fatalf("UpdateParty: %v", err)
 	}
@@ -358,9 +360,42 @@ func TestUpdateParty_SetsIdentityFields(t *testing.T) {
 	if tenant.Name != name {
 		t.Errorf("Name = %q, want %q", tenant.Name, name)
 	}
+	if tenant.BirthDate != birthDate {
+		t.Errorf("BirthDate = %q, want %q", tenant.BirthDate, birthDate)
+	}
+	if tenant.CustomFields["profissao"] != "Engenheiro" {
+		t.Errorf("CustomFields[profissao] = %q, want Engenheiro", tenant.CustomFields["profissao"])
+	}
+	if prov := tenant.FieldProvenance["profissao"]; prov.Source != deal.ProvenanceManual {
+		t.Errorf("provenance profissao = %q, want manual", prov.Source)
+	}
+	if prov := tenant.FieldProvenance["name"]; prov.Source != deal.ProvenanceManual {
+		t.Errorf("provenance name = %q, want manual", prov.Source)
+	}
+	if _, touched := tenant.FieldProvenance["email"]; touched {
+		t.Error("email não foi alterado; não deveria ganhar proveniência manual")
+	}
 	// Campos não enviados no patch permanecem intactos.
 	if tenant.Email != "tenant@example.com" {
 		t.Errorf("Email should be untouched, got %q", tenant.Email)
+	}
+
+	removed, err := svc.UpdateParty(context.Background(), d.TenantID, d.ID, "", "p-tenant",
+		nil, nil, nil, nil,
+		&PartyIdentityPatch{RemovedCustomFields: []string{"profissao"}}, "user-2")
+	if err != nil {
+		t.Fatalf("UpdateParty remove custom field: %v", err)
+	}
+	for i := range removed.Parties {
+		if removed.Parties[i].ID != "p-tenant" {
+			continue
+		}
+		if _, ok := removed.Parties[i].CustomFields["profissao"]; ok {
+			t.Error("custom field profissao deveria ter sido removido")
+		}
+		if _, ok := removed.Parties[i].FieldProvenance["profissao"]; ok {
+			t.Error("proveniência de profissao deveria ter sido removida")
+		}
 	}
 }
 

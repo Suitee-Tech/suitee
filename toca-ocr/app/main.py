@@ -156,9 +156,77 @@ def _extract_confidence(result: Any) -> tuple[Optional[float], list[dict]]:
     return overall_ocr, pages_out
 
 
+def _convert_pdf_pages(content: bytes, filename: str) -> dict:
+    """Renderiza cada página do PDF e roda o Docling na imagem.
+
+    PDFs "digitais" (ex.: RG Digital de SP) podem ter só o texto institucional
+    na camada nativa; os dados biográficos ficam em imagem/vetor na página. O
+    Docling, ao receber o PDF, aproveita a camada de texto e não OCRiza a
+    imagem. Rasterizar a página e converter a imagem força o OCR.
+    """
+    import pypdfium2 as pdfium
+    from docling.datamodel.base_models import DocumentStream
+
+    pdf = pdfium.PdfDocument(content)
+    converter = get_converter()
+    markdowns: list[str] = []
+    texts: list[str] = []
+    pages_out: list[dict] = []
+    scores: list[float] = []
+
+    for index in range(len(pdf)):
+        page = pdf[index]
+        image = page.render(scale=2.0).to_pil()
+        image_buf = io.BytesIO()
+        image.save(image_buf, format="PNG")
+        image_buf.seek(0)
+
+        result = converter.convert(
+            DocumentStream(name=f"{filename}.page-{index + 1}.png", stream=image_buf)
+        )
+        doc = result.document
+
+        page_markdown = ""
+        try:
+            page_markdown = doc.export_to_markdown()
+        except Exception:  # noqa: BLE001
+            logger.exception("export_to_markdown falhou (pdf raster page %s)", index + 1)
+
+        page_text = ""
+        export_text = getattr(doc, "export_to_text", None)
+        if callable(export_text):
+            try:
+                page_text = export_text()
+            except Exception:  # noqa: BLE001
+                page_text = ""
+        if not page_text:
+            page_text = page_markdown
+
+        markdowns.append(f"<!-- page {index + 1} -->\n{page_markdown}")
+        texts.append(page_text)
+
+        page_confidence, page_items = _extract_confidence(result)
+        if page_confidence is not None:
+            scores.append(page_confidence)
+        for item in page_items:
+            pages_out.append({**item, "page": index + 1})
+
+    overall = sum(scores) / len(scores) if scores else None
+    return {
+        "markdown": "\n\n".join(markdowns),
+        "text": "\n\n".join(texts),
+        "pages": pages_out,
+        "ocr_confidence": overall,
+        "provider": "docling-raster",
+    }
+
+
 def _convert_bytes(content: bytes, filename: str) -> dict:
     """Síncrono e CPU-bound — chamar via asyncio.to_thread."""
     from docling.datamodel.base_models import DocumentStream
+
+    if content[:5] == b"%PDF-" or filename.lower().endswith(".pdf"):
+        return _convert_pdf_pages(content, filename)
 
     converter = get_converter()
     stream = DocumentStream(name=filename, stream=io.BytesIO(content))

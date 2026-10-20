@@ -297,6 +297,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.POST("/:id/parties", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddParty)
 		deals.PATCH("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyRole)
 		deals.PATCH("/:id/parties/:partyId/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyDueDiligence)
+		deals.PATCH("/:id/parties/:partyId/due-diligence/criteria/:criterion", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyDueDiligenceCriterion)
 		deals.DELETE("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveParty)
 		deals.POST("/:id/parties/:partyId/set-primary", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetPrimaryParty)
 		deals.POST("/:id/parties/:partyId/apply-extraction", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.ApplyExtraction)

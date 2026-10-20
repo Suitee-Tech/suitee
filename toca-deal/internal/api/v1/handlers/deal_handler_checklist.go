@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
@@ -176,6 +178,10 @@ func (h *DealHandler) RemoveChecklistItem(c *gin.Context) {
 	}
 	d, err := h.service.RemoveChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, userID)
 	if err != nil {
+		if errors.Is(err, deal.ErrChecklistItemNotFound) {
+			response.NotFound(c, "checklist item not found")
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}

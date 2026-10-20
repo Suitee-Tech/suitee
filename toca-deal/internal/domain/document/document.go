@@ -156,11 +156,12 @@ const (
 	AnalysisCriterionScore        AnalysisCriterion = "score"
 	AnalysisCriterionCND          AnalysisCriterion = "cnd"
 	AnalysisCriterionLegalOpinion AnalysisCriterion = "legal_opinion"
+	AnalysisCriterionIncome       AnalysisCriterion = "income"
 )
 
 func (c AnalysisCriterion) IsValid() bool {
 	switch c {
-	case AnalysisCriterionScore, AnalysisCriterionCND, AnalysisCriterionLegalOpinion:
+	case AnalysisCriterionScore, AnalysisCriterionCND, AnalysisCriterionLegalOpinion, AnalysisCriterionIncome:
 		return true
 	default:
 		return false
