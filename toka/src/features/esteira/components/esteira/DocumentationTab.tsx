@@ -48,6 +48,7 @@ import { dealService } from "../../../../shared/services/deal.service";
 import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
 import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
 import { ReviewExtractedDataDialog } from "../../../../shared/components/ReviewExtractedDataDialog";
+import { ReviewFormSubmissionDialog } from "../../../../shared/components/review/ReviewFormSubmissionDialog";
 import { summarizeExtraction } from "../../../../shared/components/review/review-utils";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
@@ -114,6 +115,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   // OCR + IA: documentos do negócio já extraídos, para o operador revisar/validar.
   const { fetchDealById } = useDealsContext();
   const [review, setReview] = useState<{ party: PartyDTO; document: DocumentDTO } | null>(null);
+  const [formReview, setFormReview] = useState<{ party: PartyDTO; item: DocumentChecklistItem } | null>(null);
   const extractionDocsQuery = useQuery({
     queryKey: ["deal-extraction-docs", dealId],
     queryFn: () => documentService.getByEntity(dealId, "deal"),
@@ -160,6 +162,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     return acc;
   }, {});
   const checklist = dealChecklists[dealId] || [];
+  const formReviewItems = checklist.filter(
+    (item) => item.requestMode === "form" && item.status === "uploaded" && !!item.partyId,
+  );
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
 
   // Parte-alvo da solicitação atual (diálogo "Solicitar dados") e badge de
@@ -699,8 +704,8 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             onBatch={() => openBatchRequest()}
           />
 
-            {/* Revisões pendentes — OCR + IA */}
-            {extractionDocs.length > 0 && (
+            {/* Revisões pendentes — OCR + formulários preenchidos */}
+            {(extractionDocs.length > 0 || formReviewItems.length > 0) && (
               <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2">
@@ -708,12 +713,12 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     <div className="min-w-0">
                       <h4 className="text-sm font-bold text-foreground">Revisões pendentes</h4>
                       <p className="text-caption text-muted-foreground">
-                        Documentos processados por OCR + IA. Revise os campos antes de aplicar.
+                        Documentos de OCR e formulários preenchidos aguardando revisão.
                       </p>
                     </div>
                   </div>
                   <Badge variant="info" className="shrink-0">
-                    {extractionDocs.length}
+                    {extractionDocs.length + formReviewItems.length}
                   </Badge>
                 </div>
                 <div className="mt-3 space-y-2">
@@ -730,8 +735,8 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                           <p className="truncate text-sm font-semibold text-foreground">{doc.name}</p>
                           <p className="text-caption text-muted-foreground">
                             {target
-                              ? `Parte: ${partyNameById[target.id] ?? target.id}`
-                              : "Parte não identificada"}{" "}
+                              ? `OCR · Parte: ${partyNameById[target.id] ?? target.id}`
+                              : "OCR · Parte não identificada"}{" "}
                             · {summary.total} campos · {summary.divergences} divergências · {summary.low} baixa
                             confiança · {conf}%
                           </p>
@@ -748,6 +753,46 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                           className="shrink-0 gap-1.5"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
+                          Revisar
+                        </Button>
+                      </div>
+                    );
+                  })}
+                  {formReviewItems.map((item) => {
+                    const target = parties.find((p) => p.id === item.partyId);
+                    const submittedAt = item.formSubmission?.submittedAt;
+                    const fieldCount = item.formSubmission?.requestedFields?.length ?? item.requestedFields?.length ?? 0;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">{item.name}</p>
+                          <p className="text-caption text-muted-foreground">
+                            Formulário ·{" "}
+                            {target ? `Parte: ${partyNameById[target.id] ?? target.id}` : "Parte não identificada"} ·{" "}
+                            {fieldCount} campos
+                            {submittedAt
+                              ? ` · enviado em ${new Date(submittedAt).toLocaleString("pt-BR", {
+                                  day: "2-digit",
+                                  month: "2-digit",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}`
+                              : " · sem snapshot"}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!target}
+                          onClick={() => {
+                            if (target) setFormReview({ party: target, item });
+                          }}
+                          className="shrink-0 gap-1.5"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
                           Revisar
                         </Button>
                       </div>
@@ -780,7 +825,25 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             )}
 
 
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                      {formReview && (
+              <ReviewFormSubmissionDialog
+                open={!!formReview}
+                onOpenChange={(o) => {
+                  if (!o) setFormReview(null);
+                }}
+                dealId={dealId}
+                party={formReview.party}
+                item={formReview.item}
+                onReviewed={async () => {
+                  toast.success("Formulário revisado.");
+                  setFormReview(null);
+                  await fetchDealById(dealId);
+                  await extractionDocsQuery.refetch();
+                }}
+              />
+            )}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h3 className="text-title font-bold text-foreground">Pendências por parte</h3>
               <p className="text-caption text-muted-foreground">

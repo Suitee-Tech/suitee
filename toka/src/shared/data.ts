@@ -239,6 +239,13 @@ export interface DocumentChecklistItem {
  fileUrl?: string;
  solicited?: boolean;
  solicitedAt?: string;
+ /** Snapshot do formulário no momento do envio pelo cliente. */
+ formSubmission?: {
+  values: Record<string, string>;
+  requestedFields?: Array<{ key: string; label: string; type: string; required: boolean }>;
+  submittedBy: string;
+  submittedAt: string;
+ };
 }
 
 export type ChecklistTemplateId = 'pf_compra_financiamento' | 'pf_compra_avista' | 'pj_compra' | 'locacao_pf' | 'locacao_pj';
