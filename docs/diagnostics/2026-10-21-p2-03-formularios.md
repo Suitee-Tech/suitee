@@ -74,4 +74,22 @@ correções esconde falha de produto.
    tema claro.
 3. **P2-01 — PageHeader** compartilhado.
 
-Não houve deploy nesta etapa. O beta continua na release `18ad2abe` do P2-06.
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `9b4b27a8109a2a8c43535ff59516b58bed0affb1` |
+| Rollback validado | `18ad2abe` (P2-06) |
+| Migrations | 0 pendentes no preflight e no verify |
+| Imagens | 25 por digest no manifesto |
+| Rollout | 15 serviços trocados com gêmeo pronto; infraestrutura reconciliada |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `current-sha` remoto | Igual à release |
+| `env.js` | `VITE_APP_VERSION=9b4b27a8...-beta` |
+| Build no Docker | 311,5 KiB gzip iniciais, 91 chunks |
+| Bundle publicado | chunks de Leads e Settings com `aria-required`, `aria-invalid` e `aria-describedby` |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros de console |
+
+As jornadas autenticadas de Configurações, Aparência e Novo Lead foram cobertas
+pelos 31 cenários Playwright locais; não foram repetidas com sessão real nesta
+promoção.
