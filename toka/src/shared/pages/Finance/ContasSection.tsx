@@ -16,6 +16,7 @@ import { ContractStatus, type Contract } from "../../contracts/types";
 import type { ExportConfig } from "../../components/ExportReportModal";
 import { ManagedBillsPanel } from "../../components/finance/ManagedBillsPanel";
 import { EmptyState } from "../../ui/EmptyState";
+import { ResponsiveTable } from "../../ui/responsive-table";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
@@ -304,32 +305,31 @@ export function ContasSection({
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
         ) : (
-        <table className="w-full text-left border-collapse">
-        <thead>
-        <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
-          <th className="px-6 py-4">Imóvel</th>
-          <th className="px-6 py-4">Inquilino</th>
-          <th className="px-6 py-4">Tipo de Conta</th>
-          <th className="px-6 py-4">Valor Estimado</th>
-          <th className="px-6 py-4">Status</th>
-        </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-        {filtered.map((item) => (
-          <tr key={item.id} className="hover:bg-muted/50 transition-colors">
-            <td className="px-6 py-4 text-sm font-medium text-foreground">{item.imovel}</td>
-            <td className="px-6 py-4 text-sm text-muted-foreground">{item.inquilino}</td>
-            <td className="px-6 py-4">
-              <span className={clsx(
-                "px-2.5 py-1 text-xs font-medium rounded-full border",
-                UTILITY_TYPE_COLORS[item.tipoRaw] || "bg-muted text-muted-foreground border-border"
-              )}>
-                {item.tipo}
-              </span>
-            </td>
-            <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.valor)}</td>
-            <td className="px-6 py-4">
-              {item.autoPay ? (
+        <ResponsiveTable
+          data={filtered}
+          caption="Contas configuradas por imóvel"
+          getRowKey={(item) => item.id}
+          empty={<EmptyState icon={Search} message="Nenhuma conta encontrada para os filtros atuais." className="border-none bg-transparent" />}
+          columns={[
+            { key: "imovel", header: "Imóvel", primary: true, cell: (item) => item.imovel },
+            { key: "inquilino", header: "Inquilino", cell: (item) => item.inquilino },
+            {
+              key: "tipo",
+              header: "Tipo de Conta",
+              cell: (item) => (
+                <span className={clsx(
+                  "px-2.5 py-1 text-xs font-medium rounded-full border",
+                  UTILITY_TYPE_COLORS[item.tipoRaw] || "bg-muted text-muted-foreground border-border",
+                )}>
+                  {item.tipo}
+                </span>
+              ),
+            },
+            { key: "valor", header: "Valor Estimado", cell: (item) => <span className="font-bold">{formatCurrency(item.valor)}</span> },
+            {
+              key: "status",
+              header: "Status",
+              cell: (item) => item.autoPay ? (
                 <div className="flex items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
                     <Zap className="w-3.5 h-3.5" /> Débito configurado
@@ -342,12 +342,28 @@ export function ContasSection({
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-lg">
                   <Hand className="w-3.5 h-3.5" /> Manual
                 </span>
-              )}
-            </td>
-          </tr>
-        ))}
-        </tbody>
-        </table>
+              ),
+            },
+          ]}
+          mobileCard={(item) => (
+            <article className="rounded-xl border border-border bg-card p-4">
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-bold text-foreground">{item.imovel}</p>
+                <span className={clsx(
+                  "px-2 py-0.5 text-micro font-medium rounded-full border",
+                  UTILITY_TYPE_COLORS[item.tipoRaw] || "bg-muted text-muted-foreground border-border",
+                )}>{item.tipo}</span>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">{item.inquilino || "Sem inquilino"}</p>
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-foreground">{formatCurrency(item.valor)}</span>
+                <span className={clsx("text-xs font-bold", item.autoPay ? "text-primary-700" : "text-muted-foreground")}>
+                  {item.autoPay ? "Débito automático" : "Manual"}
+                </span>
+              </div>
+            </article>
+          )}
+        />
         )}
  {dynamicContas.length === 0 && (
  <EmptyState

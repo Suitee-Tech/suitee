@@ -327,14 +327,23 @@ export function RepassesSection({
  doubleConfirmLabel: 'Os repasses serão apenas aprovados; nenhum pagamento será marcado como realizado.',
  onConfirm: async () => {
  let ok = 0;
+ let failed = 0;
  for (const tr of pendingTransfers) {
   try {
    await approveTransfer(tr.id);
    ok++;
-  } catch { }
+  } catch {
+   failed++;
+  }
  }
  closeConfirm();
- toast.success(`${ok} repasse(s) aprovado(s) com sucesso.`);
+ if (ok === 0) {
+  toast.error(`Nenhum repasse foi aprovado${failed ? ` (${failed} falha(s))` : ""}. Tente novamente.`);
+ } else if (failed > 0) {
+  toast.warning(`${ok} repasse(s) aprovado(s), ${failed} com falha. Revise os pendentes antes de repetir.`);
+ } else {
+  toast.success(`${ok} repasse(s) aprovado(s) com sucesso.`);
+ }
  },
  });
  }}
