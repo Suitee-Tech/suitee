@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useState, type FormEvent } from "react";
+import { useMemo, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Briefcase, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -53,6 +53,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   const { agents } = useAgentsContext();
   const hasDeals = deals.length > 0;
 
+  const fieldId = useId();
   const [dealId, setDealId] = useState("");
   const [contractSelection, setContractSelection] = useState("");
   const [splits, setSplits] = useState<SplitRow[]>(() => [emptyRow()]);
@@ -236,8 +237,10 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
               />
             ) : (
               <input
+                id={`${fieldId}-deal`}
                 type="text"
-                required
+                aria-label="Negócio"
+                aria-required="true"
                 value={dealId}
                 onChange={(e) => setDealId(e.target.value)}
                 placeholder="ID do negócio (deal_id)"
@@ -364,7 +367,9 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                   ) : (
                     <div className="space-y-1">
                       <input
+                        id={`${fieldId}-broker-${idx}`}
                         type="text"
+                        aria-label={`Corretor do participante ${idx + 1}`}
                         value={row.broker_id}
                         onChange={(e) => updateRow(idx, { broker_id: e.target.value, broker_mode: "manual" })}
                         placeholder="ID do corretor (broker_id)"
@@ -379,8 +384,9 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
 
                 <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
                   <div className="min-h-[64px]">
-                    <label className="block text-xs font-bold text-foreground mb-1">Papel</label>
+                    <label htmlFor={`${fieldId}-role-${idx}`} className="block text-xs font-bold text-foreground mb-1">Papel</label>
                     <select
+                      id={`${fieldId}-role-${idx}`}
                       value={row.role}
                       onChange={(e) => updateRowRole(idx, e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
@@ -393,8 +399,9 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-foreground mb-1">% do total (opc.)</label>
+                    <label htmlFor={`${fieldId}-percent-${idx}`} className="block text-xs font-bold text-foreground mb-1">% do total (opc.)</label>
                     <input
+                      id={`${fieldId}-percent-${idx}`}
                       type="text"
                       inputMode="decimal"
                       value={typeof row.percentage === "number" ? String(row.percentage) : ""}

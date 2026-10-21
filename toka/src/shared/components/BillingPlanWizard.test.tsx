@@ -70,6 +70,18 @@ describe("BillingPlanWizard — máscara de moeda nos valores da venda", () => {
     expect(screen.getAllByText(/1\.500,00/).length).toBeGreaterThan(0);
   });
 
+  it("associa label, obrigatoriedade e estado do modo de recebimento", () => {
+    renderSale();
+
+    expect(screen.getByLabelText(/Valor total da venda/i)).toHaveAttribute("aria-required", "true");
+    expect(screen.getByRole("group", { name: "Estrutura do recebimento" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "À vista" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Parcelado" }));
+    expect(screen.getByRole("button", { name: "Parcelado" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText(/Número de parcelas/i)).toHaveAttribute("aria-required", "true");
+  });
+
   it("mascara o valor por parcela no modo Parcelado", async () => {
     // Radix Dialog marca o body com pointer-events:none; desliga a checagem do userEvent.
     const user = userEvent.setup({ pointerEventsCheck: 0 });
