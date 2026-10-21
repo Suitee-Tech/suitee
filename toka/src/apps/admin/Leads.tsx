@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, useDeferredValue } from "react";
+import { useState, useMemo, useEffect, useRef, useDeferredValue, useId } from "react";
 import { downloadCsv } from "../../shared/utils/csvExport";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -754,7 +754,7 @@ const leadTypeConfig: Record<
   }
 > = {
   captacao: {
-    nameLabel: "Nome do proprietário *",
+    nameLabel: "Nome do proprietário",
     namePlaceholder: "Ex: Maria da Silva (Proprietária)",
     budgetLabel: "Valor pretendido (R$)",
     propertyLabel: "Imóvel para captação",
@@ -762,7 +762,7 @@ const leadTypeConfig: Record<
     listingFilter: null,
   },
   compra_venda: {
-    nameLabel: "Nome completo *",
+    nameLabel: "Nome completo",
     namePlaceholder: "Ex: João Silva",
     budgetLabel: "Orçamento (R$)",
     propertyLabel: "Imóvel de interesse",
@@ -770,7 +770,7 @@ const leadTypeConfig: Record<
     listingFilter: "sale",
   },
   locacao: {
-    nameLabel: "Nome completo *",
+    nameLabel: "Nome completo",
     namePlaceholder: "Ex: João Silva",
     budgetLabel: "Orçamento mensal (R$)",
     propertyLabel: "Imóvel de interesse",
@@ -842,6 +842,7 @@ function NewLeadPanel({
     return currentAgents;
   }, [agents, user]);
 
+  const fieldId = useId();
   const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm<LeadFormData>({
     resolver: zodResolver(leadSchema as any) as any,
     defaultValues: {
@@ -1277,46 +1278,61 @@ function NewLeadPanel({
           {selectedLeadType && typeCfg && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-bold text-foreground">{typeCfg.nameLabel}</label>
+              <label htmlFor={`${fieldId}-name`} className="text-sm font-bold text-foreground">{typeCfg.nameLabel} <span aria-hidden="true" className="text-status-critical">*</span></label>
               <input
                 {...register("name")}
+                id={`${fieldId}-name`}
+                aria-required="true"
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? `${fieldId}-name-error` : undefined}
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.name ? "border-status-critical" : "border-border",
                 )}
                 placeholder={typeCfg.namePlaceholder}
               />
-              {errors.name && <p className="text-xs text-status-critical mt-1">{errors.name.message}</p>}
+              {errors.name && <p id={`${fieldId}-name-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.name.message}</p>}
             </div>
             <div>
-              <label className="text-sm font-bold text-foreground">E-mail</label>
+              <label htmlFor={`${fieldId}-email`} className="text-sm font-bold text-foreground">E-mail <span aria-hidden="true" className="text-status-critical">*</span></label>
               <input
                 {...register("email")}
+                id={`${fieldId}-email`}
+                type="email"
+                aria-required="true"
+                aria-invalid={errors.email ? true : undefined}
+                aria-describedby={errors.email ? `${fieldId}-email-error` : undefined}
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.email ? "border-status-critical" : "border-border",
                 )}
                 placeholder="Ex: joao@email.com"
               />
-              {errors.email && <p className="text-xs text-status-critical mt-1">{errors.email.message}</p>}
+              {errors.email && <p id={`${fieldId}-email-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.email.message}</p>}
             </div>
             <div>
-              <label className="text-sm font-bold text-foreground">Telefone / WhatsApp</label>
+              <label htmlFor={`${fieldId}-phone`} className="text-sm font-bold text-foreground">Telefone / WhatsApp <span aria-hidden="true" className="text-status-critical">*</span></label>
               <input
+                id={`${fieldId}-phone`}
                 value={formatPhoneBR(watchPhone || "")}
                 onChange={(e) => setValue("phone", parsePhoneBR(e.target.value), { shouldDirty: true, shouldValidate: true })}
                 inputMode="tel"
+                aria-required="true"
+                aria-invalid={errors.phone ? true : undefined}
+                aria-describedby={errors.phone ? `${fieldId}-phone-error` : undefined}
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.phone ? "border-status-critical" : "border-border",
                 )}
                 placeholder="Ex: (11) 99999-9999"
               />
-              {errors.phone && <p className="text-xs text-status-critical mt-1">{errors.phone.message as any}</p>}
+              {errors.phone && <p id={`${fieldId}-phone-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.phone.message as any}</p>}
             </div>
             <div>
-              <label className="text-sm font-bold text-foreground">{typeCfg.budgetLabel}</label>
+              <label htmlFor={`${fieldId}-budget`} className="text-sm font-bold text-foreground">{typeCfg.budgetLabel}</label>
               <MoneyInput
+                id={`${fieldId}-budget`}
+                aria-describedby={errors.budget ? `${fieldId}-budget-error` : undefined}
                 fractionDigits={0}
                 withSymbol
                 value={typeof watchBudget === "number" ? watchBudget : undefined}
@@ -1329,7 +1345,7 @@ function NewLeadPanel({
                 )}
                 placeholder="R$ 0"
               />
-              {errors.budget && <p className="text-xs text-status-critical mt-1">{errors.budget.message as any}</p>}
+              {errors.budget && <p id={`${fieldId}-budget-error`} role="alert" className="text-xs text-status-critical mt-1">{errors.budget.message as any}</p>}
             </div>
           </div>
           )}
@@ -1337,8 +1353,9 @@ function NewLeadPanel({
           {selectedLeadType && typeCfg && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-bold text-foreground">{typeCfg.propertyLabel}</label>
+              <label htmlFor={`${fieldId}-property`} className="text-sm font-bold text-foreground">{typeCfg.propertyLabel}</label>
               <PropertyPicker
+                id={`${fieldId}-property`}
                 properties={filteredPropertyOptions}
                 value={selectedPropertyId || ""}
                 onChange={(id) => setValue("property", id, { shouldDirty: true, shouldValidate: true })}
@@ -1349,9 +1366,10 @@ function NewLeadPanel({
             </div>
 
             <div>
-              <label className="text-sm font-bold text-foreground">Status</label>
+              <label htmlFor={`${fieldId}-status`} className="text-sm font-bold text-foreground">Status</label>
               <select
                 {...register("status")}
+                id={`${fieldId}-status`}
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.status ? "border-status-critical" : "border-border",
@@ -1368,9 +1386,10 @@ function NewLeadPanel({
           {selectedLeadType && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-bold text-foreground">Origem</label>
+              <label htmlFor={`${fieldId}-source`} className="text-sm font-bold text-foreground">Origem</label>
               <select
                 {...register("source")}
+                id={`${fieldId}-source`}
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.source ? "border-status-critical" : "border-border",
@@ -1386,10 +1405,10 @@ function NewLeadPanel({
             </div>
 
             <div>
-              <label className="text-sm font-bold text-foreground">Corretor Responsável</label>
+              <label htmlFor={`${fieldId}-broker`} className="text-sm font-bold text-foreground">Corretor Responsável</label>
               <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" role="combobox" aria-expanded={brokerComboOpen} className="w-full justify-between mt-1">
+                  <Button id={`${fieldId}-broker`} aria-label="Corretor Responsável" variant="outline" role="combobox" aria-expanded={brokerComboOpen} className="w-full justify-between mt-1">
                     {selectedBroker ? (
                       <div className="flex items-center gap-2 min-w-0">
                         <Avatar className="w-6 h-6 border border-border">
