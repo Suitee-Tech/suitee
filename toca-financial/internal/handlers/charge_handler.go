@@ -40,6 +40,15 @@ type ChargeHandler struct {
 	// crmClient resolve o NOME do devedor na listagem (a cobrança guarda só o id
 	// da parte). Opcional: sem ele a listagem segue igual, sem o campo.
 	crmClient crmLeadLookup
+	// tenantCompany resolve o nome da imobiliária impresso nos recibos. Opcional:
+	// sem ele o PDF mantém o fallback neutro, nunca o nome de outra empresa.
+	tenantCompany tenantCompanyLookup
+}
+
+// tenantCompanyLookup é a fatia de leitura da empresa do tenant usada nos
+// documentos financeiros (recibo de cobrança e demonstrativo de repasse).
+type tenantCompanyLookup interface {
+	CompanyName(ctx stdctx.Context, tenantID string) (string, error)
 }
 
 // crmLeadLookup é a fatia do cliente CRM usada aqui (uma busca por lead).
@@ -50,6 +59,13 @@ type crmLeadLookup interface {
 // WithCRMClient injeta o cliente usado para resolver o nome do devedor.
 func (h *ChargeHandler) WithCRMClient(c crmLeadLookup) *ChargeHandler {
 	h.crmClient = c
+	return h
+}
+
+// WithTenantCompanyLookup injeta o resolvedor do nome da imobiliária logada
+// usado no cabeçalho/rodapé do recibo.
+func (h *ChargeHandler) WithTenantCompanyLookup(lookup tenantCompanyLookup) *ChargeHandler {
+	h.tenantCompany = lookup
 	return h
 }
 
@@ -895,7 +911,15 @@ func (h *ChargeHandler) GetReceipt(c *gin.Context) {
 		response.ValidationError(c, "only PAID charges have a receipt")
 		return
 	}
-	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{Charge: ch})
+	rctx := service.ChargeReceiptContext{Charge: ch}
+	// Best-effort: o nome da imobiliária é enriquecimento. Se a leitura falhar,
+	// o recibo ainda é emitido com o fallback neutro do renderer.
+	if h.tenantCompany != nil {
+		if name, lookupErr := h.tenantCompany.CompanyName(ctx, tenantID); lookupErr == nil {
+			rctx.OrgName = name
+		}
+	}
+	pdf, err := service.RenderChargeReceiptPDF(rctx)
 	if err != nil {
 		respondInternalError(c, err)
 		return
