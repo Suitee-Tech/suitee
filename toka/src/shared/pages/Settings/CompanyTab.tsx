@@ -232,7 +232,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
   const REQUIRED_FIELDS: { key: keyof CompanyFormState; label: string }[] = useMemo(
     () => [
-      { key: "razaoSocial", label: "Razao Social" },
+      { key: "razaoSocial", label: "Razão Social" },
       { key: "nomeFantasia", label: "Nome Fantasia" },
       { key: "cnpj", label: "CNPJ" },
       { key: "creci", label: "CRECI" },
@@ -256,16 +256,16 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       }
       if (key === "email" && typeof val === "string" && val.trim() !== "") {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(val)) return "E-mail invalido";
+        if (!emailRegex.test(val)) return "E-mail inválido";
       }
       if (key === "cnpj" && typeof val === "string" && val.trim() !== "") {
         const cnpjClean = val.replace(/\D/g, "");
-        if (cnpjClean.length !== 14) return "CNPJ deve ter 14 digitos";
-        if (!isValidCnpj(cnpjClean)) return "CNPJ invalido (digitos verificadores)";
+        if (cnpjClean.length !== 14) return "CNPJ deve ter 14 dígitos";
+        if (!isValidCnpj(cnpjClean)) return "CNPJ inválido (dígitos verificadores)";
       }
       if (key === "cep" && typeof val === "string" && val.trim() !== "") {
         const cepClean = val.replace(/\D/g, "");
-        if (cepClean.length !== 8) return "CEP deve ter 8 digitos";
+        if (cepClean.length !== 8) return "CEP deve ter 8 dígitos";
       }
       return undefined;
     },
@@ -289,7 +289,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           allTouched[f.key] = true;
         });
         setTouched((prev) => ({ ...prev, ...allTouched }));
-        throw new Error("Preencha todos os campos obrigatorios do Perfil da Empresa antes de salvar.");
+        throw new Error("Preencha todos os campos obrigatórios do Perfil da Empresa antes de salvar.");
       }
 
       await settingsService.updateCompanyAccount(currentCompany.id, {
@@ -384,7 +384,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     setTouched((prev) => ({ ...prev, ...allTouched }));
 
     if (hasAnyError) {
-      toast.error("Preencha todos os campos obrigatorios antes de salvar.");
+      toast.error("Preencha todos os campos obrigatórios antes de salvar.");
     } else {
       toast.success("Todos os campos estao preenchidos corretamente!");
     }
@@ -482,43 +482,43 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Razao Social <span className="text-status-critical">*</span>
+                Razão Social <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.razaoSocial} onChange={(v) => update("razaoSocial", v)} error={shouldShowError("razaoSocial")} />
+              <SettingsInput ariaLabel="Razão Social" required value={company.razaoSocial} onChange={(v) => update("razaoSocial", v)} error={shouldShowError("razaoSocial")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 Nome Fantasia <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.nomeFantasia} onChange={(v) => update("nomeFantasia", v)} error={shouldShowError("nomeFantasia")} />
+              <SettingsInput ariaLabel="Nome Fantasia" required value={company.nomeFantasia} onChange={(v) => update("nomeFantasia", v)} error={shouldShowError("nomeFantasia")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CNPJ <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.cnpj} onChange={(v) => update("cnpj", v)} type="cnpj" icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
+              <SettingsInput ariaLabel="CNPJ" required value={company.cnpj} onChange={(v) => update("cnpj", v)} type="cnpj" icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CRECI <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.creci} onChange={(v) => update("creci", v)} icon={<Shield className="w-4 h-4" />} error={shouldShowError("creci")} />
+              <SettingsInput ariaLabel="CRECI" required value={company.creci} onChange={(v) => update("creci", v)} icon={<Shield className="w-4 h-4" />} error={shouldShowError("creci")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 E-mail de Contato <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.email} onChange={(v) => update("email", v)} type="email" icon={<Mail className="w-4 h-4" />} error={shouldShowError("email")} />
+              <SettingsInput ariaLabel="E-mail de Contato" required value={company.email} onChange={(v) => update("email", v)} type="email" icon={<Mail className="w-4 h-4" />} error={shouldShowError("email")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 Telefone <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.phone} onChange={(v) => update("phone", v)} type="phone" icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
+              <SettingsInput ariaLabel="Telefone" required value={company.phone} onChange={(v) => update("phone", v)} type="phone" icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
             </div>
             <div className="space-y-1.5 md:col-span-2">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Website</label>
-              <SettingsInput value={company.website} onChange={(v) => update("website", v)} icon={<Globe className="w-4 h-4" />} />
+              <SettingsInput ariaLabel="Website" value={company.website} onChange={(v) => update("website", v)} icon={<Globe className="w-4 h-4" />} />
             </div>
           </div>
         </div>
@@ -530,7 +530,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
               Logradouro <span className="text-status-critical">*</span>
             </label>
-            <SettingsInput value={company.endereco} onChange={(v) => update("endereco", v)} icon={<MapPin className="w-4 h-4" />} error={shouldShowError("endereco")} />
+            <SettingsInput ariaLabel="Logradouro" required value={company.endereco} onChange={(v) => update("endereco", v)} icon={<MapPin className="w-4 h-4" />} error={shouldShowError("endereco")} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -538,11 +538,11 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 Número <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.numero} onChange={(v) => update("numero", v)} error={shouldShowError("numero")} />
+              <SettingsInput ariaLabel="Número" required value={company.numero} onChange={(v) => update("numero", v)} error={shouldShowError("numero")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Complemento</label>
-              <SettingsInput value={company.complemento} onChange={(v) => update("complemento", v)} />
+              <SettingsInput ariaLabel="Complemento" value={company.complemento} onChange={(v) => update("complemento", v)} />
             </div>
           </div>
 
@@ -550,14 +550,14 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
               Bairro <span className="text-status-critical">*</span>
             </label>
-            <SettingsInput value={company.bairro} onChange={(v) => update("bairro", v)} error={shouldShowError("bairro")} />
+            <SettingsInput ariaLabel="Bairro" required value={company.bairro} onChange={(v) => update("bairro", v)} error={shouldShowError("bairro")} />
           </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
               Cidade <span className="text-status-critical">*</span>
             </label>
-            <SettingsInput value={company.cidade} onChange={(v) => update("cidade", v)} error={shouldShowError("cidade")} />
+            <SettingsInput ariaLabel="Cidade" required value={company.cidade} onChange={(v) => update("cidade", v)} error={shouldShowError("cidade")} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -565,13 +565,13 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 Estado <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.estado} onChange={(v) => update("estado", v)} error={shouldShowError("estado")} />
+              <SettingsInput ariaLabel="Estado" required value={company.estado} onChange={(v) => update("estado", v)} error={shouldShowError("estado")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CEP <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={company.cep} onChange={(v) => update("cep", v)} type="cep" error={shouldShowError("cep")} />
+              <SettingsInput ariaLabel="CEP" required value={company.cep} onChange={(v) => update("cep", v)} type="cep" error={shouldShowError("cep")} />
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useId } from "react";
 import {
   Building2,
   Globe,
@@ -36,6 +36,15 @@ export function PortalConfigModal({
   onClose: () => void;
   onSaved: (integration: PortalIntegration) => void;
 }) {
+  const contactNameId = useId();
+  const contactEmailId = useId();
+  const contactPhoneId = useId();
+  const syncFrequencyId = useId();
+  const publicationTypeId = useId();
+  const minPriceId = useId();
+  const maxPriceId = useId();
+  const feedUrlId = useId();
+  const webhookUrlId = useId();
   const isEditing = !!backendData;
   const [activeTab, setActiveTab] = useState<"config" | "syncs" | "leads">("config");
   const [saving, setSaving] = useState(false);
@@ -304,17 +313,17 @@ export function PortalConfigModal({
                 </h4>
                 <div className="space-y-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Nome do contato</label>
-                    <SettingsInput value={contactName} onChange={setContactName} placeholder="Nome completo" icon={<User className="w-4 h-4" />} />
+                    <label htmlFor={contactNameId} className="text-xs font-bold text-foreground">Nome do contato</label>
+                    <SettingsInput id={contactNameId} ariaLabel="Nome do contato" value={contactName} onChange={setContactName} placeholder="Nome completo" icon={<User className="w-4 h-4" />} />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">E-mail</label>
-                      <SettingsInput value={contactEmail} onChange={setContactEmail} placeholder="contato@empresa.com" type="email" icon={<Mail className="w-4 h-4" />} />
+                      <label htmlFor={contactEmailId} className="text-xs font-bold text-foreground">E-mail</label>
+                      <SettingsInput id={contactEmailId} ariaLabel="E-mail" value={contactEmail} onChange={setContactEmail} placeholder="contato@empresa.com" type="email" icon={<Mail className="w-4 h-4" />} />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">Telefone</label>
-                      <SettingsInput value={formatPhoneBR(contactPhone)} onChange={(v) => setContactPhone(parsePhoneBR(v))} placeholder="(11) 99999-9999" icon={<Phone className="w-4 h-4" />} />
+                      <label htmlFor={contactPhoneId} className="text-xs font-bold text-foreground">Telefone</label>
+                      <SettingsInput id={contactPhoneId} ariaLabel="Telefone" value={formatPhoneBR(contactPhone)} onChange={(v) => setContactPhone(parsePhoneBR(v))} placeholder="(11) 99999-9999" icon={<Phone className="w-4 h-4" />} />
                     </div>
                   </div>
                 </div>
@@ -327,8 +336,10 @@ export function PortalConfigModal({
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Frequência de sincronização</label>
+                    <label htmlFor={syncFrequencyId} className="text-xs font-bold text-foreground">Frequência de sincronização</label>
                     <SettingsSelect
+                      id={syncFrequencyId}
+                      ariaLabel="Frequência de sincronização"
                       value={syncFrequency}
                       onChange={(v) => setSyncFrequency(v as typeof syncFrequency)}
                       options={[
@@ -339,8 +350,10 @@ export function PortalConfigModal({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Tipo de publicação</label>
+                    <label htmlFor={publicationTypeId} className="text-xs font-bold text-foreground">Tipo de publicação</label>
                     <SettingsSelect
+                      id={publicationTypeId}
+                      ariaLabel="Tipo de publicação"
                       value={publicationType}
                       onChange={(v) => setPublicationType(v as typeof publicationType)}
                       options={[
@@ -362,7 +375,7 @@ export function PortalConfigModal({
                 <div className="space-y-3">
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-foreground">Status do imóvel</label>
-                    <div className="flex flex-wrap gap-2">
+                    <div role="group" aria-label="Status do imóvel" className="flex flex-wrap gap-2">
                       {PORTAL_PROPERTY_STATUSES.map((opt) => (
                         <button
                           key={opt.value}
@@ -382,7 +395,7 @@ export function PortalConfigModal({
 
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-foreground">Tipo de imóvel</label>
-                    <div className="flex flex-wrap gap-2">
+                    <div role="group" aria-label="Tipo de imóvel" className="flex flex-wrap gap-2">
                       {PORTAL_PROPERTY_TYPES.map((opt) => (
                         <button
                           key={opt.value}
@@ -401,8 +414,8 @@ export function PortalConfigModal({
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-foreground">Tipo de transacao</label>
-                    <div className="flex flex-wrap gap-2">
+                    <label className="text-xs font-bold text-foreground">Tipo de transação</label>
+                    <div role="group" aria-label="Tipo de transação" className="flex flex-wrap gap-2">
                       {PORTAL_LISTING_TYPES.map((opt) => (
                         <button
                           key={opt.value}
@@ -422,12 +435,14 @@ export function PortalConfigModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">Preco minimo (R$)</label>
+                      <label htmlFor={minPriceId} className="text-xs font-bold text-foreground">Preço mínimo (R$)</label>
                       <div className="relative">
                         <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                           <span className="text-xs font-bold">R$</span>
                         </div>
                         <MoneyInput
+                          id={minPriceId}
+                          aria-label="Preço mínimo"
                           fractionDigits={0}
                           value={minPrice ? Number(minPrice) : undefined}
                           onChange={(v) => setMinPrice(v === undefined ? "" : String(v))}
@@ -437,12 +452,14 @@ export function PortalConfigModal({
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">Preco maximo (R$)</label>
+                      <label htmlFor={maxPriceId} className="text-xs font-bold text-foreground">Preço máximo (R$)</label>
                       <div className="relative">
                         <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                           <span className="text-xs font-bold">R$</span>
                         </div>
                         <MoneyInput
+                          id={maxPriceId}
+                          aria-label="Preço máximo"
                           fractionDigits={0}
                           value={maxPrice ? Number(maxPrice) : undefined}
                           onChange={(v) => setMaxPrice(v === undefined ? "" : String(v))}
@@ -463,19 +480,19 @@ export function PortalConfigModal({
                   </h4>
                   <div className="space-y-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">URL do Feed XML</label>
+                      <label htmlFor={feedUrlId} className="text-xs font-bold text-foreground">URL do Feed XML</label>
                       <div className="flex items-center gap-2">
-                        <input readOnly value={backendData.feed_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
-                        <Button variant="outline" size="icon" onClick={() => handleCopyUrl(backendData.feed_url, "URL do feed")} className="shrink-0 text-muted-foreground hover:text-primary-600">
+                        <input id={feedUrlId} readOnly value={backendData.feed_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
+                        <Button variant="outline" size="icon" aria-label="Copiar URL do feed" onClick={() => handleCopyUrl(backendData.feed_url, "URL do feed")} className="shrink-0 text-muted-foreground hover:text-primary-600">
                           <Copy className="w-4 h-4" />
                         </Button>
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">URL do Webhook</label>
+                      <label htmlFor={webhookUrlId} className="text-xs font-bold text-foreground">URL do Webhook</label>
                       <div className="flex items-center gap-2">
-                        <input readOnly value={backendData.webhook_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
-                        <Button variant="outline" size="icon" onClick={() => handleCopyUrl(backendData.webhook_url, "URL do webhook")} className="shrink-0 text-muted-foreground hover:text-primary-600">
+                        <input id={webhookUrlId} readOnly value={backendData.webhook_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
+                        <Button variant="outline" size="icon" aria-label="Copiar URL do webhook" onClick={() => handleCopyUrl(backendData.webhook_url, "URL do webhook")} className="shrink-0 text-muted-foreground hover:text-primary-600">
                           <Copy className="w-4 h-4" />
                         </Button>
                       </div>

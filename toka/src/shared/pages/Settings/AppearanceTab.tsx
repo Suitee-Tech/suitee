@@ -437,7 +437,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1">
-              <SettingsInput value={settings.customDomain} onChange={(v) => update("customDomain", v)} icon={<Globe className="w-4 h-4" />} />
+              <SettingsInput ariaLabel="Domínio personalizado" value={settings.customDomain} onChange={(v) => update("customDomain", v)} icon={<Globe className="w-4 h-4" />} />
             </div>
             <Button
               onClick={handleVerifyDomain}
