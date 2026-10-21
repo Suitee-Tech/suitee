@@ -49,8 +49,28 @@ checklist). Nenhuma tela foi redesenhada e nenhuma rota ou permissão foi altera
 | `playwright` — regressões da Onda 0 | 5 cenários: estados de Leads e geometria de Imóveis |
 | `pnpm build:ci` | Passou; **310,7 KiB gzip** iniciais, 91 chunks, limite agregado de 400 KiB |
 
-Não houve deploy nesta etapa. A release de beta continua na SHA `790dc4d2` até uma nova
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `0a031744fa516aae3671b781834d9985c101a087` |
+| Rollback validado | `790dc4d2ff6bc674ff2efcbfb6d6abd9bf16df7c` (release anterior) |
+| Migrations | 0 pendentes no preflight e no verify |
+| Imagens | 25 imagens por digest no manifesto |
+| Rollout | 15 serviços trocados com gêmeo pronto; infraestrutura reconciliada |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `current-sha` remoto | Igual à release |
+| `env.js` | `VITE_APP_VERSION=0a031744...-beta` |
+| Build no Docker | 311,4 KiB gzip iniciais, 91 chunks |
+| Smoke público | `/login` 200, título **“Entrar · suitee”**, sem erros de console |
+| Bundle publicado | chunk principal contém “Ir para o conteúdo” e “Abrir menu de navegação”; chunk de Settings contém “Sair sem salvar” e “Descartar alterações não salvas?” |
+
+O título “Entrar · suitee” no login é a prova pública de que o `RouteTitle` desta onda
+está em produção no beta. As jornadas autenticadas (skip link e drawer dentro do shell)
+foram cobertas pelos testes Playwright locais; não foram repetidas com sessão real nesta
 promoção.
+
+Evidência: `evidence/2026-10-21-ux/screenshots/beta-login-wave1a.png`.
 
 ## O que foi preservado
 
