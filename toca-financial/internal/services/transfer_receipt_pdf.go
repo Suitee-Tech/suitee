@@ -45,11 +45,14 @@ func RenderTransferReceiptPDF(ctx TransferReceiptContext) ([]byte, error) {
 
 	pdf.SetFont("Arial", "", 10)
 	pdf.SetTextColor(100, 116, 139) // slate-500
-	org := strings.TrimSpace(ctx.OrgName)
-	if org == "" {
-		org = "Toca"
+	// Mesmo critério do recibo de cobrança: emissor só quando o nome real da
+	// imobiliária foi resolvido; nada de marca fixa.
+	emittedAt := time.Now().Format("02/01/2006 15:04")
+	if org := strings.TrimSpace(ctx.OrgName); org != "" {
+		pdf.CellFormat(0, 6, fmt.Sprintf("Emitido por %s em %s", org, emittedAt), "", 1, "L", false, 0, "")
+	} else {
+		pdf.CellFormat(0, 6, fmt.Sprintf("Emitido em %s", emittedAt), "", 1, "L", false, 0, "")
 	}
-	pdf.CellFormat(0, 6, fmt.Sprintf("Emitido por %s em %s", org, time.Now().Format("02/01/2006 15:04")), "", 1, "L", false, 0, "")
 	pdf.Ln(4)
 
 	// Reference block — two-column grid of metadata.

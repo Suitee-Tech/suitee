@@ -116,6 +116,7 @@ func SetupRouter(
 	reconciliationHandler := NewReconciliationHandler(reconciliationService)
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
+	tenantIdentityRepo := repository.NewTenantIdentityPostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
 	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, clients.NewDealClient())
 	rentalConfigService.SetCrmClient(clients.NewCrmClient())
@@ -140,7 +141,7 @@ func SetupRouter(
 	// the service, so missing envs degrade gracefully instead of crashing.
 	chargeService.SetCommClient(clients.NewCommClient())
 	chargeService.SetCrmClient(clients.NewCrmClient())
-	chargeHandler := NewChargeHandler(chargeService)
+	chargeHandler := NewChargeHandler(chargeService).WithTenantCompanyLookup(tenantIdentityRepo)
 
 	// Phase 5.1 — Rental aggregate + portal-scoped handler. Reuses the same
 	// rentalRepo/service the contract.signed event handler builds; this
@@ -181,7 +182,7 @@ func SetupRouter(
 	manualReceiptSettlement := service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).
 		WithJournalService(journalService)
 	txService.WithManualReceiptSettlement(manualReceiptSettlement)
-	transferHandler := NewTransferHandler(transferService)
+	transferHandler := NewTransferHandler(transferService).WithTenantCompanyLookup(tenantIdentityRepo)
 	// Reuses the same deal-client used by the delinquency engine to enrich
 	// the receipt PDF with contract metadata. CRM client adds the owner
 	// lead's name + documentation so the demonstrativo prints real names.

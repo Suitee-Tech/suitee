@@ -28,12 +28,21 @@ type TransferHandler struct {
 	dealClient  *clients.DealClient
 	crmClient   *clients.CrmClient
 	proofPolicy proofPolicySettings
+	// tenantCompany resolve o nome da imobiliária no demonstrativo de repasse.
+	// Opcional: sem ele o PDF mantém o fallback neutro.
+	tenantCompany tenantCompanyLookup
 }
 
 // SetProofPolicy conecta a política de comprovante do tenant para a efetivação
 // manual do repasse. Sem isso vale o default do domínio, que exige.
 func (h *TransferHandler) SetProofPolicy(settings proofPolicySettings) {
 	h.proofPolicy = settings
+}
+
+// WithTenantCompanyLookup injeta o resolvedor do nome da imobiliária logada.
+func (h *TransferHandler) WithTenantCompanyLookup(lookup tenantCompanyLookup) *TransferHandler {
+	h.tenantCompany = lookup
+	return h
 }
 
 func NewTransferHandler(svc *service.TransferService) *TransferHandler {
@@ -468,6 +477,11 @@ func (h *TransferHandler) Receipt(c *gin.Context) {
 		if owner, oerr := h.crmClient.GetLead(c.Request.Context(), tenantID, t.OwnerID); oerr == nil && owner != nil {
 			rctx.OwnerName = owner.Name
 			rctx.OwnerDocument = owner.Documentation
+		}
+	}
+	if h.tenantCompany != nil {
+		if name, lookupErr := h.tenantCompany.CompanyName(c.Request.Context(), tenantID); lookupErr == nil {
+			rctx.OrgName = name
 		}
 	}
 
