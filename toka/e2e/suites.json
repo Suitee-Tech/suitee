@@ -22,7 +22,8 @@
     "home-agenda-timeline.spec.ts",
     "esteira-deal-panel.spec.ts",
     "portal-deal-tracking.spec.ts",
-    "portal-persona-copy.spec.ts"
+    "portal-persona-copy.spec.ts",
+    "properties-header.spec.ts"
   ],
   "mockedUiDeferred": [
     "help-screenshots.spec.ts"

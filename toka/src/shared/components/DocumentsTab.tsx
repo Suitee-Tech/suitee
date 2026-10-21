@@ -42,6 +42,7 @@ import {
 } from "../contracts/types";
 import type { ContractDocument, DocumentCategory, DocumentStatus, DocumentSigner } from "../types/contractDocument";
 import { useDocumentsContext } from "../context/DocumentsContext";
+import { useConfirmAction } from "../hooks/useConfirmAction";
 import { SignaturePad, formatFileSize } from "./DocumentsTabSignaturePad";
 import { AuditTrailPanel } from "./AuditTrailPanel";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -72,6 +73,7 @@ interface DocumentsTabProps {
 }
 
 export function DocumentsTab({ contract }: DocumentsTabProps) {
+ const { confirmAction, confirmationDialog } = useConfirmAction();
  const { documents, addDocument, updateDocument, deleteDocument } = useDocumentsContext();
  const { getAuditLog } = useAuditLogContext();
  const [filter, setFilter] = useState<string>("Todos");
@@ -1252,19 +1254,25 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <Button
  variant="outline"
  size="icon"
- onClick={async () => {
- setDocumentMutationPending(true);
- try {
-  const applied = await deleteDocument(showDocDetail.id);
-  if (!applied) return;
-  setShowDocDetail(null);
- } catch {
-  // Keep the drawer open after a failed deletion.
- } finally {
-  setDocumentMutationPending(false);
- }
+ onClick={() => {
+  confirmAction(
+   `Excluir o documento "${showDocDetail.name}"? Esta ação não pode ser desfeita.`,
+   async () => {
+    setDocumentMutationPending(true);
+    try {
+     const applied = await deleteDocument(showDocDetail.id);
+     if (!applied) return;
+     setShowDocDetail(null);
+    } finally {
+     setDocumentMutationPending(false);
+    }
+   },
+   { title: "Excluir documento", confirmLabel: "Excluir", variant: "danger" },
+  );
  }}
  disabled={documentMutationPending}
+ aria-label="Excluir documento"
+ title="Excluir documento"
  className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
  <Trash2 className="w-4 h-4" />
@@ -1533,6 +1541,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {renderSignModal()}
  {renderDocDetailModal()}
  {renderPdfPreview()}
+ {confirmationDialog}
 
  <motion.div
  initial={{ opacity: 0, y: 8 }}

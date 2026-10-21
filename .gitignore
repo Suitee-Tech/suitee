@@ -234,3 +234,6 @@ docs/.build/
 
 # Artefatos de campanha
 /campanha-suitee
+
+# Landing page local (superfície separada; não faz parte do deploy do produto).
+/suitee-lp
