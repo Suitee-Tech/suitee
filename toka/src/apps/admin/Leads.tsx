@@ -38,6 +38,7 @@ import { ExpandableSidePanel } from "../../shared/components/ExpandableSidePanel
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
 import { EmptyState } from "../../shared/ui/EmptyState";
+import { PageHeader } from "../../shared/ui/page-header";
 import { LoadError } from "../../shared/ui/load-error";
 import { Skeleton } from "../../shared/ui/skeleton";
 import { Badge } from "../../shared/ui/badge";
@@ -201,12 +202,11 @@ export function Leads() {
     <DndProvider backend={HTML5Backend}>
       <div className="flex flex-col h-full bg-muted font-sans">
         <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">Gestão de Leads</h1>
-              <p className="text-sm text-muted-foreground mt-1">Acompanhe e mova seus contatos pelo funil de vendas.</p>
-            </div>
-
+          <PageHeader
+            title="Gestão de Leads"
+            description="Acompanhe e mova seus contatos pelo funil de vendas."
+            className="mb-4"
+          >
             {/* flex-wrap: no mobile os botões não cabem numa linha só e, sem
                 quebra, o min-content da linha empurrava o `main` do layout
                 para além da viewport — o conteúdo da página inteira ganhava
@@ -328,7 +328,7 @@ export function Leads() {
                 </Button>
               </Can>
             </div>
-          </div>
+          </PageHeader>
 
           <div
             id="leads-search-filters"

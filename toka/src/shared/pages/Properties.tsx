@@ -31,6 +31,7 @@ import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { SharedBadge } from "../components/SharedBadge";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import { toast } from "sonner";
 import { Can } from "../../lib/permissions/Can";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
@@ -130,14 +131,10 @@ export function Properties() {
     <div className="flex flex-col h-full bg-muted overflow-auto">
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0">
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">Estoque de Imóveis</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Busque e gerencie os imóveis do portfólio
-              </p>
-            </div>
-
+          <PageHeader
+            title="Estoque de Imóveis"
+            description="Busque e gerencie os imóveis do portfólio"
+          >
             <div className="flex shrink-0 items-center gap-2">
               <Can anyOf={["properties:write", "properties:capture"]}>
                 <Button onClick={() => setCreateOpen(true)} className="w-full sm:w-auto">
@@ -146,7 +143,7 @@ export function Properties() {
                 </Button>
               </Can>
             </div>
-          </div>
+          </PageHeader>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-72">

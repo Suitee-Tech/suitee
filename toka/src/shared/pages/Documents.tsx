@@ -26,6 +26,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
 import { CATEGORY_OPTIONS, getCategoryMeta, getSafeDocumentFallbackUrl, normalizeBackendStatus } from "../lib/documents";
 import { useContractsContext } from "../context/ContractsContext";
@@ -520,17 +521,14 @@ export function Documents() {
 
       <div className="h-full flex flex-col overflow-hidden">
         <div className="max-w-7xl w-full mx-auto p-6 lg:p-8 space-y-6 flex-1 overflow-y-auto">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">Central de Documentos</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Drive da imobiliária: tudo organizado por origem — contrato, negócio, imóvel e cliente
-              </p>
-            </div>
+          <PageHeader
+            title="Central de Documentos"
+            description="Drive da imobiliária: tudo organizado por origem — contrato, negócio, imóvel e cliente"
+          >
             <div className="flex items-center gap-2">
               <ViewModeToggle value={viewPrefs.viewMode} onChange={(mode) => setViewPrefs({ viewMode: mode })} />
             </div>
-          </div>
+          </PageHeader>
 
           <AnimatePresence>
             {!focusMode && (
