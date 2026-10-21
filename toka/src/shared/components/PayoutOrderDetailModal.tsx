@@ -96,7 +96,7 @@ type FormValues = z.infer<typeof schema>;
 // link. Antes só havia o campo de URL livre: um link do Drive/Dropbox não é
 // exibível dentro do sistema, então a evidência existia e não podia ser
 // conferida — o visualizador não consegue determinar o formato de um documento
-// externo. Com o upload, o comprovante fica no armazenamento do tenant e é
+// externo. Com o upload, o comprovante fica no armazenamento da empresa e é
 // sempre visualizável.
 //
 // `ConfirmDialog` fica reservado à única ação crítica do painel: cancelar a
@@ -127,7 +127,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
     onFileCleared: () => setSubmitError(null),
   });
 
-  // A política do tenant decide se a baixa manual exige comprovante. O backend
+  // A política da empresa decide se a baixa manual exige comprovante. O backend
   // aplica a mesma regra (`requireManualProof`), então a exigência mostrada aqui
   // é a antecipação dela — antes a tela exigia comprovante sempre, e desligar a
   // configuração não tinha efeito nenhum.

@@ -225,11 +225,11 @@ export function ContasSection({
  return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
  });
  setExportConfig({
- title: "Relatorio de Contas de Consumo",
- subtitle: "Contas configuradas por imovel - suitee",
+ title: "Relatório de Contas de Consumo",
+ subtitle: "Contas configuradas por imóvel - suitee",
  filterDescription: contasSearch ? `Busca: "${contasSearch}"` : undefined,
  columns: [
- { key: 'imovel', label: 'Imovel' },
+ { key: 'imovel', label: 'Imóvel' },
  { key: 'inquilino', label: 'Inquilino' },
  { key: 'tipo', label: 'Tipo de Conta' },
  { key: 'valor', label: 'Valor Estimado', align: 'right', format: (v: number) => formatCurrency(v) },
@@ -238,7 +238,7 @@ export function ContasSection({
  data: filteredContas,
  summaryRows: [
  { label: 'Total Estimado', value: formatCurrency(filteredContas.reduce((a, c) => a + c.valor, 0)) },
- { label: 'Automaticas', value: String(filteredContas.filter(c => c.status === 'Automático').length) },
+ { label: 'Automáticas', value: String(filteredContas.filter(c => c.status === 'Automático').length) },
  { label: 'Manuais', value: String(filteredContas.filter(c => c.status === 'Manual').length) },
  ],
  });
@@ -286,7 +286,7 @@ export function ContasSection({
  type="text"
  value={contasSearch}
  onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'contas', search: e.target.value })}
- placeholder="Buscar por imovel, inquilino ou tipo..."
+ placeholder="Buscar por imóvel, inquilino ou tipo..."
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-muted/50"
  />
  </div>

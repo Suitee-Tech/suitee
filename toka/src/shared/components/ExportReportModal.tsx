@@ -272,8 +272,8 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
             <Download className="w-5 h-5 text-primary-600" />
           </div>
           <div>
-            <DialogTitle className="text-lg font-bold text-foreground">Exportar Relatorio</DialogTitle>
-            <DialogDescription className="text-xs">{config.data.length} registros disponiveis para exportacao</DialogDescription>
+            <DialogTitle className="text-lg font-bold text-foreground">Exportar Relatório</DialogTitle>
+            <DialogDescription className="text-xs">{config.data.length} registros disponíveis para exportação</DialogDescription>
           </div>
         </div>
 
@@ -362,7 +362,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
           )}
 
           <div>
-            <label className="block text-sm font-bold text-foreground mb-2">Formato de Exportacao</label>
+            <label className="block text-sm font-bold text-foreground mb-2">Formato de Exportação</label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 onClick={() => setFormat("csv")}
@@ -390,8 +390,8 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                   <FileText className={clsx("w-5 h-5", format === "pdf" ? "text-primary-600" : "text-muted-foreground")} />
                 </div>
                 <div>
-                  <p className={clsx("text-sm font-bold", format === "pdf" ? "text-primary-700" : "text-foreground")}>PDF (Impressao)</p>
-                  <p className="text-[10px] text-muted-foreground">Documento formatado com cabecalho e layout profissional</p>
+                  <p className={clsx("text-sm font-bold", format === "pdf" ? "text-primary-700" : "text-foreground")}>PDF (Impressão)</p>
+                  <p className="text-[10px] text-muted-foreground">Documento formatado com cabeçalho e layout profissional</p>
                 </div>
               </button>
             </div>
@@ -401,7 +401,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <Eye className="w-4 h-4 text-muted-foreground" />
-                <label className="text-sm font-bold text-foreground">Pre-visualizacao dos dados</label>
+                <label className="text-sm font-bold text-foreground">Pré-visualização dos dados</label>
               </div>
               {totalPages > 1 && (
                 <div className="flex items-center gap-2">
@@ -472,7 +472,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
               {effectiveData.length > PREVIEW_PAGE_SIZE && (
                 <div className="px-3 py-2 bg-muted border-t border-border text-[10px] text-muted-foreground flex items-center gap-1">
                   <Table2 className="w-3 h-3" />
-                  Mostrando {previewData.length} de {effectiveData.length} registros - todos serao incluidos na exportacao
+                  Mostrando {previewData.length} de {effectiveData.length} registros - todos serão incluidos na exportação
                 </div>
               )}
             </div>
@@ -483,7 +483,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
           <div className="text-xs text-muted-foreground">
             {format === "csv"
               ? "Arquivo .csv separado por ponto e virgula (;), compativel com Excel"
-              : "Abrira uma nova aba com o relatorio formatado para impressao/PDF"}
+              : "Abrira uma nova aba com o relatório formatado para impressão/PDF"}
           </div>
           <div className="flex items-center gap-3">
             <Button variant="outline" onClick={onClose}>Cancelar</Button>

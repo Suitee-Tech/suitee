@@ -110,7 +110,7 @@ export function AdiantamentosTab() {
     return Array.from(options, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [brokers, items, brokerLabel]);
 
-  // Totais do tenant, calculados no servidor (`meta.balances`) — não são a soma
+  // Totais da empresa, calculados no servidor (`meta.balances`) — não são a soma
   // da página nem mudam com o filtro.
   const outstandingCents = totalOutstandingCents(balances);
   const settledCents = totalSettledCents(balances);
@@ -148,7 +148,7 @@ export function AdiantamentosTab() {
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        Totais do tenant, calculados no servidor: não mudam com o filtro da lista abaixo.
+        Totais da empresa, calculados no servidor: não mudam com o filtro da lista abaixo.
       </p>
 
       {/* Filtros */}

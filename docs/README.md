@@ -18,6 +18,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[Diagnóstico de consistência e qualidade de UX do frontend — 21/10/2026](./diagnostics/2026-10-21-consistencia-qualidade-ux.md)**: auditoria da experiência do `toka` (cabeçalhos, estados, formulários, acessibilidade, mobile e microcopy), com evidências de navegador e plano de correção em ondas.
 - **[Onda 0 da consistência de UX — implementação e beta](./diagnostics/2026-10-21-onda-0-implementacao.md)**: correções P1 (Configurações, Comissões, exclusões, estados de Leads/Contratos/Imóveis e cabeçalho de Imóveis), validação e roteiro de beta.
 - **[Wave 1A — navegação acessível e títulos de rota](./diagnostics/2026-10-21-wave-1a-navegacao.md)**: skip link, `document.title` por rota, foco preso no menu mobile e bloqueio de navegação com edições em Configurações.
+- **[P2-06 — copy em pt-BR, acentuação e jargão](./diagnostics/2026-10-21-p2-06-copy.md)**: revisão das telas principais, “Trilha de auditoria”, `tenant`/`payout` na copy e trava `lint:copy`.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 

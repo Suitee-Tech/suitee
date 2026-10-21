@@ -375,7 +375,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
           <div>
             <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Ultima alteracao: ha 30 dias</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Última alteração: há 30 dias</p>
           </div>
           <Button variant="outline" onClick={() => setShowPasswordModal(true)} className="w-full sm:w-auto">
             <Key className="w-4 h-4" /> Alterar Senha

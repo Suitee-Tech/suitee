@@ -739,7 +739,7 @@ export function Reports() {
       const matched = filteredData.properties.filter((p) => p.type === type);
       setDrillDown({
         title: `Imóveis: ${type}`,
-        subtitle: `${matched.length} imovel(is)`,
+        subtitle: `${matched.length} imóvel(is)`,
         summary: [
           { label: "Quantidade", value: String(matched.length) },
           { label: "Valor Total", value: currency(matched.reduce((s, p) => s + p.price, 0)) },
@@ -965,7 +965,7 @@ export function Reports() {
                   else if (activeTab === "leads") handleExportLeads();
                   else if (activeTab === "finance") handleExportFinance();
                   else if (activeTab === "performance") handleExportAgents();
-                  else toast.info("Exportacao disponivel nas demais abas");
+                  else toast.info("Exportação disponível nas demais abas");
                 }}
               >
                 <Download className="w-4 h-4" />
@@ -1149,7 +1149,7 @@ function OverviewTab({
                 label="Pipeline Ativo"
                 value={currency(analytics.pipelineValue)}
                 change={compChange(analytics.pipelineValue, prevAnalytics.pipelineValue)}
-                changeLabel={`${analytics.totalDeals} negocios ativos`}
+                changeLabel={`${analytics.totalDeals} negócios ativos`}
                 icon={Activity}
                 iconBg="bg-violet-50"
                 iconColor="text-violet-600"
@@ -1693,7 +1693,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
                 delay={0.1}
               />
               <ReportKPICard
-                label="Inadimplencia"
+                label="Inadimplência"
                 value={currency(analytics.overdueRevenue)}
                 change={compChange(analytics.overdueRevenue, prevAnalytics.overdueRevenue)}
                 icon={AlertCircle}
@@ -1721,7 +1721,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
           <ComparisonIndicator currentValue={revenueTotal} previousValue={prevRevenueTotal} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
           <ComparisonIndicator currentValue={expensesTotal} previousValue={prevExpensesTotal} format={currency} label="Despesas Atual" previousLabel="Despesas Ant." />
           <ComparisonIndicator currentValue={analytics.paidRevenue} previousValue={prevAnalytics.paidRevenue} format={currency} label="Recebido" previousLabel="Receb. Ant." />
-          <ComparisonIndicator currentValue={analytics.overdueRevenue} previousValue={prevAnalytics.overdueRevenue} format={currency} label="Inadimplencia" previousLabel="Inadimp. Ant." />
+          <ComparisonIndicator currentValue={analytics.overdueRevenue} previousValue={prevAnalytics.overdueRevenue} format={currency} label="Inadimplência" previousLabel="Inadimp. Ant." />
         </motion.div>
       )}
 
@@ -1910,7 +1910,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
           </RC>
         </ChartCard>
 
-        <ChartCard title="Volume de Negócios por Agente" subtitle="Valor total em negocios" delay={0.2}>
+        <ChartCard title="Volume de Negócios por Agente" subtitle="Valor total em negócios" delay={0.2}>
           <RC height={320}>
             <BarChart data={analytics.agentPerformance.map((a: any) => ({ name: a.name.split(" ")[0], valor: a.dealsValue, qtd: a.deals }))}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />

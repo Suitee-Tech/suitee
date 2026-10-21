@@ -40,22 +40,22 @@ describe("GeneralTab (P2/M12)", () => {
     const { container } = render(<GeneralTab onChange={() => {}} />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Autenticacao em dois fatores/i)).toBeInTheDocument();
+      expect(screen.getByText(/Autenticação em dois fatores/i)).toBeInTheDocument();
     });
 
     expect(screen.queryByText(/2FA ativado/i)).toBeNull();
     expect(screen.queryByText(/autenticacao de dois fatores no proximo login/i)).toBeNull();
-    expect(screen.getByText(/Ainda nao disponivel nesta versao/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ainda não disponível nesta versão/i)).toBeInTheDocument();
 
     // A linha de 2FA não pode ter NENHUM controle interativo: era o papel do
     // toggle mentir. A FieldRow renderiza dois filhos — o bloco do rótulo e o
     // slot do controle —, então o slot é o último filho do container da linha.
-    const label = screen.getByText(/Autenticacao em dois fatores/i);
+    const label = screen.getByText(/Autenticação em dois fatores/i);
     const labelBox = label.parentElement!;
     const rowRoot = labelBox.parentElement!;
     const controlSlot = rowRoot.lastElementChild!;
     expect(controlSlot.querySelectorAll("button, input, select")).toHaveLength(0);
-    expect(controlSlot.textContent).toContain("Nao disponivel");
+    expect(controlSlot.textContent).toContain("Não disponível");
     void container;
   });
 });
