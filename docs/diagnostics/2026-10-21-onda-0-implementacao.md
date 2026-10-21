@@ -4,8 +4,9 @@ Complemento executável do [diagnóstico de UX](2026-10-21-consistencia-qualidad
 Escopo: os cinco achados P1 da Onda 0. **Nenhuma funcionalidade existente foi removida**;
 as mudanças adicionam estados de segurança, confirmações e um contrato de layout.
 
-Premissa de release: **beta primeiro**. Nenhum deploy de produção foi executado nesta
-entrega. O roteiro de beta está no fim deste documento.
+Premissa de release: **beta primeiro**. O beta foi publicado em 21/10/2026 (ver
+“Deploy em beta”); nenhum deploy de produção foi executado. O roteiro está no fim deste
+documento.
 
 ---
 
@@ -39,7 +40,8 @@ entrega. O roteiro de beta está no fim deste documento.
 ## Validação
 
 Ambiente: macOS, Node 26.3.1 (o projeto fixa 24.18.0; ver pendências), Chrome/Playwright
-com API isolada/mockada. Não houve deploy, migration ou alteração de backend.
+com API isolada/mockada. O deploy em beta foi executado; não houve migration pendente nem
+alteração de backend.
 
 | Verificação | Resultado |
 | --- | --- |
@@ -57,10 +59,36 @@ com API isolada/mockada. Não houve deploy, migration ou alteração de backend.
 
 - `evidence/2026-10-21-ux/behavior-checks.txt` — medições de configurações, títulos e menu.
 - `evidence/2026-10-21-ux/screenshots/properties-header-fixed-1280.png` — cabeçalho após a correção em 1280 px.
+- `evidence/2026-10-21-ux/screenshots/beta-login.png` — login público do beta pós-deploy.
 - Os testes de navegador desta entrega estão em `toka/e2e/leads.spec.ts`
   (“Leads — estados de leitura”) e `toka/e2e/properties-header.spec.ts`.
 
 ---
+
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Host SSH | `cloud-beta.suitee.com.br` |
+| Aplicação pública | <https://app-beta.suitee.com.br> |
+| API pública | <https://api-beta.suitee.com.br> |
+| Release promovida | `790dc4d2ff6bc674ff2efcbfb6d6abd9bf16df7c` |
+| `current-sha` remoto | Igual à release |
+| Migrations | 0 pendentes no preflight e no verify |
+| Imagens | 25 imagens por digest no manifesto |
+| Rollout | 15 serviços trocados com gêmeo pronto; infraestrutura reconciliada |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `env.js` | `VITE_APP_VERSION=790dc4d2...-beta`; API apontando para `api-beta` |
+| Frontend no build Docker | 309,6 KiB gzip iniciais, 91 chunks, dentro do limite |
+| Smoke público adicional | `/login` respondeu 200, `h1` “Bem-vindo de volta!”, sem erros de console |
+| Validação de bundle publicado | chunk `Leads` contém “A leitura dos leads falhou” e “Carregando leads”; `Settings` contém “Descartar alterações não salvas?” |
+
+O host de SSH (`cloud-beta`) é diferente do host público da aplicação (`app-beta`); o
+pipeline usa o primeiro para operar e valida o segundo no smoke.
+
+Ainda não foram exercitadas jornadas autenticadas no beta (login real, edição em
+Configurações, exclusões e Comissões). O roteiro abaixo é a matriz mínima para essa
+validação; ela deve ser feita por quem tem credenciais de beta.
 
 ## Rollout em beta
 
