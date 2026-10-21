@@ -130,7 +130,7 @@
 
   /* Status tokens (light). HSL triples so we can compose with /opacity if needed.
    * Fixed across tenants — "erro" is always rose, "ok" is always emerald, etc. */
-  --status-ok: 152 68% 34%;
+  --status-ok: 152 68% 30%;
   --status-ok-foreground: 0 0% 100%;
   --status-ok-soft: 152 68% 95%;
   --status-warning: 38 92% 50%;
@@ -142,7 +142,7 @@
   --status-critical: 0 72% 42%;
   --status-critical-foreground: 0 0% 100%;
   --status-critical-soft: 0 84% 96%;
-  --status-info: 217 91% 60%;
+  --status-info: 217 91% 50%;
   --status-info-foreground: 0 0% 100%;
   --status-info-soft: 217 91% 95%;
   --status-neutral: 220 9% 46%;
@@ -217,22 +217,22 @@
 
   /* Status tokens (dark) — slightly desaturated/lifted for low-light. */
   --status-ok: 160 84% 45%;
-  --status-ok-foreground: 0 0% 100%;
+  --status-ok-foreground: 0 0% 8%;
   --status-ok-soft: 160 50% 16%;
   --status-warning: 38 92% 58%;
-  --status-warning-foreground: 26 90% 14%;
+  --status-warning-foreground: 0 0% 8%;
   --status-warning-soft: 38 60% 16%;
   --status-pending: 38 92% 58%;
-  --status-pending-foreground: 26 90% 96%;
+  --status-pending-foreground: 0 0% 8%;
   --status-pending-soft: 38 60% 16%;
   --status-critical: 0 84% 65%;
-  --status-critical-foreground: 0 0% 100%;
+  --status-critical-foreground: 0 0% 8%;
   --status-critical-soft: 0 60% 18%;
   --status-info: 217 91% 70%;
-  --status-info-foreground: 0 0% 100%;
+  --status-info-foreground: 0 0% 8%;
   --status-info-soft: 217 60% 18%;
   --status-neutral: 220 15% 65%;
-  --status-neutral-foreground: 0 0% 100%;
+  --status-neutral-foreground: 0 0% 8%;
   --status-neutral-soft: 220 15% 18%;
 
   /* Stage tokens (dark) — keep semantic distinction. */
