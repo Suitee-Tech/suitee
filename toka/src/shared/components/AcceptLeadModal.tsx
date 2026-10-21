@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "../ui/button";
 import { useWsSubscription } from "../ws/useWsSubscription";
 import { leadService, type ApiLead } from "../services/lead.service";
+import { notifyApiError } from "../services/errorToast";
 
 const ASSIGNMENT_SLA_SECONDS = 5 * 60;
 const SLA_THRESHOLD_WARNING = 180;
@@ -132,7 +133,7 @@ export function AcceptLeadModal({ userId, isAuthenticated }: AcceptLeadModalProp
       } else if (status === 403) {
         toast.error("Você não tem permissão para aceitar este lead.");
       } else {
-        toast.error(err?.response?.data?.message || "Erro ao aceitar lead.");
+        notifyApiError(err, { context: "Aceitar lead" });
       }
     } finally {
       setAccepting(false);
@@ -157,7 +158,7 @@ export function AcceptLeadModal({ userId, isAuthenticated }: AcceptLeadModalProp
         toast.error("Lead já não está disponível.");
         closeModal();
       } else {
-        toast.error(err?.response?.data?.message || "Erro ao recusar lead.");
+        notifyApiError(err, { context: "Recusar lead" });
       }
     } finally {
       setRejecting(false);

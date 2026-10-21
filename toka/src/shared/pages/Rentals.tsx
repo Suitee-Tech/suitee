@@ -79,6 +79,7 @@ import {
 } from "../lib/finance/economicRecords";
 import { normalizeStatus } from "../lib/lancamentos/status";
 import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
+import { notifyApiError } from "../services/errorToast";
 
 export function Rentals() {
  const { confirmAction, confirmationDialog } = useConfirmAction();
@@ -817,7 +818,7 @@ export function Rentals() {
      toast.success("Taxas atualizadas");
    },
    onError: (error: any) => {
-     toast.error(error?.response?.data?.message ?? "Não foi possível atualizar as taxas");
+     notifyApiError(error, { context: "Atualizar taxas" });
    },
  });
 
@@ -1155,7 +1156,7 @@ export function Rentals() {
      link.remove();
      setTimeout(() => URL.revokeObjectURL(url), 1000);
    } catch (error: any) {
-     toast.error(error?.response?.data?.message ?? "Falha ao baixar o comprovante");
+     notifyApiError(error, { context: "Baixar comprovante" });
    }
  };
 

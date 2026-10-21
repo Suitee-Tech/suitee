@@ -51,6 +51,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 
 import { formatCurrencyBRL0 } from "../utils/format";
 import { mapChargeStatus } from "../utils/charge";
+import { notifyApiError } from "../services/errorToast";
 
 type ActiveTab = LancamentoKind | "all" | "ledger" | "pagadores" | "mensal";
 const OPEN_STATUSES = ["pendente", "aprovado", "parcial", "vencido"] as const;
@@ -424,7 +425,7 @@ export function LancamentosInbox() {
         toast.warning("Este lançamento já foi cancelado ou alterado por outra operação. A lista foi atualizada.");
       } else {
         console.error(err);
-        toast.error(error.response?.data?.message || "Não foi possível cancelar o lançamento.");
+        notifyApiError(error, { context: "Cancelar lançamento" });
       }
     }
   };
@@ -444,7 +445,7 @@ export function LancamentosInbox() {
         toast.warning("Este lançamento já foi estornado ou alterado por outra operação. A lista foi atualizada.");
       } else {
         console.error(err);
-        toast.error(error.response?.data?.message || "Não foi possível estornar o recebimento.");
+        notifyApiError(error, { context: "Estornar recebimento" });
       }
     }
   };
@@ -468,7 +469,7 @@ export function LancamentosInbox() {
         toast.warning("O repasse foi alterado por outra operação. A lista foi atualizada; confira o status atual.");
       } else {
         console.error(err);
-        toast.error(error.response?.data?.message || "Não foi possível aprovar o repasse.");
+        notifyApiError(error, { context: "Aprovar repasse" });
       }
     } finally {
       if (transferActionRef.current === actionKey) {

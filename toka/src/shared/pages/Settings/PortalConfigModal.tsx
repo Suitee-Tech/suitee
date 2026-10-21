@@ -24,6 +24,7 @@ import { formatPhoneBR, parsePhoneBR } from "../../utils/masks";
 import { MoneyInput } from "../../ui/money-input";
 import { SettingsInput, SettingsSelect, Badge } from "./_shared";
 import { PORTAL_DEFINITIONS, PORTAL_PROPERTY_STATUSES, PORTAL_PROPERTY_TYPES, PORTAL_LISTING_TYPES } from "./_constants";
+import { notifyApiError } from "../../services/errorToast";
 
 export function PortalConfigModal({
   portalDef,
@@ -159,7 +160,7 @@ export function PortalConfigModal({
       }
       onSaved(result);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Erro ao salvar configuração.");
+      notifyApiError(err, { context: "Salvar integração de portal" });
     } finally {
       setSaving(false);
     }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { notifyApiError } from "../services/errorToast";
 import { useSessionRecovery } from '../../shared/context/SessionRecoveryContext';
 import { useSearchParams } from 'react-router';
 import { Loader2, Save, Percent, Calendar, DollarSign, FileCheck } from 'lucide-react';
@@ -158,7 +159,7 @@ export default function FinancialSettings() {
       }
     } catch (err) {
       console.error(err);
-      toast.error(err instanceof Error ? err.message : 'Erro ao salvar.');
+      notifyApiError(err, { context: "Salvar configurações financeiras" });
     } finally {
       setSaving(false);
     }

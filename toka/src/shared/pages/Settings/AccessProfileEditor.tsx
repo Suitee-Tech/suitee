@@ -9,6 +9,7 @@ import { FUNCTIONAL_ROLES, ROLE_LABELS, type FunctionalRole } from "../../../lib
 import { COLOR_PRESETS } from "./_constants";
 import { SettingsInput, Badge } from "./_shared";
 import { permissionsForCatalogRole } from "./accessProfiles";
+import { notifyApiError } from "../../services/errorToast";
 
 /**
  * Editor de PERFIL DE ACESSO — o componente único das duas telas.
@@ -142,7 +143,7 @@ export function AccessProfileEditor({
       await onSaved(saved, !profile);
       onClose();
     } catch (error: any) {
-      toast.error(error?.message || "Não foi possível salvar o perfil de acesso");
+      notifyApiError(error, { context: "Salvar perfil de acesso" });
     } finally {
       setSaving(false);
     }
