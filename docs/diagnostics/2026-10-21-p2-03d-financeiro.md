@@ -42,7 +42,24 @@ alterados.
 | Testes de formulário | `BillingPlanWizard` ganhou caso de label/obrigatoriedade/grupo; `NovaComissaoModal` mantém os seus |
 | `pnpm build:ci` | Passou; **310,8 KiB gzip**, 91 chunks |
 
-Não houve deploy nesta etapa. O beta continua na release `60c6719e` do P2-03c.
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `69794acbf73efd6ad7971e2af2b883f8e575f495` |
+| Rollback validado | `60c6719e` (P2-03c) |
+| Migrations | 0 pendentes no preflight e no verify |
+| Imagens | 25 por digest no manifesto |
+| Rollout | 15 serviços trocados com gêmeo pronto; infraestrutura reconciliada |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `current-sha` remoto | Igual à release |
+| `env.js` | `VITE_APP_VERSION=69794acb...-beta` |
+| Build no Docker | 311,5 KiB gzip iniciais, 91 chunks |
+| Bundle publicado | chunk `BillingPlanWizard` contém “Valor total da venda”, “Estrutura do recebimento”, `aria-pressed` e `aria-required` |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros de console |
+
+As jornadas de plano financeiro/comissão foram cobertas pelos testes Vitest;
+não foram repetidas com contrato real nesta promoção.
 
 ## Próximo passo
 
