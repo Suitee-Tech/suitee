@@ -43,7 +43,24 @@ alterados.
 | Testes de formulário | `UtilityAccountModal` ganhou caso de label/obrigatoriedade/grupos; `RentalCreateModals` mantém o caso do P2-03b |
 | `pnpm build:ci` | Passou; **310,8 KiB gzip**, 91 chunks |
 
-Não houve deploy nesta etapa. O beta continua na release `d913f2df` do P2-03b.
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `60c6719e93250110903d4ec1549163a007be0d83` |
+| Rollback validado | `d913f2df` (P2-03b) |
+| Migrations | 0 pendentes no preflight e no verify |
+| Imagens | 25 por digest no manifesto |
+| Rollout | 15 serviços trocados com gêmeo pronto; infraestrutura reconciliada |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `current-sha` remoto | Igual à release |
+| `env.js` | `VITE_APP_VERSION=60c6719e...-beta` |
+| Build no Docker | 311,5 KiB gzip iniciais, 91 chunks |
+| Bundle publicado | chunk `Rentals` com as labels de cobrança e `aria-pressed`/`aria-required`; chunk `UtilityAccountModal` com “Concessionária / fornecedor” e `aria-pressed`/`aria-required` |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros de console |
+
+As jornadas de Locação/Financeiro foram cobertas pelos testes Vitest; não foram
+repetidas com contrato real nesta promoção.
 
 ## O que fica para o próximo passo
 
