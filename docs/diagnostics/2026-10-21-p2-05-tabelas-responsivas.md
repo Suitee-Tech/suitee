@@ -1,0 +1,61 @@
+# P2-05 — tabelas responsivas em 8 telas
+
+Data: 21/10/2026. Incremento da [Wave 2](2026-10-21-consistencia-qualidade-ux.md),
+depois da [Onda 0](2026-10-21-onda-0-implementacao.md) e das ondas P2-01…P2-04.
+
+Escopo: adotar `ResponsiveTable` em 8 tabelas de produto, com cards no mobile e
+caption/scope no desktop.
+
+---
+
+## Componente
+
+`src/shared/ui/responsive-table.tsx` já existia sem consumidores. Esta onda:
+
+- adiciona `caption`/`ariaLabel` (caption `sr-only`, tabela nomeada);
+- mantém `scope="col"` em todas as colunas;
+- usa a tabela como fallback quando `matchMedia` não existe (SSR/jsdom), em vez
+  de renderizar cards silenciosamente;
+- mantém os cards automáticos/`mobileCard` e a ação “Abrir”.
+
+Testes: `responsive-table.test.tsx` cobre caption/scope, cards sem tabela e
+conteúdo preservado.
+
+## Telas migradas
+
+| # | Tela / tabela |
+| --- | --- |
+| 1 | Financeiro → Contas de consumo (`ContasSection`) |
+| 2 | Fiscal → Informes de rendimentos (`FiscalReports`) |
+| 3 | Financeiro → Impostos retidos (`ImpostosRetidosTab`) |
+| 4 | Assinatura → pagamentos (`Subscription`) |
+| 5 | Configurações → Grupos (`GroupsSection`) |
+| 6 | Configurações → Notificações (`NotificationsTab`) |
+| 7 | Financeiro → Ordens de pagamento (`PayoutOrderTable`) |
+| 8 | Financeiro → Adiantamentos (`AdiantamentosTab`) |
+
+As ações existentes foram preservadas nas células de ações/cards: editar/excluir
+grupo, toggles de canal, detalhar ordem, cancelar adiantamento, baixar imposto,
+abrir informe e comprovante de assinatura.
+
+## O que ficou fora
+
+- As tabelas **agrupadas** de Cobranças e Repasses não foram migradas: o
+  `ResponsiveTable` atual não tem grupos/`colSpan`; elas continuam com o layout
+  próprio até o componente ganhar suporte a grupos.
+- Tabelas analíticas de Relatórios e as tabelas internas de esteira/portal ficam
+  para a próxima adoção incremental.
+
+---
+
+## Validação
+
+| Verificação | Resultado |
+| --- | --- |
+| `pnpm lint` | Passou; 11 testes de tooling; design system sem regressão |
+| `tsc --build --force --noEmit` | Passou |
+| Vitest completo | **288 arquivos / 2.218 testes** passaram |
+| Teste do componente | caption/scope + cards mobile |
+| `pnpm build:ci` | Passou; **310,8 KiB gzip**, 91 chunks |
+
+Não houve deploy nesta etapa. O beta continua na release `b0c2733c` do P2-01.

@@ -25,6 +25,8 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[P2-03d — BillingPlanWizard e Financeiro cru](./diagnostics/2026-10-21-p2-03d-financeiro.md)**: labels, obrigatoriedade, nomes contextuais na composição e estado dos modos de recebimento.
 - **[P2-04 — contraste de status e marca clara](./diagnostics/2026-10-21-p2-04-contraste.md)**: tokens de texto de status, preenchimentos em AA e `--primary-text` aplicado no claro e no escuro.
 - **[P2-01 — PageHeader compartilhado](./diagnostics/2026-10-21-p2-01-page-header.md)**: contrato de título/descrição/ações e migração de 10 telas principais.
+- **[P2-05 — tabelas responsivas](./diagnostics/2026-10-21-p2-05-tabelas-responsivas.md)**: `ResponsiveTable` com caption/scope e cards em 8 tabelas de produto.
+- **[P2-07 — PageState, skeletons e erros](./diagnostics/2026-10-21-p2-07-page-state.md)**: contrato único de loading/erro/vazio e correção do sucesso em lote de repasses.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 

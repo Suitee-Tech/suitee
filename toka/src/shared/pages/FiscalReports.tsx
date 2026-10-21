@@ -26,6 +26,7 @@ import {
   type InformeDTO,
 } from "../services/fiscal.service";
 import { Button } from "../ui/button";
+import { ResponsiveTable } from "../ui/responsive-table";
 import { getCompany } from "../services/auth.service";
 import { Can } from "../../lib/permissions/Can";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -831,123 +832,66 @@ export function FiscalReports() {
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
-                        <th className="py-2 pr-4 font-bold">Proprietário</th>
-                        <th className="py-2 pr-4 font-bold text-right">
-                          Locação (bruto)
-                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
-                            renda tributável
+                  <ResponsiveTable
+                    data={informes}
+                    caption="Informes de rendimentos por proprietário"
+                    getRowKey={(informe) => informe.id}
+                    columns={[
+                      { key: "owner", header: "Proprietário", primary: true, cell: (informe) => informe.owner_name || "—" },
+                      {
+                        key: "rental",
+                        header: "Locação",
+                        className: "text-right",
+                        cell: (informe) => hasFlowBreakdown(informe) ? formatCurrency(informe.rental_gross ?? 0) : <span className="text-muted-foreground">—</span>,
+                      },
+                      {
+                        key: "admin",
+                        header: "Taxa adm.",
+                        className: "text-right",
+                        cell: (informe) => hasFlowBreakdown(informe) ? <span className="text-muted-foreground">{formatCurrency(informe.rental_admin_fee ?? 0)}</span> : <span className="text-muted-foreground">—</span>,
+                      },
+                      {
+                        key: "sale",
+                        header: "Vendas",
+                        className: "text-right",
+                        hideOnMobile: true,
+                        cell: (informe) => hasFlowBreakdown(informe) ? <span title={`${informe.sale_count ?? 0} venda(s) no ano`}>{formatCurrency(informe.sale_gross ?? 0)}</span> : <span className="text-muted-foreground">—</span>,
+                      },
+                      {
+                        key: "intermediation",
+                        header: "Intermediação",
+                        className: "text-right",
+                        cell: (informe) => hasFlowBreakdown(informe) ? (
+                          <span title={`Locação: ${formatCurrency(informe.rental_intermediation ?? 0)} · Venda: ${formatCurrency(informe.sale_intermediation ?? 0)}`}>
+                            {formatCurrency((informe.rental_intermediation ?? 0) + (informe.sale_intermediation ?? 0))}
                           </span>
-                        </th>
-                        <th className="py-2 pr-4 font-bold text-right">
-                          Taxa de administração
-                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
-                            locação
+                        ) : <span className="text-muted-foreground">{formatCurrency(informe.total_intermediation ?? 0)}</span>,
+                      },
+                      { key: "net", header: "Líquido", className: "text-right", cell: (informe) => <span className="font-bold">{formatCurrency(informe.total_net ?? 0)}</span> },
+                      {
+                        key: "status",
+                        header: "Situação",
+                        cell: (informe) => (
+                          <span className={clsx(
+                            "px-2 py-0.5 text-micro font-bold rounded uppercase tracking-wider",
+                            informe.status === "READY" ? "bg-status-ok-soft text-status-ok" : informe.status === "ERROR" ? "bg-status-critical-soft text-status-critical" : "bg-muted text-muted-foreground",
+                          )}>
+                            {informe.status === "READY" ? "Pronto" : informe.status === "ERROR" ? "Erro" : "Processando"}
                           </span>
-                        </th>
-                        <th className="py-2 pr-4 font-bold text-right">
-                          Vendas
-                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
-                            repasse de capital
-                          </span>
-                        </th>
-                        <th className="py-2 pr-4 font-bold text-right">
-                          Intermediação
-                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
-                            locação + venda
-                          </span>
-                        </th>
-                        <th className="py-2 pr-4 font-bold text-right">Líquido</th>
-                        <th className="py-2 pr-4 font-bold">Situação</th>
-                        <th className="py-2 font-bold text-right">Informe</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {informes.map((informe) => (
-                        <tr key={informe.id} className="border-b border-border/60 last:border-0">
-                          <td className="py-2.5 pr-4 font-medium text-foreground">{informe.owner_name || "—"}</td>
-                          <td className="py-2.5 pr-4 text-right">
-                            {hasFlowBreakdown(informe) ? (
-                              formatCurrency(informe.rental_gross ?? 0)
-                            ) : (
-                              <span
-                                className="text-muted-foreground"
-                                title="Informe gerado antes da separação por locação e venda — regrave para ver os valores"
-                              >
-                                —
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-4 text-right text-muted-foreground">
-                            {hasFlowBreakdown(informe) ? (
-                              formatCurrency(informe.rental_admin_fee ?? 0)
-                            ) : (
-                              <span
-                                className="text-muted-foreground"
-                                title="Informe gerado antes da separação por locação e venda — regrave para ver os valores"
-                              >
-                                —
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-4 text-right">
-                            {hasFlowBreakdown(informe) ? (
-                              <span title={`${informe.sale_count ?? 0} venda(s) no ano`}>
-                                {formatCurrency(informe.sale_gross ?? 0)}
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-4 text-right">
-                            {hasFlowBreakdown(informe) ? (
-                              <span
-                                title={`Locação: ${formatCurrency(informe.rental_intermediation ?? 0)} · Venda: ${formatCurrency(informe.sale_intermediation ?? 0)}`}
-                              >
-                                {formatCurrency(
-                                  (informe.rental_intermediation ?? 0) + (informe.sale_intermediation ?? 0),
-                                )}
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">{formatCurrency(informe.total_intermediation ?? 0)}</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 pr-4 text-right font-medium">{formatCurrency(informe.total_net ?? 0)}</td>
-                          <td className="py-2.5 pr-4">
-                            <span
-                              className={clsx(
-                                "px-2 py-0.5 text-micro font-bold rounded uppercase tracking-wider",
-                                informe.status === "READY"
-                                  ? "bg-status-ok-soft text-status-ok"
-                                  : informe.status === "ERROR"
-                                    ? "bg-status-critical-soft text-status-critical"
-                                    : "bg-muted text-muted-foreground",
-                              )}
-                            >
-                              {informe.status === "READY"
-                                ? "Pronto"
-                                : informe.status === "ERROR"
-                                  ? "Erro"
-                                  : "Processando"}
-                            </span>
-                          </td>
-                          <td className="py-2.5 text-right">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => void handleDownloadInforme(informe)}
-                              aria-label={`Abrir informe de ${informe.owner_name || informe.owner_id}`}
-                            >
-                              <Download className="w-4 h-4" />
-                              PDF
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                        ),
+                      },
+                      {
+                        key: "download",
+                        header: "Informe",
+                        className: "text-right",
+                        cell: (informe) => (
+                          <Button variant="ghost" size="sm" onClick={() => void handleDownloadInforme(informe)} aria-label={`Abrir informe de ${informe.owner_name || informe.owner_id}`}>
+                            <Download className="w-4 h-4" /> PDF
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
                 </div>
               )}
             </div>
