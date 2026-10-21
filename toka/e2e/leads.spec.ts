@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page, type Route } from '@playwright/test';
 
 const TEST_USER = {
   id: 'fake-user-id',
@@ -31,6 +31,10 @@ const TEST_COMPANY = {
 
 // Bootstrap auth + permissions + CRM sem leads.
 async function mockAuthBoot(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_has_session', '1');
+    localStorage.setItem('current_company_id', 'company-1');
+  });
   await page.route(/\/api\/v1\/auth\/refresh\b.*/, (r) =>
     r.fulfill({
       status: 200,
@@ -66,7 +70,7 @@ async function mockAuthBoot(page: Page) {
       body: JSON.stringify({
         success: true,
         statusCode: 200,
-        data: { last_company_id: null, consent: { terms_version: '1.0' } },
+        data: { last_company_id: null, consent: { terms_version: '2.0' } },
       }),
     }),
   );
@@ -80,9 +84,10 @@ async function mockAuthBoot(page: Page) {
   );
 }
 
-async function mockLeads(page: Page, leads: any[]) {
-  await page.route(/\/api\/v1\/leads(\?|$).*/, (r) =>
-    r.fulfill({
+async function mockLeads(page: Page, leads: any[], respond?: (route: Route) => Promise<void>) {
+  await page.route(/\/api\/v1\/leads(\?|$).*/, (r) => {
+    if (respond) return respond(r);
+    return r.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
@@ -93,8 +98,8 @@ async function mockLeads(page: Page, leads: any[]) {
         page: 1,
         limit: 1000,
       }),
-    }),
-  );
+    });
+  });
   // Roleta config (chamado quando user tem leads:configure_roulette).
   await page.route(/\/api\/v1\/leads\/roulette\b.*/, (r) =>
     r.fulfill({
@@ -143,9 +148,9 @@ function buildLead(overrides: Partial<any> = {}) {
   };
 }
 
-async function gotoLeads(page: Page, opts?: { leads?: any[] }) {
+async function gotoLeads(page: Page, opts?: { leads?: any[]; leadsRespond?: (route: Route) => Promise<void> }) {
   await mockAuthBoot(page);
-  await mockLeads(page, opts?.leads ?? []);
+  await mockLeads(page, opts?.leads ?? [], opts?.leadsRespond);
   await mockCatchAll(page);
   await page.goto('/leads');
   await expect(page.getByRole('heading', { name: 'Gestão de Leads' })).toBeVisible();
@@ -298,5 +303,56 @@ test.describe('Leads (CRM)', () => {
       // Os leads voltam a aparecer
       await expect(page.getByText('Moacir Matos')).toBeVisible();
     });
+  });
+});
+
+test.describe('Leads — estados de leitura', () => {
+  test('não apresenta a base como vazia enquanto a leitura está em andamento', async ({ page }) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await gotoLeads(page, {
+      leadsRespond: async (route) => {
+        await gate;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, statusCode: 200, data: [], total: 0, page: 1, limit: 1000 }),
+        });
+      },
+    });
+
+    await expect(page.getByRole('status', { name: 'Carregando leads' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sua base de leads está vazia' })).toHaveCount(0);
+
+    release();
+    await expect(page.getByRole('heading', { name: 'Sua base de leads está vazia' })).toBeVisible();
+  });
+
+  test('500 mostra erro com retry e não finge base vazia', async ({ page }) => {
+    let fail = true;
+    await gotoLeads(page, {
+      leadsRespond: async (route) => {
+        if (fail) {
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ success: false, message: 'Falha simulada' }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, statusCode: 200, data: [], total: 0, page: 1, limit: 1000 }),
+        });
+      },
+    });
+
+    await expect(page.getByRole('alert').filter({ hasText: 'A leitura dos leads falhou' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sua base de leads está vazia' })).toHaveCount(0);
+
+    fail = false;
+    await page.getByRole('button', { name: 'Tentar novamente' }).click();
+    await expect(page.getByRole('heading', { name: 'Sua base de leads está vazia' })).toBeVisible();
   });
 });

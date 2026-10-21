@@ -16,7 +16,9 @@ import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 type LeadsContextValue = {
   leads: Lead[];
   setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
-  fetchLeads: () => Promise<void>;
+  leadsLoading: boolean;
+  leadsError: unknown | null;
+  fetchLeads: (options?: { silent?: boolean }) => Promise<void>;
   addLead: (lead: Lead) => Promise<void>;
   updateLead: (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => Promise<void>;
   updateLeadStatus: (id: string, status: LeadStatus) => Promise<void>;
@@ -107,6 +109,11 @@ export function LeadsProvider({
   const queryClient = useQueryClient();
 
   const [leads, setLeads] = useState<Lead[]>([]);
+  // Distinguir carga, falha e vazio é contrato da tela: a lista vazia só pode
+  // aparecer depois de uma leitura bem-sucedida. Sem isso, um 500/timeout
+  // pintava a base inteira como "vazia" e oferecia criar um lead duplicado.
+  const [leadsLoading, setLeadsLoading] = useState(true);
+  const [leadsError, setLeadsError] = useState<unknown | null>(null);
   const [isRouletteEnabled, setIsRouletteEnabledState] = useState(true);
   const [isRouletteMutationPending, setIsRouletteMutationPending] = useState(false);
 
@@ -169,45 +176,62 @@ export function LeadsProvider({
     pendingLeadRefreshes.current.delete(leadId);
   }, []);
 
-  const fetchLeads = useCallback(async () => {
+  const fetchLeads = useCallback(async (options?: { silent?: boolean }) => {
     const isCurrent = beginScopedRequest();
+    const silent = options?.silent === true;
+    if (!silent) {
+      setLeadsLoading(true);
+      setLeadsError(null);
+    }
 
-    // Snapshot the moving IDs BEFORE the network request so the 300ms
-    // delayed clear in updateLeadStatus doesn't race with fetchQuery.
-    const movingIds = new Set(movingLeadIdsRef.current);
+    try {
+      // Snapshot the moving IDs BEFORE the network request so the 300ms
+      // delayed clear in updateLeadStatus doesn't race with fetchQuery.
+      const movingIds = new Set(movingLeadIdsRef.current);
 
-    const res = await queryClient.fetchQuery({
-      queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }, companyId),
-      queryFn: () => fetchLeadsList({ limit: 1000, offset: 0 }),
-      staleTime: 0,
-    });
-    const mapped = Array.isArray(res.data) ? res.data.map(mapApiLeadToLead) : [];
+      const res = await queryClient.fetchQuery({
+        queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }, companyId),
+        queryFn: () => fetchLeadsList({ limit: 1000, offset: 0 }),
+        staleTime: 0,
+      });
+      const mapped = Array.isArray(res.data) ? res.data.map(mapApiLeadToLead) : [];
 
-    // Preserve optimistic state for leads currently being moved via drag-and-drop
-    if (movingIds.size > 0) {
-      const optimisticLeads = leadsRef.current;
-      for (let i = 0; i < mapped.length; i++) {
-        if (movingIds.has(mapped[i].id)) {
-          const optimistic = optimisticLeads.find((l) => l.id === mapped[i].id);
-          if (optimistic) mapped[i] = optimistic;
+      // Preserve optimistic state for leads currently being moved via drag-and-drop
+      if (movingIds.size > 0) {
+        const optimisticLeads = leadsRef.current;
+        for (let i = 0; i < mapped.length; i++) {
+          if (movingIds.has(mapped[i].id)) {
+            const optimistic = optimisticLeads.find((l) => l.id === mapped[i].id);
+            if (optimistic) mapped[i] = optimistic;
+          }
         }
       }
-    }
 
-    if (canReadSharedContent) {
-      try {
-        const shared = await partnershipService.getAllSharedLeads();
-        const sharedMapped = await mapSharedLeadsToLeads(shared, resolveSharedCompanyName);
-        if (!isCurrent()) return;
-        setLeads(mergeOwnedAndShared(mapped, sharedMapped));
-        return;
-      } catch (e) {
-        if (!isCurrent()) return;
-        notifyApiError(e, { context: "Carregar leads compartilhados", silent: true });
+      if (canReadSharedContent) {
+        try {
+          const shared = await partnershipService.getAllSharedLeads();
+          const sharedMapped = await mapSharedLeadsToLeads(shared, resolveSharedCompanyName);
+          if (!isCurrent()) return;
+          setLeads(mergeOwnedAndShared(mapped, sharedMapped));
+          setLeadsError(null);
+          if (!silent) setLeadsLoading(false);
+          return;
+        } catch (e) {
+          if (!isCurrent()) return;
+          notifyApiError(e, { context: "Carregar leads compartilhados", silent: true });
+        }
       }
+      if (!isCurrent()) return;
+      setLeads(mapped);
+      setLeadsError(null);
+      if (!silent) setLeadsLoading(false);
+    } catch (error) {
+      if (isCurrent()) {
+        setLeadsError(error);
+        if (!silent) setLeadsLoading(false);
+      }
+      throw error;
     }
-    if (!isCurrent()) return;
-    setLeads(mapped);
   }, [beginScopedRequest, canReadSharedContent, companyId, queryClient, resolveSharedCompanyName]);
 
   const upsertLeadFromApi = useCallback(
@@ -318,7 +342,7 @@ export function LeadsProvider({
       return;
     }
     const requests: Promise<void>[] = [];
-    if (canReadLeads || canReadSharedContent) requests.push(fetchLeads());
+    if (canReadLeads || canReadSharedContent) requests.push(fetchLeads({ silent: true }));
     if (canConfigureRoulette) requests.push(fetchRouletteConfig());
     await Promise.all(requests);
   }, [canConfigureRoulette, canReadLeads, canReadSharedContent, fetchLeads, fetchRouletteConfig]);
@@ -377,7 +401,10 @@ export function LeadsProvider({
     if (!isAuthenticated || permissionsLoading) return;
     if (canReadLeads || canReadSharedContent) {
       fetchLeads().catch((e) => notifyApiError(e, { context: "Carregar leads" }));
+      return;
     }
+    // Sem permissão de leitura a tela não deve ficar em "carregando" para sempre.
+    setLeadsLoading(false);
   }, [canReadLeads, canReadSharedContent, fetchLeads, isAuthenticated, permissionsLoading, companyId]);
 
   useEffect(() => {
@@ -913,6 +940,8 @@ export function LeadsProvider({
     () => ({
       leads,
       setLeads,
+      leadsLoading,
+      leadsError,
       fetchLeads,
       addLead,
       updateLead,
@@ -934,6 +963,8 @@ export function LeadsProvider({
       isRouletteEnabled,
       isRouletteMutationPending,
       leads,
+      leadsError,
+      leadsLoading,
       movingLeadIds,
       setActiveRouletteAgents,
       setIsRouletteEnabled,

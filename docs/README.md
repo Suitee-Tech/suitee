@@ -15,6 +15,8 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 
 - **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por código, configuração, testes, segurança e beta em **03/10/2026** (seção "Estado atual" no topo; histórico de julho preservado abaixo).
 - **[Diagnóstico detalhado da rodada de outubro](./diagnostics/2026-10-03-diagnostico-estado-atual.md)**: auditoria completa por área (serviços, segurança, qualidade, dívida e documentação).
+- **[Diagnóstico de consistência e qualidade de UX do frontend — 21/10/2026](./diagnostics/2026-10-21-consistencia-qualidade-ux.md)**: auditoria da experiência do `toka` (cabeçalhos, estados, formulários, acessibilidade, mobile e microcopy), com evidências de navegador e plano de correção em ondas.
+- **[Onda 0 da consistência de UX — implementação e beta](./diagnostics/2026-10-21-onda-0-implementacao.md)**: correções P1 (Configurações, Comissões, exclusões, estados de Leads/Contratos/Imóveis e cabeçalho de Imóveis), validação e roteiro de beta.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 

@@ -1,5 +1,5 @@
-import { forwardRef, useImperativeHandle, useState, useEffect, useCallback } from "react";
-import { Loader2, DollarSign, AlertTriangle } from "lucide-react";
+import { forwardRef, useImperativeHandle, useState, useCallback } from "react";
+import { DollarSign, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { Link } from "react-router";
 import { Can } from "../../permissions/Can";
@@ -13,6 +13,7 @@ import {
   COMMISSION_ROLES,
 } from "../../lib/commissionRules";
 import { SectionCard, FieldRow, type TabRef } from "./_shared";
+import { useSettingsLoad, SettingsLoadState } from "./useSettingsLoad";
 
 const ROLE_LABELS: Record<CommissionRole, string> = {
   captador: "Captador",
@@ -47,30 +48,22 @@ interface CommissionTabProps {
 
 export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function CommissionTab({ onChange }, ref) {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState<TenantFinancialSettings>(DEFAULT_SETTINGS);
   const [rules, setRules] = useState<CommissionRule[]>([]);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const [s, r] = await Promise.all([
-          tenantFinancialSettingsService.get().catch(() => null),
-          commissionRulesService.get().catch(() => []),
-        ]);
-        if (!active) return;
-        if (s) setSettings(s);
-        setRules(r);
-      } catch {
-        // Silently degrade — form starts with defaults
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => { active = false; };
-  }, []);
+  // Fail-closed: as duas leituras precisam concluir para o formulário existir.
+  // Antes, um GET falho deixava os defaults editáveis e o Salvar podia gravar
+  // 6%/100%/10% por cima das regras reais da imobiliária.
+  const load = useSettingsLoad(useCallback(async () => {
+    const [nextSettings, nextRules] = await Promise.all([
+      tenantFinancialSettingsService.get(),
+      commissionRulesService.get(),
+    ]);
+    if (!nextSettings) throw new Error("Configurações financeiras não retornadas.");
+    if (!Array.isArray(nextRules)) throw new Error("Regras de comissão não retornadas.");
+    setSettings(nextSettings);
+    setRules(nextRules);
+  }, []));
 
   const updateRule = useCallback((role: CommissionRole, pct: number) => {
     setRules((prev) => {
@@ -89,7 +82,7 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
   }, [onChange]);
 
   const save = useCallback(async () => {
-    setSaving(true);
+    load.requireReady();
     try {
       const distribution = calculateCommissionDistribution(rules);
       if (distribution.overallocated) {
@@ -120,20 +113,12 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
       const msg = err?.response?.data?.message || err?.message || "Erro ao salvar configurações de comissão";
       toast.error(msg);
       throw err;
-    } finally {
-      setSaving(false);
     }
-  }, [settings, rules]);
+  }, [settings, rules, load]);
 
   useImperativeHandle(ref, () => ({ save }), [save]);
 
-  if (loading) {
-    return (
-      <div className="p-8 flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (!load.ready) return <SettingsLoadState error={load.error} retry={load.retry} />;
 
   const distribution = calculateCommissionDistribution(rules);
   const hasCompleteDistribution = Math.abs(distribution.totalPercentage - 100) < 0.01;
