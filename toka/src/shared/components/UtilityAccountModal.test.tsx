@@ -51,6 +51,15 @@ describe("UtilityAccountModal", () => {
 
   afterEach(() => cleanup());
 
+  it("associa label, obrigatoriedade e estado dos grupos", () => {
+    render(<UtilityAccountModal contract={contract} rentalConfig={rentalConfig} onClose={vi.fn()} />);
+
+    expect(screen.getByLabelText(/Concessionária \/ fornecedor/i)).toHaveAttribute("aria-required", "true");
+    expect(screen.getByRole("group", { name: "Responsável pela conta" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Modo de cobrança" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Energia/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("envia por padrão uma conta variável, com responsabilidade financeira explícita", async () => {
     render(<UtilityAccountModal contract={contract} rentalConfig={rentalConfig} onClose={vi.fn()} />);
 
