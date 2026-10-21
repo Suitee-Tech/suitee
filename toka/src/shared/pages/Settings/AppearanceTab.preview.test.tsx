@@ -70,7 +70,7 @@ describe("AppearanceTab — prévia da imagem de login", () => {
 
     const preview = await screen.findByTestId("login-banner-preview");
     expect(preview).toHaveAttribute("src", UPLOADED);
-    expect(screen.getByText(/Imagem enviada pela imobiliaria/i)).toBeInTheDocument();
+    expect(screen.getByText(/Imagem enviada pela imobiliária/i)).toBeInTheDocument();
   });
 
   it("mostra o preset quando não há imagem enviada", async () => {
@@ -89,7 +89,7 @@ describe("AppearanceTab — prévia da imagem de login", () => {
     fireEvent.error(preview);
 
     await waitFor(() => {
-      expect(screen.getByText(/Nao foi possivel carregar esta imagem/i)).toBeInTheDocument();
+      expect(screen.getByText(/Não foi possível carregar esta imagem/i)).toBeInTheDocument();
     });
     expect(screen.queryByTestId("login-banner-preview")).toBeNull();
   });
@@ -204,8 +204,8 @@ it("associa rótulos aos controles de aparência e anuncia a seleção", async (
   expect(screen.getByLabelText("Cor Principal (Primary)")).toHaveValue("#2563EB");
   expect(screen.getByLabelText("Cor de Acento (Accent)")).toHaveValue("#10B981");
   expect(screen.getByLabelText("Familia Tipografica")).toHaveValue("Inter");
-  expect(screen.getByLabelText("Titulo do Login")).toHaveValue("Sua plataforma imobiliaria");
-  expect(screen.getByLabelText("Subtitulo do Login")).toHaveValue("Gestao completa");
+  expect(screen.getByLabelText("Título do Login")).toHaveValue("Sua plataforma imobiliaria");
+  expect(screen.getByLabelText("Subtítulo do Login")).toHaveValue("Gestao completa");
   expect(screen.getByLabelText("Rodape dos E-mails")).toBeInTheDocument();
   const compact = screen.getByRole("button", { name: /Compacta: Icones com tooltip/ });
   fireEvent.click(compact);

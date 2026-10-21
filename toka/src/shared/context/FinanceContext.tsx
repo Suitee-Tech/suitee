@@ -72,18 +72,18 @@ const FinanceContext = createContext<FinanceContextValue | null>(null);
 const FIELD_LABELS: Record<string, string> = {
   status: "Status",
   value: "Valor",
-  description: "Descricao",
+  description: "Descrição",
   date: "Data",
   dueDate: "Data de Vencimento",
   paymentDate: "Data de Pagamento",
-  paymentMethod: "Metodo de Pagamento",
+  paymentMethod: "Método de Pagamento",
   category: "Categoria",
   grossValue: "Valor Bruto",
   adminFee: "Taxa Administrativa",
-  maintenanceDeductions: "Deducoes de Manutencao",
-  utilityDeductions: "Deducoes de Consumo",
+  maintenanceDeductions: "Deduções de Manutenção",
+  utilityDeductions: "Deduções de Consumo",
   type: "Tipo",
-  month: "Referencia",
+  month: "Referência",
 };
 
 const normalizeTransactionStatus = (status: TransactionDTO["status"]): Transaction["status"] => {
@@ -452,7 +452,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           action: "criacao",
           changes: [{ field: "status", oldValue: "", newValue: mapped.status }],
           timestamp: new Date().toISOString(),
-          user: "Usuario Atual",
+          user: "Usuário Atual",
         });
       } catch (error) {
         if (!isCurrent()) return;
@@ -603,7 +603,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 action: isStatusChange ? "status_change" : "edicao",
                 changes,
                 timestamp: new Date().toISOString(),
-                user: "Usuario Atual",
+                user: "Usuário Atual",
               });
             }
           }
@@ -666,7 +666,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             action: "exclusao",
             changes: [{ field: "Transacao", oldValue: id, newValue: "Removida" }],
             timestamp: new Date().toISOString(),
-            user: "Usuario Atual",
+            user: "Usuário Atual",
           });
         } catch (error) {
           if (!isCurrent()) return;

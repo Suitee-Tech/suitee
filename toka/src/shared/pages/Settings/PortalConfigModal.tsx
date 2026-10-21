@@ -81,7 +81,7 @@ export function PortalConfigModal({
       setSyncHistory(result.data || []);
       setSyncHistoryTotal(result.total || 0);
     } catch {
-      toast.error("Erro ao carregar historico de sincronizacao.");
+      toast.error("Erro ao carregar histórico de sincronização.");
     } finally {
       setLoadingSyncs(false);
     }
@@ -135,7 +135,7 @@ export function PortalConfigModal({
           publication_type: publicationType,
           property_filter: propertyFilter,
         });
-        toast.success("Configuracao atualizada!");
+        toast.success("Configuração atualizada!");
       } else {
         result = await portalService.createIntegration({
           portal: portalDef.portal,
@@ -150,7 +150,7 @@ export function PortalConfigModal({
       }
       onSaved(result);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Erro ao salvar configuracao.");
+      toast.error(err?.response?.data?.message || "Erro ao salvar configuração.");
     } finally {
       setSaving(false);
     }
@@ -251,7 +251,7 @@ export function PortalConfigModal({
           <div>
             <DialogTitle className="text-base font-bold text-foreground">{portalDef.name}</DialogTitle>
             <DialogDescription className="text-xs">
-              {isEditing ? "Configuracao da integracao" : "Nova integracao"}
+              {isEditing ? "Configuração da integração" : "Nova integração"}
             </DialogDescription>
           </div>
         </div>
@@ -259,8 +259,8 @@ export function PortalConfigModal({
         {isEditing && (
           <div className="flex gap-1 px-6 pt-3 border-b border-border">
             {([
-              { key: "config" as const, label: "Configuracao", icon: Settings2 },
-              { key: "syncs" as const, label: "Historico", icon: History },
+              { key: "config" as const, label: "Configuração", icon: Settings2 },
+              { key: "syncs" as const, label: "Histórico", icon: History },
               { key: "leads" as const, label: "Leads", icon: User },
             ]).map(({ key, label, icon: TabIcon }) => (
               <button
@@ -288,7 +288,7 @@ export function PortalConfigModal({
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-xs font-bold">
-                      Erro na integracao ({backendData.consecutive_fails} falha
+                      Erro na integração ({backendData.consecutive_fails} falha
                       {backendData.consecutive_fails !== 1 ? "s" : ""} consecutiva
                       {backendData.consecutive_fails !== 1 ? "s" : ""})
                     </p>
@@ -323,11 +323,11 @@ export function PortalConfigModal({
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <RefreshCw className="w-3.5 h-3.5" />
-                  Sincronizacao & Publicacao
+                  Sincronização & Publicação
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Frequencia de sincronizacao</label>
+                    <label className="text-xs font-bold text-foreground">Frequência de sincronização</label>
                     <SettingsSelect
                       value={syncFrequency}
                       onChange={(v) => setSyncFrequency(v as typeof syncFrequency)}
@@ -339,12 +339,12 @@ export function PortalConfigModal({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Tipo de publicacao</label>
+                    <label className="text-xs font-bold text-foreground">Tipo de publicação</label>
                     <SettingsSelect
                       value={publicationType}
                       onChange={(v) => setPublicationType(v as typeof publicationType)}
                       options={[
-                        { value: "STANDARD", label: "Padrao" },
+                        { value: "STANDARD", label: "Padrão" },
                         { value: "PREMIUM", label: "Premium" },
                         { value: "SUPER_PREMIUM", label: "Super Premium" },
                       ]}
@@ -356,12 +356,12 @@ export function PortalConfigModal({
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <Filter className="w-3.5 h-3.5" />
-                  Filtro de Imoveis
+                  Filtro de Imóveis
                 </h4>
 
                 <div className="space-y-3">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-foreground">Status do imovel</label>
+                    <label className="text-xs font-bold text-foreground">Status do imóvel</label>
                     <div className="flex flex-wrap gap-2">
                       {PORTAL_PROPERTY_STATUSES.map((opt) => (
                         <button
@@ -381,7 +381,7 @@ export function PortalConfigModal({
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-foreground">Tipo de imovel</label>
+                    <label className="text-xs font-bold text-foreground">Tipo de imóvel</label>
                     <div className="flex flex-wrap gap-2">
                       {PORTAL_PROPERTY_TYPES.map((opt) => (
                         <button
@@ -459,7 +459,7 @@ export function PortalConfigModal({
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                     <LinkIcon className="w-3.5 h-3.5" />
-                    URLs de Integracao
+                    URLs de Integração
                   </h4>
                   <div className="space-y-3">
                     <div className="space-y-1.5">
@@ -495,12 +495,12 @@ export function PortalConfigModal({
               ) : syncHistory.length === 0 ? (
                 <div className="text-center py-12">
                   <History className="w-8 h-8 text-muted-foreground/60 mx-auto mb-2" />
-                  <p className="text-sm text-muted-foreground">Nenhuma sincronizacao realizada.</p>
+                  <p className="text-sm text-muted-foreground">Nenhuma sincronização realizada.</p>
                 </div>
               ) : (
                 <>
                   <p className="text-xs text-muted-foreground">
-                    {syncHistoryTotal} sincronizacao{syncHistoryTotal !== 1 ? "es" : ""} no total
+                    {syncHistoryTotal} sincronização{syncHistoryTotal !== 1 ? "es" : ""} no total
                   </p>
                   <div className="overflow-x-auto rounded-xl border border-border">
                     <table className="w-full text-sm">
@@ -592,7 +592,7 @@ export function PortalConfigModal({
           {activeTab === "config" && (
             <Button onClick={handleSave} loading={saving} loadingText="Salvando...">
               <Save className="w-4 h-4" />
-              {isEditing ? "Salvar Alteracoes" : "Conectar Portal"}
+              {isEditing ? "Salvar Alterações" : "Conectar Portal"}
             </Button>
           )}
         </div>

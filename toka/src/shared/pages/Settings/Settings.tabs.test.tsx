@@ -49,7 +49,7 @@ describe("Settings — alterações pendentes", () => {
     renderSettings();
 
     fireEvent.click(screen.getByRole("button", { name: "editar perfil" }));
-    expect(screen.getByText("Alteracoes nao salvas")).toBeInTheDocument();
+    expect(screen.getByText("Alterações não salvas")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Empresa & Equipe" }));
     const dialog = screen.getByRole("alertdialog", { name: "Descartar alterações não salvas?" });
@@ -64,8 +64,8 @@ describe("Settings — alterações pendentes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Descartar e trocar" }));
 
     expect(await screen.findByRole("button", { name: "editar empresa" })).toBeInTheDocument();
-    expect(screen.queryByText("Alteracoes nao salvas")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Salvar Alteracoes" })).toBeDisabled();
+    expect(screen.queryByText("Alterações não salvas")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar Alterações" })).toBeDisabled();
   });
 
   it("bloqueia navegação para outra rota e só sai após descartar", async () => {

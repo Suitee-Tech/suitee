@@ -44,7 +44,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/manutencao": "Manutenção",
   "/chamados": "Chamados",
   "/assinatura": "Assinatura & Consumo",
-  "/audit-trail": "Audit Trail",
+  "/audit-trail": "Trilha de auditoria",
   "/empresas": "Empresas",
   "/configuracoes": "Configurações",
   "/notificacoes": "Notificações",

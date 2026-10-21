@@ -139,7 +139,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  if (roleLower === 'buyer') return 'Comprador';
  if (roleLower === 'seller') return 'Vendedor';
  if (roleLower === 'tenant') return 'Inquilino';
- if (roleLower === 'landlord') return 'Proprietario';
+ if (roleLower === 'landlord') return 'Proprietário';
  if (roleLower === 'owner') return 'Locador';
  if (roleLower === 'guarantor') return 'Fiador';
  return null;
@@ -411,7 +411,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  if (pending.length > 0) {
  const names = pending.map((s) => s.name).join(", ");
  toast.success(`Lembrete enviado com sucesso`, {
- description: `Notificacao enviada para: ${names}`,
+ description: `Notificação enviada para: ${names}`,
  duration: 4000,
  });
  } else {
@@ -551,7 +551,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  onChange={(e) =>
  setUploadForm((prev) => ({ ...prev, name: e.target.value }))
  }
- placeholder="Ex: Contrato de Locacao Residencial"
+ placeholder="Ex: Contrato de Locação Residencial"
  className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  </div>
@@ -816,7 +816,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  >
  <option>Inquilino</option>
- <option>Proprietario</option>
+ <option>Proprietário</option>
  <option>Locador</option>
  <option>Locatário</option>
  <option>Comprador</option>
@@ -1246,7 +1246,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  variant="outline"
  onClick={() => { setAuditDocId(showDocDetail.id); setAuditDocLabel(showDocDetail.name); }}
  >
- <History className="w-4 h-4" /> Historico
+ <History className="w-4 h-4" /> Histórico
  </Button>
  <Button variant="outline">
  <Download className="w-4 h-4" /> Download
@@ -1516,7 +1516,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Anterior
  </Button>
  <span className="text-xs text-muted-foreground">
- Pagina {pdfPage} de {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
+ Página {pdfPage} de {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
  </span>
  <Button
  variant="outline"
@@ -1525,7 +1525,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  disabled={pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
  className="text-xs font-bold"
  >
- Proxima
+ Próxima
  </Button>
  </div>
  </motion.div>
@@ -1763,7 +1763,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  size="sm"
  onClick={() => { setAuditDocId(doc.id); setAuditDocLabel(doc.name); }}
  className="text-xs font-bold text-muted-foreground hover:text-foreground"
- title="Historico de alteracoes"
+ title="Histórico de alterações"
  >
  <History className="w-3 h-3" />
  </Button>

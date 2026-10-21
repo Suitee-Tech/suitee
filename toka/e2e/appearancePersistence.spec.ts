@@ -70,6 +70,10 @@ interface Backend {
 
 /** Backend mínimo com estado para a aparência (GET lê o que o PUT gravou). */
 async function mockBackend(page: Page): Promise<Backend> {
+  await page.addInitScript(() => {
+    localStorage.setItem('auth_has_session', '1');
+    localStorage.setItem('current_company_id', 'company-1');
+  });
   const backend: Backend = { appearance: { ...APPEARANCE_INICIAL }, puts: [] };
 
   await page.route(/\/api\/v1\/auth\/refresh\b.*/, (r) =>
@@ -85,7 +89,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { access_token: 'fake-tenant' } }) }),
   );
   await page.route(/\/api\/v1\/settings\/preferences\b.*/, (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '1.0' } } }) }),
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '2.0' } } }) }),
   );
   await page.route(/\/api\/v1\/me\/permissions\b.*/, (r) =>
     r.fulfill({
@@ -133,7 +137,7 @@ async function mockBackend(page: Page): Promise<Backend> {
 
 async function abrirAparencia(page: Page) {
   await page.goto('/configuracoes');
-  await page.locator('button:has-text("Aparencia"), [role="tab"]:has-text("Aparencia")').first().click();
+  await page.locator('button:has-text("Aparência"), [role="tab"]:has-text("Aparência")').first().click();
   await expect(page.getByText('Paleta de Cores')).toBeVisible();
 }
 

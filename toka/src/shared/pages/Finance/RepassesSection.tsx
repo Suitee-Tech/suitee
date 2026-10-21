@@ -277,7 +277,7 @@ export function RepassesSection({
  { key: 'modalidade', label: 'Modalidade' },
  { key: 'origem', label: 'Recebimento de origem' },
  { key: 'geracao', label: 'Geração' },
- { key: 'periodo', label: 'Referencia' },
+ { key: 'periodo', label: 'Referência' },
  { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
  { key: 'taxa', label: 'Retenções e deduções', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
  { key: 'liquido', label: 'Valor Líquido', align: 'right', format: (v: number) => formatCurrency(v) },

@@ -198,16 +198,16 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
           className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300"
         >
           {loadState === "failed"
-            ? "Não foi possível carregar a matriz de permissões deste tenant. Salvar está bloqueado para não sobrescrever a configuração atual com os padrões — recarregue a página."
+            ? "Não foi possível carregar a matriz de permissões desta empresa. Salvar está bloqueado para não sobrescrever a configuração atual com os padrões — recarregue a página."
             : "Carregando a matriz de permissões do servidor..."}
         </div>
       )}
-      <SectionCard title="Controle de Acessos" subtitle="Defina as permissoes por perfil de usuario">
+      <SectionCard title="Controle de Acessos" subtitle="Defina as permissões por perfil de usuário">
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
             <div>
-              <p className="text-sm font-bold text-foreground">Perfil padrao para novos usuarios</p>
-              <p className="text-xs text-muted-foreground">Atribuido automaticamente ao criar um novo usuario</p>
+              <p className="text-sm font-bold text-foreground">Perfil padrão para novos usuários</p>
+              <p className="text-xs text-muted-foreground">Atribuído automaticamente ao criar um novo usuário</p>
             </div>
             <div className="w-52">
               <SettingsSelect
@@ -298,7 +298,7 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
                             <thead>
                               <tr className="border-b border-border bg-card">
                                 <th className="text-left px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-10">
-                                  Permissao
+                                  Permissão
                                 </th>
                                 {FUNCTIONAL_ROLES.map((role) => (
                                   <th
