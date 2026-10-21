@@ -237,3 +237,5 @@ docs/.build/
 
 # Landing page local (superfície separada; não faz parte do deploy do produto).
 /suitee-lp
+
+/pitch-sebrae
