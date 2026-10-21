@@ -1,5 +1,6 @@
-import { forwardRef, useImperativeHandle } from "react";
+import { act, forwardRef, useImperativeHandle } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { Settings } from "../Settings";
@@ -31,9 +32,21 @@ vi.mock("./CompanyTab", () => ({
   }),
 }));
 
-describe("Settings — troca de aba com alterações pendentes", () => {
+function renderSettings() {
+  const router = createMemoryRouter(
+    [
+      { path: "/", element: <Settings /> },
+      { path: "/leads", element: <div>Página de leads</div> },
+    ],
+    { initialEntries: ["/"] },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+describe("Settings — alterações pendentes", () => {
   it("pede confirmação, permite continuar editando e só troca após descartar", async () => {
-    render(<Settings />);
+    renderSettings();
 
     fireEvent.click(screen.getByRole("button", { name: "editar perfil" }));
     expect(screen.getByText("Alteracoes nao salvas")).toBeInTheDocument();
@@ -53,5 +66,27 @@ describe("Settings — troca de aba com alterações pendentes", () => {
     expect(await screen.findByRole("button", { name: "editar empresa" })).toBeInTheDocument();
     expect(screen.queryByText("Alteracoes nao salvas")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Salvar Alteracoes" })).toBeDisabled();
+  });
+
+  it("bloqueia navegação para outra rota e só sai após descartar", async () => {
+    const router = renderSettings();
+
+    fireEvent.click(screen.getByRole("button", { name: "editar perfil" }));
+    await act(async () => {
+      await router.navigate("/leads");
+    });
+
+    expect(await screen.findByRole("alertdialog", { name: "Sair sem salvar?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continuar editando" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(router.state.location.pathname).toBe("/");
+
+    await act(async () => {
+      await router.navigate("/leads");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Sair sem salvar" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/leads"));
+    expect(await screen.findByText("Página de leads")).toBeInTheDocument();
   });
 });

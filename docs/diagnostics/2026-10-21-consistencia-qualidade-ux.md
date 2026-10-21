@@ -444,3 +444,5 @@ Diagnóstico anterior: [26/09/2026](2026-09-26-consistencia-qualidade-ux.md) ·
 [implementação](2026-09-26-implementacao-consistencia.md).
 
 Onda 0 executada: [implementação e validação](2026-10-21-onda-0-implementacao.md).
+
+Wave 1A executada: [navegação acessível e títulos de rota](2026-10-21-wave-1a-navegacao.md).

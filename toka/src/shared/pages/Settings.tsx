@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Save } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { useBlocker } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { Button } from "../ui/button";
@@ -27,6 +28,7 @@ export function Settings() {
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [pendingTab, setPendingTab] = useState<SettingsTab | null>(null);
+  const blocker = useBlocker(hasChanges);
   const tabRef = useRef<TabRef>(null);
 
   const filteredTabs = useMemo(() => {
@@ -217,6 +219,17 @@ export function Settings() {
         variant="warning"
         onCancel={() => setPendingTab(null)}
         onConfirm={discardAndSwitch}
+      />
+
+      <ConfirmDialog
+        open={blocker.state === "blocked"}
+        title="Sair sem salvar?"
+        description="Você tem alterações em Configurações que ainda não foram salvas. Se sair agora, elas serão perdidas."
+        confirmLabel="Sair sem salvar"
+        cancelLabel="Continuar editando"
+        variant="warning"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
       />
     </div>
   );

@@ -3,6 +3,7 @@ import {
   Building2,
   Search,
   Menu,
+  X,
   Users,
   Handshake,
   LogOut,
@@ -13,7 +14,7 @@ import {
   UserCog,
   Plus,
 } from "lucide-react";
-import { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { clsx } from "clsx";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../../shared/ui/tooltip";
 import { Button } from "../../shared/ui/button";
@@ -30,6 +31,7 @@ import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
 import { useTheme } from "../../shared/context/ThemeContext";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
+import { useIsDesktop } from "../../shared/hooks/useMediaQuery";
 const AIChat = lazy(() => import("../../shared/components/ai/AIChat").then(module => ({ default: module.AIChat })));
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
@@ -38,6 +40,10 @@ import { SidebarPlanIndicator, planIndicatorView } from "../../shared/components
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const isDesktop = useIsDesktop();
+  const mobileNavOpen = !isDesktop && sidebarOpen;
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
   const [hasOpenedAI, setHasOpenedAI] = useState(false);
   useEffect(() => { if (isAIPanelOpen) setHasOpenedAI(true); }, [isAIPanelOpen]);
@@ -79,6 +85,52 @@ export function Layout() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const opener = menuButtonRef.current;
+    sidebarRef.current?.querySelector<HTMLElement>("[data-sidebar-close]")?.focus();
+    return () => {
+      if (opener?.isConnected && opener.offsetParent !== null) opener.focus();
+    };
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
+    // Ao voltar para desktop a sidebar vira permanente; não faz sentido manter
+    // o estado "aberto" do drawer e reabri-lo se a janela encolher de novo.
+    if (isDesktop) setSidebarOpen(false);
+  }, [isDesktop]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const node = sidebarRef.current;
+    if (!node) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSidebarOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(
+        node.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      ).filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    node.addEventListener("keydown", onKeyDown);
+    return () => node.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen]);
 
   const navigate = useNavigate();
 
@@ -134,11 +186,28 @@ export function Layout() {
   // da tela. Com dvh o shell acompanha o viewport visível.
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-muted text-foreground">
+      <a
+        href="#admin-content"
+        className="sr-only z-[60] rounded-lg bg-card px-4 py-2 font-semibold text-foreground shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Ir para o conteúdo
+      </a>
       {sidebarOpen && (
-        <div className="fixed inset-0 z-40 bg-foreground/50 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        <div
+          className="fixed inset-0 z-40 bg-foreground/50 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
       )}
 
       <aside
+        ref={sidebarRef}
+        id="admin-sidebar"
+        aria-label="Menu de navegação"
+        aria-hidden={!isDesktop && !sidebarOpen ? true : undefined}
+        inert={!isDesktop && !sidebarOpen ? true : undefined}
+        role={mobileNavOpen ? "dialog" : undefined}
+        aria-modal={mobileNavOpen ? true : undefined}
         className={clsx(
           "fixed inset-y-0 left-0 z-50 border-r transform transition-all duration-300 ease-in-out flex flex-col bg-card border-border",
           sidebarOpen ? "translate-x-0 w-64" : "-translate-x-full w-64",
@@ -164,6 +233,18 @@ export function Layout() {
               className="h-8 w-auto object-contain shrink-0"
             />
           </div>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            data-sidebar-close
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden size-9 shrink-0 text-muted-foreground hover:text-foreground"
+            aria-label="Fechar menu"
+            title="Fechar menu"
+          >
+            <X className="w-5 h-5" />
+          </Button>
 
           <Button
             variant="ghost"
@@ -287,14 +368,22 @@ export function Layout() {
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+      <div
+        className="flex-1 flex flex-col min-w-0 overflow-hidden relative"
+        inert={mobileNavOpen ? true : undefined}
+        aria-hidden={mobileNavOpen ? true : undefined}
+      >
         <header className="flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b border-border bg-card z-40 shrink-0">
           <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
             <Button
+              ref={menuButtonRef}
               variant="ghost"
               size="icon"
               className="lg:hidden -ml-2 size-9 text-muted-foreground"
               onClick={() => setSidebarOpen(true)}
+              aria-label="Abrir menu de navegação"
+              aria-expanded={sidebarOpen}
+              aria-controls="admin-sidebar"
             >
               <Menu className="w-5 h-5" />
             </Button>
@@ -500,7 +589,7 @@ export function Layout() {
         </Dialog>
 
         <div className="flex-1 flex overflow-hidden relative">
-          <main className="flex-1 overflow-auto relative">
+          <main id="admin-content" tabIndex={-1} className="flex-1 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
             <AcceptLeadModal userId={user?.id} isAuthenticated />
             <TermsAcceptanceModal policyPath="/privacy" termsPath="/terms" onLogout={logout} />
             <Outlet />
