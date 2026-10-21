@@ -82,6 +82,25 @@ it("contém o foco do recibo e o devolve ao fechar com Escape", async () => {
   expect(opener).toHaveFocus();
 });
 
+describe("identificação da imobiliária no recibo", () => {
+  it("imprime o nome da imobiliária informado, sem marca fixa de mock", () => {
+    render(<ChargeReceiptModal charge={rentalCharge} tenantName="Cariri Imóveis" onClose={vi.fn()} />);
+
+    const receipt = screen.getByRole("document");
+    expect(within(receipt).getByText("Cariri Imóveis")).toBeInTheDocument();
+    expect(within(receipt).getByText(/Emitido por Cariri Imóveis em/)).toBeInTheDocument();
+    expect(within(receipt).queryByText(/Toca Imobiliária/i)).not.toBeInTheDocument();
+  });
+
+  it("cai para um rótulo neutro quando não há empresa no contexto", () => {
+    render(<ChargeReceiptModal charge={rentalCharge} onClose={vi.fn()} />);
+
+    const receipt = screen.getByRole("document");
+    expect(within(receipt).getByText("Imobiliária")).toBeInTheDocument();
+    expect(within(receipt).queryByText(/Toca Imobiliária/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("exportação do recibo", () => {
   it("imprime o recibo num documento isolado ao clicar em Salvar como PDF", async () => {
     const { printElement } = await import("../utils/printDocument");

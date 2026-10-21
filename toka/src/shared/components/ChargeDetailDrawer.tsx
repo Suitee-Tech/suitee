@@ -34,6 +34,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { useRepairRentalAllocationsEligibilityQuery, useRepairRentalAllocationsMutation } from "../hooks/useContracts";
 import { CancelarCobrancaDialog } from "./CancelarCobrancaDialog";
 import { getChargeComposition } from "../utils/chargeComposition";
+import { getChargeContextLabels } from "../lib/finance/chargeLabels";
 
 export interface ChargeDetailContractInfo {
   id?: string;
@@ -231,6 +232,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
   const { can } = usePermissionsContext();
   const [repairOpen, setRepairOpen] = useState(false);
   const repairMutation = useRepairRentalAllocationsMutation(charge?.contract_id ?? null);
+  const labels = getChargeContextLabels(charge?.type);
 
   // Pré-condições baratas (tipo/status/permissão) antes de consultar o backend:
   // a elegibilidade real (plano congelado com saldo + pagamento sem
@@ -343,28 +345,29 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
               </div>
 
               <Section title="Contraparte">
-                <FactCell icon={User} label="Inquilino" value={tenantLabel || contract?.client || charge.tenant_party_id} />
+                <FactCell icon={User} label={labels.buyer} value={tenantLabel || contract?.client || charge.tenant_party_id} />
                 <FactCell icon={Home} label="Imóvel" value={propertyLabel || contract?.property_title || charge.property_id} />
-                <FactCell icon={Building2} label="Proprietário" value={ownerLabel || charge.owner_id} />
+                <FactCell icon={Building2} label={labels.seller} value={ownerLabel || charge.owner_id} />
               </Section>
 
               {breakdown && (
                 <Section title="Destinos do valor">
                   <div className="col-span-2 rounded-xl border border-border overflow-hidden">
-                    <BreakdownRow label="Valor da cobrança" value={breakdown.valor} />
-                    {breakdown.desconto > 0 && <BreakdownRow label="Descontos incidentes" value={-breakdown.desconto} negative />}
-                    <BreakdownRow label="Total" value={breakdown.total} bold />
-                    <BreakdownRow label="Baixa (pago)" value={breakdown.pago} tone={breakdown.pago > 0 ? "ok" : "muted"} />
-                    <BreakdownRow label="Para a imobiliária (taxa adm.)" value={breakdown.imobiliaria} prefix="→" tone="primary" />
-                    <BreakdownRow label="Para o corretor (intermediação)" value={breakdown.corretor} prefix="→" tone="primary" />
-                    <BreakdownRow label="Repasse ao proprietário" value={breakdown.proprietario} prefix="→" tone="ok" />
-                    {breakdown.parceiro > 0 && <BreakdownRow label="Repasse ao parceiro" value={breakdown.parceiro} prefix="→" />}
-                    {breakdown.tributario > 0 && <BreakdownRow label="Tributo retido" value={breakdown.tributario} prefix="→" />}
-                    {breakdown.outros > 0 && <BreakdownRow label="Outros destinos" value={breakdown.outros} prefix="→" tone="muted" />}
+                    <BreakdownRow label={labels.original} value={breakdown.valor} />
+                    {breakdown.desconto > 0 && <BreakdownRow label={labels.discounts} value={-breakdown.desconto} negative />}
+                    <BreakdownRow label={labels.total} value={breakdown.total} bold />
+                    <BreakdownRow label={labels.paid} value={breakdown.pago} tone={breakdown.pago > 0 ? "ok" : "muted"} />
+                    <BreakdownRow label={labels.agencyFee} value={breakdown.imobiliaria} prefix="→" tone="primary" />
+                    <BreakdownRow label={labels.brokerFee} value={breakdown.corretor} prefix="→" tone="primary" />
+                    <BreakdownRow label={labels.ownerTransfer} value={breakdown.proprietario} prefix="→" tone="ok" />
+                    {breakdown.parceiro > 0 && <BreakdownRow label={labels.partnerTransfer} value={breakdown.parceiro} prefix="→" />}
+                    {breakdown.tributario > 0 && <BreakdownRow label={labels.taxWithheld} value={breakdown.tributario} prefix="→" />}
+                    {breakdown.outros > 0 && <BreakdownRow label={labels.other} value={breakdown.outros} prefix="→" tone="muted" />}
                     {breakdown.aReceber > 0 && (
-                      <BreakdownRow label="A receber (saldo)" value={breakdown.aReceber} tone="warning" />
+                      <BreakdownRow label={labels.outstanding} value={breakdown.aReceber} tone="warning" />
                     )}
                   </div>
+                  <p className="col-span-2 text-micro text-muted-foreground">{labels.nature}</p>
                   {breakdown.total - breakdown.pago <= 0 && (breakdown.imobiliaria + breakdown.corretor + breakdown.proprietario) < breakdown.pago - 0.01 && (
                     <p className="col-span-2 text-xs text-status-warning">
                       Parte do valor pago ainda não foi alocada a um destino econômico — verifique a composição abaixo.

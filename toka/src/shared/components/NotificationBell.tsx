@@ -9,6 +9,7 @@ import {
   MessageSquareText,
   CheckCircle2,
   Wallet,
+  X,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useNavigate } from "react-router";
@@ -228,6 +229,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
   };
 
   const [filter, setFilter] = useState<"all" | "unread">("unread");
+  const [view, setView] = useState<"inbox" | "settings">("inbox");
 
   const filteredNotifications = notifications.filter((n) => {
     if (filter === "unread" && n.is_read) return false;
@@ -244,105 +246,188 @@ export function NotificationBell({ userId }: NotificationBellProps) {
         >
           <Bell aria-hidden="true" className="w-5 h-5" />
           {unreadCount > 0 && (
-            <span className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 bg-destructive text-[10px] text-destructive-foreground font-bold rounded-full border-2 border-background">
+            <span className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 bg-destructive text-micro text-destructive-foreground font-bold rounded-full border-2 border-background">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[calc(100vw-2rem)] sm:w-80 p-0 max-w-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3 sm:p-4 border-b gap-3 sm:gap-0">
-          <h4 className="font-semibold text-sm">Notificações</h4>
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-            <Button
-              variant="ghost"
-              size="sm"
-              className={clsx("text-xs h-auto py-1 px-2 shrink-0", filter === "all" ? "bg-muted" : "")}
-              aria-pressed={filter === "all"}
-              onClick={() => setFilter("all")}
-            >
-              Todas
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className={clsx("text-xs h-auto py-1 px-2 shrink-0", filter === "unread" ? "bg-muted" : "")}
-              aria-pressed={filter === "unread"}
-              onClick={() => setFilter("unread")}
-            >
-              Não lidas
-            </Button>
+      <PopoverContent align="end" className="w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] p-0 sm:w-[420px]">
+        <header className="flex items-start justify-between gap-2 border-b border-border p-4">
+          <div className="min-w-0">
+            <h4 className="text-sm font-semibold text-foreground">Notificações</h4>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {unreadCount > 0
+                ? `${unreadCount} não lida${unreadCount === 1 ? "" : "s"}`
+                : "Tudo em dia"}
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0"
+            onClick={() => setIsOpen(false)}
+            aria-label="Fechar notificações"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </header>
+
+        <div className="flex border-b border-border px-3" role="tablist" aria-label="Notificações e preferências">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "inbox"}
+            onClick={() => setView("inbox")}
+            className={clsx(
+              "flex flex-1 items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold transition-colors",
+              view === "inbox"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Notificações
             {unreadCount > 0 && (
+              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-micro font-bold text-primary">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "settings"}
+            onClick={() => setView("settings")}
+            className={clsx(
+              "flex flex-1 items-center justify-center border-b-2 px-3 py-2 text-sm font-semibold transition-colors",
+              view === "settings"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Preferências
+          </button>
+        </div>
+
+        {view === "inbox" ? (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs h-auto py-1 px-2 shrink-0"
-                onClick={handleMarkAllAsRead}
+                className={clsx("h-7 px-2 text-xs", filter === "all" && "bg-muted")}
+                aria-pressed={filter === "all"}
+                onClick={() => setFilter("all")}
               >
-                <CheckCheck className="w-3 h-3 mr-1" />
-                Ler tudo
+                Todas
               </Button>
-            )}
-          </div>
-        </div>
-        <ScrollArea className="h-[calc(100vh-14rem)] sm:h-96">
-          <div className="p-2">
-            {filteredNotifications.length === 0 ? (
-              <div className="p-6 text-center text-muted-foreground">
-                <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                <p className="text-sm">Nenhuma notificação</p>
-              </div>
-            ) : (
-              filteredNotifications.map((notif) => (
-                <button
-                  key={notif.id}
-                  onClick={() => handleNotificationClick(notif)}
-                  className={clsx(
-                    "w-full text-left p-3 rounded-xl transition-colors mb-1",
-                    notif.is_read ? "hover:bg-muted/50" : "bg-primary/5 hover:bg-primary/10",
-                  )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className={clsx("h-7 px-2 text-xs", filter === "unread" && "bg-muted")}
+                aria-pressed={filter === "unread"}
+                onClick={() => setFilter("unread")}
+              >
+                Não lidas
+              </Button>
+              {unreadCount > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto h-7 px-2 text-xs"
+                  onClick={handleMarkAllAsRead}
                 >
-                  <div className="flex gap-3">
-                    <div className="shrink-0 mt-0.5">{getIcon(notif.type, notif.priority)}</div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className={clsx("text-sm font-medium truncate", !notif.is_read && "text-foreground")}>
-                          {notif.title}
-                        </p>
-                        {!notif.is_read && <Badge className="shrink-0 text-[10px] px-1.5 py-0.5">Novo</Badge>}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{notif.content}</p>
-                      <p className="text-[11px] text-muted-foreground mt-1">
-                        {formatDistanceToNow(new Date(notif.created_at), { addSuffix: true, locale: ptBR })}
-                      </p>
-                    </div>
+                  <CheckCheck className="mr-1 h-3 w-3" />
+                  Ler tudo
+                </Button>
+              )}
+            </div>
+
+            <ScrollArea className="max-h-[min(55vh,440px)]">
+              <div className="p-2">
+                {filteredNotifications.length === 0 ? (
+                  <div className="flex flex-col items-center gap-1 px-6 py-10 text-center">
+                    <Bell className="h-8 w-8 opacity-30" />
+                    <p className="text-sm font-medium text-foreground">
+                      {filter === "unread" ? "Tudo em dia" : "Nenhuma notificação"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {filter === "unread"
+                        ? "Você não tem notificações não lidas."
+                        : "As novidades aparecerão aqui."}
+                    </p>
                   </div>
-                </button>
-              ))
-            )}
-          </div>
-        </ScrollArea>
-
-        <SystemNotificationControls
-          supported={sys.supported}
-          permission={sys.permission}
-          enabled={sys.enabled}
-          sound={sys.sound}
-          onEnable={sys.enable}
-          onSetEnabled={sys.setEnabled}
-          onSetSound={sys.setSound}
-          onTest={() => {
-            void showSystemNotification({
-              title: "Suitee",
-              body: "Notificações do sistema ativadas com sucesso.",
-              tag: "suitee:test",
-              sound: sys.sound,
-            });
-            if (sys.sound) playAlertChime();
-          }}
-        />
-
-        <EmailPreferencesPanel service={emailPrefsService} />
+                ) : (
+                  filteredNotifications.map((notif) => (
+                    <button
+                      key={notif.id}
+                      type="button"
+                      onClick={() => handleNotificationClick(notif)}
+                      className={clsx(
+                        "mb-1 flex w-full gap-2.5 rounded-xl p-3 text-left transition-colors",
+                        notif.is_read ? "hover:bg-muted/50" : "bg-primary/5 hover:bg-primary/10",
+                      )}
+                    >
+                      <span
+                        className={clsx(
+                          "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                          notif.is_read ? "bg-transparent" : "bg-primary",
+                        )}
+                        aria-hidden="true"
+                      />
+                      <div className="mt-0.5 shrink-0">{getIcon(notif.type, notif.priority)}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="truncate text-sm font-medium text-foreground">{notif.title}</p>
+                          {!notif.is_read && (
+                            <Badge className="shrink-0 px-1.5 py-0.5 text-micro">Novo</Badge>
+                          )}
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                          {notif.content}
+                        </p>
+                        <p className="mt-1 text-micro text-muted-foreground">
+                          {formatDistanceToNow(new Date(notif.created_at), {
+                            addSuffix: true,
+                            locale: ptBR,
+                          })}
+                        </p>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </ScrollArea>
+          </>
+        ) : (
+          <ScrollArea className="max-h-[min(65vh,560px)]">
+            <div className="space-y-3 p-3">
+              <p className="px-1 text-xs text-muted-foreground">
+                Escolha como quer ser avisado. As alterações são salvas automaticamente.
+              </p>
+              <SystemNotificationControls
+                supported={sys.supported}
+                permission={sys.permission}
+                enabled={sys.enabled}
+                sound={sys.sound}
+                onEnable={sys.enable}
+                onSetEnabled={sys.setEnabled}
+                onSetSound={sys.setSound}
+                onTest={() => {
+                  void showSystemNotification({
+                    title: "Suitee",
+                    body: "Notificações do sistema ativadas com sucesso.",
+                    tag: "suitee:test",
+                    sound: sys.sound,
+                  });
+                  if (sys.sound) playAlertChime();
+                }}
+              />
+              <div className="border-t border-border" />
+              <EmailPreferencesPanel service={emailPrefsService} />
+            </div>
+          </ScrollArea>
+        )}
       </PopoverContent>
     </Popover>
   );
