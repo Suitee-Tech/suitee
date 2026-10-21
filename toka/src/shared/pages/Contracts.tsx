@@ -15,7 +15,7 @@ import { motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { EmptyState } from "../ui/EmptyState";
-import { LoadError } from "../ui/load-error";
+import { PageState } from "../ui/page-state";
 import { PageHeader } from "../ui/page-header";
 import { useFocusMode } from "../context/FocusModeContext";
 import { contractService } from "../services/contract.service";
@@ -146,15 +146,13 @@ export function Contracts() {
           description="Todos os contratos da carteira — minutas, em assinatura, vigentes e encerrados."
         />
 
-        {contractsQuery.isLoading && contracts.length === 0 ? (
-          <ListSkeleton />
-        ) : contractsQuery.isError && contracts.length === 0 ? (
-          <LoadError
-            description="A leitura da carteira de contratos falhou. A lista não foi tratada como vazia."
-            onRetry={() => contractsQuery.refetch()}
-            retrying={contractsQuery.isFetching}
-          />
-        ) : (
+        <PageState
+          loading={contractsQuery.isLoading && contracts.length === 0}
+          error={contractsQuery.isError && contracts.length === 0 ? "A leitura da carteira de contratos falhou. A lista não foi tratada como vazia." : undefined}
+          onRetry={() => contractsQuery.refetch()}
+          retrying={contractsQuery.isFetching}
+          skeleton={<ListSkeleton />}
+        >
           <>
             {!focusMode && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -213,7 +211,7 @@ export function Contracts() {
               </div>
             )}
           </>
-        )}
+        </PageState>
       </div>
     </div>
   );
