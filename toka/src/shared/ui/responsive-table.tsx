@@ -15,8 +15,16 @@ export interface ResponsiveTableColumn<T> {
   hideOnMobile?: boolean;
 }
 
+export interface ResponsiveTableGroup<T> {
+  key: string;
+  label?: ReactNode;
+  data: T[];
+}
+
 export interface ResponsiveTableProps<T> {
   data: T[];
+  /** Quando presente, agrupa as linhas/cards com um cabeçalho por grupo. */
+  groups?: ResponsiveTableGroup<T>[];
   columns: ResponsiveTableColumn<T>[];
   getRowKey: (row: T) => string;
   mobileCard?: (row: T) => ReactNode;
@@ -33,6 +41,7 @@ export interface ResponsiveTableProps<T> {
 
 export function ResponsiveTable<T>({
   data,
+  groups,
   columns,
   getRowKey,
   mobileCard,
@@ -54,7 +63,14 @@ export function ResponsiveTable<T>({
     <Button variant="ghost" size="sm" aria-label={`Abrir ${getRowLabel?.(row) ?? "registro"}`} onClick={() => onRowClick(row)}>Abrir</Button>
   ) : null;
 
-  if (data.length === 0) {
+  const hasGroups = Boolean(groups && groups.length > 0);
+  const resolvedGroups = hasGroups
+    ? groups!
+    : [{ key: "__all", data }];
+  const totalRows = resolvedGroups.reduce((total, group) => total + group.data.length, 0);
+  const columnCount = columns.length + (onRowClick ? 1 : 0);
+
+  if (totalRows === 0) {
     return (
       <div
         className={clsx(
@@ -95,34 +111,43 @@ export function ResponsiveTable<T>({
                 {onRowClick && <th scope="col" className="px-3 py-2"><span className="sr-only">Ações</span></th>}
               </tr>
             </thead>
-            <tbody>
-              {data.map((row) => (
-                <tr
-                  key={getRowKey(row)}
-                  className={clsx(
-                    "border-b border-border last:border-0",
-                    onRowClick &&
-                      "cursor-pointer hover:bg-muted/40 transition-colors",
-                  )}
-                  onClick={onRowClick ? (event) => {
-                    if (!(event.target as Element).closest('button, a, input, select, textarea, [role="button"]')) onRowClick(row);
-                  } : undefined}
-                >
-                  {columns.map((c) => (
-                    <td
-                      key={c.key}
-                      className={clsx(
-                        "px-3 py-2 align-middle text-foreground",
-                        c.className,
-                      )}
-                    >
-                      {c.cell(row)}
-                    </td>
-                  ))}
-                  {onRowClick && <td className="px-3 py-2">{action(row)}</td>}
-                </tr>
-              ))}
-            </tbody>
+            {resolvedGroups.map((group) => (
+              <tbody key={group.key}>
+                {group.label != null && (
+                  <tr className="border-b border-border bg-muted/30">
+                    <th scope="colgroup" colSpan={columnCount} className="px-3 py-2 text-left text-micro font-bold uppercase tracking-wide text-muted-foreground">
+                      {group.label}
+                    </th>
+                  </tr>
+                )}
+                {group.data.map((row) => (
+                  <tr
+                    key={getRowKey(row)}
+                    className={clsx(
+                      "border-b border-border last:border-0",
+                      onRowClick &&
+                        "cursor-pointer hover:bg-muted/40 transition-colors",
+                    )}
+                    onClick={onRowClick ? (event) => {
+                      if (!(event.target as Element).closest('button, a, input, select, textarea, [role="button"]')) onRowClick(row);
+                    } : undefined}
+                  >
+                    {columns.map((c) => (
+                      <td
+                        key={c.key}
+                        className={clsx(
+                          "px-3 py-2 align-middle text-foreground",
+                          c.className,
+                        )}
+                      >
+                        {c.cell(row)}
+                      </td>
+                    ))}
+                    {onRowClick && <td className="px-3 py-2">{action(row)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </div>
       </div>
@@ -130,28 +155,39 @@ export function ResponsiveTable<T>({
   }
 
   return (
-    <div className={clsx("space-y-2", className)}>
-      {data.map((row) => {
-        if (mobileCard) {
-          const card = mobileCard(row);
-          return (
-            <div
-              key={getRowKey(row)}
-            >
-              {card}
-              {action(row)}
-            </div>
-          );
-        }
-        return (
-          <AutoMobileCard
-            key={getRowKey(row)}
-            row={row}
-            columns={columns}
-            action={action(row)}
-          />
-        );
-      })}
+    <div className={clsx("space-y-4", className)}>
+      {totalRows === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          {empty ?? "Nenhum registro."}
+        </div>
+      ) : resolvedGroups.map((group) => (
+        <section key={group.key} aria-label={typeof group.label === "string" ? group.label : undefined}>
+          {group.label != null && (
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">{group.label}</h3>
+          )}
+          <div className="space-y-2">
+            {group.data.map((row) => {
+              if (mobileCard) {
+                const card = mobileCard(row);
+                return (
+                  <div key={getRowKey(row)}>
+                    {card}
+                    {action(row)}
+                  </div>
+                );
+              }
+              return (
+                <AutoMobileCard
+                  key={getRowKey(row)}
+                  row={row}
+                  columns={columns}
+                  action={action(row)}
+                />
+              );
+            })}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
