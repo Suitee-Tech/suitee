@@ -46,6 +46,7 @@ import { settingsService } from "../services/settings.service";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { MultiSelectTagPicker } from "../components/MultiSelectTagPicker";
 import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
+import { useConfirmAction } from "../hooks/useConfirmAction";
 import { DocumentGridCard } from "../components/documents/DocumentGridCard";
 import { DocumentFolderTree } from "../components/documents/DocumentFolderTree";
 import { useDocumentAutoSave, type AutoSaveStatus } from "../hooks/useDocumentAutoSave";
@@ -158,6 +159,7 @@ const SIGNER_STATUS_LABELS: Record<string, string> = {
 };
 
 export function Documents() {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const { deleteDocument: deleteDocFromCrm } = useDocumentsContext();
   const { contracts } = useContractsContext();
   const { properties } = usePropertiesContext();
@@ -344,11 +346,23 @@ export function Documents() {
         if (selectedDocumentId === id) setSelectedDocumentId(null);
       } catch (err) {
         console.warn("Failed to delete document", err);
+        throw err;
       } finally {
         setDeletingDocumentId((current) => (current === id ? null : current));
       }
     },
     [deleteDocFromCrm, deletingDocumentId, invalidateDocuments, selectedDocumentId],
+  );
+
+  const requestDelete = useCallback(
+    (doc: { id: string; name: string }) => {
+      confirmAction(
+        `Excluir o documento "${doc.name}"? Esta ação não pode ser desfeita.`,
+        () => handleDelete(doc.id),
+        { title: "Excluir documento", confirmLabel: "Excluir", variant: "danger" },
+      );
+    },
+    [confirmAction, handleDelete],
   );
 
   const handleDownload = useCallback(async (id: string) => {
@@ -397,7 +411,7 @@ export function Documents() {
       entry={entry}
       onOpen={() => setSelectedDocumentId(entry.doc.id)}
       onDownload={() => void handleDownload(entry.doc.id)}
-      onDelete={() => void handleDelete(entry.doc.id)}
+      onDelete={() => requestDelete(entry.doc)}
       deleting={deletingDocumentId === entry.doc.id}
       deleteDisabled={deletingDocumentId !== null}
     />
@@ -493,7 +507,7 @@ export function Documents() {
           knownTags={knownTags}
           onClose={() => setSelectedDocumentId(null)}
           onSaved={invalidateDocuments}
-          onDelete={() => handleDelete(selectedEntry.doc.id)}
+          onDelete={() => requestDelete(selectedEntry.doc)}
           deletePending={deletingDocumentId === selectedEntry.doc.id}
           onAudit={() => {
             setAuditDocId(selectedEntry.doc.id);
@@ -501,6 +515,8 @@ export function Documents() {
           }}
         />
       )}
+
+      {confirmationDialog}
 
       <div className="h-full flex flex-col overflow-hidden">
         <div className="max-w-7xl w-full mx-auto p-6 lg:p-8 space-y-6 flex-1 overflow-y-auto">

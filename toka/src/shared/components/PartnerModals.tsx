@@ -642,7 +642,7 @@ export function GerenciarAcordoModal({
       setSaving(false);
     }
   };
-  const confirm = (action: AgreementChange["action"], label: string) =>
+  const confirmAgreementChange = (action: AgreementChange["action"], label: string) =>
     confirmAction(
       action === "accept"
         ? "Confirme as condições financeiras do convite e o que sua empresa compartilhará com este parceiro."
@@ -939,7 +939,7 @@ export function GerenciarAcordoModal({
                           !p.pending_financial.financial_config.fee_payer)
                       }
                       onClick={() =>
-                        confirm(
+                        confirmAgreementChange(
                           "accept_financial",
                           "Aceitar proposta financeira",
                         )
@@ -951,7 +951,7 @@ export function GerenciarAcordoModal({
                       variant="outline"
                       disabled={saving}
                       onClick={() =>
-                        confirm(
+                        confirmAgreementChange(
                           "reject_financial",
                           "Recusar proposta financeira",
                         )
@@ -986,7 +986,7 @@ export function GerenciarAcordoModal({
                       <Button
                         variant="outline"
                         disabled={saving || !reason.trim()}
-                        onClick={() => confirm("suspend", "Suspender parceria")}
+                        onClick={() => confirmAgreementChange("suspend", "Suspender parceria")}
                       >
                         Suspender parceria
                       </Button>
@@ -994,7 +994,7 @@ export function GerenciarAcordoModal({
                     <Button
                       variant="outline"
                       disabled={saving || !reason.trim()}
-                      onClick={() => confirm("terminate", "Encerrar parceria")}
+                      onClick={() => confirmAgreementChange("terminate", "Encerrar parceria")}
                     >
                       Encerrar parceria
                     </Button>
@@ -1006,7 +1006,7 @@ export function GerenciarAcordoModal({
                   variant="outline"
                   disabled={saving}
                   onClick={() =>
-                    confirm(
+                    confirmAgreementChange(
                       invited ? "reject" : "cancel",
                       invited ? "Recusar convite" : "Cancelar convite",
                     )
@@ -1057,7 +1057,7 @@ export function GerenciarAcordoModal({
                 disabled={saving || !financialValid}
                 onClick={() =>
                   invited
-                    ? confirm("accept", "Aceitar condições e parceria")
+                    ? confirmAgreementChange("accept", "Aceitar condições e parceria")
                     : execute("save")
                 }
               >

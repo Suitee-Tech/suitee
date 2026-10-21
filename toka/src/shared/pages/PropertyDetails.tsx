@@ -33,6 +33,7 @@ import { SharedBadge } from "../components/SharedBadge";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadError } from "../ui/load-error";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { PropertyModal } from "../components/PropertyModal";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
@@ -258,6 +259,19 @@ export function PropertyDetails() {
 
   if (!property && fallbackQuery.isLoading) {
     return <PropertyDetailsSkeleton />;
+  }
+
+  if (!property && fallbackQuery.isError) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
+        <LoadError
+          description="Não foi possível carregar este imóvel. A falha de leitura não foi tratada como imóvel inexistente."
+          onRetry={() => fallbackQuery.refetch()}
+          retrying={fallbackQuery.isFetching}
+          className="border-none bg-transparent"
+        />
+      </div>
+    );
   }
 
   if (!property) {

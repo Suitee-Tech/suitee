@@ -38,6 +38,8 @@ import { ExpandableSidePanel } from "../../shared/components/ExpandableSidePanel
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
 import { EmptyState } from "../../shared/ui/EmptyState";
+import { LoadError } from "../../shared/ui/load-error";
+import { Skeleton } from "../../shared/ui/skeleton";
 import { Badge } from "../../shared/ui/badge";
 import { Button } from "../../shared/ui/button";
 import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
@@ -62,7 +64,7 @@ import { notifyApiError } from "../../shared/services/errorToast";
 type ViewMode = "board" | "list";
 
 export function Leads() {
-  const { leads, addLead, updateLead, updateLeadStatus, movingLeadIds } = useLeadsContext();
+  const { leads, leadsLoading, leadsError, fetchLeads, addLead, updateLead, updateLeadStatus, movingLeadIds } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuthUser();
   const { can, isLoading: permissionsLoading, hasTenantWideScope } = usePermissionsContext();
@@ -426,7 +428,17 @@ export function Leads() {
         </div>
 
         <div className="flex-1 overflow-hidden p-6 lg:p-8 relative">
-          {leads.length === 0 ? (
+          {leadsLoading && leads.length === 0 ? (
+            <LeadsLoadingState viewMode={viewMode} />
+          ) : leadsError && leads.length === 0 ? (
+            <div className="h-full flex items-center justify-center">
+              <LoadError
+                description="A leitura dos leads falhou. Verifique a conexão e tente novamente; a base não foi considerada vazia."
+                onRetry={() => fetchLeads()}
+                className="border-none bg-transparent"
+              />
+            </div>
+          ) : leads.length === 0 ? (
             <div className="h-full flex items-center justify-center">
               <EmptyState
                 icon={Users}
@@ -1449,6 +1461,34 @@ function NewLeadPanel({
             {selectedExistingLead ? "Salvar" : "Criar Lead"}
           </Button>
         )}
+      </div>
+    </div>
+  );
+}
+
+function LeadsLoadingState({ viewMode }: { viewMode: ViewMode }) {
+  const cards = viewMode === "board" ? 8 : 6;
+  return (
+    <div role="status" aria-label="Carregando leads" aria-busy="true" className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3" aria-hidden="true">
+        <Skeleton className="h-10 w-full max-w-sm rounded-lg" />
+        <Skeleton className="h-10 w-28 rounded-lg" />
+        <Skeleton className="h-10 w-28 rounded-lg" />
+      </div>
+      <div
+        className={
+          viewMode === "board"
+            ? "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+            : "space-y-3"
+        }
+        aria-hidden="true"
+      >
+        {Array.from({ length: cards }).map((_, index) => (
+          <Skeleton
+            key={index}
+            className={viewMode === "board" ? "h-48 w-full rounded-2xl" : "h-20 w-full rounded-xl"}
+          />
+        ))}
       </div>
     </div>
   );

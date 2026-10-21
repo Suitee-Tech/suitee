@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { Button } from "../ui/button";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TABS, type SettingsTab } from "./Settings/_constants";
 import { type TabRef } from "./Settings/_shared";
 import { ProfileTab } from "./Settings/ProfileTab";
@@ -25,6 +26,7 @@ export function Settings() {
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
+  const [pendingTab, setPendingTab] = useState<SettingsTab | null>(null);
   const tabRef = useRef<TabRef>(null);
 
   const filteredTabs = useMemo(() => {
@@ -41,6 +43,39 @@ export function Settings() {
   }, [filteredTabs, activeTab]);
 
   const markChanged = useCallback(() => setHasChanges(true), []);
+
+  // Trocar de aba desmonta a aba ativa. Sem esta guarda, a edição local era
+  // descartada e o botão "Salvar" continuava habilitado, dando a impressão de
+  // que o trabalho tinha sido salvo. A troca só acontece depois de uma decisão
+  // explícita ou quando não há alterações pendentes.
+  const requestTabChange = useCallback(
+    (next: SettingsTab) => {
+      if (next === activeTab || isSaving) return;
+      if (hasChanges) {
+        setPendingTab(next);
+        return;
+      }
+      setActiveTab(next);
+    },
+    [activeTab, hasChanges, isSaving],
+  );
+
+  const discardAndSwitch = useCallback(() => {
+    if (!pendingTab) return;
+    setActiveTab(pendingTab);
+    setHasChanges(false);
+    setPendingTab(null);
+  }, [pendingTab]);
+
+  useEffect(() => {
+    if (!hasChanges) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasChanges]);
 
   const handleSave = useCallback(async () => {
     if (!tabRef.current) return;
@@ -136,7 +171,7 @@ export function Settings() {
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => requestTabChange(tab.id)}
                     className={clsx(
                       "flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-colors text-left w-full",
                       active ? "bg-primary-50 text-primary-700" : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -172,6 +207,17 @@ export function Settings() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingTab !== null}
+        title="Descartar alterações não salvas?"
+        description={`As alterações em "${filteredTabs.find((tab) => tab.id === activeTab)?.label ?? "Configurações"}" serão perdidas se você trocar de aba. Salve antes de continuar ou descarte para abrir a outra aba.`}
+        confirmLabel="Descartar e trocar"
+        cancelLabel="Continuar editando"
+        variant="warning"
+        onCancel={() => setPendingTab(null)}
+        onConfirm={discardAndSwitch}
+      />
     </div>
   );
 }

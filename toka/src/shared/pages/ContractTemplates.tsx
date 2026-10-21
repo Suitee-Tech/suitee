@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
 import { useVariableDetection } from "../hooks/useVariableDetection";
+import { useConfirmAction } from "../hooks/useConfirmAction";
 import { useDomVariableHighlight } from "../hooks/useDomVariableHighlight";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
@@ -144,6 +145,7 @@ export function ContractTemplates({
   onExit?: () => void;
   onSaved?: (template: ContractTemplate) => void;
 } = {}) {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingTemplate, setEditingTemplate] = useState<ContractTemplate | null>(null);
@@ -384,15 +386,22 @@ export function ContractTemplates({
     e.target.value = "";
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Tem certeza que deseja excluir este modelo?")) return;
-    try {
-      await templateService.delete(id);
-      toast.success("Modelo excluído com sucesso");
-      loadTemplates();
-    } catch (e) {
-      toast.error("Erro ao excluir modelo");
-    }
+  const handleDelete = (id: string) => {
+    confirmAction(
+      "Tem certeza que deseja excluir este modelo? Esta ação não pode ser desfeita.",
+      async () => {
+        try {
+          await templateService.delete(id);
+          toast.success("Modelo excluído com sucesso");
+          loadTemplates();
+        } catch (e) {
+          console.error(e);
+          toast.error("Erro ao excluir modelo");
+          throw e;
+        }
+      },
+      { title: "Excluir modelo", confirmLabel: "Excluir", variant: "danger" },
+    );
   };
 
   const handleDuplicate = async (tpl: ContractTemplate) => {
@@ -548,6 +557,49 @@ export function ContractTemplates({
     [templateFile, detection],
   );
 
+  const persistTemplate = async (base64Content: string, exportedVariables: string[]) => {
+    try {
+      let saved: ContractTemplate | null = null;
+
+      // Embutido, quem avisa é a esteira (o aviso dela diz que o modelo já
+      // entrou selecionado): dois toasts seguidos só fazem ruído.
+      if (isCreating) {
+        saved = await templateService.create({
+          name: templateName,
+          description: templateDesc,
+          content: base64Content,
+          variables: exportedVariables,
+        });
+        if (!embedded) toast.success("Modelo criado com sucesso");
+      } else if (editingTemplate) {
+        saved = await templateService.update(editingTemplate.id, {
+          name: templateName,
+          description: templateDesc,
+          content: base64Content,
+          variables: exportedVariables,
+        });
+        if (!embedded) toast.success("Modelo atualizado com sucesso");
+      }
+
+      // Embutido, quem fecha o painel e recarrega a lista é a esteira — o
+      // modelo salvo volta por `onSaved` para já entrar selecionado.
+      if (embedded) {
+        if (saved) onSaved?.(saved);
+        return;
+      }
+
+      setIsCreating(false);
+      setEditingTemplate(null);
+      setTemplateFile(null);
+      loadTemplates();
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao salvar modelo");
+      // Mantém a confirmação aberta para permitir nova tentativa.
+      throw e;
+    }
+  };
+
   const handleSaveTemplate = async () => {
     if (!templateName.trim()) {
       toast.error("Nome do modelo é obrigatório");
@@ -592,50 +644,17 @@ export function ContractTemplates({
       });
 
       if (unidentifiedKeys.length > 0) {
-        if (
-          !confirm(
-            `Existem ${unidentifiedKeys.length} variáveis não identificadas no modelo (${unidentifiedKeys.join(
-              ", ",
-            )}). Deseja salvar mesmo assim?`,
-          )
-        ) {
-          return;
-        }
-      }
-
-      let saved: ContractTemplate | null = null;
-
-      // Embutido, quem avisa é a esteira (o aviso dela diz que o modelo já
-      // entrou selecionado): dois toasts seguidos só fazem ruído.
-      if (isCreating) {
-        saved = await templateService.create({
-          name: templateName,
-          description: templateDesc,
-          content: base64Content,
-          variables: exportedVariables,
-        });
-        if (!embedded) toast.success("Modelo criado com sucesso");
-      } else if (editingTemplate) {
-        saved = await templateService.update(editingTemplate.id, {
-          name: templateName,
-          description: templateDesc,
-          content: base64Content,
-          variables: exportedVariables,
-        });
-        if (!embedded) toast.success("Modelo atualizado com sucesso");
-      }
-
-      // Embutido, quem fecha o painel e recarrega a lista é a esteira — o
-      // modelo salvo volta por `onSaved` para já entrar selecionado.
-      if (embedded) {
-        if (saved) onSaved?.(saved);
+        confirmAction(
+          `Existem ${unidentifiedKeys.length} variáveis não identificadas no modelo (${unidentifiedKeys.join(
+            ", ",
+          )}). Deseja salvar mesmo assim?`,
+          () => persistTemplate(base64Content, exportedVariables),
+          { title: "Salvar modelo", confirmLabel: "Salvar mesmo assim", variant: "warning" },
+        );
         return;
       }
 
-      setIsCreating(false);
-      setEditingTemplate(null);
-      setTemplateFile(null);
-      loadTemplates();
+      await persistTemplate(base64Content, exportedVariables).catch(() => {});
     } catch (e) {
       console.error(e);
       toast.error("Erro ao salvar modelo");
@@ -784,6 +803,7 @@ export function ContractTemplates({
           mappingTarget={mappingTarget}
           onSelect={handleReplaceVariable}
         />
+        {confirmationDialog}
       </div>
     );
   }
@@ -895,6 +915,7 @@ export function ContractTemplates({
           ))}
         </div>
       )}
+      {confirmationDialog}
     </div>
   );
 }

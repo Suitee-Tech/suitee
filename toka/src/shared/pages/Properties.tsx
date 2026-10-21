@@ -129,15 +129,26 @@ export function Properties() {
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Estoque de Imóveis</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Busque e gerencie os imóveis do portfólio
-            </p>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-bold text-foreground tracking-tight">Estoque de Imóveis</h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                Busque e gerencie os imóveis do portfólio
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <Can anyOf={["properties:write", "properties:capture"]}>
+                <Button onClick={() => setCreateOpen(true)} className="w-full sm:w-auto">
+                  <Plus className="w-4 h-4" />
+                  <span className="hidden sm:inline">Novo Cadastro</span>
+                </Button>
+              </Can>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-72">
               <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -197,13 +208,6 @@ export function Properties() {
               <RefreshCw className="w-4 h-4" />
               <span className="hidden sm:inline">Recarregar</span>
             </Button>
-
-            <Can anyOf={["properties:write", "properties:capture"]}>
-              <Button onClick={() => setCreateOpen(true)}>
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Novo Cadastro</span>
-              </Button>
-            </Can>
           </div>
         </div>
 
