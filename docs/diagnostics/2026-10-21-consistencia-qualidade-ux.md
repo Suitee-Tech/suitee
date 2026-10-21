@@ -450,3 +450,5 @@ Wave 1A executada: [navegação acessível e títulos de rota](2026-10-21-wave-1
 P2-06 executado: [copy em pt-BR, acentuação e jargão](2026-10-21-p2-06-copy.md).
 
 P2-03 executado: [labels, erros e obrigatoriedade nos formulários](2026-10-21-p2-03-formularios.md).
+
+P2-03b executado: [formulário de cobrança de Locação](2026-10-21-p2-03b-locacao.md).

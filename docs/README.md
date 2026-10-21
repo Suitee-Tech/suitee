@@ -20,6 +20,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[Wave 1A — navegação acessível e títulos de rota](./diagnostics/2026-10-21-wave-1a-navegacao.md)**: skip link, `document.title` por rota, foco preso no menu mobile e bloqueio de navegação com edições em Configurações.
 - **[P2-06 — copy em pt-BR, acentuação e jargão](./diagnostics/2026-10-21-p2-06-copy.md)**: revisão das telas principais, “Trilha de auditoria”, `tenant`/`payout` na copy e trava `lint:copy`.
 - **[P2-03 — labels, erros e obrigatoriedade nos formulários](./diagnostics/2026-10-21-p2-03-formularios.md)**: primitivas de formulário, Configurações e criação de Lead com nome, erro e obrigatoriedade acessíveis.
+- **[P2-03b — formulário de cobrança de Locação](./diagnostics/2026-10-21-p2-03b-locacao.md)**: labels, obrigatoriedade, erros anunciados e grupos de categoria/recorrência no fluxo de Nova Cobrança.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
