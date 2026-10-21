@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { portalService } from '../services/portal.service';
+import { notifyApiError } from "../../../shared/services/errorToast";
 
 export interface PortalContactTarget { leadId?: string; dealId?: string }
 
@@ -24,7 +25,7 @@ export function usePortalContact() {
       navigate(`/portal/mensagens?channel=${encodeURIComponent(channelId)}`);
       return channelId;
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || error?.message || 'Não foi possível abrir a conversa.');
+      notifyApiError(error, { context: "Abrir conversa" });
     } finally {
       setOpening(false);
     }

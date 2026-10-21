@@ -15,6 +15,7 @@ import { leadService, type QualField, type QualRoutingConfig } from "../../servi
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../../services/broker.service";
 import { formatPhoneBR, parsePhoneBR } from "../../utils/masks";
 import { SectionCard, SettingsInput, type TabRef } from "./_shared";
+import { notifyApiError } from "../../services/errorToast";
 
 export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user, refreshUserData } = useAuth();
@@ -87,7 +88,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       if (refreshUserData) await refreshUserData();
       onChange();
     } catch (error: any) {
-      toast.error(error.message || "Erro ao fazer upload da foto.");
+      notifyApiError(error, { context: "Enviar foto de perfil" });
     }
   };
 

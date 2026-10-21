@@ -27,6 +27,7 @@ import { settingsService, type WebhookEndpoint } from "../../services/settings.s
 import { SectionCard, SettingsInput, Toggle, Badge, type TabRef } from "./_shared";
 import { STATIC_INTEGRATIONS, PORTAL_DEFINITIONS, WEBHOOK_EVENT_OPTIONS, type Integration } from "./_constants";
 import { PortalConfigModal } from "./PortalConfigModal";
+import { notifyApiError } from "../../services/errorToast";
 
 export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [integrations, setIntegrations] = useState<Integration[]>(STATIC_INTEGRATIONS);
@@ -144,7 +145,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       }
       onChange();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Erro ao alterar integração.");
+      notifyApiError(err, { context: "Alterar integração" });
     } finally {
       setConnectingId(null);
     }
@@ -190,7 +191,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       toast.success("Nova chave API gerada: " + newKey.raw_key);
       onChange();
     } catch (e: any) {
-      toast.error("Erro ao gerar chave API: " + e.message);
+      notifyApiError(e, { context: "Gerar chave de API" });
     }
   };
 
@@ -209,7 +210,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       onChange();
       toast.success("Webhook adicionado!");
     } catch (e: any) {
-      toast.error("Erro ao criar webhook: " + e.message);
+      notifyApiError(e, { context: "Criar webhook" });
     }
   };
 
@@ -222,7 +223,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       onChange();
       toast.success("Webhook removido.");
     } catch (e: any) {
-      toast.error("Erro ao remover webhook: " + e.message);
+      notifyApiError(e, { context: "Remover webhook" });
     }
   };
 
@@ -234,7 +235,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       setWebhooks((prev) => prev.map((w) => (w.id === id ? { ...w, active: !w.active } : w)));
       onChange();
     } catch (e: any) {
-      toast.error("Erro ao atualizar webhook: " + e.message);
+      notifyApiError(e, { context: "Atualizar webhook" });
     }
   };
 

@@ -6,6 +6,7 @@ import { describeListingPrice, isRentListing } from "../utils/listingPrice";
 import { leadService, type MatchedProperty } from "../services/lead.service";
 import { MediaImage } from "./MediaImage";
 import { toast } from "sonner";
+import { notifyApiError } from "../services/errorToast";
 
 interface MatchedPropertiesCardProps {
   leadId: string;
@@ -49,7 +50,7 @@ export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: Ma
       await leadService.setRecommendedProperty(leadId, propertyId);
       toast.success("Imóvel recomendado para este cliente. Ele verá a sugestão no portal.");
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível recomendar o imóvel.");
+      notifyApiError(err, { context: "Recomendar imóvel" });
     } finally {
       setRecommendingId(null);
     }

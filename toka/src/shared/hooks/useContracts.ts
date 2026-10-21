@@ -438,7 +438,7 @@ export function useUpdateReminderRuleMutation() {
       if (context?.previous !== undefined) {
         qc.setQueryData(context.queryKey, context.previous);
       }
-      toast.error(error?.response?.data?.message ?? "Não foi possível atualizar a regra");
+      notifyApiError(error, { context: "Atualizar regra" });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: reminderRulesKey() });
@@ -455,7 +455,7 @@ export function useDeleteReminderRuleMutation() {
       toast.success("Regra removida");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível remover a regra");
+      notifyApiError(error, { context: "Remover regra" });
     },
   });
 }
@@ -470,7 +470,7 @@ export function useRunReminderRulesNowMutation() {
       }
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível executar a régua");
+      notifyApiError(error, { context: "Executar régua" });
     },
   });
 }
@@ -484,7 +484,7 @@ export function useTerminateContractMutation() {
       toast.success("Contrato encerrado");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível encerrar o contrato");
+      notifyApiError(error, { context: "Encerrar contrato" });
     },
   });
 }
@@ -539,7 +539,7 @@ export function useAdjustContractMutation() {
       if (context?.previous !== undefined) {
         qc.setQueryData(context.queryKey, context.previous);
       }
-      toast.error(error?.response?.data?.message ?? "Não foi possível aplicar o reajuste");
+      notifyApiError(error, { context: "Aplicar reajuste" });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: contractsKeys.list() });

@@ -17,6 +17,7 @@ import { SectionCard, SettingsInput, type TabRef } from "./_shared";
 import { TeamSection } from "./company/TeamSection";
 import { GroupsSection } from "./company/GroupsSection";
 import { BusinessHoursSection } from "./company/BusinessHoursSection";
+import { notifyApiError } from "../../services/errorToast";
 
 interface CompanyFormState {
   razaoSocial: string;
@@ -371,7 +372,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       toast.success("Logo carregado com sucesso!");
       if (refreshUserData) await refreshUserData();
     } catch (error: any) {
-      toast.error(error.message || "Erro ao fazer upload do logo.");
+      notifyApiError(error, { context: "Enviar logo" });
     }
   };
 

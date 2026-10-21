@@ -26,6 +26,7 @@ import { CounterpartyLancamentosLink } from "../../../shared/components/lancamen
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
+import { notifyApiError } from "../../../shared/services/errorToast";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -130,7 +131,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
       setVisitaOpen(false);
       setVisita({ date: "", time: "" });
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível agendar a visita.");
+      notifyApiError(err, { context: "Agendar visita" });
     } finally {
       setVisitaLoading(false);
     }
