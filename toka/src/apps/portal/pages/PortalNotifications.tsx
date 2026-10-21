@@ -13,8 +13,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../shared/ui/tab
 import { Button } from "../../../shared/ui/button";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { SystemNotificationControls } from "../../../shared/components/SystemNotificationControls";
+import { EmailPreferencesPanel } from "../../../shared/components/EmailPreferencesPanel";
+import { portalEmailPrefsService } from "../services/portal-email-prefs.service";
+import { useSystemNotifications } from "../../../shared/notifications/useSystemNotifications";
+import {
+  playAlertChime,
+  showSystemNotification,
+} from "../../../shared/notifications/systemNotifications";
 
 export function PortalNotifications() {
+  const sys = useSystemNotifications();
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -123,7 +132,7 @@ export function PortalNotifications() {
       <div className="px-5 pt-5">
 
       <Tabs defaultValue="all" className="w-full">
-        <TabsList className="w-full grid w-full grid-cols-2 mb-6">
+        <TabsList className="w-full grid w-full grid-cols-3 mb-6">
           <TabsTrigger value="all">Todas</TabsTrigger>
           <TabsTrigger value="unread">
             Não lidas{" "}
@@ -133,6 +142,7 @@ export function PortalNotifications() {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="preferences">Preferências</TabsTrigger>
         </TabsList>
 
         <TabsContent value="all" className="mt-0">
@@ -154,6 +164,34 @@ export function PortalNotifications() {
               </Button>
             </div>
           )}
+        </TabsContent>
+        <TabsContent value="preferences" className="mt-0">
+          <div className="space-y-3">
+            <p className="text-label text-muted-foreground">
+              Escolha como quer ser avisado. As alterações são salvas automaticamente.
+            </p>
+            <SystemNotificationControls
+              supported={sys.supported}
+              permission={sys.permission}
+              enabled={sys.enabled}
+              sound={sys.sound}
+              onEnable={sys.enable}
+              onSetEnabled={sys.setEnabled}
+              onSetSound={sys.setSound}
+              onTest={() => {
+                void showSystemNotification({
+                  title: "Suitee",
+                  body: "Notificações do sistema ativadas com sucesso.",
+                  tag: "suitee:test",
+                  sound: sys.sound,
+                });
+                if (sys.sound) playAlertChime();
+              }}
+            />
+            <div className="rounded-2xl border border-border bg-card p-4">
+              <EmailPreferencesPanel service={portalEmailPrefsService} />
+            </div>
+          </div>
         </TabsContent>
         </Tabs>
       </div>

@@ -6,6 +6,8 @@ import { formatMoneyBR, formatCompetencia, formatISODateBR, formatDateTimeBR as 
 import { Button } from "../ui/button";
 import { getChargeComposition } from "../utils/chargeComposition";
 import { normalizeChargeStatus } from "../utils/charge";
+import { getActiveCompany, getCompanyDisplayName } from "../utils/tenant";
+import { useOptionalAuth } from "../context/AuthContext";
 import { printElement } from "../utils/printDocument";
 import { toast } from "sonner";
 
@@ -82,7 +84,7 @@ function formatDateTimeBR(iso?: string): string {
 //     so screen readers announce a coherent block.
 export function ChargeReceiptModal({
   charge,
-  tenantName = "Toca Imobiliária",
+  tenantName,
   payerName,
   payerDocument,
   contractDisplayID,
@@ -91,6 +93,12 @@ export function ChargeReceiptModal({
   const receiptRef = useRef<HTMLDivElement>(null);
 
   const opener = useRef<HTMLElement | null>(null);
+
+  // O nome impresso é o da imobiliária logada (empresa ativa), nunca um mock.
+  // `tenantName` continua aceito para callers que já resolveram o nome.
+  const auth = useOptionalAuth();
+  const activeCompany = getActiveCompany(auth?.user, auth?.companies);
+  const agencyName = tenantName?.trim() || getCompanyDisplayName(activeCompany) || "Imobiliária";
 
   const printThermal = useCallback(() => {
     printElement(receiptRef.current, { extraCss: "@page { margin: 0; size: 80mm auto; }" });
@@ -185,7 +193,7 @@ export function ChargeReceiptModal({
         >
           {/* Header */}
           <div className="text-center">
-            <div className="text-base font-bold uppercase tracking-wider">{tenantName}</div>
+            <div className="text-base font-bold uppercase tracking-wider">{agencyName}</div>
             <div className="mt-0.5 text-[11px] text-zinc-500">
               CUPOM NÃO FISCAL — DEMONSTRATIVO DE COBRANÇA
             </div>
@@ -303,7 +311,7 @@ export function ChargeReceiptModal({
           <div className="text-center text-[11px] text-zinc-500">
             Documento de uso interno, sem valor fiscal.
             <br />
-            Emitido por {tenantName} em {formatDateTimeBR(new Date().toISOString())}.
+            Emitido por {agencyName} em {formatDateTimeBR(new Date().toISOString())}.
           </div>
         </div>
 

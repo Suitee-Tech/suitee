@@ -326,4 +326,34 @@ describe("ChargeDetailDrawer", () => {
     // Cobrança fora das pré-condições nem consulta a elegibilidade.
     expect(eligibilityMock.calls.every((call) => call.enabled === false)).toBe(true);
   });
+
+  it("rotula a taxa da imobiliária como intermediação em venda", async () => {
+    const sale: Charge = { ...caseGuideCharge, type: "SALE" };
+    render(
+      <MemoryRouter>
+        <ChargeDetailDrawer charge={sale} onClose={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.getByText("Total de Intermediação da Venda")).toBeInTheDocument();
+    expect(screen.getByText("Comissão do Corretor (Venda)")).toBeInTheDocument();
+    expect(screen.getByText("Repasse ao Vendedor")).toBeInTheDocument();
+    expect(screen.getByText("Comprador")).toBeInTheDocument();
+    expect(screen.getByText("Vendedor")).toBeInTheDocument();
+    expect(screen.queryByText("Para a imobiliária (taxa de admin.)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Para o corretor (intermediação)")).not.toBeInTheDocument();
+  });
+
+  it("mantém a taxonomia de administração e repasse ao proprietário na locação", async () => {
+    render(
+      <MemoryRouter>
+        <ChargeDetailDrawer charge={caseGuideCharge} onClose={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.getByText("Taxa de Administração (Locação)")).toBeInTheDocument();
+    expect(screen.getByText("Comissão do Corretor (Locação)")).toBeInTheDocument();
+    expect(screen.getByText("Repasse ao Proprietário")).toBeInTheDocument();
+    expect(screen.getByText("Inquilino")).toBeInTheDocument();
+  });
 });
