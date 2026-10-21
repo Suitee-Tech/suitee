@@ -37,15 +37,15 @@ export interface GeneralSettings {
 export const TABS: { id: SettingsTab; label: string; icon: any; badge?: string; permission?: string }[] = [
   { id: "profile", label: "Meu Perfil", icon: Type },
   { id: "company", label: "Empresa & Equipe", icon: Building2, permission: "company:manage_members" },
-  { id: "appearance", label: "Aparencia (White-label)", icon: Paintbrush, permission: "settings:manage_appearance" },
-  { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck, permission: "settings:manage_permissions" },
-  { id: "notifications", label: "Notificacoes", icon: Bell, permission: "settings:manage_notifications" },
-  { id: "integrations", label: "Integracoes & APIs", icon: Link2, permission: "settings:manage_integrations" },
+  { id: "appearance", label: "Aparência (marca própria)", icon: Paintbrush, permission: "settings:manage_appearance" },
+  { id: "permissions", label: "Permissões & Acessos", icon: ShieldCheck, permission: "settings:manage_permissions" },
+  { id: "notifications", label: "Notificações", icon: Bell, permission: "settings:manage_notifications" },
+  { id: "integrations", label: "Integrações & APIs", icon: Link2, permission: "settings:manage_integrations" },
   // Sem `settings:manage_commission` no catálogo: a API de regras de comissão é
   // gated por `finance:read`/`finance:write`
   // (toca-financial/internal/handlers/router.go:391-392). Antes a aba ficava
   // invisível para todo não-root, inclusive `financeiro` (que tem finance:write).
-  { id: "commission", label: "Comissoes", icon: DollarSign, permission: "finance:write" },
+  { id: "commission", label: "Comissões", icon: DollarSign, permission: "finance:write" },
   { id: "general", label: "Geral & Sistema", icon: Settings2, permission: "settings:manage_general" },
 ];
 
@@ -70,7 +70,7 @@ export const ACCENT_PRESETS = [
 ];
 
 export const FONT_OPTIONS = [
-  { value: "DM Sans", label: "DM Sans (Padrao)" },
+  { value: "DM Sans", label: "DM Sans (Padrão)" },
   { value: "Inter", label: "Inter" },
   { value: "Poppins", label: "Poppins" },
   { value: "Roboto", label: "Roboto" },
@@ -80,36 +80,36 @@ export const FONT_OPTIONS = [
 
 export const INITIAL_NOTIFICATIONS: NotificationChannel[] = [
   { id: "n1", label: "Novo lead recebido na esteira", email: true, whatsapp: true, inApp: true, category: "Leads" },
-  { id: "n2", label: "Lead atribuido via roleta", email: true, whatsapp: true, inApp: true, category: "Leads" },
-  { id: "n3", label: "Lead sem interacao ha 48h", email: true, whatsapp: false, inApp: true, category: "Leads" },
-  { id: "n4", label: "Proposta aceita pelo proprietario", email: true, whatsapp: true, inApp: true, category: "Negocios" },
-  { id: "n5", label: "Negocio movido para proxima etapa", email: false, whatsapp: false, inApp: true, category: "Negocios" },
-  { id: "n6", label: "Contrato proximo do vencimento (30 dias)", email: true, whatsapp: true, inApp: true, category: "Contratos" },
+  { id: "n2", label: "Lead atribuído via roleta", email: true, whatsapp: true, inApp: true, category: "Leads" },
+  { id: "n3", label: "Lead sem interação há 48h", email: true, whatsapp: false, inApp: true, category: "Leads" },
+  { id: "n4", label: "Proposta aceita pelo proprietário", email: true, whatsapp: true, inApp: true, category: "Negócios" },
+  { id: "n5", label: "Negócio movido para próxima etapa", email: false, whatsapp: false, inApp: true, category: "Negócios" },
+  { id: "n6", label: "Contrato próximo do vencimento (30 dias)", email: true, whatsapp: true, inApp: true, category: "Contratos" },
   { id: "n7", label: "Reajuste de aluguel programado", email: true, whatsapp: false, inApp: true, category: "Contratos" },
-  { id: "n8", label: "Boleto vencido / inadimplencia", email: true, whatsapp: true, inApp: true, category: "Financeiro" },
-  { id: "n9", label: "Repasse gerado ao proprietario", email: true, whatsapp: false, inApp: true, category: "Financeiro" },
+  { id: "n8", label: "Boleto vencido / inadimplência", email: true, whatsapp: true, inApp: true, category: "Financeiro" },
+  { id: "n9", label: "Repasse gerado ao proprietário", email: true, whatsapp: false, inApp: true, category: "Financeiro" },
   { id: "n10", label: "Visita agendada (1h antes)", email: false, whatsapp: true, inApp: true, category: "Agenda" },
   { id: "n11", label: "Cancelamento de visita pelo cliente", email: true, whatsapp: true, inApp: true, category: "Agenda" },
-  { id: "n12", label: "Nova OS de manutencao criada", email: true, whatsapp: false, inApp: true, category: "Manutencao" },
-  { id: "n13", label: "Relatorio de fechamento semanal", email: true, whatsapp: false, inApp: false, category: "Relatorios" },
-  { id: "n14", label: "Mensagem recebida do cliente no portal", email: false, whatsapp: true, inApp: true, category: "Comunicacao" },
+  { id: "n12", label: "Nova OS de manutenção criada", email: true, whatsapp: false, inApp: true, category: "Manutenção" },
+  { id: "n13", label: "Relatório de fechamento semanal", email: true, whatsapp: false, inApp: false, category: "Relatórios" },
+  { id: "n14", label: "Mensagem recebida do cliente no portal", email: false, whatsapp: true, inApp: true, category: "Comunicação" },
 ];
 
 export const STATIC_INTEGRATIONS: Integration[] = [
-  { id: "int-4", name: "RD Station", description: "Automacao de marketing: envie contatos e oportunidades para fluxos.", status: "disconnected", icon: "mail", category: "Marketing", lastSync: null, syncFrequency: "tempo_real" },
+  { id: "int-4", name: "RD Station", description: "Automação de marketing: envie contatos e oportunidades para fluxos.", status: "disconnected", icon: "mail", category: "Marketing", lastSync: null, syncFrequency: "tempo_real" },
   { id: "int-5", name: "Google Calendar", description: "Sincronize agendamentos e visitas com o Google Calendar.", status: "connected", icon: "calendar", category: "Produtividade", lastSync: "12/03/2026 15:00", syncFrequency: "tempo_real" },
-  { id: "int-6", name: "WhatsApp Business API", description: "Envio de notificacoes e mensagens automaticas via WhatsApp.", status: "connected", icon: "phone", category: "Comunicacao", lastSync: "12/03/2026 15:45", syncFrequency: "tempo_real" },
-  { id: "int-7", name: "Conta Azul", description: "Integracao contabil para emissao de notas e conciliacao.", status: "disconnected", icon: "database", category: "Contabilidade", lastSync: null, syncFrequency: "24h" },
+  { id: "int-6", name: "WhatsApp Business API", description: "Envio de notificações e mensagens automáticas via WhatsApp.", status: "connected", icon: "phone", category: "Comunicação", lastSync: "12/03/2026 15:45", syncFrequency: "tempo_real" },
+  { id: "int-7", name: "Conta Azul", description: "Integração contábil para emissão de notas e conciliação.", status: "disconnected", icon: "database", category: "Contabilidade", lastSync: null, syncFrequency: "24h" },
 ];
 
 export const PORTAL_DEFINITIONS: { portal: "zap_imoveis" | "olx_grupo_zap" | "vivareal"; name: string; description: string; icon: string }[] = [
-  { portal: "zap_imoveis", name: "ZAP Imoveis", description: "Publicacao automatica de anuncios e captura de leads via XML.", icon: "zap" },
-  { portal: "olx_grupo_zap", name: "OLX / Grupo ZAP", description: "Distribuicao de anuncios para OLX e submarcas.", icon: "globe" },
-  { portal: "vivareal", name: "VivaReal", description: "Integracao com o portal VivaReal para anuncios.", icon: "home" },
+  { portal: "zap_imoveis", name: "ZAP Imóveis", description: "Publicação automática de anúncios e captura de leads via XML.", icon: "zap" },
+  { portal: "olx_grupo_zap", name: "OLX / Grupo ZAP", description: "Distribuição de anúncios para OLX e submarcas.", icon: "globe" },
+  { portal: "vivareal", name: "VivaReal", description: "Integração com o portal VivaReal para anúncios.", icon: "home" },
 ];
 
 export const PORTAL_PROPERTY_STATUSES = [
-  { value: "available", label: "Disponivel" },
+  { value: "available", label: "Disponível" },
   { value: "reserved", label: "Reservado" },
   { value: "sold", label: "Vendido" },
   { value: "rented", label: "Alugado" },

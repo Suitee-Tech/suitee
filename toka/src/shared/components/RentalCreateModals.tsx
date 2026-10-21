@@ -96,7 +96,7 @@ const RECURRENCE_OPTIONS = [
 ];
 
 // ========================
-// Nova Cobranca Modal
+// Nova Cobrança Modal
 // ========================
 interface NovaCobrancaModalProps {
  contract: Contract;
@@ -264,7 +264,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  >
  {installmentCount > 1
  ? `${installmentCount} cobranças criadas`
- : "Cobranca criada"}
+ : "Cobrança criada"}
  </motion.h2>
  <motion.p
  initial={{ opacity: 0, y: 10 }}
@@ -330,7 +330,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  step >= 1 ? "text-foreground" : "text-muted-foreground"
  )}
  >
- Dados da Cobranca
+ Dados da Cobrança
  </span>
  </div>
  <div className="flex-1 h-px bg-muted mx-2" />
@@ -384,7 +384,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  </div>
  <div>
  <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
- Imovel
+ Imóvel
  </p>
  <p className="text-sm font-bold text-foreground truncate">
  {contract.property_title}
@@ -404,7 +404,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  {/* Category Selection */}
  <div>
  <label className="block text-sm font-bold text-foreground mb-3">
- Categoria da Cobranca *
+ Categoria da Cobrança *
  </label>
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
  {CHARGE_CATEGORIES.map((cat) => (
@@ -450,7 +450,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  {/* Description */}
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">
- Descricao *
+ Descrição *
  </label>
  <input
  type="text"
@@ -512,7 +512,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  value={form.notes}
  onChange={(e) => updateField("notes", e.target.value)}
  rows={3}
- placeholder="Informacoes adicionais sobre esta cobranca..."
+ placeholder="Informações adicionais sobre esta cobrança..."
  className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none transition-all"
  />
  </div>
@@ -637,7 +637,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  exit={{ opacity: 0, height: 0 }}
  >
  <label className="block text-sm font-bold text-foreground mb-1.5">
- Numero de Parcelas *
+ Número de Parcelas *
  </label>
  <input
  type="number"
@@ -663,11 +663,11 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  {/* Preview Card */}
  <div className="bg-card p-5 rounded-xl border border-border shadow-sm">
  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
- Resumo da Cobranca
+ Resumo da Cobrança
  </h4>
  <div className="space-y-2.5">
  <div className="flex justify-between items-center">
- <span className="text-sm text-muted-foreground">Descricao</span>
+ <span className="text-sm text-muted-foreground">Descrição</span>
  <span className="text-sm font-bold text-foreground">
  {form.description || "-"}
  </span>
@@ -746,7 +746,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  disabled={issues.length > 0}
  className="px-6 py-2.5 bg-primary text-primary-foreground text-sm font-bold rounded-xl hover:bg-primary/90 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
- Proximo
+ Próximo
  <ArrowUpRight className="w-4 h-4" />
  </button>
  ) : (
@@ -756,7 +756,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className="px-6 py-2.5 bg-primary text-primary-foreground text-sm font-bold rounded-xl hover:bg-primary/90 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
  <Plus className="w-4 h-4" />
- Criar Cobranca
+ Criar Cobrança
  </button>
  )}
  </div>

@@ -158,7 +158,7 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
 
               <div className="relative min-w-[180px]" ref={typeRef}>
                 <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1.5">
-                  Tipo de Imovel
+                  Tipo de Imóvel
                 </label>
                 <button
                   onClick={() => {

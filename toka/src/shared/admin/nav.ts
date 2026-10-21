@@ -111,7 +111,7 @@ export const adminNavGroups: AdminNavGroup[] = [
     items: [
       { icon: Building2, label: "Empresas", to: "/empresas", permission: "company:read_members" },
       { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura", permission: "module:admin" },
-      { icon: History, label: "Audit Trail", to: "/audit-trail", permission: "system:view_audit_trail" },
+      { icon: History, label: "Trilha de auditoria", to: "/audit-trail", permission: "system:view_audit_trail" },
       { icon: Settings, label: "Configurações", to: "/configuracoes" },
       { icon: HelpCircle, label: "Ajuda & Documentação", to: "/ajuda" },
     ],

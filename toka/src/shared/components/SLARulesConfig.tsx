@@ -33,7 +33,7 @@ type DistMethod = "sequential" | "load_balance" | "weighted" | "priority";
 const DEFAULT_SLA_TIERS: SLATier[] = [
   {
     id: "sla-standard",
-    name: "Padrao",
+    name: "Padrão",
     color: "primary",
     timeLimitMin: 5,
     maxRetries: 2,
@@ -44,7 +44,7 @@ const DEFAULT_SLA_TIERS: SLATier[] = [
       escalateToSupervisor: false,
       markAsUrgent: false,
     },
-    appliesTo: ["Locacao", "Medio Padrao"],
+    appliesTo: ["Locação", "Medio Padrão"],
   },
   {
     id: "sla-priority",
@@ -59,7 +59,7 @@ const DEFAULT_SLA_TIERS: SLATier[] = [
       escalateToSupervisor: false,
       markAsUrgent: true,
     },
-    appliesTo: ["Alto Padrao", "Investimento"],
+    appliesTo: ["Alto Padrão", "Investimento"],
   },
   {
     id: "sla-vip",
@@ -86,17 +86,17 @@ const DEFAULT_ESCALATION: EscalationStep[] = [
 ];
 
 const DEFAULT_NOTIF: NotifChannel[] = [
-  { id: "ch-1", name: "WhatsApp", icon: "whatsapp", enabled: true, description: "Notificacao imediata via WhatsApp Business API" },
-  { id: "ch-2", name: "Push App", icon: "push", enabled: true, description: "Notificacao push no aplicativo mobile do corretor" },
-  { id: "ch-3", name: "E-mail", icon: "email", enabled: false, description: "E-mail de notificacao (pode ter atraso de 1-2 min)" },
+  { id: "ch-1", name: "WhatsApp", icon: "whatsapp", enabled: true, description: "Notificação imediata via WhatsApp Business API" },
+  { id: "ch-2", name: "Push App", icon: "push", enabled: true, description: "Notificação push no aplicativo mobile do corretor" },
+  { id: "ch-3", name: "E-mail", icon: "email", enabled: false, description: "E-mail de notificação (pode ter atraso de 1-2 min)" },
   { id: "ch-4", name: "SMS", icon: "sms", enabled: false, description: "SMS direto para o celular do corretor" },
 ];
 
 const DIST_METHODS: { value: DistMethod; label: string; desc: string }[] = [
   {
     value: "sequential",
-    label: "Distribuicao Sequencial (Roleta)",
-    desc: "Distribui 1 a 1 de forma justa para o proximo corretor da fila. Pula corretores offline/em pausa.",
+    label: "Distribuição Sequencial (Roleta)",
+    desc: "Distribui 1 a 1 de forma justa para o próximo corretor da fila. Pula corretores offline/em pausa.",
   },
   {
     value: "load_balance",
@@ -111,7 +111,7 @@ const DIST_METHODS: { value: DistMethod; label: string; desc: string }[] = [
   {
     value: "priority",
     label: "Prioridade por Especialidade",
-    desc: "Leads sao enviados primeiro para especialistas na categoria. Se nao houver disponivel, vai para a roleta geral.",
+    desc: "Leads são enviados primeiro para especialistas na categoria. Se não houver disponível, vai para a roleta geral.",
   },
 ];
 
@@ -213,13 +213,13 @@ export function SLARulesConfig() {
       }
     } catch (error) {
       console.error("Error loading SLA config:", error);
-      toast.error("Erro ao carregar configuracoes");
+      toast.error("Erro ao carregar configurações");
     }
   };
 
   const addTier = () => {
     if (!newTierName.trim()) {
-      toast.error("Informe o nome do nivel SLA");
+      toast.error("Informe o nome do nível SLA");
       return;
     }
     const tier: SLATier = {
@@ -242,14 +242,14 @@ export function SLARulesConfig() {
     setShowAddTier(false);
     setExpandedTier(tier.id);
     markDirty();
-    toast.success(`Nivel SLA "${tier.name}" criado`);
+    toast.success(`Nível SLA "${tier.name}" criado`);
   };
 
   const removeTier = (id: string) => {
     const removed = slaTiers.find((t) => t.id === id);
     setSlaTiers((prev) => prev.filter((t) => t.id !== id));
     markDirty();
-    if (removed) toast.success(`Nivel "${removed.name}" removido`);
+    if (removed) toast.success(`Nível "${removed.name}" removido`);
   };
 
   const updateTier = (id: string, patch: Partial<SLATier>) => {
@@ -270,7 +270,7 @@ export function SLARulesConfig() {
         id: genEscId(),
         afterMinutes: lastMin + 10,
         action: "notify_manager",
-        label: "Nova acao de escalacao",
+        label: "Nova ação de escalação",
       },
     ]);
     markDirty();
@@ -334,7 +334,7 @@ export function SLARulesConfig() {
       });
     } catch (error) {
       console.error("Error saving SLA config:", error);
-      toast.error("Erro ao salvar configuracoes");
+      toast.error("Erro ao salvar configurações");
     }
   };
 
@@ -354,19 +354,19 @@ export function SLARulesConfig() {
       setDirty(false);
     }
     setExpandedTier(null);
-    toast.info("Configuracoes restauradas para o padrao (nao salvo)");
+    toast.info("Configurações restauradas para o padrão (não salvo)");
   };
 
   return (
     <div className="space-y-6 max-w-5xl">
       <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
         <h3 className="text-lg font-bold text-foreground mb-1 flex items-center gap-2">
-          <RefreshCw className="w-5 h-5 text-primary-600" /> Metodo de Distribuicao
+          <RefreshCw className="w-5 h-5 text-primary-600" /> Método de Distribuição
         </h3>
-        <p className="text-sm text-muted-foreground mb-5">Escolha como os leads serao distribuidos entre os corretores da roleta.</p>
+        <p className="text-sm text-muted-foreground mb-5">Escolha como os leads serão distribuídos entre os corretores da roleta.</p>
         {(updatedBy || updatedAt) && (
           <div className="text-xs text-muted-foreground mb-5">
-            Ultima alteracao{updatedBy ? ` por ${updatedBy}` : ""}{updatedAt ? ` em ${new Date(updatedAt).toLocaleString()}` : ""}
+            Última alteração{updatedBy ? ` por ${updatedBy}` : ""}{updatedAt ? ` em ${new Date(updatedAt).toLocaleString()}` : ""}
           </div>
         )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -407,7 +407,7 @@ export function SLARulesConfig() {
         <h3 className="text-lg font-bold text-foreground mb-1 flex items-center gap-2">
           <Filter className="w-5 h-5 text-primary-600" /> Filtros e Especialidades
         </h3>
-        <p className="text-sm text-muted-foreground mb-5">Configure como os filtros de especialidade e regiao afetam a distribuicao.</p>
+        <p className="text-sm text-muted-foreground mb-5">Configure como os filtros de especialidade e regiao afetam a distribuição.</p>
         <div className="space-y-3">
           {[
             {
@@ -417,7 +417,7 @@ export function SLARulesConfig() {
                 markDirty();
               },
               label: "Respeitar especialidade do corretor",
-              desc: 'Lead de "Locacao" vai apenas para corretores marcados com "Locacao"',
+              desc: 'Lead de "Locação" vai apenas para corretores marcados com "Locação"',
             },
             {
               checked: respectRegion,
@@ -434,8 +434,8 @@ export function SLARulesConfig() {
                 setRespectSchedule(v);
                 markDirty();
               },
-              label: "Respeitar horario de expediente do corretor",
-              desc: "Nao distribui fora do horario do corretor (fallback: horario da imobiliaria em Configuracoes)",
+              label: "Respeitar horário de expediente do corretor",
+              desc: "Não distribui fora do horário do corretor (fallback: horário da imobiliária em Configurações)",
             },
             {
               checked: autoCapLimit,
@@ -443,7 +443,7 @@ export function SLARulesConfig() {
                 setAutoCapLimit(v);
                 markDirty();
               },
-              label: "Limite automatico de carga diaria",
+              label: "Limite automático de carga diária",
               desc: "Pausa automaticamente corretores que atingirem o limite maximo de leads/dia",
             },
           ].map((item, i) => (
@@ -480,11 +480,11 @@ export function SLARulesConfig() {
             onClick={() => setShowAddTier(true)}
             className="text-sm font-bold text-primary hover:text-primary"
           >
-            <Plus className="w-4 h-4" /> Novo Nivel
+            <Plus className="w-4 h-4" /> Novo Nível
           </Button>
         </div>
         <p className="text-sm text-muted-foreground mb-5">
-          Configure tempos limite, acoes pos-expiracaoao e criterios de aplicacao para cada nivel de urgencia.
+          Configure tempos limite, ações pós-expiração e critérios de aplicação para cada nível de urgência.
         </p>
 
         <div className="space-y-4">
@@ -578,7 +578,7 @@ export function SLARulesConfig() {
                             <p className="text-micro text-muted-foreground mt-1">Quantos corretores tentar antes de escalar</p>
                           </div>
                           <div>
-                            <label className="block text-xs font-bold text-foreground mb-1.5">Nome do Nivel</label>
+                            <label className="block text-xs font-bold text-foreground mb-1.5">Nome do Nível</label>
                             <input
                               type="text"
                               value={tier.name}
@@ -590,11 +590,11 @@ export function SLARulesConfig() {
 
                         <div>
                           <label className="text-xs font-bold text-foreground mb-2 flex items-center gap-1.5">
-                            <AlertTriangle className="w-3.5 h-3.5 text-status-warning" /> Acoes Pos-SLA Expirado
+                            <AlertTriangle className="w-3.5 h-3.5 text-status-warning" /> Ações Pós-SLA Expirado
                           </label>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {[
-                              { key: "redirectNext" as const, label: "Redirecionar para proximo da fila", icon: ArrowRightLeft },
+                              { key: "redirectNext" as const, label: "Redirecionar para próximo da fila", icon: ArrowRightLeft },
                               { key: "autoPauseBroker" as const, label: "Pausar corretor automaticamente", icon: Pause },
                               { key: "notifyManager" as const, label: "Notificar gerente/supervisor", icon: Bell },
                               { key: "escalateToSupervisor" as const, label: "Escalar para supervisor", icon: TrendingUp },
@@ -631,7 +631,7 @@ export function SLARulesConfig() {
                         <div>
                           <label className="block text-xs font-bold text-foreground mb-2">Criterios de Aplicacao (tags)</label>
                           <p className="text-micro text-muted-foreground mb-2">
-                            Adicione tags que definem quando este nivel SLA se aplica (Ex: "Alto Padrao", "VIP", "Locacao").
+                            Adicione tags que definem quando este nível SLA se aplica (Ex: "Alto Padrão", "VIP", "Locação").
                           </p>
                           <div className="flex flex-wrap gap-2 mb-2">
                             {tier.appliesTo.map((tag) => (
@@ -677,7 +677,7 @@ export function SLARulesConfig() {
                 className="border-2 border-dashed border-primary-200 rounded-2xl p-5 bg-primary-50/30"
               >
                 <h4 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-                  <Plus className="w-4 h-4 text-primary-600" /> Novo Nivel SLA
+                  <Plus className="w-4 h-4 text-primary-600" /> Novo Nível SLA
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <div>
@@ -721,7 +721,7 @@ export function SLARulesConfig() {
                     Cancelar
                   </Button>
                   <Button onClick={addTier}>
-                    <Plus className="w-4 h-4" /> Criar Nivel
+                    <Plus className="w-4 h-4" /> Criar Nível
                   </Button>
                 </div>
               </motion.div>
@@ -733,7 +733,7 @@ export function SLARulesConfig() {
       <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
         <div className="flex items-center justify-between cursor-pointer" onClick={() => setShowEscalation(!showEscalation)}>
           <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-primary-600" /> Cadeia de Escalacao
+            <TrendingUp className="w-5 h-5 text-primary-600" /> Cadeia de Escalação
           </h3>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground font-medium">{escalation.length} passos</span>
@@ -741,7 +741,7 @@ export function SLARulesConfig() {
           </div>
         </div>
         <p className="text-sm text-muted-foreground mt-1 mb-4">
-          Defina acoes automaticas em cadeia quando nenhum corretor aceitar o lead apos multiplas tentativas.
+          Defina ações automáticas em cadeia quando nenhum corretor aceitar o lead após múltiplas tentativas.
         </p>
 
         <AnimatePresence>
@@ -764,7 +764,7 @@ export function SLARulesConfig() {
 
                     <div className="flex-1 flex items-center gap-3 p-3 bg-muted border border-border rounded-xl">
                       <div className="flex items-center gap-2 flex-shrink-0">
-                        <label className="text-micro font-bold text-muted-foreground uppercase">Apos</label>
+                        <label className="text-micro font-bold text-muted-foreground uppercase">Após</label>
                         <input
                           type="number"
                           min={1}
@@ -805,7 +805,7 @@ export function SLARulesConfig() {
                 ))}
 
                 <Button variant="ghost" size="sm" onClick={addEscalationStep} className="ml-12 mt-2 text-xs font-bold text-primary hover:text-primary">
-                  <Plus className="w-3.5 h-3.5" /> Adicionar passo de escalacao
+                  <Plus className="w-3.5 h-3.5" /> Adicionar passo de escalação
                 </Button>
               </div>
             </motion.div>
@@ -815,9 +815,9 @@ export function SLARulesConfig() {
 
       <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
         <h3 className="text-lg font-bold text-foreground mb-1 flex items-center gap-2">
-          <Zap className="w-5 h-5 text-primary-600" /> Canais de Notificacao Imediata
+          <Zap className="w-5 h-5 text-primary-600" /> Canais de Notificação Imediata
         </h3>
-        <p className="text-sm text-muted-foreground mb-5">Configure como os corretores serao notificados quando receberem um lead.</p>
+        <p className="text-sm text-muted-foreground mb-5">Configure como os corretores serão notificados quando receberem um lead.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {notifChannels.map((ch) => {
             const NIcon = NOTIF_ICONS[ch.icon] || Bell;
@@ -860,16 +860,16 @@ export function SLARulesConfig() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button variant="outline" onClick={handleReset} className="font-bold text-muted-foreground">
-            <RotateCcw className="w-4 h-4" /> Restaurar Padrao
+            <RotateCcw className="w-4 h-4" /> Restaurar Padrão
           </Button>
           {dirty && (
             <span className="flex items-center gap-1.5 text-xs font-bold text-status-warning bg-status-warning-soft px-2.5 py-1 rounded-full border border-status-warning/30">
-              <AlertCircle className="w-3 h-3" /> Alteracoes nao salvas
+              <AlertCircle className="w-3 h-3" /> Alterações não salvas
             </span>
           )}
         </div>
         <Button onClick={handleSave} disabled={!dirty}>
-          <Save className="w-4 h-4" /> Salvar Configuracoes
+          <Save className="w-4 h-4" /> Salvar Configurações
         </Button>
       </div>
     </div>

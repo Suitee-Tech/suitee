@@ -65,12 +65,12 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
 
   return (
     <section aria-label="Preferências de notificação" className="space-y-6">
-      <SectionCard title="Canais de Notificacao" subtitle="Habilite ou desabilite canais globalmente">
+      <SectionCard title="Canais de Notificação" subtitle="Habilite ou desabilite canais globalmente">
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-6">
           {([
             { channel: "email" as const, label: "E-mail", icon: Mail, ...channelState("email"), desc: "Receba no e-mail" },
             { channel: "whatsapp" as const, label: "WhatsApp", icon: Smartphone, ...channelState("whatsapp"), desc: "Alertas no celular" },
-            { channel: "inApp" as const, label: "No Painel", icon: BellRing, ...channelState("inApp"), desc: "Notificacoes no CRM" },
+            { channel: "inApp" as const, label: "No Painel", icon: BellRing, ...channelState("inApp"), desc: "Notificações no CRM" },
           ]).map(({ channel, label, icon: Icon, enabled, mixed, desc }) => (
             <div
               key={channel}
@@ -96,7 +96,7 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
         <UnavailableSetting title="Enviar notificação de teste">O envio de teste ainda não está disponível. Nenhuma mensagem será enviada por esta tela.</UnavailableSetting>
       </SectionCard>
 
-      <SectionCard title="Regras de Notificacao" subtitle="Configure gatilhos individuais por canal" delay={0.05}>
+      <SectionCard title="Regras de Notificação" subtitle="Configure gatilhos individuais por canal" delay={0.05}>
         <div className="space-y-3">
           {categories.map((category, index) => {
             const catChannels = channels.filter((c) => c.category === category);
@@ -173,9 +173,9 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
         </div>
       </SectionCard>
 
-      <SectionCard title="Frequencia & Horario Silencioso" subtitle="Controle quando e como as notificacoes sao entregues" delay={0.1}>
+      <SectionCard title="Frequência & Horário Silencioso" subtitle="Controle quando e como as notificações são entregues" delay={0.1}>
         <div className="divide-y divide-border space-y-0">
-          <FieldRow label="Frequencia de entrega" description="Como as notificacoes por e-mail sao agrupadas">
+          <FieldRow label="Frequência de entrega" description="Como as notificações por e-mail são agrupadas">
             <SettingsSelect
               value={digestFrequency}
               onChange={(v) => {
@@ -190,7 +190,7 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
               ]}
             />
           </FieldRow>
-          <FieldRow label="Horario silencioso" description="Suprime notificacoes push durante a madrugada">
+          <FieldRow label="Horário silencioso" description="Suprime notificações push durante a madrugada">
             <Toggle
               checked={quietHoursEnabled}
               onChange={(v) => {

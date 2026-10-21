@@ -86,7 +86,7 @@ export function Settings() {
       await tabRef.current.save();
       if (refreshUserData) await refreshUserData();
       setHasChanges(false);
-      toast.success("Configuracoes salvas com sucesso!");
+      toast.success("Configurações salvas com sucesso!");
     } catch (error: any) {
       const status: number | undefined = error?.response?.status;
       const fields: Array<{ field: string; message: string }> | undefined = error?.response?.data?.data?.fields;
@@ -124,7 +124,7 @@ export function Settings() {
       } else if (status === 400 && backendMessage) {
         toast.error(friendly(backendMessage));
       } else {
-        toast.error(error?.message || "Erro ao salvar configuracoes");
+        toast.error(error?.message || "Erro ao salvar configurações");
       }
     } finally {
       setIsSaving(false);
@@ -137,7 +137,7 @@ export function Settings() {
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">Configuracoes</h1>
+              <h1 className="text-2xl font-bold text-foreground tracking-tight">Configurações</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 Gerencie as parametrizacoes e preferencias do seu sistema suitee.
               </p>
@@ -149,7 +149,7 @@ export function Settings() {
                   animate={{ opacity: 1, scale: 1 }}
                   className="px-3 py-1.5 bg-status-warning-soft text-status-warning text-xs font-bold rounded-full border border-status-warning/30"
                 >
-                  Alteracoes nao salvas
+                  Alterações não salvas
                 </motion.span>
               )}
               <Button
@@ -160,13 +160,13 @@ export function Settings() {
                 className="min-w-[160px]"
               >
                 <Save className="w-4 h-4" />
-                Salvar Alteracoes
+                Salvar Alterações
               </Button>
             </div>
           </div>
 
           <div className="flex flex-col md:flex-row gap-6 items-start">
-            <nav className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
+            <nav aria-label="Seções de configurações" className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
               {filteredTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;

@@ -168,7 +168,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
               <Pencil className={clsx("w-5 h-5", mode === "cobranca" ? "text-primary-600" : "text-status-ok")} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-foreground">Editar {mode === "cobranca" ? "Cobranca" : "Repasse"}</h2>
+              <h2 className="text-lg font-bold text-foreground">Editar {mode === "cobranca" ? "Cobrança" : "Repasse"}</h2>
               <p className="text-xs text-muted-foreground">
                 {transaction.id} {contract ? `- ${contract.client}` : ""}
               </p>
@@ -190,7 +190,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-foreground truncate">{contract.property_title}</p>
                   <p className="text-xs text-muted-foreground">
-                    {contract.id} - {contract.type === "locacao" ? "Locacao" : "Venda"} - {contract.client}
+                    {contract.id} - {contract.type === "locacao" ? "Locação" : "Venda"} - {contract.client}
                   </p>
                 </div>
               </div>
@@ -219,7 +219,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
               </div>
             </div>
 
-            <TextField control={form.control} name="description" label="Descricao" />
+            <TextField control={form.control} name="description" label="Descrição" />
 
             {mode === "cobranca" && (
               <>
@@ -236,7 +236,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                   <TextField control={form.control} name="dueDate" label="Vencimento" placeholder="dd/mm/aaaa" />
                 </div>
 
-                <DateField control={form.control} name="date" label="Data de Referencia" />
+                <DateField control={form.control} name="date" label="Data de Referência" />
 
                 {w.status === "Pago" && (
                   <motion.div
@@ -251,7 +251,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                       <SelectField
                         control={form.control}
                         name="paymentMethod"
-                        label="Metodo de Pagamento"
+                        label="Método de Pagamento"
                         placeholder="Selecione"
                         options={PAYMENT_METHOD_OPTIONS}
                       />
@@ -264,7 +264,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
 
             {mode === "repasse" && (
               <>
-                <TextField control={form.control} name="month" label="Referencia (Mes/Ano)" placeholder="Marco/2026" />
+                <TextField control={form.control} name="month" label="Referência (Mês/Ano)" placeholder="Março/2026" />
 
                 <div>
                   <label className="block text-sm font-bold text-foreground mb-1.5">Valor Bruto (Aluguel)</label>
@@ -277,10 +277,10 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                 </div>
 
                 <div className="space-y-3">
-                  <p className="text-sm font-bold text-foreground">Deducoes</p>
+                  <p className="text-sm font-bold text-foreground">Deduções</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <MoneyField control={form.control} name="adminFee" label="Taxa Admin. (R$)" />
-                    <MoneyField control={form.control} name="maintenanceDeductions" label="Manutencao (R$)" />
+                    <MoneyField control={form.control} name="maintenanceDeductions" label="Manutenção (R$)" />
                     <MoneyField control={form.control} name="utilityDeductions" label="Consumo (R$)" />
                   </div>
                 </div>
@@ -295,7 +295,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                     <span className="font-bold text-status-critical">-{formatCurrency(w.adminFee ?? 0)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">(-) Manutencao</span>
+                    <span className="text-muted-foreground">(-) Manutenção</span>
                     <span className="font-bold text-status-critical">-{formatCurrency(w.maintenanceDeductions ?? 0)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
@@ -324,7 +324,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
                       <SelectField
                         control={form.control}
                         name="paymentMethod"
-                        label="Metodo"
+                        label="Método"
                         placeholder="Selecione"
                         options={PAYMENT_METHOD_OPTIONS}
                       />
@@ -353,7 +353,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
               )}
             >
               <Save className="w-4 h-4" />
-              {saving ? "Salvando..." : "Salvar Alteracoes"}
+              {saving ? "Salvando..." : "Salvar Alterações"}
             </button>
           </div>
         </form>

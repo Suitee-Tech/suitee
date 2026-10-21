@@ -89,7 +89,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
   return (
     <div className="space-y-6">
-      <SectionCard title="Localizacao & Formato" subtitle="Defina o idioma, fuso horario e formato de exibicao">
+      <SectionCard title="Localização & Formato" subtitle="Defina o idioma, fuso horário e formato de exibicao">
         <div className="divide-y divide-border">
           <FieldRow label="Idioma do sistema" description="Idioma da interface e mensagens">
             <SettingsSelect
@@ -102,7 +102,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               ]}
             />
           </FieldRow>
-          <FieldRow label="Fuso horario" description="Para agendamentos e datas">
+          <FieldRow label="Fuso horário" description="Para agendamentos e datas">
             <SettingsSelect
               value={settings.timezone}
               onChange={(v) => update("timezone", v)}
@@ -127,7 +127,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               ]}
             />
           </FieldRow>
-          <FieldRow label="Moeda" description="Moeda padrao para valores monetarios">
+          <FieldRow label="Moeda" description="Moeda padrão para valores monetarios">
             <SettingsSelect
               value={settings.currency}
               onChange={(v) => update("currency", v)}
@@ -141,9 +141,9 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         </div>
       </SectionCard>
 
-      <SectionCard title="Seguranca" subtitle="Configuracoes de sessao e autenticacao" delay={0.05}>
+      <SectionCard title="Segurança" subtitle="Configurações de sessão e autenticação" delay={0.05}>
         <div className="divide-y divide-border">
-          <FieldRow label="Tempo de sessao (minutos)" description="Desconecta automaticamente apos inatividade">
+          <FieldRow label="Tempo de sessão (minutos)" description="Desconecta automaticamente após inatividade">
             <div className="flex items-center gap-3">
               <input
                 type="range"
@@ -162,29 +162,29 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               chegava a afirmar "2FA ativado". Em vez de manter um controle que
               mente, a linha informa o estado real. */}
           <FieldRow
-            label="Autenticacao em dois fatores (2FA)"
-            description="Ainda nao disponivel nesta versao. O acesso e protegido por senha e pelas permissoes do seu papel."
+            label="Autenticação em dois fatores (2FA)"
+            description="Ainda não disponível nesta versão. O acesso é protegido por senha e pelas permissões do seu papel."
           >
-            <span className="text-xs font-bold text-muted-foreground">Nao disponivel</span>
+            <span className="text-xs font-bold text-muted-foreground">Não disponível</span>
           </FieldRow>
         </div>
       </SectionCard>
 
       <SectionCard title="Preferencias de Uso" subtitle="Comportamento e exibicao do sistema" delay={0.1}>
         <div className="divide-y divide-border">
-          <FieldRow label="Salvamento automatico" description="Salva rascunhos automaticamente ao editar formularios">
+          <FieldRow label="Salvamento automático" description="Salva rascunhos automaticamente ao editar formulários">
             <Toggle checked={settings.autoSave} onChange={(v) => update("autoSave", v)} />
           </FieldRow>
           <FieldRow label="Tabelas compactas" description="Reduz o espacamento das tabelas para exibir mais dados">
             <Toggle checked={settings.compactTables} onChange={(v) => update("compactTables", v)} />
           </FieldRow>
-          <FieldRow label="Modo Foco" description="Oculta os cartoes de KPI nos paineis para uma visualizacao mais operacional">
+          <FieldRow label="Modo Foco" description="Oculta os cartoes de KPI nos paineis para uma visualização mais operacional">
             <Toggle checked={settings.focusMode} onChange={(v) => update("focusMode", v)} />
           </FieldRow>
         </div>
       </SectionCard>
 
-      <SectionCard title="Dados & Backup" subtitle="Exportacao, importacao e restauracao" delay={0.15}>
+      <SectionCard title="Dados & Backup" subtitle="Exportação, importação e restauração" delay={0.15}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <UnavailableSetting title="Exportar dados">A exportação completa da conta ainda não está disponível. Use as exportações nas telas de relatórios.</UnavailableSetting>
           <UnavailableSetting title="Importar dados">A importação de arquivos ainda não está disponível nesta tela.</UnavailableSetting>
@@ -196,8 +196,8 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <RotateCcw className="w-6 h-6" />
             </div>
             <div className="text-center">
-              <p className="text-sm font-bold text-foreground">Restaurar Padrao</p>
-              <p className="text-caption text-muted-foreground mt-0.5">Resetar configuracoes</p>
+              <p className="text-sm font-bold text-foreground">Restaurar Padrão</p>
+              <p className="text-caption text-muted-foreground mt-0.5">Resetar configurações</p>
             </div>
           </button>
         </div>
@@ -205,12 +205,12 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
       <ConfirmDialog
         open={showResetConfirm}
-        title="Restaurar configuracoes padrao"
+        title="Restaurar configurações padrão"
         description="Tem certeza que deseja restaurar todas as configuracoes para o padrao do sistema? Os valores desta aba serão preenchidos com os padrões e só serão aplicados ao salvar."
-        confirmLabel="Restaurar Padrao"
+        confirmLabel="Restaurar Padrão"
         variant="warning"
         doubleConfirm
-        doubleConfirmLabel="Esta acao vai reverter todas as preferencias de sistema."
+        doubleConfirmLabel="Esta ação vai reverter todas as preferencias de sistema."
         onConfirm={handleResetSettings}
         onCancel={() => setShowResetConfirm(false)}
       />

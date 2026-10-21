@@ -252,7 +252,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     (key: keyof CompanyFormState): string | undefined => {
       const val = company[key];
       if (typeof val === "string" && val.trim() === "") {
-        return "Campo obrigatorio";
+        return "Campo obrigatório";
       }
       if (key === "email" && typeof val === "string" && val.trim() !== "") {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -414,7 +414,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
       <SectionCard
         title="Perfil da Empresa"
-        subtitle="Informacoes basicas que aparecerao em contratos e propostas"
+        subtitle="Informações basicas que aparecerao em contratos e propostas"
         actions={
           <Button
             onClick={handleValidateAll}
@@ -524,7 +524,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         </div>
       </SectionCard>
 
-      <SectionCard title="Endereco" subtitle="Localizacao fisica da sede da imobiliaria" delay={0.05}>
+      <SectionCard title="Endereço" subtitle="Localização física da sede da imobiliária" delay={0.05}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="space-y-1.5 md:col-span-2">
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">

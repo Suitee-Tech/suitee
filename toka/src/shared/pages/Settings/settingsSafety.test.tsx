@@ -86,7 +86,7 @@ it("recolhe cada categoria independentemente e nomeia os horários silenciosos",
   await waitFor(() => expect(screen.getByRole("button", { name: "Vistoria: E-mail" })).toBeVisible());
   fireEvent.click(category);
   expect(screen.getByRole("button", { name: "Lead: E-mail" })).toBeVisible();
-  fireEvent.click(screen.getByRole("switch", { name: "Horario silencioso" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Horário silencioso" }));
   expect(screen.getByLabelText("Início do horário silencioso")).toHaveValue("22:00");
   expect(screen.getByLabelText("Fim do horário silencioso")).toHaveValue("07:00");
 });
