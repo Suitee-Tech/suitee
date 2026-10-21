@@ -23,6 +23,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[P2-03b — formulário de cobrança de Locação](./diagnostics/2026-10-21-p2-03b-locacao.md)**: labels, obrigatoriedade, erros anunciados e grupos de categoria/recorrência no fluxo de Nova Cobrança.
 - **[P2-03c — Locação e Financeiro com controles crus](./diagnostics/2026-10-21-p2-03c-locacao-financeiro.md)**: labels, obrigatoriedade e erros associados em `ContractRentalTab`, `UtilityAccountModal` e `UtilityChargeModal`.
 - **[P2-03d — BillingPlanWizard e Financeiro cru](./diagnostics/2026-10-21-p2-03d-financeiro.md)**: labels, obrigatoriedade, nomes contextuais na composição e estado dos modos de recebimento.
+- **[P2-04 — contraste de status e marca clara](./diagnostics/2026-10-21-p2-04-contraste.md)**: tokens de texto de status, preenchimentos em AA e `--primary-text` aplicado no claro e no escuro.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 

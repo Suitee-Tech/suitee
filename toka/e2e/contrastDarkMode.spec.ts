@@ -54,6 +54,7 @@ const ALICE_BROKER = {
 };
 
 async function mockAuthBoot(page: Page) {
+  await page.addInitScript(() => window.localStorage.setItem('auth_has_session', '1'));
   await page.route(/\/api\/v1\/auth\/refresh\b.*/, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { access_token: 'fake' } }) }),
   );
@@ -67,7 +68,7 @@ async function mockAuthBoot(page: Page) {
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { access_token: 'fake-tenant' } }) }),
   );
   await page.route(/\/api\/v1\/settings\/preferences\b.*/, (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '1.0' } } }) }),
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '2.0' } } }) }),
   );
   await page.route(/\/api\/v1\/me\/permissions\b.*/, (r) =>
     r.fulfill({
