@@ -126,7 +126,7 @@ describe("AdiantamentosTab · lista e totais", () => {
     renderTab();
 
     // O nome do corretor também aparece no filtro: a linha é procurada na tabela.
-    const table = screen.getByRole("table");
+    const table = await screen.findByRole("table");
     await within(table).findByText("Ana Souza");
 
     const row = within(table).getByText("Ana Souza").closest("tr") as HTMLElement;
@@ -162,7 +162,7 @@ describe("AdiantamentosTab · lista e totais", () => {
   it("oferece cancelar apenas para adiantamento aberto e sem abatimento", async () => {
     renderTab();
 
-    const table = screen.getByRole("table");
+    const table = await screen.findByRole("table");
     await within(table).findByText("Ana Souza");
     const cancelButton = within(table).getByRole("button", { name: /Cancelar adiantamento de/ });
     expect(cancelButton).toBeInTheDocument();
@@ -176,7 +176,7 @@ describe("AdiantamentosTab · lista e totais", () => {
   it("filtra por corretor e por status recarregando com os parâmetros escolhidos", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderTab();
-    await within(screen.getByRole("table")).findByText("Ana Souza");
+    await within(await screen.findByRole("table")).findByText("Ana Souza");
 
     await user.selectOptions(screen.getByLabelText("Corretor"), "broker-2");
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ broker_id: "broker-2" })));

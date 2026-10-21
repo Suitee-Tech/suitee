@@ -25,6 +25,10 @@ export interface ResponsiveTableProps<T> {
   getRowLabel?: (row: T) => string;
   className?: string;
   forceLayout?: "table" | "cards";
+  /** Nome acessível da tabela (caption). */
+  caption?: string;
+  /** Alternativa ao caption para tabelas sem caption textual. */
+  ariaLabel?: string;
 }
 
 export function ResponsiveTable<T>({
@@ -37,9 +41,14 @@ export function ResponsiveTable<T>({
   getRowLabel,
   className,
   forceLayout,
+  caption,
+  ariaLabel,
 }: ResponsiveTableProps<T>) {
   const isAtLeastMd = useIsAtLeastMd();
-  const useTableLayout = forceLayout ? forceLayout === "table" : isAtLeastMd;
+  // Em SSR/jsdom não há matchMedia: a tabela é o fallback semântico. Sem isso,
+  // testes e o primeiro render escondem a tabela e mostram cards.
+  const hasMediaQuery = typeof window !== "undefined" && typeof window.matchMedia === "function";
+  const useTableLayout = forceLayout ? forceLayout === "table" : !hasMediaQuery || isAtLeastMd;
 
   const action = (row: T) => onRowClick ? (
     <Button variant="ghost" size="sm" aria-label={`Abrir ${getRowLabel?.(row) ?? "registro"}`} onClick={() => onRowClick(row)}>Abrir</Button>
@@ -67,7 +76,8 @@ export function ResponsiveTable<T>({
         )}
       >
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm" aria-label={ariaLabel}>
+            {caption ? <caption className="sr-only">{caption}</caption> : null}
             <thead>
               <tr className="border-b border-border bg-muted/40">
                 {columns.map((c) => (

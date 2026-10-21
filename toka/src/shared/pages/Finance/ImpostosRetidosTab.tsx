@@ -9,6 +9,7 @@ import { useFinancialRead } from '../../hooks/useFinancialRead';
 import { FinanceLoadError } from '../../components/finance/FinanceLoadError';
 import { SettleTaxObligationPanel } from '../../components/finance/SettleTaxObligationPanel';
 import { Button } from '../../ui/button';
+import { ResponsiveTable } from '../../ui/responsive-table';
 import {
   taxObligationService,
   type TaxObligation,
@@ -265,95 +266,55 @@ export function ImpostosRetidosTab() {
       {/* Tabela */}
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="border-b border-border bg-muted/50">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Tipo
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Competência
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Valor
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Vencimento
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Ações
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {items.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center">
-                    <EmptyState
-                      recomputing={recomputing}
-                      onRecompute={handleRecompute}
-                      filtered={Boolean(competence || kindFilter !== 'ALL' || statusFilter !== 'OPEN' || overdueOnly)}
-                    />
-                  </td>
-                </tr>
-              ) : (
-                items.map((obligation) => {
+          <ResponsiveTable
+            data={items}
+            caption="Recolhimentos de impostos retidos"
+            getRowKey={(obligation) => obligation.id}
+            empty={(
+              <EmptyState
+                recomputing={recomputing}
+                onRecompute={handleRecompute}
+                filtered={Boolean(competence || kindFilter !== 'ALL' || statusFilter !== 'OPEN' || overdueOnly)}
+              />
+            )}
+            columns={[
+              { key: "kind", header: "Tipo", primary: true, cell: (obligation) => KIND_LABEL[obligation.kind] ?? obligation.kind },
+              { key: "competence", header: "Competência", cell: (obligation) => formatCompetenceMonth(obligation.competence) },
+              { key: "amount", header: "Valor", className: "text-right", cell: (obligation) => <span className="font-mono font-bold">{formatCents(obligation.amount_cents)}</span> },
+              {
+                key: "due",
+                header: "Vencimento",
+                cell: (obligation) => {
                   const overdue = isOverdue(obligation, now);
                   return (
-                    <tr key={obligation.id} className="transition-colors hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium text-foreground">{KIND_LABEL[obligation.kind] ?? obligation.kind}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{formatCompetenceMonth(obligation.competence)}</td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-foreground">
-                        {formatCents(obligation.amount_cents)}
-                      </td>
-                      <td
-                        className={clsx(
-                          'px-4 py-3',
-                          overdue ? 'font-bold text-status-critical' : 'text-muted-foreground',
-                        )}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          {formatISODateBR(obligation.due_date) || '—'}
-                          {overdue && (
-                            <span className="inline-flex rounded-full border border-status-critical/30 bg-status-critical-soft px-2 py-0.5 text-xs font-bold text-status-critical">
-                              Vencida
-                            </span>
-                          )}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={clsx(
-                            'inline-flex rounded-full border px-2 py-0.5 text-xs font-bold',
-                            STATUS_PILL[obligation.status],
-                          )}
-                        >
-                          {STATUS_LABEL[obligation.status] ?? obligation.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {obligation.status === 'OPEN' ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setSettling(obligation)}
-                            aria-label={`Dar baixa no recolhimento de ${KIND_LABEL[obligation.kind] ?? obligation.kind} da competência ${formatCompetenceMonth(obligation.competence)}`}
-                          >
-                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Dar baixa
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </td>
-                    </tr>
+                    <span className={clsx("flex items-center gap-1.5", overdue && "font-bold text-status-critical")}>
+                      {formatISODateBR(obligation.due_date) || "—"}
+                      {overdue && <span className="inline-flex rounded-full border border-status-critical/30 bg-status-critical-soft px-2 py-0.5 text-xs font-bold text-status-critical">Vencida</span>}
+                    </span>
                   );
-                })
-              )}
-            </tbody>
-          </table>
+                },
+              },
+              {
+                key: "status",
+                header: "Status",
+                cell: (obligation) => (
+                  <span className={clsx("inline-flex rounded-full border px-2 py-0.5 text-xs font-bold", STATUS_PILL[obligation.status])}>
+                    {STATUS_LABEL[obligation.status] ?? obligation.status}
+                  </span>
+                ),
+              },
+              {
+                key: "action",
+                header: "Ações",
+                className: "text-right",
+                cell: (obligation) => obligation.status === "OPEN" ? (
+                  <Button variant="outline" size="sm" onClick={() => setSettling(obligation)} aria-label={`Dar baixa no recolhimento de ${KIND_LABEL[obligation.kind] ?? obligation.kind} da competência ${formatCompetenceMonth(obligation.competence)}`}>
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Dar baixa
+                  </Button>
+                ) : <span className="text-xs text-muted-foreground">—</span>,
+              },
+            ]}
+          />
         </div>
       </div>
 

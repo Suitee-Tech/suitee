@@ -1,4 +1,4 @@
-import { FinanceLoadError } from "../components/finance/FinanceLoadError";
+import { PageState, PageStateSkeleton } from "../ui/page-state";
 import { useCallback, useEffect, useMemo, useState, type Dispatch } from "react";
 import { Receipt } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -154,13 +154,23 @@ export default function CobrancasPage() {
   const cancellingCharge = cancellingChargeId ? charges.find((c) => c.id === cancellingChargeId) : null;
 
   if (invoiceError || financeErrors?.charges || financeErrors?.transactions) {
-    return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError
-      message="Recebimentos incompletos: não foi possível carregar todas as cobranças e documentos."
-      onRetry={() => { void loadApiInvoices(); void refetchCharges(); void refetchTransactions(); }}
-    /></div>;
+    return (
+      <div className="p-6 space-y-4">
+        <FinanceAreaNav />
+        <PageState
+          error="Recebimentos incompletos: não foi possível carregar todas as cobranças e documentos."
+          onRetry={() => { void loadApiInvoices(); void refetchCharges(); void refetchTransactions(); }}
+        >{null}</PageState>
+      </div>
+    );
   }
   if (loadingInvoices || financeLoading?.charges || financeLoading?.transactions) {
-    return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando recebimentos…</p></div>;
+    return (
+      <div className="p-6 space-y-4">
+        <FinanceAreaNav />
+        <PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState>
+      </div>
+    );
   }
 
   return (

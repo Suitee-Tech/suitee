@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Trash2, Send, Settings2, Users, ShieldCheck, Plus, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../ui/button";
+import { ResponsiveTable } from "../../../ui/responsive-table";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../../../ui/sheet";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { getMediaUrl } from "../../../media";
@@ -156,110 +157,81 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
         </div>
 
         <div className="border border-border rounded-xl overflow-hidden bg-muted">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-card">
-                <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Nome do Grupo</th>
-                <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Perfil de acesso</th>
-                <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Descrição</th>
-                <th className="text-left px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Membros</th>
-                <th className="text-right px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {groups.length === 0 ? (
-                <tr className="bg-card">
-                  <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground text-sm">
-                    Nenhum grupo criado ainda.
-                  </td>
-                </tr>
-              ) : (
-                groups.map((group) => {
+          <ResponsiveTable
+            data={groups}
+            caption="Grupos de usuários"
+            getRowKey={(group) => group.id}
+            empty={(
+              <div className="px-4 py-8 text-center text-sm text-muted-foreground">Nenhum grupo criado ainda.</div>
+            )}
+            columns={[
+              {
+                key: "name",
+                header: "Nome do Grupo",
+                primary: true,
+                cell: (group) => (
+                  <span className="font-bold">
+                    {group.name}
+                    {group.is_default && <span className="ml-2 text-[10px] font-bold uppercase text-muted-foreground">padrão</span>}
+                  </span>
+                ),
+              },
+              {
+                key: "role",
+                header: "Perfil de acesso",
+                cell: (group) => {
                   const orphan = isAccessProfileId(group.role_id) && !customProfiles.some((p) => p.id === group.role_id);
                   const custom = Boolean(customProfiles.find((p) => p.id === group.role_id));
-                  return (
-                    <tr key={group.id} className="bg-card">
-                      <td className="px-4 py-3 font-bold text-foreground">
-                        {group.name}
-                        {group.is_default && (
-                          <span className="ml-2 text-[10px] font-bold uppercase text-muted-foreground">padrão</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {orphan ? (
-                          <span className="inline-flex items-center gap-1 text-status-warning text-xs font-bold">
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            Perfil removido
-                          </span>
-                        ) : (
-                          <Badge
-                            text={roleDisplayName(group.role_id, customProfiles)}
-                            variant={custom ? "info" : "default"}
-                          />
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{group.description || "-"}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex -space-x-2 overflow-hidden items-center">
-                          {group.members?.slice(0, 5).map((m, idx) =>
-                            m.avatar_url ? (
-                              <img
-                                key={idx}
-                                src={getMediaUrl(m.avatar_url)}
-                                alt={m.name}
-                                title={m.name}
-                                className="inline-block w-7 h-7 rounded-full ring-2 ring-card object-cover shrink-0"
-                              />
-                            ) : (
-                              <div
-                                key={idx}
-                                className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-primary-100 text-primary-700 items-center justify-center font-bold text-xs"
-                                title={m.name}
-                              >
-                                {m.name ? m.name.charAt(0).toUpperCase() : "U"}
-                              </div>
-                            ),
-                          )}
-                          {group.members?.length > 5 && (
-                            <div className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-muted text-muted-foreground items-center justify-center font-bold text-xs">
-                              +{group.members.length - 5}
-                            </div>
-                          )}
-                          {(!group.members || group.members.length === 0) && (
-                            <span className="text-muted-foreground text-xs py-1">Nenhum</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right flex justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => openEdit(group)}
-                          className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
-                          title="Editar grupo"
-                          aria-label={`Editar grupo ${group.name}`}
-                        >
-                          <Settings2 className="w-4 h-4" />
-                        </Button>
-                        {!group.is_default && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setDeleteTarget(group)}
-                            className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
-                            title="Excluir grupo"
-                            aria-label={`Excluir grupo ${group.name}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
+                  return orphan ? (
+                    <span className="inline-flex items-center gap-1 text-status-warning text-xs font-bold">
+                      <AlertTriangle className="w-3.5 h-3.5" /> Perfil removido
+                    </span>
+                  ) : (
+                    <Badge text={roleDisplayName(group.role_id, customProfiles)} variant={custom ? "info" : "default"} />
                   );
-                })
-              )}
-            </tbody>
-          </table>
+                },
+              },
+              { key: "description", header: "Descrição", cell: (group) => group.description || "-" },
+              {
+                key: "members",
+                header: "Membros",
+                cell: (group) => (
+                  <div className="flex -space-x-2 overflow-hidden items-center">
+                    {group.members?.slice(0, 5).map((m, idx) =>
+                      m.avatar_url ? (
+                        <img key={idx} src={getMediaUrl(m.avatar_url)} alt={m.name} title={m.name} className="inline-block w-7 h-7 rounded-full ring-2 ring-card object-cover shrink-0" />
+                      ) : (
+                        <div key={idx} className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-primary-100 text-primary-700 items-center justify-center font-bold text-xs" title={m.name}>
+                          {m.name ? m.name.charAt(0).toUpperCase() : "U"}
+                        </div>
+                      ),
+                    )}
+                    {group.members?.length > 5 && (
+                      <div className="inline-flex w-7 h-7 rounded-full ring-2 ring-card bg-muted text-muted-foreground items-center justify-center font-bold text-xs">+{group.members.length - 5}</div>
+                    )}
+                    {(!group.members || group.members.length === 0) && <span className="text-muted-foreground text-xs py-1">Nenhum</span>}
+                  </div>
+                ),
+              },
+              {
+                key: "actions",
+                header: "Ações",
+                className: "text-right",
+                cell: (group) => (
+                  <div className="flex justify-end gap-1">
+                    <Button variant="ghost" size="icon" onClick={() => openEdit(group)} className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Editar grupo" aria-label={`Editar grupo ${group.name}`}>
+                      <Settings2 className="w-4 h-4" />
+                    </Button>
+                    {!group.is_default && (
+                      <Button variant="ghost" size="icon" onClick={() => setDeleteTarget(group)} className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" title="Excluir grupo" aria-label={`Excluir grupo ${group.name}`}>
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+                ),
+              },
+            ]}
+          />
         </div>
       </div>
 

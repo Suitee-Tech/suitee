@@ -10,6 +10,8 @@ import { FinanceLoadError } from '../../components/finance/FinanceLoadError';
 import { BrokerAdvancePanel } from '../../components/finance/BrokerAdvancePanel';
 import { CancelBrokerAdvancePanel } from '../../components/finance/CancelBrokerAdvancePanel';
 import { Button } from '../../ui/button';
+import { ResponsiveTable } from '../../ui/responsive-table';
+import { PageState, PageStateSkeleton } from '../../ui/page-state';
 import {
   advanceOutstandingCents,
   brokerAdvanceService,
@@ -211,100 +213,54 @@ export function AdiantamentosTab() {
       {/* Tabela */}
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="border-b border-border bg-muted/50">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Corretor
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Valor
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Abatido
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Saldo
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Data
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Ações
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {read.loading ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
-                    <p role="status">Carregando adiantamentos…</p>
-                  </td>
-                </tr>
-              ) : items.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center">
-                    <EmptyState filtered={filtered} onCreate={() => setCreating(true)} />
-                  </td>
-                </tr>
-              ) : (
-                items.map((advance) => {
-                  const outstanding = advanceOutstandingCents(advance);
-                  return (
-                    <tr key={advance.id} className="transition-colors hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium text-foreground">{brokerLabel(advance.broker_id)}</td>
-                      <td className="px-4 py-3 text-right font-mono text-foreground">
-                        {formatCents(advance.amount_cents)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-muted-foreground">
-                        {formatCents(advance.settled_cents)}
-                      </td>
-                      <td
-                        className={clsx(
-                          'px-4 py-3 text-right font-mono font-bold',
-                          outstanding > 0 ? 'text-status-warning' : 'text-muted-foreground',
-                        )}
-                      >
-                        {formatCents(outstanding)}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatISODateBR(advance.granted_at) || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={clsx(
-                            'inline-flex rounded-full border px-2 py-0.5 text-xs font-bold',
-                            STATUS_PILL[advance.status] ?? STATUS_PILL.CANCELLED,
-                          )}
-                        >
-                          {STATUS_LABEL[advance.status] ?? advance.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {canCancel(advance) ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setCancelling(advance)}
-                            aria-label={`Cancelar adiantamento de ${formatCents(advance.amount_cents)} de ${brokerLabel(advance.broker_id)}`}
-                          >
-                            <Ban className="h-4 w-4" aria-hidden="true" /> Cancelar
-                          </Button>
-                        ) : advance.settled_cents > 0 ? (
-                          <span className="text-xs text-muted-foreground">já tem abatimento</span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+          {read.loading ? (
+            <PageState loading skeleton={<PageStateSkeleton rows={3} />}>{null}</PageState>
+          ) : (
+            <ResponsiveTable
+              data={items}
+              caption="Adiantamentos a corretores"
+              getRowKey={(advance) => advance.id}
+              empty={<EmptyState filtered={filtered} onCreate={() => setCreating(true)} />}
+              columns={[
+                { key: "broker", header: "Corretor", primary: true, cell: (advance) => brokerLabel(advance.broker_id) },
+                { key: "amount", header: "Valor", className: "text-right", cell: (advance) => <span className="font-mono">{formatCents(advance.amount_cents)}</span> },
+                { key: "settled", header: "Abatido", className: "text-right", cell: (advance) => <span className="font-mono text-muted-foreground">{formatCents(advance.settled_cents)}</span> },
+                {
+                  key: "outstanding",
+                  header: "Saldo",
+                  className: "text-right",
+                  cell: (advance) => {
+                    const outstanding = advanceOutstandingCents(advance);
+                    return <span className={clsx("font-mono font-bold", outstanding > 0 ? "text-status-warning" : "text-muted-foreground")}>{formatCents(outstanding)}</span>;
+                  },
+                },
+                { key: "date", header: "Data", cell: (advance) => formatISODateBR(advance.granted_at) || "—" },
+                {
+                  key: "status",
+                  header: "Status",
+                  cell: (advance) => (
+                    <span className={clsx("inline-flex rounded-full border px-2 py-0.5 text-xs font-bold", STATUS_PILL[advance.status] ?? STATUS_PILL.CANCELLED)}>
+                      {STATUS_LABEL[advance.status] ?? advance.status}
+                    </span>
+                  ),
+                },
+                {
+                  key: "actions",
+                  header: "Ações",
+                  className: "text-right",
+                  cell: (advance) => canCancel(advance) ? (
+                    <Button variant="outline" size="sm" onClick={() => setCancelling(advance)} aria-label={`Cancelar adiantamento de ${formatCents(advance.amount_cents)} de ${brokerLabel(advance.broker_id)}`}>
+                      <Ban className="h-4 w-4" aria-hidden="true" /> Cancelar
+                    </Button>
+                  ) : advance.settled_cents > 0 ? (
+                    <span className="text-xs text-muted-foreground">já tem abatimento</span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">—</span>
+                  ),
+                },
+              ]}
+            />
+          )}
         </div>
       </div>
 

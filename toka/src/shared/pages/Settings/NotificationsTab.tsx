@@ -4,6 +4,7 @@ import { Mail, Smartphone, Check, ChevronRight, BellRing, Volume2, VolumeX } fro
 import { clsx } from "clsx";
 import { useSettingsLoad, SettingsLoadState, UnavailableSetting } from "./useSettingsLoad";
 import { Button } from "../../ui/button";
+import { ResponsiveTable } from "../../ui/responsive-table";
 import { settingsService, type NotificationChannel } from "../../services/settings.service";
 import { SectionCard, FieldRow, Toggle, SettingsSelect, Badge, type TabRef } from "./_shared";
 import { INITIAL_NOTIFICATIONS } from "./_constants";
@@ -16,6 +17,23 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
   const [digestFrequency, setDigestFrequency] = useState("realtime");
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(() => new Set());
   const categoryId = useId();
+
+  const channelToggle = (ch: NotificationChannel, channel: "email" | "whatsapp" | "inApp") => {
+    const label = channel === "inApp" ? "No painel" : channel === "email" ? "E-mail" : "WhatsApp";
+    return (
+      <button
+        type="button"
+        aria-label={`${ch.label}: ${label}`}
+        aria-pressed={ch[channel]}
+        onClick={() => toggleChannel(ch.id, channel)}
+        className="mx-auto flex size-9 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className={clsx("w-5 h-5 rounded-md flex items-center justify-center transition-colors", ch[channel] ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground/60 hover:bg-muted")}>
+          {ch[channel] && <Check className="w-3 h-3" />}
+        </div>
+      </button>
+    );
+  };
 
   const load = useSettingsLoad(useCallback(async () => {
     await settingsService
@@ -126,45 +144,17 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
                     <div
                       className="overflow-hidden"
                     >
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-border bg-card">
-                            <th scope="col" className="text-left px-4 py-2.5 text-caption font-bold text-muted-foreground uppercase tracking-wider">
-                              Gatilho
-                            </th>
-                            <th scope="col" className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider w-20">
-                              <Mail aria-hidden="true" className="w-3.5 h-3.5 mx-auto" /><span className="sr-only">E-mail</span>
-                            </th>
-                            <th scope="col" className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider w-20">
-                              <Smartphone aria-hidden="true" className="w-3.5 h-3.5 mx-auto" /><span className="sr-only">WhatsApp</span>
-                            </th>
-                            <th scope="col" className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider w-20">
-                              <BellRing aria-hidden="true" className="w-3.5 h-3.5 mx-auto" /><span className="sr-only">No painel</span>
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border">
-                          {catChannels.map((ch) => (
-                            <tr key={ch.id} className="hover:bg-muted/50 transition-colors">
-                              <td className="px-4 py-3 text-foreground text-sm">{ch.label}</td>
-                              {(["email", "whatsapp", "inApp"] as const).map((channel) => (
-                                <td key={channel} className="px-3 py-3 text-center">
-                                  <button type="button" aria-label={`${ch.label}: ${channel === "inApp" ? "No painel" : channel === "email" ? "E-mail" : "WhatsApp"}`} aria-pressed={ch[channel]} onClick={() => toggleChannel(ch.id, channel)} className="mx-auto flex size-9 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                                    <div
-                                      className={clsx(
-                                        "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
-                                        ch[channel] ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground/60 hover:bg-muted",
-                                      )}
-                                    >
-                                      {ch[channel] && <Check className="w-3 h-3" />}
-                                    </div>
-                                  </button>
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                      <ResponsiveTable
+                        data={catChannels}
+                        caption={`Notificações de ${category}`}
+                        getRowKey={(ch) => ch.id}
+                        columns={[
+                          { key: "label", header: "Gatilho", primary: true, cell: (ch) => ch.label },
+                          { key: "email", header: "E-mail", className: "text-center", cell: (ch) => channelToggle(ch, "email") },
+                          { key: "whatsapp", header: "WhatsApp", className: "text-center", cell: (ch) => channelToggle(ch, "whatsapp") },
+                          { key: "inApp", header: "No painel", className: "text-center", cell: (ch) => channelToggle(ch, "inApp") },
+                        ]}
+                      />
                     </div>
                 </div>
               </div>
