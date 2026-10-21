@@ -53,12 +53,9 @@ function Frame({
   return (
     <FormItem className={className}>
       {label != null && label !== "" && (
-        <FormLabel>
-          {label}
-          {required ? <span className="text-destructive"> *</span> : null}
-        </FormLabel>
+        <FormLabel required={required}>{label}</FormLabel>
       )}
-      <FormControl>{children}</FormControl>
+      <FormControl aria-required={required || undefined}>{children}</FormControl>
       {description != null && description !== "" && <FormDescription>{description}</FormDescription>}
       <FormMessage />
     </FormItem>

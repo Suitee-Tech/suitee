@@ -63,7 +63,7 @@ async function mockAuthBoot(page: Page) {
   await page.route(/\/api\/v1\/settings\/preferences\b.*/, (r) =>
     // consent.terms_version must match CURRENT_TERMS_VERSION (shared/config/lgpd.ts) so the
     // global TermsAcceptanceModal does not block the page during the lead-panel tests.
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '1.0' } } }) }),
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '2.0' } } }) }),
   );
   await page.route(/\/api\/v1\/me\/permissions\b.*/, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { functional_role: 'admin', profile: 'owner', permissions: [] } }) }),
@@ -267,7 +267,7 @@ test.describe('Novo Lead — Fluxo Captação', () => {
 
   test('falha 500 mostra toast de erro e mantém o painel aberto', async ({ page }) => {
     await captureLeadCreate(page, { kind: 'error', status: 500, message: 'Erro interno' });
-    await fillRequiredFields(page, { name: 'Erro 500' });
+    await fillRequiredFields(page, { name: 'Erro Servidor' });
     await page.getByRole('button', { name: 'Criar Lead' }).click();
     await expect(page.getByText(/Criar lead.*Erro interno/i)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Novo Lead', exact: true })).toBeVisible();
@@ -376,14 +376,20 @@ test.describe('Novo Lead — Validações', () => {
     await page.getByRole('button', { name: /Compra e venda/ }).click();
   });
 
-  test('nome com 1 caractere mostra "Nome deve ter pelo menos 2 caracteres"', async ({ page }) => {
+  test('nome com 1 caractere mostra "Nome muito curto (mínimo 2 caracteres)"', async ({ page }) => {
     await captureLeadCreate(page, { kind: 'success' }); // não deve ser chamado
     const nameInput = page.locator('input[placeholder*="Ex:"]').first();
     await nameInput.fill('A');
     await page.getByPlaceholder('Ex: joao@email.com').fill(VALID.email);
     await page.getByPlaceholder('Ex: (11) 99999-9999').fill(VALID.phoneDigits);
+    const nameField = page.getByLabel(/Nome completo/);
+    await expect(nameField).toHaveAttribute('aria-required', 'true');
     await page.getByRole('button', { name: 'Criar Lead' }).click();
-    await expect(page.getByText('Nome deve ter pelo menos 2 caracteres')).toBeVisible();
+    await expect(page.getByText('Nome muito curto (mínimo 2 caracteres)')).toBeVisible();
+    await expect(nameField).toHaveAttribute('aria-invalid', 'true');
+    const describedBy = await nameField.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    await expect(page.locator(`#${describedBy}`)).toHaveText('Nome muito curto (mínimo 2 caracteres)');
   });
 
   test('email inválido mostra "E-mail inválido"', async ({ page }) => {
