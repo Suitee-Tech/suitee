@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
  X,
@@ -104,6 +104,7 @@ interface NovaCobrancaModalProps {
 }
 
 export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps) {
+ const formId = useId();
  const { properties } = usePropertiesContext();
  const navigate = useNavigate();
  const createChargeMutation = useCreateChargeMutation();
@@ -403,14 +404,15 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  {/* Category Selection */}
  <div>
- <label className="block text-sm font-bold text-foreground mb-3">
- Categoria da Cobrança *
+ <label id={`${formId}-category-label`} className="block text-sm font-bold text-foreground mb-3">
+ Categoria da Cobrança <span aria-hidden="true" className="text-status-critical">*</span>
  </label>
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+ <div role="group" aria-labelledby={`${formId}-category-label`} aria-describedby={errors.category ? `${formId}-category-error` : undefined} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
  {CHARGE_CATEGORIES.map((cat) => (
  <button
  key={cat.value}
  type="button"
+ aria-pressed={form.category === cat.value}
  onClick={() => {
  updateField("category", cat.value);
  if (!form.description && cat.value !== "Outros") {
@@ -441,7 +443,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  ))}
  </div>
  {errors.category && (
- <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
+ <p id={`${formId}-category-error`} role="alert" className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.category}
  </p>
  )}
@@ -449,11 +451,15 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  {/* Description */}
  <div>
- <label className="block text-sm font-bold text-foreground mb-1.5">
- Descrição *
+ <label htmlFor={`${formId}-description`} className="block text-sm font-bold text-foreground mb-1.5">
+ Descrição <span aria-hidden="true" className="text-status-critical">*</span>
  </label>
  <input
+ id={`${formId}-description`}
  type="text"
+ aria-required="true"
+ aria-invalid={errors.description ? true : undefined}
+ aria-describedby={errors.description ? `${formId}-description-error` : undefined}
  value={form.description}
  onChange={(e) => updateField("description", e.target.value)}
  placeholder="Ex: Aluguel, Condominio, IPTU..."
@@ -465,7 +471,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  )}
  />
  {errors.description && (
- <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
+ <p id={`${formId}-description-error`} role="alert" className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.description}
  </p>
  )}
@@ -473,12 +479,16 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  {/* Value */}
  <div>
- <label className="block text-sm font-bold text-foreground mb-1.5">
- Valor (R$) *
+ <label htmlFor={`${formId}-value`} className="block text-sm font-bold text-foreground mb-1.5">
+ Valor (R$) <span aria-hidden="true" className="text-status-critical">*</span>
  </label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
  <MoneyInput
+ id={`${formId}-value`}
+ aria-required="true"
+ aria-invalid={errors.value ? true : undefined}
+ aria-describedby={errors.value ? `${formId}-value-error` : undefined}
  value={form.value === "" ? undefined : parseCurrencyValue(form.value)}
  onChange={(v) => updateField("value", v === undefined ? "" : String(v))}
  placeholder="0,00"
@@ -491,7 +501,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  />
  </div>
  {errors.value && (
- <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
+ <p id={`${formId}-value-error`} role="alert" className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.value}
  </p>
  )}
@@ -504,11 +514,12 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  {/* Notes */}
  <div>
- <label className="block text-sm font-bold text-foreground mb-1.5">
- Observacoes{" "}
+ <label htmlFor={`${formId}-notes`} className="block text-sm font-bold text-foreground mb-1.5">
+ Observações{" "}
  <span className="text-muted-foreground font-normal">(opcional)</span>
  </label>
  <textarea
+ id={`${formId}-notes`}
  value={form.notes}
  onChange={(e) => updateField("notes", e.target.value)}
  rows={3}
@@ -528,18 +539,22 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  >
  {/* Due Date */}
  <div>
- <label className="block text-sm font-bold text-foreground mb-3">
- Data de Vencimento *
- </label>
+ <p className="block text-sm font-bold text-foreground mb-3">
+ Data de Vencimento <span aria-hidden="true" className="text-status-critical">*</span>
+ </p>
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
  <div>
- <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <label htmlFor={`${formId}-due-day`} className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Dia
  </label>
  <input
+ id={`${formId}-due-day`}
  type="number"
  min="1"
  max="31"
+ aria-required="true"
+ aria-invalid={errors.dueDay ? true : undefined}
+ aria-describedby={errors.dueDay ? `${formId}-due-day-error` : undefined}
  value={form.dueDay}
  onChange={(e) => updateField("dueDay", e.target.value)}
  className={clsx(
@@ -550,15 +565,17 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  )}
  />
  {errors.dueDay && (
- <p className="text-micro text-status-critical mt-0.5">{errors.dueDay}</p>
+ <p id={`${formId}-due-day-error`} role="alert" className="text-micro text-status-critical mt-0.5">{errors.dueDay}</p>
  )}
  </div>
  <div>
- <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
- Mes
+ <label htmlFor={`${formId}-due-month`} className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ Mês
  </label>
  <div className="relative">
  <select
+ id={`${formId}-due-month`}
+ aria-required="true"
  value={form.dueMonth}
  onChange={(e) => updateField("dueMonth", e.target.value)}
  className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
@@ -573,11 +590,13 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  </div>
  </div>
  <div>
- <label className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
+ <label htmlFor={`${formId}-due-year`} className="block text-micro font-medium text-muted-foreground uppercase tracking-wider mb-1">
  Ano
  </label>
  <div className="relative">
  <select
+ id={`${formId}-due-year`}
+ aria-required="true"
  value={form.dueYear}
  onChange={(e) => updateField("dueYear", e.target.value)}
  className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
@@ -595,14 +614,15 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  {/* Recurrence */}
  <div>
- <label className="block text-sm font-bold text-foreground mb-3">
- Tipo de Recorrencia
- </label>
- <div className="space-y-2">
+ <p id={`${formId}-recurrence-label`} className="block text-sm font-bold text-foreground mb-3">
+ Tipo de Recorrência
+ </p>
+ <div role="group" aria-labelledby={`${formId}-recurrence-label`} className="space-y-2">
  {RECURRENCE_OPTIONS.map((opt) => (
  <button
  key={opt.value}
  type="button"
+ aria-pressed={form.recurrence === opt.value}
  onClick={() => updateField("recurrence", opt.value)}
  className={clsx(
  "w-full flex items-center gap-3 px-4 py-3 rounded-xl border text-sm font-medium transition-all text-left",
@@ -636,13 +656,17 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  animate={{ opacity: 1, height: "auto" }}
  exit={{ opacity: 0, height: 0 }}
  >
- <label className="block text-sm font-bold text-foreground mb-1.5">
- Número de Parcelas *
+ <label htmlFor={`${formId}-installments`} className="block text-sm font-bold text-foreground mb-1.5">
+ Número de Parcelas <span aria-hidden="true" className="text-status-critical">*</span>
  </label>
  <input
+ id={`${formId}-installments`}
  type="number"
  min="2"
  max="60"
+ aria-required="true"
+ aria-invalid={errors.installments ? true : undefined}
+ aria-describedby={errors.installments ? `${formId}-installments-error` : undefined}
  value={form.installments}
  onChange={(e) => updateField("installments", e.target.value)}
  className={clsx(
@@ -653,7 +677,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  )}
  />
  {errors.installments && (
- <p className="text-xs text-status-critical mt-1 flex items-center gap-1">
+ <p id={`${formId}-installments-error`} role="alert" className="text-xs text-status-critical mt-1 flex items-center gap-1">
  <AlertCircle className="w-3 h-3" /> {errors.installments}
  </p>
  )}
