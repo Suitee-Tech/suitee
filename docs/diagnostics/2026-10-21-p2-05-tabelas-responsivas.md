@@ -82,3 +82,17 @@ ações de baixa/editar/detalhar/aprovar/processar e os links de auditoria.
 | Build no Docker | 311,6 KiB gzip iniciais, 91 chunks |
 | Bundle publicado | captions de Contas, Fiscal, Adiantamentos, Ordens de pagamento e Assinatura presentes; `Tentar novamente` do PageState no chunk principal |
 | Smoke público | `/login` 200, título “Entrar · suitee”, sem erros de console |
+
+## Deploy em beta — 21/10/2026 (tabelas agrupadas)
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `e73b1eac36c5daaf1ab2b230311b672d8aa0f914` |
+| Rollback validado | `825d935a` (primeira leva do P2-05/P2-07) |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `env.js` | `VITE_APP_VERSION=e73b1eac...-beta` |
+| Build no Docker | 311,6 KiB gzip, 91 chunks |
+| Bundle publicado | caption “Repasses a proprietários” no chunk de Repasses; suporte a grupos no `ResponsiveTable` |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros |
