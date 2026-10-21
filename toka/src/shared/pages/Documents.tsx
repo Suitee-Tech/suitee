@@ -26,6 +26,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../ui/button";
+import { PageState } from "../ui/page-state";
 import { PageHeader } from "../ui/page-header";
 import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
 import { CATEGORY_OPTIONS, getCategoryMeta, getSafeDocumentFallbackUrl, normalizeBackendStatus } from "../lib/documents";
@@ -419,13 +420,18 @@ export function Documents() {
   );
 
   const renderResults = () => {
-    if (documentsQuery.isLoading) return <ListSkeleton />;
-    if (documentsQuery.isError) return (
-      <div role="alert" className="rounded-xl border border-status-critical/30 bg-card p-6 space-y-3">
-        <p className="text-sm text-status-critical">Não foi possível carregar o acervo completo. Tente novamente para consultar os documentos.</p>
-        <Button variant="outline" onClick={() => void documentsQuery.refetch()} loading={documentsQuery.isFetching}>Tentar novamente</Button>
-      </div>
-    );
+    if (documentsQuery.isLoading) {
+      return <PageState loading skeleton={<ListSkeleton />}>{null}</PageState>;
+    }
+    if (documentsQuery.isError) {
+      return (
+        <PageState
+          error="Não foi possível carregar o acervo completo. Tente novamente para consultar os documentos."
+          onRetry={() => void documentsQuery.refetch()}
+          retrying={documentsQuery.isFetching}
+        >{null}</PageState>
+      );
+    }
 
     if (visibleEntries.length === 0) {
       return (
