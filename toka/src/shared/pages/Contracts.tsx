@@ -16,6 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { EmptyState } from "../ui/EmptyState";
 import { LoadError } from "../ui/load-error";
+import { PageHeader } from "../ui/page-header";
 import { useFocusMode } from "../context/FocusModeContext";
 import { contractService } from "../services/contract.service";
 import { Contract, ContractStatus } from "../contracts/types";
@@ -140,12 +141,10 @@ export function Contracts() {
   return (
     <div className="h-full flex flex-col overflow-hidden">
       <div className="max-w-7xl w-full mx-auto p-6 lg:p-8 space-y-6 flex-1 overflow-y-auto">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Contratos</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Todos os contratos da carteira — minutas, em assinatura, vigentes e encerrados.
-          </p>
-        </div>
+        <PageHeader
+          title="Contratos"
+          description="Todos os contratos da carteira — minutas, em assinatura, vigentes e encerrados."
+        />
 
         {contractsQuery.isLoading && contracts.length === 0 ? (
           <ListSkeleton />

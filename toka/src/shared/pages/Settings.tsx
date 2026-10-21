@@ -7,6 +7,7 @@ import { useBlocker } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TABS, type SettingsTab } from "./Settings/_constants";
 import { type TabRef } from "./Settings/_shared";
@@ -135,13 +136,10 @@ export function Settings() {
     <div className="h-full flex flex-col bg-muted ">
       <div className="flex-1 overflow-auto p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">Configurações</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Gerencie as parametrizacoes e preferencias do seu sistema suitee.
-              </p>
-            </div>
+          <PageHeader
+            title="Configurações"
+            description="Gerencie as parametrizações e preferências do seu sistema suitee."
+          >
             <div className="flex items-center gap-3">
               {hasChanges && (
                 <motion.span
@@ -163,7 +161,7 @@ export function Settings() {
                 Salvar Alterações
               </Button>
             </div>
-          </div>
+          </PageHeader>
 
           <div className="flex flex-col md:flex-row gap-6 items-start">
             <nav aria-label="Seções de configurações" className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">

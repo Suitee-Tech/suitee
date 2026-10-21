@@ -53,6 +53,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useCalendarContext } from "../context/CalendarContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
@@ -334,14 +335,10 @@ export function Calendar() {
         ><span className="block font-semibold">{visit.client}</span><span className="text-xs text-muted-foreground">{format(parseISO(visit.date), "dd/MM/yyyy")} · {visit.time}–{visit.endTime}</span></button>)}</div>
       </div>}
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Agenda</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Organize visitas, ligações, vistorias e lembretes com o time.
-            </p>
-          </div>
-
+        <PageHeader
+          title="Agenda"
+          description="Organize visitas, ligações, vistorias e lembretes com o time."
+        >
           <div className="flex items-center gap-3 w-full sm:w-auto">
             {canViewTeam ? (
               <div className="flex rounded-lg border border-border bg-muted p-1" aria-label="Escopo da agenda">
@@ -375,7 +372,7 @@ export function Calendar() {
               <Plus className="w-4 h-4" /> Novo
             </Button>
           </div>
-        </div>
+        </PageHeader>
 
         <AnimatePresence>
           {showFilters && (

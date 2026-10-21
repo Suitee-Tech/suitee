@@ -453,6 +453,8 @@ P2-03 executado: [labels, erros e obrigatoriedade nos formulários](2026-10-21-p
 
 P2-04 executado: [contraste de status e marca clara](2026-10-21-p2-04-contraste.md).
 
+P2-01 executado: [PageHeader compartilhado](2026-10-21-p2-01-page-header.md).
+
 P2-03b executado: [formulário de cobrança de Locação](2026-10-21-p2-03b-locacao.md).
 
 P2-03c executado: [Locação e Financeiro com controles crus](2026-10-21-p2-03c-locacao-financeiro.md).

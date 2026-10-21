@@ -21,6 +21,7 @@ import { clsx } from "clsx";
 import { AnimatePresence, motion } from "motion/react";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { PageHeader } from "../../ui/page-header";
 import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import type { Contract } from "../../contracts/types";
 import { formatISODateBR } from "../../utils/format";
@@ -93,11 +94,10 @@ export function RentalListView({
  <>
  {/* Sticky Header */}
  <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
- <div>
- <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">Contratos</h1>
- <p className="text-sm text-muted-foreground mt-1">Gerencie todos os contratos de locação e configurações</p>
- </div>
+ <PageHeader
+ title="Contratos"
+ description="Gerencie todos os contratos de locação e configurações"
+ >
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
  {perms.chargesWrite && (
  <Button variant="outline" onClick={handleHeaderConfigurarPlano} className="flex-1 sm:flex-none"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Plano financeiro</span></Button>
@@ -110,7 +110,7 @@ export function RentalListView({
  )}
  <Button onClick={handleHeaderNovoContrato} className="flex-1 sm:flex-none"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></Button>
  </div>
- </div>
+ </PageHeader>
  </div>
 
  <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
