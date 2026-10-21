@@ -19,6 +19,7 @@ import { settingsService, type CustomRole, type Group } from "../../services/set
 import { SectionCard, SettingsInput, SettingsSelect, Badge, type TabRef } from "./_shared";
 import { AccessProfileEditor } from "./AccessProfileEditor";
 import { assignableRoleOptions, grantedCount, roleDisplayName } from "./accessProfiles";
+import { notifyApiError } from "../../services/errorToast";
 
 export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const isMobile = useIsMobile();
@@ -184,7 +185,7 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
       await loadUsage();
       onChange();
     } catch (error: any) {
-      toast.error(error?.message || "Não foi possível excluir o perfil");
+      notifyApiError(error, { context: "Excluir perfil" });
     } finally {
       setDeleting(false);
     }

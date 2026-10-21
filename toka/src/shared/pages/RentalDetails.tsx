@@ -65,6 +65,7 @@ import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia, formatISODate
 import { availableChargeActions, mapChargeStatus } from "../utils/charge";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 import { getOwnerTransferPresentation, type OwnerTransferDisplayStatus } from "../lib/finance/ownerTransferFlow";
+import { notifyApiError } from "../services/errorToast";
 
 export function RentalDetails() {
   const { confirmAction, confirmationDialog } = useConfirmAction();
@@ -225,7 +226,7 @@ export function RentalDetails() {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error: any) {
-      toast.error(error?.response?.data?.message ?? "Falha ao baixar o comprovante");
+      notifyApiError(error, { context: "Baixar comprovante" });
     }
   };
 

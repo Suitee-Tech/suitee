@@ -24,6 +24,7 @@ import {
 import { useCan } from '../permissions/usePermission';
 import { PayoutOrder, payoutOrderService } from '../services/payoutOrder.service';
 import { formatMoneyBR, formatCompetencia } from '../utils/format';
+import { notifyApiError } from "../services/errorToast";
 
 interface PayoutOrderDetailModalProps {
   order: PayoutOrder;
@@ -223,7 +224,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
       toast.success('Ordem de pagamento cancelada.');
       onUpdated();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message ?? 'Falha ao cancelar.');
+      notifyApiError(err, { context: "Cancelar ordem de pagamento" });
       throw err;
     } finally {
       setSaving(false);
@@ -242,7 +243,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
       if (onRegenerated) onRegenerated(fresh);
       else onUpdated();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message ?? 'Falha ao regerar a ordem.');
+      notifyApiError(err, { context: "Regerar ordem de pagamento" });
     } finally {
       setSaving(false);
     }

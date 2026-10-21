@@ -11,6 +11,7 @@ import { FUNCTIONAL_ROLES, ROLE_LABELS, type FunctionalRole } from "../../../../
 import { SectionCard, SettingsInput, Badge } from "../_shared";
 import { AccessProfileEditor } from "../AccessProfileEditor";
 import { isAccessProfileId, roleDisplayName } from "../accessProfiles";
+import { notifyApiError } from "../../../services/errorToast";
 
 interface Props {
   companyId: string;
@@ -107,7 +108,7 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
       setShowGroupModal(false);
       await onReload();
     } catch (error: any) {
-      toast.error(error?.message || "Erro ao salvar grupo");
+      notifyApiError(error, { context: "Salvar grupo" });
     } finally {
       setSaving(false);
     }
@@ -121,7 +122,7 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
       setDeleteTarget(null);
       await onReload();
     } catch (error: any) {
-      toast.error(error?.message || "Erro ao excluir grupo");
+      notifyApiError(error, { context: "Excluir grupo" });
     }
   };
 

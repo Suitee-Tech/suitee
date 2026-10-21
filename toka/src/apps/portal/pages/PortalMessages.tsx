@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogTitle } from "../../../shared/ui/dialog";
+import { notifyApiError } from "../../../shared/services/errorToast";
 import { useConfirmAction } from "../../../shared/hooks/useConfirmAction";
 import { useSearchParams } from "react-router";
 import { PortalContactChooser } from "../components/PortalContactChooser";
@@ -255,7 +256,7 @@ export function PortalMessages() {
         ...uploaded.filter((attachment): attachment is PortalAttachment => Boolean(attachment?.url)),
       ]);
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || 'Não foi possível anexar o arquivo.');
+      notifyApiError(error, { context: "Anexar arquivo" });
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
