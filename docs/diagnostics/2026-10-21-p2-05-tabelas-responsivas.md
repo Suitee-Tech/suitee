@@ -58,4 +58,19 @@ abrir informe e comprovante de assinatura.
 | Teste do componente | caption/scope + cards mobile |
 | `pnpm build:ci` | Passou; **310,8 KiB gzip**, 91 chunks |
 
-Não houve deploy nesta etapa. O beta continua na release `b0c2733c` do P2-01.
+
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `825d935aeff40f13e33e88a0b828a4ed90f60c67` |
+| Rollback validado | `b0c2733c` (P2-01) |
+| Migrations | 0 pendentes no preflight e no verify |
+| Imagens | 25 por digest no manifesto |
+| Rollout | 15 serviços trocados com gêmeo pronto; infraestrutura reconciliada |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `current-sha` remoto | Igual à release |
+| `env.js` | `VITE_APP_VERSION=825d935a...-beta` |
+| Build no Docker | 311,6 KiB gzip iniciais, 91 chunks |
+| Bundle publicado | captions de Contas, Fiscal, Adiantamentos, Ordens de pagamento e Assinatura presentes; `Tentar novamente` do PageState no chunk principal |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros de console |
