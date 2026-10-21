@@ -24,6 +24,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[P2-03c — Locação e Financeiro com controles crus](./diagnostics/2026-10-21-p2-03c-locacao-financeiro.md)**: labels, obrigatoriedade e erros associados em `ContractRentalTab`, `UtilityAccountModal` e `UtilityChargeModal`.
 - **[P2-03d — BillingPlanWizard e Financeiro cru](./diagnostics/2026-10-21-p2-03d-financeiro.md)**: labels, obrigatoriedade, nomes contextuais na composição e estado dos modos de recebimento.
 - **[P2-04 — contraste de status e marca clara](./diagnostics/2026-10-21-p2-04-contraste.md)**: tokens de texto de status, preenchimentos em AA e `--primary-text` aplicado no claro e no escuro.
+- **[P2-01 — PageHeader compartilhado](./diagnostics/2026-10-21-p2-01-page-header.md)**: contrato de título/descrição/ações e migração de 10 telas principais.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 

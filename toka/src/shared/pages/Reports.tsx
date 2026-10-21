@@ -70,6 +70,7 @@ import { DrillDownPanel, type DrillDownData } from "../components/reports/DrillD
 import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
 import { MediaImage } from "../components/MediaImage";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import { financialReportService } from "../services/financialReport.service";
 import { Can } from "../permissions/Can";
 import { useFinancialRead } from "../hooks/useFinancialRead";
@@ -894,15 +895,10 @@ export function Reports() {
   return (
     <div className="flex flex-col h-full bg-muted/50 font-sans overflow-hidden">
       <div className="flex-none px-6 lg:px-8 py-5 border-b border-border bg-card sticky top-0 z-20">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-1">
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">Relatórios</h1>
-              <span className="px-2.5 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-full border border-primary-100">2026</span>
-            </div>
-            <p className="text-sm text-muted-foreground">Análises, métricas e relatórios consolidados do CRM imobiliário</p>
-          </div>
-
+        <PageHeader
+          title={<span className="flex items-center gap-3">Relatórios <span className="px-2.5 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-full border border-primary-100">2026</span></span>}
+          description="Análises, métricas e relatórios consolidados do CRM imobiliário"
+        >
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
@@ -973,7 +969,7 @@ export function Reports() {
               </Button>
             </Can>
           </div>
-        </div>
+        </PageHeader>
 
         <div className="mt-4 -mb-px flex gap-1 overflow-x-auto scrollbar-hide">
           {TABS.map((tab) => {
