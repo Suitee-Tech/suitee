@@ -67,7 +67,7 @@ com API isolada/mockada. Não houve deploy, migration ou alteração de backend.
 Pré-condições do pipeline `make deploy-beta`: árvore limpa, tag igual ao `HEAD`,
 `HOSTINGER_BETA_HOST` configurado e `.env.beta` na VPS.
 
-1. Revisar o diff e criar o commit/tag da release (não feito nesta etapa).
+1. Confirmar que a árvore está limpa e usar o commit de release atual (`git rev-parse HEAD`).
 2. `make deploy-beta` (sem `MIGRATION_APPROVAL_SHA`; não há migration nesta entrega).
 3. Smoke em beta:
    - Configurações: editar → trocar de aba → cancelar (edição preservada) → trocar →
