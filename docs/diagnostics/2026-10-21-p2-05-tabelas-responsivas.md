@@ -38,11 +38,19 @@ As ações existentes foram preservadas nas células de ações/cards: editar/ex
 grupo, toggles de canal, detalhar ordem, cancelar adiantamento, baixar imposto,
 abrir informe e comprovante de assinatura.
 
+## Tabelas agrupadas
+
+O `ResponsiveTable` ganhou `groups`:
+
+- desktop: um `<tbody>` por grupo, com `<th scope="colgroup">` e `colSpan`;
+- mobile: uma seção por grupo com heading e cards;
+- o teste cobre cabeçalho de grupo e grupos no layout de cards.
+
+Com isso, **Cobranças** e **Repasses** também foram migrados, preservando as
+ações de baixa/editar/detalhar/aprovar/processar e os links de auditoria.
+
 ## O que ficou fora
 
-- As tabelas **agrupadas** de Cobranças e Repasses não foram migradas: o
-  `ResponsiveTable` atual não tem grupos/`colSpan`; elas continuam com o layout
-  próprio até o componente ganhar suporte a grupos.
 - Tabelas analíticas de Relatórios e as tabelas internas de esteira/portal ficam
   para a próxima adoção incremental.
 
@@ -54,9 +62,9 @@ abrir informe e comprovante de assinatura.
 | --- | --- |
 | `pnpm lint` | Passou; 11 testes de tooling; design system sem regressão |
 | `tsc --build --force --noEmit` | Passou |
-| Vitest completo | **288 arquivos / 2.218 testes** passaram |
-| Teste do componente | caption/scope + cards mobile |
-| `pnpm build:ci` | Passou; **310,8 KiB gzip**, 91 chunks |
+| Vitest completo | **288 arquivos / 2.220 testes** passaram |
+| Testes do componente | caption/scope, cards mobile e grupos (desktop/cards) |
+| `pnpm build:ci` | Passou; **310,9 KiB gzip**, 91 chunks |
 
 
 ## Deploy em beta — 21/10/2026

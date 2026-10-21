@@ -44,3 +44,40 @@ describe("ResponsiveTable", () => {
     expect(screen.getByRole("cell", { name: "R$ 10,00" })).toBeInTheDocument();
   });
 });
+
+describe("ResponsiveTable com grupos", () => {
+  it("renderiza cabeçalho de grupo e mantém as linhas", () => {
+    render(
+      <ResponsiveTable
+        data={[]}
+        groups={[
+          { key: "g1", label: "Setembro", data: rows },
+          { key: "g2", label: "Outubro", data: [{ id: "2", name: "Contrato 2", value: "R$ 20,00" }] },
+        ]}
+        forceLayout="table"
+        getRowKey={(row) => row.id}
+        columns={[
+          { key: "name", header: "Contrato", cell: (row) => row.name },
+          { key: "value", header: "Valor", cell: (row) => row.value },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Setembro")).toHaveAttribute("scope", "colgroup");
+    expect(screen.getByText("Contrato 2")).toBeInTheDocument();
+  });
+
+  it("mostra grupos também no layout de cards", () => {
+    render(
+      <ResponsiveTable
+        data={[]}
+        groups={[{ key: "g1", label: "Setembro", data: rows }]}
+        forceLayout="cards"
+        getRowKey={(row) => row.id}
+        columns={[{ key: "name", header: "Contrato", cell: (row) => row.name }]}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Setembro" })).toBeInTheDocument();
+    expect(screen.getByText("Contrato 1")).toBeInTheDocument();
+  });
+});
