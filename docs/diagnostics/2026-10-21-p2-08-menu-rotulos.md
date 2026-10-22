@@ -50,3 +50,17 @@ falhavam. As fixtures passaram a montar a data no calendário local, que é a re
 que a tela usa. Não é uma mudança de comportamento do produto.
 
 Não houve deploy nesta etapa. O beta continua na release `de337613`.
+
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `d5503d98cc2fea713f08925b0b940b635509dd58` |
+| Rollback validado | `de337613` (normalização de erros) |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `env.js` | `VITE_APP_VERSION=d5503d98...-beta` |
+| Build no Docker | 311,8 KiB gzip, 91 chunks |
+| Bundle publicado | “Contratos de locação”, “Inadimplência”, “Lançamentos” e “Painel” presentes no chunk principal |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros |
