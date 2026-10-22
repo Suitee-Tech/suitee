@@ -21,7 +21,7 @@ export function BusinessHoursSection({
   onChangeBusinessHours,
 }: Props) {
   return (
-    <SectionCard title="Horario de Funcionamento" subtitle="Defina os dias e horarios de operacao da equipe" delay={0.1}>
+    <SectionCard title="Horário de Funcionamento" subtitle="Defina os dias e horários de operação da equipe" delay={0.1}>
       <div className="space-y-5">
         <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6 items-start">
           <div className="space-y-1.5">

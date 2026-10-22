@@ -63,7 +63,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 </span>
                 <span
                   className={clsx(
-                    "text-[10px] font-semibold text-center leading-tight max-w-full truncate w-full px-0.5",
+                    "text-caption font-semibold text-center leading-tight max-w-full truncate w-full px-0.5",
                     current ? "text-foreground" : completed ? "text-foreground/80" : "text-muted-foreground/70",
                   )}
                 >

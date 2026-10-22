@@ -232,7 +232,7 @@ export function ReminderRuleModal({ rule, onClose }: ReminderRuleModalProps) {
               rows={4}
               className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none transition-all font-mono"
             />
-            <p className="text-[10px] text-muted-foreground mt-1">{TEMPLATE_HINT}</p>
+            <p className="text-caption text-muted-foreground mt-1">{TEMPLATE_HINT}</p>
           </div>
 
           <label className="flex items-center gap-2 text-sm text-foreground">

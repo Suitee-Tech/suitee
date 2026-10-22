@@ -27,6 +27,7 @@ import { settingsService, type WebhookEndpoint } from "../../services/settings.s
 import { SectionCard, SettingsInput, Toggle, Badge, type TabRef } from "./_shared";
 import { STATIC_INTEGRATIONS, PORTAL_DEFINITIONS, WEBHOOK_EVENT_OPTIONS, type Integration } from "./_constants";
 import { PortalConfigModal } from "./PortalConfigModal";
+import { notifyApiError } from "../../services/errorToast";
 
 export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [integrations, setIntegrations] = useState<Integration[]>(STATIC_INTEGRATIONS);
@@ -144,7 +145,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       }
       onChange();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Erro ao alterar integracao.");
+      notifyApiError(err, { context: "Alterar integração" });
     } finally {
       setConnectingId(null);
     }
@@ -155,11 +156,11 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
     try {
       const { portalIntegrationService: portalService } = await import("../../services/portal-integration.service");
       await portalService.triggerSync(id);
-      toast.success("Sincronizacao iniciada!");
+      toast.success("Sincronização iniciada!");
       const updated = await portalService.listIntegrations();
       setPortalIntegrations(Array.isArray(updated) ? updated : []);
     } catch {
-      toast.error("Erro ao iniciar sincronizacao.");
+      toast.error("Erro ao iniciar sincronização.");
     } finally {
       setSyncingId(null);
     }
@@ -190,7 +191,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       toast.success("Nova chave API gerada: " + newKey.raw_key);
       onChange();
     } catch (e: any) {
-      toast.error("Erro ao gerar chave API: " + e.message);
+      notifyApiError(e, { context: "Gerar chave de API" });
     }
   };
 
@@ -209,7 +210,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       onChange();
       toast.success("Webhook adicionado!");
     } catch (e: any) {
-      toast.error("Erro ao criar webhook: " + e.message);
+      notifyApiError(e, { context: "Criar webhook" });
     }
   };
 
@@ -222,7 +223,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       onChange();
       toast.success("Webhook removido.");
     } catch (e: any) {
-      toast.error("Erro ao remover webhook: " + e.message);
+      notifyApiError(e, { context: "Remover webhook" });
     }
   };
 
@@ -234,7 +235,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       setWebhooks((prev) => prev.map((w) => (w.id === id ? { ...w, active: !w.active } : w)));
       onChange();
     } catch (e: any) {
-      toast.error("Erro ao atualizar webhook: " + e.message);
+      notifyApiError(e, { context: "Atualizar webhook" });
     }
   };
 
@@ -274,7 +275,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
 
   return (
     <div className="space-y-6">
-      <SectionCard title="Chave de API do suitee" subtitle="Use esta chave para autenticar integracoes externas">
+      <SectionCard title="Chave de API do suitee" subtitle="Use esta chave para autenticar integrações externas">
         <div className="space-y-4">
           <div className="flex items-center gap-3">
             <div className="flex-1 relative">
@@ -303,13 +304,13 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
           </div>
           <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-3 rounded-xl border border-status-warning/30">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <p className="text-xs">Nunca compartilhe sua chave API publicamente. Ao regenerar, todas as integracoes existentes precisarao ser atualizadas.</p>
+            <p className="text-xs">Nunca compartilhe sua chave API publicamente. Ao regenerar, todas as integrações existentes precisarao ser atualizadas.</p>
           </div>
         </div>
       </SectionCard>
 
       {Object.entries(integrationsByCategory).map(([category, ints], catIdx) => (
-        <SectionCard key={category} title={category} subtitle={`${ints.length} integracoes disponives`} delay={0.05 * (catIdx + 1)}>
+        <SectionCard key={category} title={category} subtitle={`${ints.length} integrações disponíveis`} delay={0.05 * (catIdx + 1)}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {ints.map((int) => {
               const Icon = getIntIcon(int.icon);
@@ -393,7 +394,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                   <Badge key={e} text={e} variant="info" />
                 ))}
               </div>
-              {wh.lastTriggered && <p className="text-[11px] text-muted-foreground">Ultimo disparo: {wh.lastTriggered}</p>}
+              {wh.lastTriggered && <p className="text-[11px] text-muted-foreground">Último disparo: {wh.lastTriggered}</p>}
             </div>
           ))}
           {webhooks.length === 0 && <p className="text-sm text-muted-foreground text-center py-6">Nenhum webhook configurado.</p>}

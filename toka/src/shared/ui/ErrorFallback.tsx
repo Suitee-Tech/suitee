@@ -25,7 +25,7 @@ export function ErrorFallback({
           <AlertTriangle className="w-5 h-5 text-status-critical" strokeWidth={1.5} />
         </div>
         <h4 className="text-sm font-semibold text-foreground mb-1">Algo deu errado</h4>
-        <p className="text-xs text-muted-foreground max-w-xs mb-4">Nao foi possivel carregar este conteudo.</p>
+        <p className="text-xs text-muted-foreground max-w-xs mb-4">Não foi possível carregar este conteúdo.</p>
         {supportCode(error) && <p className="text-xs text-muted-foreground mb-4">Código de suporte: {supportCode(error)}</p>}
         {resetError && (
           <button
@@ -48,7 +48,7 @@ export function ErrorFallback({
         </div>
         <h3 className="text-lg font-semibold text-foreground mb-2">Algo deu errado</h3>
         <p className="text-sm text-muted-foreground max-w-sm mb-6">
-          Ocorreu um erro inesperado ao carregar esta pagina. Tente recarregar ou voltar para o inicio.
+          Ocorreu um erro inesperado ao carregar esta página. Tente recarregar ou voltar para o início.
         </p>
 
         {supportCode(error) && <p className="text-xs text-muted-foreground mb-4">Código de suporte: {supportCode(error)}</p>}
@@ -79,7 +79,7 @@ export function ErrorFallback({
             className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-foreground bg-card border border-border hover:bg-muted rounded-xl transition-colors"
           >
             <Home className="w-4 h-4" />
-            Voltar ao inicio
+            Voltar ao início
           </a>
         </div>
       </div>

@@ -122,7 +122,7 @@ export function RentalContractActionLauncher({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-bold text-foreground">{contract.client || "Inquilino não informado"}</span>
-                    <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                    <span className="rounded-md bg-muted px-2 py-0.5 text-caption font-bold text-muted-foreground">
                       {contract.display_id ?? contract.id.slice(0, 8)}
                     </span>
                   </div>
@@ -130,7 +130,7 @@ export function RentalContractActionLauncher({
                 </div>
                 <div className="flex shrink-0 items-center gap-4">
                   <div className="text-right">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Aluguel</p>
+                    <p className="text-caption uppercase tracking-wide text-muted-foreground">Aluguel</p>
                     <p className="text-sm font-bold text-foreground">{formatMoneyBR(contract.value || 0)}</p>
                   </div>
                   <span className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground transition group-hover:bg-primary/90">

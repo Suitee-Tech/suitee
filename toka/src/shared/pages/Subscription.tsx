@@ -6,6 +6,7 @@ import { useConfirmAction } from "../hooks/useConfirmAction";
 import type { PlatformSubscription } from "../services/platformSubscription.service";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { ResponsiveTable } from "../ui/responsive-table";
 import { Progress } from "../ui/progress";
 import { PlanCard, money, planPeriod } from "../components/subscription/PlanCard";
 import { CancelSubscriptionDialog } from "../components/subscription/CancelSubscriptionDialog";
@@ -539,14 +540,28 @@ export function Subscription() {
             <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold"><CreditCard className="h-5 w-5" />Histórico de Pagamentos</h2>
             {snapshot.payments.length === 0
               ? <p className="text-muted-foreground">{entitled ? "Nenhum pagamento ainda — seu período de teste está em andamento." : "Nenhum pagamento confirmado."}</p>
-              : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Últimos 100 pagamentos confirmados da assinatura</caption><thead><tr className="border-b border-border"><th className="p-3">Pagamento</th><th className="p-3">Data</th><th className="p-3">Valor</th><th className="p-3">Comprovante</th></tr></thead><tbody>{snapshot.payments.map(payment => <tr key={payment.id} className="border-b border-border"><td className="p-3">{payment.id}</td><td className="p-3">{date(payment.paid_at)}</td><td className="p-3">{money(payment.amount_cents)}</td><td className="p-3">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <Button variant="outline" size="sm" onClick={() => void openReceipt(payment.id)}>Ver comprovante</Button>
-                        {safeSubscriptionURL(payment.receipt_url) && (
-                          <a href={safeSubscriptionURL(payment.receipt_url)!} target="_blank" rel="noopener noreferrer" className="text-primary">Recibo do provedor</a>
-                        )}
-                      </div>
-                    </td></tr>)}</tbody></table><p className="mt-3 text-xs text-muted-foreground">Últimos 100 pagamentos confirmados.</p></div>}
+              : <div className="overflow-x-auto"><ResponsiveTable
+              data={snapshot.payments}
+              caption="Últimos 100 pagamentos confirmados da assinatura"
+              getRowKey={(payment) => payment.id}
+              columns={[
+                { key: "id", header: "Pagamento", primary: true, cell: (payment) => payment.id },
+                { key: "date", header: "Data", cell: (payment) => date(payment.paid_at) },
+                { key: "amount", header: "Valor", cell: (payment) => money(payment.amount_cents) },
+                {
+                  key: "receipt",
+                  header: "Comprovante",
+                  cell: (payment) => (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button variant="outline" size="sm" onClick={() => void openReceipt(payment.id)}>Ver comprovante</Button>
+                      {safeSubscriptionURL(payment.receipt_url) && (
+                        <a href={safeSubscriptionURL(payment.receipt_url)!} target="_blank" rel="noopener noreferrer" className="text-primary">Recibo do provedor</a>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            /><p className="mt-3 text-xs text-muted-foreground">Últimos 100 pagamentos confirmados.</p></div>}
           </section>
         </>}
       </div>

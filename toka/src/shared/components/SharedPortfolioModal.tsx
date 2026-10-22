@@ -296,7 +296,7 @@ export function SharedPortfolioModal({
                         <p className="text-sm font-bold text-foreground">
                           {BRL.format(property.price || 0)}
                         </p>
-                        <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-muted text-muted-foreground">
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider bg-muted text-muted-foreground">
                           {property.type}
                         </span>
                       </div>

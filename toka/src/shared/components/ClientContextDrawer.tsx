@@ -202,7 +202,7 @@ export function ClientContextDrawer({
                 <span className="text-xs text-muted-foreground/60">•</span>
                 <span
                   className={clsx(
-                    "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                    "text-caption font-bold px-2 py-0.5 rounded-full border",
                     customerIsClient
                       ? "bg-status-ok-soft text-status-ok border-status-ok/30"
                       : "bg-muted text-muted-foreground border-border",
@@ -211,7 +211,7 @@ export function ClientContextDrawer({
                   {customerIsClient ? "Cliente" : "Lead"}
                 </span>
                 {customerRoleLabel && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-primary-50 text-primary-700 border-primary-200">
+                  <span className="text-caption font-bold px-2 py-0.5 rounded-full border bg-primary-50 text-primary-700 border-primary-200">
                     {customerRoleLabel}
                   </span>
                 )}
@@ -433,7 +433,7 @@ export function ClientContextDrawer({
                                   </div>
                                   <span
                                     className={clsx(
-                                      "text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                                      "text-caption font-bold px-2 py-0.5 rounded-full border",
                                       tone === "emerald" && "bg-status-ok-soft text-status-ok border-status-ok/30",
                                       tone === "red" && "bg-status-critical-soft text-status-critical border-status-critical/30",
                                       tone === "blue" && "bg-status-info-soft text-status-info border-status-info/30",

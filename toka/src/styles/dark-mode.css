@@ -353,7 +353,7 @@
    Preenchimentos (`bg-primary`, `border-primary`, `ring-primary`) continuam com
    `--primary`. Coberto por src/e2e/contrastDarkMode.spec.ts. */
 .dark .text-primary {
-  color: var(--primary-text, var(--primary));
+  color: hsl(var(--primary-text, var(--primary)));
 }
 
 /* --- Escala "soft" da marca (chips, destaques, abas) ---

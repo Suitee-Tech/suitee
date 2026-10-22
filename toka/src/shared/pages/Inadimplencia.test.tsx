@@ -136,7 +136,11 @@ const serverConflict = (message: string) => ({
 });
 
 /** Datas dos testes são relativas a hoje: o backend recusa parcela no passado. */
-const dateInDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const dateInDays = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 /**
  * Data no calendário LOCAL do runner: `chargeDueLabel` conta dias civis pelo

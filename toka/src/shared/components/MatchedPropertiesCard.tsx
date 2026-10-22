@@ -6,6 +6,7 @@ import { describeListingPrice, isRentListing } from "../utils/listingPrice";
 import { leadService, type MatchedProperty } from "../services/lead.service";
 import { MediaImage } from "./MediaImage";
 import { toast } from "sonner";
+import { notifyApiError } from "../services/errorToast";
 
 interface MatchedPropertiesCardProps {
   leadId: string;
@@ -49,7 +50,7 @@ export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: Ma
       await leadService.setRecommendedProperty(leadId, propertyId);
       toast.success("Imóvel recomendado para este cliente. Ele verá a sugestão no portal.");
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível recomendar o imóvel.");
+      notifyApiError(err, { context: "Recomendar imóvel" });
     } finally {
       setRecommendingId(null);
     }
@@ -184,10 +185,10 @@ function MatchCardItem({ match, onRecommend, recommending }: { match: MatchedPro
             <div className="min-w-0">
               <span className="text-sm sm:text-base font-bold text-foreground tabular-nums block whitespace-nowrap">
                 {valor.label && (
-                  <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                  <span className="mr-1 text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
                 )}
                 {valor.amount}
-                {valor.period && <span className="text-[10px] font-normal text-muted-foreground">{valor.period}</span>}
+                {valor.period && <span className="text-caption font-normal text-muted-foreground">{valor.period}</span>}
               </span>
               <span className="text-micro text-muted-foreground flex items-center gap-2 mt-1">
                 {typeof p.bedrooms === "number" && p.bedrooms > 0 && (

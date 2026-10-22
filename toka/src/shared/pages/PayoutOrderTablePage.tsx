@@ -1,9 +1,8 @@
-import { BadgeDollarSign, List } from "lucide-react";
-import { useNavigate } from "react-router";
+import { BadgeDollarSign } from "lucide-react";
 
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
-import { Button } from "../ui/button";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
+import { PayoutViewSwitcher } from "../components/payouts/PayoutViewSwitcher";
 
 /**
  * Página de "Ordens de pagamento" — a ferramenta de consolidação do operador
@@ -12,12 +11,10 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
  * botão, sem virar item de menu separado.
  */
 export default function PayoutOrderTablePage() {
-  const navigate = useNavigate();
-
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <FinanceAreaNav />
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <BadgeDollarSign className="w-6 h-6 text-primary-600" />
@@ -27,9 +24,7 @@ export default function PayoutOrderTablePage() {
             Consolide e aprove em lote as ordens de pagamento de comissões, repasses e royalties, acompanhando os recursos disponíveis para liquidação.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => navigate("/financeiro/payouts-lista")}>
-          <List className="w-4 h-4" /> Listagem simples
-        </Button>
+        <PayoutViewSwitcher />
       </div>
 
       <PayoutOrderTable />

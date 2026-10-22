@@ -525,8 +525,13 @@ describe("mensagem de erro do checkout", () => {
 // e "Trocar de plano" — antes o beco sem saída era o botão desabilitado.
 describe("trial e checkout pendente", () => {
   it("explica que assinar durante o teste não perde os dias restantes", () => {
-    const texto = textoDoTrial({ trial_ends_at: "2026-10-21T23:59:59.999Z", trial_granted_at: "2026-10-06T00:00:00.000Z" });
-    expect(texto).toContain("21/10/2026");
+    // Data relativa: o fixture fixo vencia no próprio dia da execução e o
+    // teste passava a falhar quando "hoje" alcançava 21/10/2026.
+    const trialEnds = new Date();
+    trialEnds.setDate(trialEnds.getDate() + 10);
+    trialEnds.setHours(12, 0, 0, 0);
+    const texto = textoDoTrial({ trial_ends_at: trialEnds.toISOString(), trial_granted_at: new Date().toISOString() });
+    expect(texto).toContain(trialEnds.toLocaleDateString("pt-BR"));
     expect(texto).toMatch(/continuam valendo|continua valendo/);
   });
 });

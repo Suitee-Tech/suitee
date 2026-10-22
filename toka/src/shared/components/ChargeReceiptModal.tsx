@@ -165,7 +165,7 @@ export function ChargeReceiptModal({
               Recibo de Cobrança
             </DialogTitle>
             <span
-              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusClass}`}
+              className={`rounded-full border px-2 py-0.5 text-caption font-bold uppercase tracking-wider ${statusClass}`}
             >
               {statusLabel}
             </span>

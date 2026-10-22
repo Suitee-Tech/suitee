@@ -182,7 +182,7 @@ export function ConfirmDialog({
                   {doubleConfirmLabel || "Tem certeza absoluta?"}
                 </p>
                 <p className="text-xs text-status-critical mt-1">
-                  Esta acao pode ter impacto significativo nos registros financeiros. Clique novamente para confirmar.
+                  Esta ação pode ter impacto significativo nos registros financeiros. Clique novamente para confirmar.
                 </p>
               </div>
             </div>

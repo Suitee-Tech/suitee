@@ -950,7 +950,7 @@ export function ContractDetails() {
                         type="text"
                         value={newDoc.name}
                         onChange={(e) => setNewDoc((prev) => ({ ...prev, name: e.target.value }))}
-                        placeholder="Ex: Contrato_Locacao.pdf"
+                        placeholder="Ex: contrato_locacao.pdf"
                         className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
                       />
                     </div>

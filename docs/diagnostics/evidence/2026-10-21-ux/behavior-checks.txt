@@ -1,0 +1,45 @@
+Auditoria de comportamento — 21/10/2026
+Ambiente: Chrome estável via Playwright, app Vite local em 127.0.0.1:5199, API mockada
+(boot de sessão, permissões de owner, listas vazias), locale pt-BR, viewport 1440x900
+ou 390x844 conforme o caso.
+
+1. Título do documento por rota
+   GET /leads   -> document.title = "suitee - Gestão Imobiliária Inteligente"
+   GET /imoveis -> document.title = "suitee - Gestão Imobiliária Inteligente"
+   Não há atualização por rota (grep por document.title em toka/src: 0 ocorrências).
+
+2. Sidebar mobile fechada (390x844, /leads)
+   O primeiro Tab a partir do body entra em links do menu fora da tela:
+     A "Painel"          x=-244
+     A "Leads (CRM)"     x=-244
+     A "Roleta de Leads" x=-244
+     A "Mensagens"       x=-244
+     A "Agenda"          x=-244
+     ...
+   O aside começa em x=-256 e permanece focável; não há inert/aria-hidden.
+
+3. Drawer mobile aberto
+   Botão hambúrguer: aria-label=null, title=null, aria-expanded=null.
+   Após o clique, document.activeElement continua no próprio botão (foco não entra no menu).
+   Escape: o aside continua em x=0, y=0, 256x844 (não fecha).
+
+4. Configurações: troca de aba e salvamento
+   Passos: /configuracoes > Meu Perfil > preencher o primeiro input visível
+   ("Nome Alterado Pela Auditoria") > clicar em "Empresa & Equipe" > clicar em
+   "Salvar Alteracoes" > voltar para "Meu Perfil".
+   Resultado:
+     badge "Alteracoes nao salvas" antes da troca: true
+     badge "Alteracoes nao salvas" depois da troca: true
+     botão Salvar habilitado depois da troca: true
+     requisições de escrita após Salvar: []
+     toast exibido: null
+     valor do campo ao voltar para Meu Perfil: "" (edição perdida)
+   Conclusão: a edição é descartada no unmount da aba; o Salvar global permanece
+   habilitado e não dá retorno algum quando a aba ativa não tem alteração válida
+   para persistir.
+
+5. Cabeçalho de /imoveis (medição do h1)
+   Larguras 1024, 1280 e 1440: h1 com 96 px de altura (3 linhas), 91–111 px de largura.
+   Largura 1920: h1 com 32 px (1 linha), 277 px de largura.
+   Em 1280 o botão "+ Novo Cadastro" é cortado na borda direita da viewport.
+   Captura: screenshots/properties-header-1280.png

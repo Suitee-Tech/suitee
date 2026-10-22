@@ -12,6 +12,7 @@ import { Button } from "./ui/button";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { utilityChargeService } from "../services/utilityCharge.service";
 import { UtilityAccount } from "../services/utilityAccount.service";
+import { notifyApiError } from "../../shared/services/errorToast";
 
 interface UtilityChargeModalProps {
   account: UtilityAccount;
@@ -60,7 +61,7 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
       onSubmitted();
       onClose();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message ?? "Falha ao emitir cobrança.");
+      notifyApiError(err, { context: "Emitir cobrança" });
     } finally {
       setSaving(false);
     }

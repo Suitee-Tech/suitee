@@ -651,7 +651,7 @@ const [step, setStep] = useState<Step>(1);
 
           {step === 3 && origin === "existente" && (
             <section className="space-y-3">
-              <SectionTitle icon={Building2} title="Imóvel já cadastrado" subtitle="Selecione na lista de imóveis do tenant." />
+              <SectionTitle icon={Building2} title="Imóvel já cadastrado" subtitle="Selecione na lista de imóveis da empresa." />
               <PropertyPicker
                 properties={propertyOptions}
                 value={form.watch("existing_property_id")}

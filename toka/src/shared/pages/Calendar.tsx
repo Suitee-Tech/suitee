@@ -53,6 +53,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useCalendarContext } from "../context/CalendarContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
@@ -334,14 +335,10 @@ export function Calendar() {
         ><span className="block font-semibold">{visit.client}</span><span className="text-xs text-muted-foreground">{format(parseISO(visit.date), "dd/MM/yyyy")} · {visit.time}–{visit.endTime}</span></button>)}</div>
       </div>}
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Agenda</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Organize visitas, ligações, vistorias e lembretes com o time.
-            </p>
-          </div>
-
+        <PageHeader
+          title="Agenda"
+          description="Organize visitas, ligações, vistorias e lembretes com o time."
+        >
           <div className="flex items-center gap-3 w-full sm:w-auto">
             {canViewTeam ? (
               <div className="flex rounded-lg border border-border bg-muted p-1" aria-label="Escopo da agenda">
@@ -375,7 +372,7 @@ export function Calendar() {
               <Plus className="w-4 h-4" /> Novo
             </Button>
           </div>
-        </div>
+        </PageHeader>
 
         <AnimatePresence>
           {showFilters && (
@@ -649,7 +646,7 @@ function MonthView({
               >
                 {format(day, "d")}
               </span>
-              <span className="text-[10px] text-muted-foreground">{dayApts.length || ""}</span>
+              <span className="text-caption text-muted-foreground">{dayApts.length || ""}</span>
             </div>
             <div className="mt-1 space-y-1">
               {dayApts.slice(0, 3).map((apt) => {
@@ -663,7 +660,7 @@ function MonthView({
                       onOpenDetail(apt);
                     }}
                     className={clsx(
-                      "w-full text-left px-2 py-1 rounded-md text-[10px] font-bold truncate border",
+                      "w-full text-left px-2 py-1 rounded-md text-caption font-bold truncate border",
                       cfg.bg,
                       cfg.border,
                       cfg.color,
@@ -674,7 +671,7 @@ function MonthView({
                 );
               })}
               {dayApts.length > 3 ? (
-                <div className="text-[10px] text-muted-foreground font-medium">
+                <div className="text-caption text-muted-foreground font-medium">
                   +{dayApts.length - 3} mais
                 </div>
               ) : null}
@@ -876,10 +873,10 @@ function ListView({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className={clsx("px-2 py-0.5 rounded-md border text-[10px] font-bold", cfg.bg, cfg.border, cfg.color)}>
+                      <span className={clsx("px-2 py-0.5 rounded-md border text-caption font-bold", cfg.bg, cfg.border, cfg.color)}>
                         {cfg.label}
                       </span>
-                      <span className={clsx("px-2 py-0.5 rounded-md text-[10px] font-bold", statusCfg.bg, statusCfg.color)}>
+                      <span className={clsx("px-2 py-0.5 rounded-md text-caption font-bold", statusCfg.bg, statusCfg.color)}>
                         {statusCfg.label}
                       </span>
                     </div>
@@ -961,18 +958,18 @@ function EventDetail({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <span className={clsx("px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider", typeCfg.bg, typeCfg.border, typeCfg.color)}>
+          <span className={clsx("px-2.5 py-1 rounded-md border text-caption font-bold uppercase tracking-wider", typeCfg.bg, typeCfg.border, typeCfg.color)}>
             {typeCfg.label}
           </span>
-          <span className={clsx("px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider", statusCfg.bg, statusCfg.color)}>
+          <span className={clsx("px-2.5 py-1 rounded-md text-caption font-bold uppercase tracking-wider", statusCfg.bg, statusCfg.color)}>
             {statusCfg.label}
           </span>
-          <span className={clsx("px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider", prioCfg.bg, prioCfg.color)}>
+          <span className={clsx("px-2.5 py-1 rounded-md text-caption font-bold uppercase tracking-wider", prioCfg.bg, prioCfg.color)}>
             <span className={clsx("inline-block w-2 h-2 rounded-full mr-1", prioCfg.dot)} />
             {apt.priority === "Media" ? "Média" : apt.priority}
           </span>
           {apt.visibility === "private" ? (
-            <span className="px-2.5 py-1 rounded-md border border-border bg-muted text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Particular · somente responsável</span>
+            <span className="px-2.5 py-1 rounded-md border border-border bg-muted text-caption font-bold uppercase tracking-wider text-muted-foreground">Particular · somente responsável</span>
           ) : null}
         </div>
 

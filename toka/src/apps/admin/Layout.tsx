@@ -1,8 +1,9 @@
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
   Building2,
   Search,
   Menu,
+  X,
   Users,
   Handshake,
   LogOut,
@@ -12,8 +13,9 @@ import {
   Sparkles,
   UserCog,
   Plus,
+  ChevronDown,
 } from "lucide-react";
-import { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { clsx } from "clsx";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../../shared/ui/tooltip";
 import { Button } from "../../shared/ui/button";
@@ -30,6 +32,7 @@ import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
 import { useTheme } from "../../shared/context/ThemeContext";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
+import { useIsDesktop } from "../../shared/hooks/useMediaQuery";
 const AIChat = lazy(() => import("../../shared/components/ai/AIChat").then(module => ({ default: module.AIChat })));
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
@@ -37,7 +40,13 @@ import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessCo
 import { SidebarPlanIndicator, planIndicatorView } from "../../shared/components/subscription/SidebarPlanIndicator";
 
 export function Layout() {
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>({});
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const isDesktop = useIsDesktop();
+  const mobileNavOpen = !isDesktop && sidebarOpen;
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
   const [hasOpenedAI, setHasOpenedAI] = useState(false);
   useEffect(() => { if (isAIPanelOpen) setHasOpenedAI(true); }, [isAIPanelOpen]);
@@ -80,6 +89,52 @@ export function Layout() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const opener = menuButtonRef.current;
+    sidebarRef.current?.querySelector<HTMLElement>("[data-sidebar-close]")?.focus();
+    return () => {
+      if (opener?.isConnected && opener.offsetParent !== null) opener.focus();
+    };
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
+    // Ao voltar para desktop a sidebar vira permanente; não faz sentido manter
+    // o estado "aberto" do drawer e reabri-lo se a janela encolher de novo.
+    if (isDesktop) setSidebarOpen(false);
+  }, [isDesktop]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const node = sidebarRef.current;
+    if (!node) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSidebarOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(
+        node.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      ).filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    node.addEventListener("keydown", onKeyDown);
+    return () => node.removeEventListener("keydown", onKeyDown);
+  }, [mobileNavOpen]);
+
   const navigate = useNavigate();
 
   const handleSearchOpenChange = useCallback((open: boolean) => {
@@ -98,9 +153,9 @@ export function Layout() {
 
   const hasAnySearchResult =
     search.groups.leads.length +
-      search.groups.properties.length +
-      search.groups.brokers.length +
-      search.groups.deals.length >
+    search.groups.properties.length +
+    search.groups.brokers.length +
+    search.groups.deals.length >
     0;
 
   const isMinimal = theme.sidebarStyle === "minimal";
@@ -134,11 +189,28 @@ export function Layout() {
   // da tela. Com dvh o shell acompanha o viewport visível.
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-muted text-foreground">
+      <a
+        href="#admin-content"
+        className="sr-only z-[60] rounded-lg bg-card px-4 py-2 font-semibold text-foreground shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Ir para o conteúdo
+      </a>
       {sidebarOpen && (
-        <div className="fixed inset-0 z-40 bg-foreground/50 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        <div
+          className="fixed inset-0 z-40 bg-foreground/50 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
       )}
 
       <aside
+        ref={sidebarRef}
+        id="admin-sidebar"
+        aria-label="Menu de navegação"
+        aria-hidden={!isDesktop && !sidebarOpen ? true : undefined}
+        inert={!isDesktop && !sidebarOpen ? true : undefined}
+        role={mobileNavOpen ? "dialog" : undefined}
+        aria-modal={mobileNavOpen ? true : undefined}
         className={clsx(
           "fixed inset-y-0 left-0 z-50 border-r transform transition-all duration-300 ease-in-out flex flex-col bg-card border-border",
           sidebarOpen ? "translate-x-0 w-64" : "-translate-x-full w-64",
@@ -168,6 +240,18 @@ export function Layout() {
           <Button
             variant="ghost"
             size="icon"
+            data-sidebar-close
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden size-9 shrink-0 text-muted-foreground hover:text-foreground"
+            aria-label="Fechar menu"
+            title="Fechar menu"
+          >
+            <X className="w-5 h-5" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => setIsExpanded(!isExpanded)}
             className="hidden lg:flex size-9 shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
             title={isExpanded ? "Recolher menu" : "Expandir menu"}
@@ -184,51 +268,90 @@ export function Layout() {
               onNavigate={() => setSidebarOpen(false)}
             />
           )}
-          {filteredNavGroups.map((group, index) => (
-            <div key={index} className="flex flex-col space-y-1">
-              {group.title && (
-                <div
-                  className={clsx(
-                    "px-3 text-xs font-semibold mb-1 transition-all duration-300 text-muted-foreground",
-                    isExpanded ? "opacity-100" : "lg:opacity-0 lg:h-0 lg:overflow-hidden",
-                  )}
-                >
-                  {group.title}
-                </div>
-              )}
-              {group.items.map((item) => {
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setSidebarOpen(false)}
-                    className={({ isActive }) =>
-                      clsx(
-                        "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
-                        isExpanded
-                          ? "px-3 py-2.5 gap-3"
-                          : isMinimal
-                            ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3"
-                            : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
-                        isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )
-                    }
-                    title={!isExpanded ? item.label : undefined}
+          {filteredNavGroups.map((group, index) => {
+            const groupId = group.id ?? `nav-group-${index}`;
+            const isActiveGroup = group.items.some((item) =>
+              location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
+            );
+            const storedOpen = group.id ? openNavGroups[group.id] : undefined;
+            const groupOpen = !group.collapsible || !isExpanded || (storedOpen ?? isActiveGroup);
+            return (
+              <div key={groupId} className="flex flex-col space-y-1">
+                {group.title && !group.collapsible && (
+                  <div
+                    className={clsx(
+                      "px-3 text-xs font-semibold mb-1 transition-all duration-300 text-muted-foreground",
+                      isExpanded ? "opacity-100" : "lg:opacity-0 lg:h-0 lg:overflow-hidden",
+                    )}
                   >
-                    <item.icon className="w-5 h-5 shrink-0" />
-                    <span
-                      className={clsx(
-                        "transition-all duration-300 whitespace-nowrap",
-                        isExpanded ? "opacity-100 w-auto" : "lg:w-0 lg:opacity-0 opacity-100 w-auto",
-                      )}
-                    >
-                      {item.label}
+                    {group.title}
+                  </div>
+                )}
+                {group.title && group.collapsible && isExpanded && (
+                  <button
+                    type="button"
+                    onClick={() => setOpenNavGroups((current) => ({ ...current, [groupId]: !groupOpen }))}
+                    aria-expanded={groupOpen}
+                    aria-controls={`${groupId}-items`}
+                    aria-label={`${groupOpen ? "Recolher" : "Expandir"} ${group.title} (${group.items.length} itens)`}
+                    title={`${groupOpen ? "Recolher" : "Expandir"} ${group.title}`}
+                    className={clsx(
+                      "group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                      groupOpen
+                        ? "border-border bg-card shadow-sm"
+                        : "border-border/80 bg-muted/70 hover:border-primary-200 hover:bg-muted",
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm">
+                        <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", !groupOpen && "-rotate-90")} />
+                      </span>
+                      <span className="truncate text-xs font-bold text-foreground">{group.title}</span>
                     </span>
-                  </NavLink>
-                );
-              })}
-            </div>
-          ))}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-bold text-muted-foreground">{group.items.length}</span>
+                      <span className="text-caption font-bold text-primary-700"></span>
+                    </span>
+                  </button>
+                )}
+                {groupOpen && (
+                  <div id={`${groupId}-items`} className="flex flex-col space-y-1">
+                    {group.items.map((item) => {
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setSidebarOpen(false)}
+                          className={({ isActive }) =>
+                            clsx(
+                              "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
+                              isExpanded
+                                ? "px-3 py-2.5 gap-3"
+                                : isMinimal
+                                  ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3"
+                                  : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
+                              isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                            )
+                          }
+                          title={!isExpanded ? item.label : undefined}
+                        >
+                          <item.icon className="w-5 h-5 shrink-0" />
+                          <span
+                            className={clsx(
+                              "transition-all duration-300 whitespace-nowrap",
+                              isExpanded ? "opacity-100 w-auto" : "lg:w-0 lg:opacity-0 opacity-100 w-auto",
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
         <div className="p-4 border-t border-border overflow-hidden">
@@ -287,14 +410,22 @@ export function Layout() {
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+      <div
+        className="flex-1 flex flex-col min-w-0 overflow-hidden relative"
+        inert={mobileNavOpen ? true : undefined}
+        aria-hidden={mobileNavOpen ? true : undefined}
+      >
         <header className="flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b border-border bg-card z-40 shrink-0">
           <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
             <Button
+              ref={menuButtonRef}
               variant="ghost"
               size="icon"
               className="lg:hidden -ml-2 size-9 text-muted-foreground"
               onClick={() => setSidebarOpen(true)}
+              aria-label="Abrir menu de navegação"
+              aria-expanded={sidebarOpen}
+              aria-controls="admin-sidebar"
             >
               <Menu className="w-5 h-5" />
             </Button>
@@ -329,7 +460,7 @@ export function Layout() {
               <span className="w-full pl-10 pr-16 py-2 border-transparent rounded-lg text-sm bg-muted text-muted-foreground hover:bg-muted/80 transition-colors truncate">
                 Buscar leads, imóveis, corretores, negócios...
               </span>
-              <kbd className="pointer-events-none absolute right-3 hidden sm:inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted-foreground">
+              <kbd className="pointer-events-none absolute right-3 hidden sm:inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-caption font-mono font-medium text-muted-foreground">
                 ⌘K
               </kbd>
             </button>
@@ -398,10 +529,12 @@ export function Layout() {
             </TooltipProvider>
             <NotificationBell userId={user?.id} />
             <SystemNotificationPermissionPrompt />
-            <Button onClick={() => navigate("/leads")} className="hidden sm:flex" variant="default">
-              <Plus className="w-4 h-4" />
-              Novo Lead
-            </Button>
+            {!location.pathname.startsWith("/leads") && (
+              <Button onClick={() => navigate("/leads")} className="hidden sm:flex" variant="default">
+                <Plus className="w-4 h-4" />
+                Novo Lead
+              </Button>
+            )}
           </div>
         </header>
 
@@ -500,7 +633,7 @@ export function Layout() {
         </Dialog>
 
         <div className="flex-1 flex overflow-hidden relative">
-          <main className="flex-1 overflow-auto relative">
+          <main id="admin-content" tabIndex={-1} className="flex-1 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
             <AcceptLeadModal userId={user?.id} isAuthenticated />
             <TermsAcceptanceModal policyPath="/privacy" termsPath="/terms" onLogout={logout} />
             <Outlet />

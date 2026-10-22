@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import { Skeleton } from "../ui/skeleton";
 import { useIsMobile } from "../ui/use-mobile";
 import { useContractsContext } from "../context/ContractsContext";
@@ -700,11 +701,10 @@ export function Maintenance() {
  <div className="flex flex-col h-full bg-muted/50 font-sans relative overflow-hidden">
  {/* Header */}
  <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
- <div>
- <h1 className="text-3xl font-bold text-foreground tracking-tight">Manutenção</h1>
- <p className="text-sm text-muted-foreground mt-1">Gerencie ordens de serviço, integre com atendimento e lance cobranças no financeiro</p>
- </div>
+ <PageHeader
+ title="Manutenção"
+ description="Gerencie ordens de serviço, integre com atendimento e lance cobranças no financeiro"
+ >
  <div className="flex items-center gap-3">
  <Button
  variant="outline"
@@ -723,7 +723,7 @@ export function Maintenance() {
  <Plus className="w-4 h-4" /> Nova Solicitação
  </Button>
  </div>
- </div>
+ </PageHeader>
  </div>
 
  <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">

@@ -33,17 +33,19 @@ const cobranca = (over: Partial<Charge>): Charge =>
     ...over,
   }) as Charge;
 
-/** Data de hoje no fuso do produto, no formato que a API usa (meia-noite UTC). */
+/** Data no calendário local, no formato que a API usa (meia-noite UTC). */
+const localISO = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const vencimentoEmDias = (dias: number): string => {
   const d = new Date();
-  d.setUTCDate(d.getUTCDate() + dias);
-  return `${d.toISOString().slice(0, 10)}T00:00:00Z`;
+  d.setDate(d.getDate() + dias);
+  return `${localISO(d)}T00:00:00Z`;
 };
 
 describe('próximas cobranças do contrato', () => {
   it('mostra o dia do vencimento como gravado, não deslocado pelo fuso', () => {
     // Cobrança que vence HOJE: o dia gravado é hoje, e é hoje que deve aparecer.
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = localISO(new Date());
     const [linha] = upcomingChargeRows([cobranca({ due_date: `${hoje}T00:00:00Z` })]);
 
     const [ano, mes, dia] = hoje.split('-');
@@ -63,8 +65,8 @@ describe('próximas cobranças do contrato', () => {
 
     expect(linha.label).toBe('Venceu ontem');
     const ontem = new Date();
-    ontem.setUTCDate(ontem.getUTCDate() - 1);
-    const [ano, mes, dia] = ontem.toISOString().slice(0, 10).split('-');
+    ontem.setDate(ontem.getDate() - 1);
+    const [ano, mes, dia] = localISO(ontem).split('-');
     expect(linha.dueDateLabel).toBe(`${dia}/${mes}/${ano}`);
   });
 

@@ -3,6 +3,7 @@ import { Loader2, BarChart3 } from 'lucide-react';
 import { useFinancialRead } from '../hooks/useFinancialRead';
 import { FinanceLoadError } from '../components/finance/FinanceLoadError';
 import { Card } from '../ui/card';
+import { PageHeader } from '../ui/page-header';
 import { KpisCards } from '../components/finance/KpisCards';
 import { FinancialPositionCard } from '../components/finance/FinancialPositionCard';
 import { DRETable } from '../components/finance/DRETable';
@@ -72,24 +73,12 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
 
   return (
     <div className={embedded ? "space-y-4" : "p-6 max-w-7xl mx-auto space-y-6"}>
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          {embedded ? (
-            <h2 className="text-xl font-bold flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-primary-600" />
-              Visão geral
-            </h2>
-          ) : (
-            <h1 className="text-2xl font-bold flex items-center gap-2">
-              <BarChart3 className="w-6 h-6 text-primary-600" />
-              Dashboard financeiro
-            </h1>
-          )}
-          <p className="text-sm text-muted-foreground mt-1">
-            Posição de caixa, obrigações, resultado econômico e movimentação financeira por período.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        as={embedded ? "h2" : "h1"}
+        icon={<BarChart3 className="w-6 h-6" />}
+        title={embedded ? "Visão geral" : "Dashboard financeiro"}
+        description="Posição de caixa, obrigações, resultado econômico e movimentação financeira por período."
+      />
 
       <section className="space-y-3" aria-labelledby="current-position-title">
         <div>

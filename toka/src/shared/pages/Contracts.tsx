@@ -15,6 +15,8 @@ import { motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { EmptyState } from "../ui/EmptyState";
+import { PageState } from "../ui/page-state";
+import { PageHeader } from "../ui/page-header";
 import { useFocusMode } from "../context/FocusModeContext";
 import { contractService } from "../services/contract.service";
 import { Contract, ContractStatus } from "../contracts/types";
@@ -139,71 +141,77 @@ export function Contracts() {
   return (
     <div className="h-full flex flex-col overflow-hidden">
       <div className="max-w-7xl w-full mx-auto p-6 lg:p-8 space-y-6 flex-1 overflow-y-auto">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Contratos</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Todos os contratos da carteira — minutas, em assinatura, vigentes e encerrados.
-          </p>
-        </div>
+        <PageHeader
+          title="Contratos"
+          description="Todos os contratos da carteira — minutas, em assinatura, vigentes e encerrados."
+        />
 
-        {!focusMode && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <StatCard icon={<FileText className="w-4 h-4 text-primary-600" />} label="Total" value={stats.total} />
-            <StatCard icon={<Clock className="w-4 h-4 text-status-warning" />} label="Em assinatura" value={stats.pending} />
-            <StatCard icon={<CheckCircle2 className="w-4 h-4 text-status-ok" />} label="Vigentes" value={stats.active} />
-            <StatCard icon={<CircleSlash className="w-4 h-4 text-muted-foreground" />} label="Encerrados" value={stats.closed} />
-          </div>
-        )}
+        <PageState
+          loading={contractsQuery.isLoading && contracts.length === 0}
+          error={contractsQuery.isError && contracts.length === 0 ? "A leitura da carteira de contratos falhou. A lista não foi tratada como vazia." : undefined}
+          onRetry={() => contractsQuery.refetch()}
+          retrying={contractsQuery.isFetching}
+          skeleton={<ListSkeleton />}
+        >
+          <>
+            {!focusMode && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <StatCard icon={<FileText className="w-4 h-4 text-primary-600" />} label="Total" value={stats.total} />
+                <StatCard icon={<Clock className="w-4 h-4 text-status-warning" />} label="Em assinatura" value={stats.pending} />
+                <StatCard icon={<CheckCircle2 className="w-4 h-4 text-status-ok" />} label="Vigentes" value={stats.active} />
+                <StatCard icon={<CircleSlash className="w-4 h-4 text-muted-foreground" />} label="Encerrados" value={stats.closed} />
+              </div>
+            )}
 
-        <div className="bg-card p-4 rounded-xl border border-border shadow-sm space-y-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por código, cliente ou imóvel..."
-              className="w-full pl-9 pr-4 py-2 bg-muted border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {FILTERS.map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                onClick={() => setStatusFilter(f.key)}
-                className={clsx(
-                  "px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors",
-                  statusFilter === f.key
-                    ? "bg-primary/10 text-primary border-primary/30"
-                    : "bg-muted text-muted-foreground border-border hover:text-foreground",
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
+            <div className="bg-card p-4 rounded-xl border border-border shadow-sm space-y-3">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Buscar por código, cliente ou imóvel..."
+                  className="w-full pl-9 pr-4 py-2 bg-muted border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-500 outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {FILTERS.map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setStatusFilter(f.key)}
+                    className={clsx(
+                      "px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors",
+                      statusFilter === f.key
+                        ? "bg-primary/10 text-primary border-primary/30"
+                        : "bg-muted text-muted-foreground border-border hover:text-foreground",
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        {contractsQuery.isLoading ? (
-          <ListSkeleton />
-        ) : visible.length === 0 ? (
-          <EmptyState
-            icon={FileSignature}
-            message={
-              contracts.length === 0
-                ? "Nenhum contrato cadastrado ainda."
-                : "Nenhum contrato corresponde aos filtros."
-            }
-            className="border-dashed"
-          />
-        ) : (
-          <div className="space-y-3">
-            {visible.map((c) => (
-              <ContractRow key={c.id} contract={c} onClick={() => navigate(`/contratos/${c.id}`)} />
-            ))}
-          </div>
-        )}
+            {visible.length === 0 ? (
+              <EmptyState
+                icon={FileSignature}
+                message={
+                  contracts.length === 0
+                    ? "Nenhum contrato cadastrado ainda."
+                    : "Nenhum contrato corresponde aos filtros."
+                }
+                className="border-dashed"
+              />
+            ) : (
+              <div className="space-y-3">
+                {visible.map((c) => (
+                  <ContractRow key={c.id} contract={c} onClick={() => navigate(`/contratos/${c.id}`)} />
+                ))}
+              </div>
+            )}
+          </>
+        </PageState>
       </div>
     </div>
   );

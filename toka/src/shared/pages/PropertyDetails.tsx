@@ -33,6 +33,7 @@ import { SharedBadge } from "../components/SharedBadge";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadError } from "../ui/load-error";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { PropertyModal } from "../components/PropertyModal";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
@@ -260,6 +261,19 @@ export function PropertyDetails() {
     return <PropertyDetailsSkeleton />;
   }
 
+  if (!property && fallbackQuery.isError) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
+        <LoadError
+          description="Não foi possível carregar este imóvel. A falha de leitura não foi tratada como imóvel inexistente."
+          onRetry={() => fallbackQuery.refetch()}
+          retrying={fallbackQuery.isFetching}
+          className="border-none bg-transparent"
+        />
+      </div>
+    );
+  }
+
   if (!property) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
@@ -375,7 +389,7 @@ export function PropertyDetails() {
                     disabled={statusSaving !== null}
                     aria-busy={statusSaving !== null}
                     className={clsx(
-                      "px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider",
+                      "px-2.5 py-1 rounded-md border text-caption font-bold uppercase tracking-wider",
                       "hover:opacity-90 transition-opacity",
                       getStatusPill(property.status),
                     )}
@@ -422,7 +436,7 @@ export function PropertyDetails() {
             ) : (
               <span
                 className={clsx(
-                  "px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider",
+                  "px-2.5 py-1 rounded-md border text-caption font-bold uppercase tracking-wider",
                   getStatusPill(property.status),
                 )}
               >
@@ -539,35 +553,35 @@ export function PropertyDetails() {
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
                   <Bed className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.beds}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
                     Quartos
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
                   <BedDouble className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.suites || 0}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
                     Suítes
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
                   <Bath className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.baths}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
                     Banheiros
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
                   <Car className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.parkingSpaces || 0}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
                     Vagas
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
                   <Square className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.area}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  <span className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
                     m²
                   </span>
                 </div>

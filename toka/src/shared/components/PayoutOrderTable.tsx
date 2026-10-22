@@ -11,13 +11,16 @@ import {
 } from '../services/payoutOrder.service';
 import { formatMoneyBR } from '../utils/format';
 import { Button } from '../ui/button';
+import { ResponsiveTable } from '../ui/responsive-table';
+import { PageState, PageStateSkeleton } from '../ui/page-state';
 import { PayoutOrderDetailModal } from './PayoutOrderDetailModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useCan } from '../permissions/usePermission';
+import { payoutCoveragePendingLabel, payoutOriginLabel, payoutStatusLabel } from '../lib/payoutOrderContext';
 
 const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
   { value: '', label: 'Todos' },
-  { value: 'DRAFT', label: 'Aguardando recursos' },
+  { value: 'DRAFT', label: 'Aguardando cobertura' },
   { value: 'PENDING_REVIEW', label: 'Aguardando revisão' },
   { value: 'APPROVED', label: 'Aprovados' },
   { value: 'PAID', label: 'Pagos' },
@@ -25,7 +28,7 @@ const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
 ];
 
 const STATUS_LABEL: Record<PayoutStatus, string> = {
-  DRAFT: 'Aguardando recursos',
+  DRAFT: 'Aguardando cobertura',
   PENDING_REVIEW: 'Aguardando revisão',
   APPROVED: 'Aprovado',
   PAID: 'Pago',
@@ -44,6 +47,16 @@ export function PayoutOrderTable() {
   const canApprove = can('finance:approve_transfer');
   const [status, setStatus] = useState<PayoutStatus | ''>('PENDING_REVIEW');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  const selectableFor = (order: PayoutOrder) => {
+    const fundingRequired = order.funding_required_cents ?? 0;
+    const fundingAmount = order.funded_amount_cents ?? 0;
+    const fundingOutstanding = Math.max(0, fundingRequired - fundingAmount);
+    return fundingOutstanding === 0 && (
+      (order.status === 'PENDING_REVIEW' && (canGroup || canApprove)) ||
+      (order.status === 'APPROVED' && canGroup)
+    );
+  };
   const [detailOrder, setDetailOrder] = useState<PayoutOrder | null>(null);
   const [bulkAction, setBulkAction] = useState<'group' | 'approve' | null>(null);
 
@@ -119,11 +132,17 @@ export function PayoutOrderTable() {
           <Button
             key={opt.value || 'all'}
             size="sm"
-            variant={status === opt.value ? 'secondary' : 'outline'}
+            variant="outline"
+            aria-pressed={status === opt.value}
             onClick={() => {
               setStatus(opt.value as PayoutStatus | '');
               setSelected(new Set());
             }}
+            className={
+              status === opt.value
+                ? 'border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground'
+                : 'border-border bg-card text-foreground hover:bg-muted'
+            }
           >
             {opt.label}
           </Button>
@@ -147,102 +166,100 @@ export function PayoutOrderTable() {
       </div>
 
       <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40">
-            <tr className="text-left">
-              <th className="w-10 px-3 py-2"></th>
-              <th className="px-3 py-2">Destinatário</th>
-              <th className="px-3 py-2">Origem</th>
-              <th className="px-3 py-2 text-right">Valor</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Grupo</th>
-              <th className="px-3 py-2">Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
-                  Carregando...
-                </td>
-              </tr>
-            ) : items.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground italic">
-                  Nenhuma ordem {status ? `em ${(STATUS_LABEL[status] || status).toLowerCase()}` : 'cadastrada'}.
-                </td>
-              </tr>
-            ) : (
-              items.map((order) => {
-                const fundingRequired = order.funding_required_cents ?? 0;
-                const fundingAmount = order.funded_amount_cents ?? 0;
-                const fundingOutstanding = Math.max(0, fundingRequired - fundingAmount);
-                const selectable = fundingOutstanding === 0 && (
-                  (order.status === 'PENDING_REVIEW' && (canGroup || canApprove)) ||
-                  (order.status === 'APPROVED' && canGroup)
-                );
-                return (
-                <tr key={order.id} className="border-t border-border hover:bg-muted/20">
-                  <td className="px-3 py-2">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(order.id)}
-                      onChange={() => toggleSelect(order.id)}
-                      disabled={!selectable}
-                      aria-label={selectable ? `Selecionar ordem de ${order.recipient_label || order.recipient_id || 'pagamento'}` : fundingOutstanding > 0 ? 'Ordem aguardando cobertura por aluguéis' : 'Ordem encerrada ou indisponível para ação em lote'}
-                    />
-                  </td>
-                  <td className="px-3 py-2 font-medium">
+        {loading ? (
+          <PageState loading skeleton={<PageStateSkeleton rows={3} />}>{null}</PageState>
+        ) : (
+          <ResponsiveTable
+            data={items}
+            caption="Ordens de pagamento"
+            getRowKey={(order) => order.id}
+            empty={(
+              <div className="px-3 py-6 text-center text-sm italic text-muted-foreground">
+                Nenhuma ordem {status ? `em ${(STATUS_LABEL[status] || status).toLowerCase()}` : 'cadastrada'}.
+              </div>
+            )}
+            columns={[
+              {
+                key: "select",
+                header: <span className="sr-only">Selecionar</span>,
+                cell: (order) => (
+                  <input
+                    type="checkbox"
+                    className="size-4 cursor-pointer rounded border-border accent-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    checked={selected.has(order.id)}
+                    onChange={() => toggleSelect(order.id)}
+                    disabled={!selectableFor(order)}
+                    aria-label={selectableFor(order)
+                      ? `Selecionar ordem de ${order.recipient_label || order.recipient_id || 'pagamento'}`
+                      : payoutCoveragePendingLabel(
+                          order,
+                          Math.max(0, (order.funding_required_cents ?? 0) - (order.funded_amount_cents ?? 0)),
+                        )}
+                  />
+                ),
+              },
+              {
+                key: "recipient",
+                header: "Destinatário",
+                primary: true,
+                cell: (order) => (
+                  <div className="font-medium">
                     {order.recipient_label || order.recipient_id || '—'}
                     <div className="text-xs text-muted-foreground">{order.recipient_type}</div>
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {order.source_type === 'charge' ? 'Cobrança' : order.source_type}
-                    {order.source_id && (
-                      <div className="text-xs font-mono">{order.source_id.slice(0, 8)}</div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono">
-                    {formatMoneyBR(order.amount_cents / 100)}
-                    {fundingRequired > 0 && (
-                      <div className="mt-0.5 text-caption font-sans text-muted-foreground">
-                        {fundingOutstanding > 0
-                          ? `${formatMoneyBR(fundingAmount / 100)} coberto`
-                          : 'Cobertura concluída'}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
-                        order.status === 'PAID'
-                          ? 'bg-status-ok-soft text-status-ok'
-                          : order.status === 'APPROVED'
-                            ? 'bg-status-info-soft text-status-info'
-                            : order.status === 'DRAFT'
-                              ? 'bg-status-warning-soft text-status-warning'
-                            : order.status === 'CANCELLED'
-                              ? 'bg-status-critical-soft text-status-critical'
-                              : 'bg-status-pending-soft text-status-pending'
-                      }`}
-                    >
-                      {STATUS_LABEL[order.status]}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 font-mono text-xs">
-                    {order.group_id ? order.group_id.slice(0, 8) : '—'}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Button size="sm" variant="ghost" onClick={() => setDetailOrder(order)}>
-                      Detalhar
-                    </Button>
-                  </td>
-                </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                  </div>
+                ),
+              },
+              {
+                key: "source",
+                header: "Origem",
+                cell: (order) => (
+                  <span className="text-muted-foreground">{payoutOriginLabel(order)}</span>
+                ),
+              },
+              {
+                key: "amount",
+                header: "Valor",
+                className: "text-right",
+                cell: (order) => {
+                  const fundingRequired = order.funding_required_cents ?? 0;
+                  const fundingAmount = order.funded_amount_cents ?? 0;
+                  const fundingOutstanding = Math.max(0, fundingRequired - fundingAmount);
+                  return (
+                    <div className="font-mono">
+                      {formatMoneyBR(order.amount_cents / 100)}
+                      {fundingRequired > 0 && (
+                        <div className="mt-0.5 text-caption font-sans text-muted-foreground">
+                          {fundingOutstanding > 0 ? `${formatMoneyBR(fundingAmount / 100)} coberto` : 'Cobertura concluída'}
+                        </div>
+                      )}
+                    </div>
+                  );
+                },
+              },
+              {
+                key: "status",
+                header: "Status",
+                cell: (order) => (
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
+                    order.status === 'PAID' ? 'bg-status-ok-soft text-status-ok'
+                      : order.status === 'APPROVED' ? 'bg-status-info-soft text-status-info'
+                        : order.status === 'DRAFT' ? 'bg-status-warning-soft text-status-warning'
+                          : order.status === 'CANCELLED' ? 'bg-status-critical-soft text-status-critical'
+                            : 'bg-status-pending-soft text-status-pending'
+                  }`}>
+                    {payoutStatusLabel(order)}
+                  </span>
+                ),
+              },
+              { key: "group", header: "Grupo", cell: (order) => <span className="font-mono text-xs">{order.group_id ? order.group_id.slice(0, 8) : '—'}</span> },
+              {
+                key: "actions",
+                header: "Ações",
+                cell: (order) => <Button size="sm" variant="ghost" onClick={() => setDetailOrder(order)}>Detalhar</Button>,
+              },
+            ]}
+          />
+        )}
       </div>
 
       {detailOrder && (

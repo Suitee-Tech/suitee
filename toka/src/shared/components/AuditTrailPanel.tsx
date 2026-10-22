@@ -46,21 +46,21 @@ const ACTION_CONFIG: Record<AuditLogEntry["action"], { label: string; icon: type
     border: "border-status-ok/30",
   },
   edicao: {
-    label: "Edicao",
+    label: "Edição",
     icon: Pencil,
     color: "text-status-info",
     bg: "bg-status-info-soft",
     border: "border-status-info/30",
   },
   exclusao: {
-    label: "Exclusao",
+    label: "Exclusão",
     icon: Trash2,
     color: "text-status-critical",
     bg: "bg-status-critical-soft",
     border: "border-status-critical/30",
   },
   status_change: {
-    label: "Alteracao de Status",
+    label: "Alteração de Status",
     icon: AlertTriangle,
     color: "text-status-warning",
     bg: "bg-status-warning-soft",
@@ -73,12 +73,12 @@ const ENTITY_TYPE_LABELS: Record<AuditLogEntry["entityType"], { label: string; c
   contract: { label: "Contrato", color: "text-violet-700", bg: "bg-violet-50" },
   document: { label: "Documento", color: "text-cyan-700", bg: "bg-cyan-50" },
   ticket: { label: "Ticket", color: "text-orange-700", bg: "bg-orange-50" },
-  property: { label: "Imovel", color: "text-green-700", bg: "bg-green-50" },
+  property: { label: "Imóvel", color: "text-green-700", bg: "bg-green-50" },
   deal: { label: "Negociacao", color: "text-pink-700", bg: "bg-pink-50" },
   lead: { label: "Lead", color: "text-amber-700", bg: "bg-amber-50" },
   roulette_config: { label: "Config Roleta", color: "text-yellow-700", bg: "bg-yellow-50" },
-  auth: { label: "Autenticacao", color: "text-slate-700", bg: "bg-slate-50" },
-  setting: { label: "Configuracao", color: "text-stone-700", bg: "bg-stone-50" },
+  auth: { label: "Autenticação", color: "text-slate-700", bg: "bg-slate-50" },
+  setting: { label: "Configuração", color: "text-stone-700", bg: "bg-stone-50" },
 };
 
 const dealStatusLabels: Record<string, string> = {
@@ -234,7 +234,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
     const sep = ";";
     const lines: string[] = [];
 
-    lines.push(["Data/Hora", "Usuario", "Entidade", "ID", "Acao", "Campo", "Valor Anterior", "Novo Valor"].map((h) => `"${h}"`).join(sep));
+    lines.push(["Data/Hora", "Usuário", "Entidade", "ID", "Ação", "Campo", "Valor Anterior", "Novo Valor"].map((h) => `"${h}"`).join(sep));
 
     filteredEntries.forEach((entry) => {
       const ts = formatTimestamp(entry.timestamp);
@@ -293,7 +293,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
       })
       .join("");
 
-    const titleText = entityId ? `Historico - ${entityLabel || entityId}` : "Historico de Alteracoes Completo";
+    const titleText = entityId ? `Histórico - ${entityLabel || entityId}` : "Histórico de Alterações Completo";
 
     const filterText = [
       actionFilter !== "Todos" ? `Tipo: ${ACTION_CONFIG[actionFilter as AuditLogEntry["action"]]?.label}` : null,
@@ -315,24 +315,24 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
 </div>
 <div style="text-align:right;">
 <p style="font-size:14px;font-weight:700;color:#0f172a;margin:0;">suitee</p>
-<p style="font-size:10px;color:#94a3b8;margin:2px 0 0;">Audit Trail</p>
+<p style="font-size:10px;color:#94a3b8;margin:2px 0 0;">Trilha de auditoria</p>
 </div>
 </div>
 <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
 <thead>
 <tr style="background:#f1f5f9;">
 <th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Data/Hora</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Usuario</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Usuário</th>
 <th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Entidade</th>
 <th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">ID</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Acao</th>
-<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Alteracoes</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Ação</th>
+<th style="padding:10px 12px;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;border-bottom:2px solid #e2e8f0;">Alterações</th>
 </tr>
 </thead>
 <tbody>${tableRows}</tbody>
 </table>
 <div style="margin-top:24px;text-align:center;font-size:10px;color:#94a3b8;">
-Documento gerado automaticamente pelo suitee - Audit Trail
+Documento gerado automaticamente pelo suitee - Trilha de auditoria
 </div>
 </body></html>`;
 
@@ -462,7 +462,7 @@ Documento gerado automaticamente pelo suitee - Audit Trail
             </button>
             {showDateFilter && (
               <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 p-3 min-w-[260px]">
-                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Filtrar por periodo</p>
+                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-2">Filtrar por periodo</p>
                 <div className="space-y-2">
                   <div>
                     <label className="text-xs text-muted-foreground mb-0.5 block">De</label>
@@ -508,7 +508,7 @@ Documento gerado automaticamente pelo suitee - Audit Trail
             )}
           </div>
         </div>
-        <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">Ordenado por data</span>
+        <span className="text-caption text-muted-foreground font-medium uppercase tracking-wider">Ordenado por data</span>
       </div>
 
       <div className="px-6 py-2.5 border-b border-border flex-shrink-0">
@@ -516,7 +516,7 @@ Documento gerado automaticamente pelo suitee - Audit Trail
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <input
             type="text"
-            placeholder="Buscar por usuario, ID, campo ou valor..."
+            placeholder="Buscar por usuário, ID, campo ou valor..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-8 py-2 bg-muted border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all placeholder:text-muted-foreground"
@@ -539,13 +539,13 @@ Documento gerado automaticamente pelo suitee - Audit Trail
         {filteredEntries.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-center">
             <History className="w-10 h-10 text-muted-foreground/60 mb-3" />
-            <p className="text-sm font-medium text-muted-foreground">Nenhum registro de alteracao encontrado</p>
+            <p className="text-sm font-medium text-muted-foreground">Nenhum registro de alteração encontrado</p>
             <p className="text-xs text-muted-foreground mt-1">
               {searchTerm
                 ? "Tente ajustar os termos da busca"
                 : actionFilter !== "Todos" || entityTypeFilter !== "Todos" || dateFrom || dateTo
                   ? "Tente remover os filtros aplicados"
-                  : "O historico sera preenchido automaticamente"}
+                  : "O histórico será preenchido automaticamente"}
             </p>
           </div>
         ) : (
@@ -591,7 +591,7 @@ Documento gerado automaticamente pelo suitee - Audit Trail
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-md border", config.bg, config.color, config.border)}>
+                          <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-caption font-bold rounded-md border", config.bg, config.color, config.border)}>
                             <Icon className="w-3 h-3" />
                             {config.label}
                           </span>
@@ -599,21 +599,21 @@ Documento gerado automaticamente pelo suitee - Audit Trail
                             <>
                               <span
                                 className={clsx(
-                                  "text-[10px] font-bold px-1.5 py-0.5 rounded border border-border",
+                                  "text-caption font-bold px-1.5 py-0.5 rounded border border-border",
                                   ENTITY_TYPE_LABELS[entry.entityType]?.bg || "bg-muted",
                                   ENTITY_TYPE_LABELS[entry.entityType]?.color || "text-muted-foreground",
                                 )}
                               >
                                 {ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType}
                               </span>
-                              <span className="text-[10px] font-bold text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+                              <span className="text-caption font-bold text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
                                 {entry.entityId}
                               </span>
                             </>
                           )}
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="text-[10px] text-muted-foreground">{ts.relative}</span>
+                          <span className="text-caption text-muted-foreground">{ts.relative}</span>
                           {isExpanded ? (
                             <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
                           ) : (
@@ -645,7 +645,7 @@ Documento gerado automaticamente pelo suitee - Audit Trail
                           <div className="space-y-2">
                             {entry.changes.map((ch, ci) => (
                               <div key={ci} className="bg-muted rounded-lg p-2.5 border border-border">
-                                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{ch.field}</p>
+                                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{ch.field}</p>
                                 <div className="flex items-center gap-2 text-xs">
                                   {ch.oldValue ? (
                                     <>
@@ -699,7 +699,7 @@ Documento gerado automaticamente pelo suitee - Audit Trail
           >
             <FileTextIcon className="w-3.5 h-3.5" /> PDF
           </Button>
-          <span className="text-[10px] text-muted-foreground ml-1">{filteredEntries.length} registro(s)</span>
+          <span className="text-caption text-muted-foreground ml-1">{filteredEntries.length} registro(s)</span>
         </div>
         <Button variant="outline" onClick={onClose}>
           Fechar
