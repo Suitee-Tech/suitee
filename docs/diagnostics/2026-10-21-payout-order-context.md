@@ -103,3 +103,17 @@ disponível.
 
 Validação: Vitest **291 arquivos / 2.231 testes**; Playwright **5 cenários**;
 `pnpm build:ci` **311,3 KiB gzip**.
+
+### Deploy do switcher — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `bd2eba37b8a34868c10302eb592edbde8439b1e7` |
+| Rollback validado | `f7f02586` (copy contextual) |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `env.js` | `VITE_APP_VERSION=bd2eba37...-beta` |
+| Build no Docker | 312,0 KiB gzip, 91 chunks |
+| Bundle publicado | “Padrão” e “Listagem simples” no chunk do switcher; “Aguardando cobertura” no chunk da tabela |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros |
