@@ -84,3 +84,22 @@ O beta continua na release `e25cb297`.
 | Build no Docker | 312,0 KiB gzip, 91 chunks |
 | Bundle publicado | “Aguardando recebimento da venda”, “Cobertura pelo recebimento da venda” e “Aguardando cobertura” no chunk de Payouts |
 | Smoke público | `/login` 200, título “Entrar · suitee”, sem erros |
+
+## Alternância de visualização e contraste — 21/10/2026
+
+A listagem simples não tinha caminho de volta para a visão padrão, e os chips de
+filtro usavam `secondary`/cinza claro — o selecionado quase não se distinguia do
+disponível.
+
+- Novo `PayoutViewSwitcher` nas duas páginas, com **Padrão** e **Listagem
+  simples** no mesmo grupo segmentado. O modo atual usa `bg-primary` com texto
+  branco, sombra e `aria-current="page"`; o inativo fica branco com borda.
+- O caminho agora é bidirecional (`/financeiro/payouts` ↔
+  `/financeiro/payouts-lista`) e testado em unitário e Playwright.
+- Filtros das duas visões usam **primary cheio quando ativos** e card/borda
+  quando inativos, com `aria-pressed`.
+- Checkboxes das ordens ganharam `accent-primary`, tamanho e opacidade de
+  desabilitado explícitos.
+
+Validação: Vitest **291 arquivos / 2.231 testes**; Playwright **5 cenários**;
+`pnpm build:ci` **311,3 KiB gzip**.

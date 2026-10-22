@@ -132,11 +132,17 @@ export function PayoutOrderTable() {
           <Button
             key={opt.value || 'all'}
             size="sm"
-            variant={status === opt.value ? 'secondary' : 'outline'}
+            variant="outline"
+            aria-pressed={status === opt.value}
             onClick={() => {
               setStatus(opt.value as PayoutStatus | '');
               setSelected(new Set());
             }}
+            className={
+              status === opt.value
+                ? 'border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 hover:text-primary-foreground'
+                : 'border-border bg-card text-foreground hover:bg-muted'
+            }
           >
             {opt.label}
           </Button>
@@ -179,6 +185,7 @@ export function PayoutOrderTable() {
                 cell: (order) => (
                   <input
                     type="checkbox"
+                    className="size-4 cursor-pointer rounded border-border accent-primary disabled:cursor-not-allowed disabled:opacity-40"
                     checked={selected.has(order.id)}
                     onChange={() => toggleSelect(order.id)}
                     disabled={!selectableFor(order)}
