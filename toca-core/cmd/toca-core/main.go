@@ -9,6 +9,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// A imagem runtime é Alpine sem tzdata. Sem o embed, time.LoadLocation
+	// falha para "America/Sao_Paulo" e o PUT /company-settings devolve 400.
+	_ "time/tzdata"
 
 	"github.com/oginoino/toca/pkg/tracing"
 
