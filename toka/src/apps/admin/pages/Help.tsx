@@ -83,7 +83,11 @@ const mdComponents: ComponentProps<typeof ReactMarkdown>["components"] = {
     </pre>
   ),
   table: ({ children, ...props }) => (
-    <table className="my-4 w-full border-collapse text-sm" {...props}>{children}</table>
+    // Tabelas de referência (ex.: catálogo de variáveis) são mais largas que o
+    // artigo. O scroll fica contido na tabela e nunca vaza para a página.
+    <div className="my-4 w-full max-w-full overflow-x-auto rounded-lg border border-border">
+      <table className="w-full min-w-[560px] border-collapse text-sm" {...props}>{children}</table>
+    </div>
   ),
   thead: ({ children, ...props }) => (
     <thead className="bg-muted/60" {...props}>{children}</thead>
@@ -92,7 +96,7 @@ const mdComponents: ComponentProps<typeof ReactMarkdown>["components"] = {
     <th className="border px-2.5 py-1.5 text-left font-semibold" {...props}>{children}</th>
   ),
   td: ({ children, ...props }) => (
-    <td className="border px-2.5 py-1.5 align-top" {...props}>{children}</td>
+    <td className="border px-2.5 py-1.5 align-top break-words" {...props}>{children}</td>
   ),
   tr: ({ children, ...props }) => (
     <tr className="odd:bg-background" {...props}>{children}</tr>
