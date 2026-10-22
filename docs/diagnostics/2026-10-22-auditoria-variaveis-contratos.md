@@ -117,3 +117,14 @@ Nenhuma variável existente foi removida; as novas são aditivas.
 | Bundle | `company_name` presente no chunk principal |
 
 Produção permanece em `43fe5fb0`; a validação é no beta.
+
+## Documentação publicada
+
+- Referência técnica com tabela completa: [VARIAVEIS-CONTRATO.md](../contratos/VARIAVEIS-CONTRATO.md).
+- Tópico da Central de Ajuda: `toka/src/help/docs/topicos/21-variaveis-contrato.md`,
+  disponível em **Ajuda → Variáveis de Contrato**.
+- O tópico cobre sintaxe, objetos/listas, datas calculadas, empresa, partes,
+  signatários, solução de problemas e a tabela completa.
+- Teste `helpVariables.test.ts` garante que todas as variáveis do catálogo
+  aparecem na Ajuda e na referência e que a tabela não documenta código
+  inexistente.
