@@ -9,8 +9,8 @@ type Props = {
 
 const labelForTool = (toolName: string | undefined | null) => {
   const safe = typeof toolName === 'string' ? toolName : '';
-  const base = safe.replace(/_/g, ' ');
-  return base.length ? base : 'Executando';
+  const base = safe.replace(/_/g, ' ').trim();
+  return base.length ? base.charAt(0).toUpperCase() + base.slice(1) : 'Executando';
 };
 
 export function ToolCallBadge({ toolName, status, resultPreview }: Props) {
