@@ -24,10 +24,27 @@ import (
 type OwnerStatementHandler struct {
 	service   *service.OwnerStatementService
 	crossRepo repository.CrossTenantRepository
+	// tenantCompany resolve o nome real da imobiliária no cabeçalho do PDF.
+	// Opcional: sem ele o renderer omite o emissor, nunca usa marca fixa.
+	tenantCompany tenantCompanyLookup
+	// crmClient resolve nome/documento do proprietário. Opcional e nil-safe.
+	crmClient crmLeadLookup
 }
 
 func NewOwnerStatementHandler(s *service.OwnerStatementService, crossRepo repository.CrossTenantRepository) *OwnerStatementHandler {
 	return &OwnerStatementHandler{service: s, crossRepo: crossRepo}
+}
+
+// WithTenantCompanyLookup injeta o resolvedor do nome da imobiliária logada.
+func (h *OwnerStatementHandler) WithTenantCompanyLookup(lookup tenantCompanyLookup) *OwnerStatementHandler {
+	h.tenantCompany = lookup
+	return h
+}
+
+// WithCRMClient injeta o cliente usado para nome/documento do proprietário.
+func (h *OwnerStatementHandler) WithCRMClient(c crmLeadLookup) *OwnerStatementHandler {
+	h.crmClient = c
+	return h
 }
 
 // GetAdmin godoc
@@ -195,9 +212,23 @@ func (h *OwnerStatementHandler) respondStatement(c *gin.Context, stmt *service.M
 		response.ValidationError(c, "unsupported format; expected json | pdf")
 		return
 	}
-	pdf, err := service.RenderMonthlyOwnerStatementPDF(service.OwnerStatementPDFContext{
-		Statement: stmt,
-	})
+	rctx := service.OwnerStatementPDFContext{Statement: stmt}
+	if tenantID, err := context.GetTenantID(c.Request.Context()); err == nil {
+		// Best-effort: o nome da imobiliária é enriquecimento; se a leitura
+		// falhar, o renderer omite o emissor em vez de imprimir "Toca".
+		if h.tenantCompany != nil {
+			if name, lookupErr := h.tenantCompany.CompanyName(c.Request.Context(), tenantID); lookupErr == nil {
+				rctx.OrgName = name
+			}
+		}
+		if h.crmClient != nil && stmt.OwnerLeadID != "" && !strings.HasPrefix(stmt.OwnerLeadID, "account:") {
+			if owner, ownerErr := h.crmClient.GetLead(c.Request.Context(), tenantID, stmt.OwnerLeadID); ownerErr == nil && owner != nil {
+				rctx.OwnerName = owner.Name
+				rctx.OwnerDocument = owner.Documentation
+			}
+		}
+	}
+	pdf, err := service.RenderMonthlyOwnerStatementPDF(rctx)
 	if err != nil {
 		respondInternalError(c, err)
 		return

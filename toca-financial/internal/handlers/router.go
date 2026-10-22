@@ -328,7 +328,9 @@ func SetupRouter(
 	ownerStatementService := service.NewOwnerStatementService(transferRepo, managedBillRepo, journalRepo).
 		WithContractLookup(clients.NewDealClient()).
 		WithIntermediationLookup(rentalConfigRepo)
-	ownerStatementHandler := NewOwnerStatementHandler(ownerStatementService, crossRepo)
+	ownerStatementHandler := NewOwnerStatementHandler(ownerStatementService, crossRepo).
+		WithTenantCompanyLookup(tenantIdentityRepo).
+		WithCRMClient(clients.NewCrmClient())
 
 	// Financial preview engine — read-only, projeta o ciclo financeiro
 	// (charges + commissions + transfers) antes da assinatura. Sem
