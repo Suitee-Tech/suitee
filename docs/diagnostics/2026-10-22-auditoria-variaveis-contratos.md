@@ -128,3 +128,11 @@ Produção permanece em `43fe5fb0`; a validação é no beta.
 - Teste `helpVariables.test.ts` garante que todas as variáveis do catálogo
   aparecem na Ajuda e na referência e que a tabela não documenta código
   inexistente.
+
+### Deploy da documentação — 22/10/2026
+
+- Release: `145d5d90b098d647957bce0555d67e22bb518013` (beta).
+- Rollback: `18365da3`.
+- `Help` chunk contém “Variáveis de Contrato”, “Tabela completa de variáveis”
+  e a seção de solução de problemas.
+- Produção permanece em `43fe5fb0`.
