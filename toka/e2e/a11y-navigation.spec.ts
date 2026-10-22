@@ -169,7 +169,7 @@ test.describe('Suitee Intelligence — layout', () => {
   test('abre sem deslocar a página e mantém cabeçalho e composer', async ({ page }) => {
     await page.setViewportSize({ width: 1722, height: 962 });
     await boot(page);
-    await page.goto('/');
+    await page.goto('/roleta');
     await page.getByRole('button', { name: /Assistente de inteligência/ }).click();
 
     await expect(page.getByRole('heading', { name: 'Suitee Intelligence' })).toBeVisible();
@@ -186,7 +186,7 @@ test.describe('Suitee Intelligence — layout', () => {
   test('no mobile o painel ocupa a tela sem overflow da página', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await boot(page);
-    await page.goto('/');
+    await page.goto('/roleta');
     await page.getByRole('button', { name: /Assistente de inteligência/ }).click();
 
     await expect(page.getByRole('heading', { name: 'Suitee Intelligence' })).toBeVisible();
