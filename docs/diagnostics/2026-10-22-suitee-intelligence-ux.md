@@ -176,3 +176,20 @@ Beta será atualizado primeiro; produção permanece em `99c19d26` até validaç
   `/properties` como alias normalizado, `/imoveis`, “Tabela da resposta” e
   “Resultados da consulta”.
 - Produção permanece em `99c19d26` até validação no beta.
+
+## Produção — tabelas e links — 22/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release | `59c0b647b0636443170d06ad12fc051efd230e2e` |
+| Rollback | `99c19d26` |
+| Migrations | 0 pendentes; ledger reconciliado |
+| Imagens | 25 por digest |
+| Smoke | frontend 200, gateway/core 200, webhook 403 esperado |
+| `env.js` | `VITE_APP_VERSION=59c0b647...-prod` |
+| CSS | container query `700px` presente |
+| AIChat | alias `/properties`, rota `/imoveis` e “Tabela da resposta” presentes |
+
+Inclui a correção dos cards mobile (células customizadas), tabelas por
+container query, normalização central de rotas e orientação de rotas canônicas
+no `toca-ai`.
