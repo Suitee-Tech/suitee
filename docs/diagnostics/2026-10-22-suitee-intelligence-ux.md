@@ -127,3 +127,42 @@ fixed**, abaixo do header (`top-16`), com altura explícita até o fim da tela:
 O pacote publicado inclui cabeçalho compacto, largura de leitura, estado vazio
 corrigido, tabelas responsivas, resultados localizados, acessibilidade e o
 painel em overlay fixo abaixo do header.
+
+## Correção de tabelas e links — 22/10/2026
+
+### Tabelas no mobile
+
+As células customizadas do ReactMarkdown (`td`/`th` eram componentes de
+função) não eram reconhecidas pelo parser de cards; o desktop aparecia, mas os
+cards mobile ficavam vazios. O parser agora preserva todos os filhos das linhas.
+
+- Tabelas usam **container query**: em painel estreito (<700 px) viram cards;
+  em conteúdo largo continuam tabela.
+- O painel de 400 px mostra cards completos no mobile e no desktop.
+- Tabelas largas deixaram de usar `min-w` fixo no painel.
+
+### Links das ferramentas
+
+Novo `normalizeAiPath` centraliza aliases legados antes da navegação:
+
+- `/properties/:id` → `/imoveis/:id`
+- `/transfers/:id` → `/financeiro/repasses`
+- `/deals/:id` → `/esteira/deals/:id`
+- `/contracts` → `/contratos`, `/documents` → `/documentos`
+- `/finance/*`, `/messages`, `/calendar`, `/charges`, `/reports` etc.
+
+Aplicado em links Markdown, `ResultCards`, `JsonTable` e ações de navegação.
+URLs absolutas de `*.suitee.com.br` são convertidas para navegação interna;
+links externos são preservados. O prompt do `toca-ai` também passou a listar as
+rotas canônicas e proibir os equivalentes em inglês.
+
+### Validação
+
+- Vitest: **296 arquivos / 2.246 testes**.
+- `normalizeAiPath`: 2 testes; tabela Markdown e JsonTable com aliases.
+- Teste de fumaça E2E com SSE realista: cards mobile com conteúdo e link
+  `/properties/...` resolvendo para `/imoveis/...` (capturas locais).
+- `toca-ai`: `go test ./internal/services` passou.
+- `pnpm lint` e build: passaram; **311,0 KiB gzip**.
+
+Beta será atualizado primeiro; produção permanece em `99c19d26` até validação.

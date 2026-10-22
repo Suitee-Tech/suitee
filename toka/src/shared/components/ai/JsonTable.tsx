@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import { Button } from "../../ui/button";
+import { normalizeAiPath } from "../../utils/aiPaths";
 import { UserAvatar } from "../UserAvatar";
 
 interface JsonTableProps {
@@ -38,15 +39,31 @@ const STATUS_LABELS: Record<string, string> = {
 
 function friendlyEntity(path: string): string {
   if (path.startsWith("/leads/")) return "Lead";
-  if (path.startsWith("/brokers/")) return "Corretor";
-  if (path.startsWith("/imoveis/") || path.startsWith("/properties/")) return "Imóvel";
+  if (path.startsWith("/imoveis/")) return "Imóvel";
   if (path.startsWith("/esteira/deals/")) return "Negócio";
-  if (path.startsWith("/agenda/")) return "Compromisso";
+  if (path.startsWith("/esteira")) return "Esteira";
+  if (path.startsWith("/contratos/")) return "Contrato";
+  if (path.startsWith("/contratos")) return "Contratos";
+  if (path.startsWith("/financeiro/repasses")) return "Repasse";
+  if (path.startsWith("/financeiro/cobrancas")) return "Cobrança";
+  if (path.startsWith("/financeiro/comissoes")) return "Comissão";
+  if (path.startsWith("/financeiro/impostos")) return "Imposto";
+  if (path.startsWith("/financeiro/payouts")) return "Repasse";
+  if (path.startsWith("/financeiro")) return "Financeiro";
+  if (path.startsWith("/documentos")) return "Documento";
+  if (path.startsWith("/agenda")) return "Agenda";
+  if (path.startsWith("/mensagens")) return "Mensagem";
+  if (path.startsWith("/relatorios")) return "Relatório";
+  if (path.startsWith("/parceiros")) return "Parceiro";
+  if (path.startsWith("/locacao/")) return "Locação";
+  if (path.startsWith("/locacao")) return "Locações";
+  if (path.startsWith("/manutencao")) return "Manutenção";
+  if (path.startsWith("/chamados")) return "Chamado";
   return "Abrir";
 }
 
 function isAppPath(value: string): boolean {
-  return /^\/(leads|brokers|imoveis|properties|esteira|agenda|mensagens|messages|transfers|financeiro)\//i.test(value);
+  return /^\/(leads|imoveis|esteira|contratos|financeiro|documentos|mensagens|agenda|relatorios|parceiros|locacao|manutencao|chamados)(\/|$)/i.test(value);
 }
 
 function isImageKey(key: string): boolean {
@@ -60,7 +77,9 @@ function headerLabel(key: string): string {
 
 function getOpenPath(item: Record<string, unknown>): string | undefined {
   const value = item.open_path ?? item.path;
-  return typeof value === "string" && isAppPath(value) ? value : undefined;
+  if (typeof value !== "string") return undefined;
+  const normalized = normalizeAiPath(value);
+  return isAppPath(normalized) ? normalized : undefined;
 }
 
 export function JsonTable({ content }: JsonTableProps) {
@@ -127,15 +146,15 @@ export function JsonTable({ content }: JsonTableProps) {
   };
 
   return (
-    <div className="my-3 min-w-0">
-      <div className="hidden overflow-x-auto rounded-lg border border-border/60 md:block">
-        <table className="w-full min-w-[560px] border-collapse text-xs">
+    <div className="@container my-3 min-w-0">
+      <div className="hidden overflow-x-auto rounded-lg border border-border/60 @[700px]:block">
+        <table className="w-full table-fixed border-collapse text-xs">
           <caption className="sr-only">Resultados da consulta</caption>
           <thead>
             <tr className="bg-muted/50">
               {imageKeys.length > 0 && <th className="w-8 px-3 py-2 text-left font-semibold text-muted-foreground" />}
               {tableKeys.map((key) => (
-                <th key={key} className="whitespace-nowrap px-3 py-2 text-left font-semibold text-muted-foreground first:min-w-[140px]">
+                <th key={key} className="break-words px-3 py-2 text-left font-semibold text-muted-foreground">
                   {headerLabel(key)}
                 </th>
               ))}
@@ -174,7 +193,7 @@ export function JsonTable({ content }: JsonTableProps) {
         </div>
       </div>
 
-      <div className="space-y-2 md:hidden">
+      <div className="space-y-2 @[700px]:hidden">
         {items.map((item, index) => {
           const title = titleOf(item);
           const details = tableKeys.filter((key) => !["title", "name", "nome", "subtitle"].includes(key));
@@ -246,10 +265,11 @@ function CellValue({
       const label = STATUS_LABELS[value] ?? value;
       return <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-caption font-semibold text-foreground">{label}</span>;
     }
-    if (isAppPath(value)) {
+    const normalized = normalizeAiPath(value);
+    if (isAppPath(normalized)) {
       return (
-        <button type="button" className="font-medium text-primary hover:underline" onClick={() => navigate(value)}>
-          {friendlyEntity(value)}
+        <button type="button" className="font-medium text-primary hover:underline" onClick={() => navigate(normalized)}>
+          {friendlyEntity(normalized)}
         </button>
       );
     }

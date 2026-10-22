@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { MessageContent } from "./MessageContent";
@@ -13,7 +14,20 @@ describe("MessageContent", () => {
 
     expect(screen.getByText("Tabela da resposta")).toBeInTheDocument();
     expect(screen.getAllByText("Nome").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Gino").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Gino")).toHaveLength(2);
     expect(screen.getAllByText("Perfil").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".rounded-xl")).toHaveLength(1);
+  });
+});
+
+describe("MessageContent links", () => {
+  it("normaliza link de imóvel para a rota canônica", () => {
+    render(
+      <MemoryRouter>
+        <MessageContent content={"[Abrir imóvel](/properties/abc-123)"} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Abrir imóvel" })).toHaveAttribute("href", "/imoveis/abc-123");
   });
 });
