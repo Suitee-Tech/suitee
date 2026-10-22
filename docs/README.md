@@ -31,6 +31,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[P3 — CTAs, KPIs e piso de texto](./diagnostics/2026-10-21-p3-ajustes.md)**: CTA único de Lead, KPIs 2×2 no mobile e piso de 11 px com lint.
 - **[Ordens de pagamento — contexto de venda × locação](./diagnostics/2026-10-21-payout-order-context.md)**: copy contextual de cobertura e fim do fechamento duplicado.
 - **[Deploy de produção — 21/10/2026](./diagnostics/2026-10-21-production-deploy.md)**: publicação da onda de UX em `app.suitee.com.br`.
+- **[Incidente — webhook Clicksign em produção](./diagnostics/2026-10-21-clicksign-webhook-producao.md)**: causa do 405, correção do proxy e passos de reativação.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
