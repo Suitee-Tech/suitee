@@ -205,3 +205,31 @@ it("does not borrow qualification from a lead linked to a different principal", 
   });
   expect(data.tenant_nationality).toBe("");
 });
+
+describe("buildContractVariableData · empresa", () => {
+  it("expõe os dados reais da imobiliária no contrato", () => {
+    const data = buildContractVariableData({
+      ...rentalArgs,
+      company: {
+        id: "company-1",
+        name: "Imobiliária Real",
+        legal_name: "Imobiliária Real Ltda.",
+        tax_id: "12.345.678/0001-90",
+        email: "contato@real.test",
+        phone: "(11) 99999-0000",
+        address: {
+          street: "Rua A", number: "10", district: "Centro", city: "São Paulo", state: "SP", zip_code: "01000-000",
+        },
+        type: "imobiliaria",
+        is_active: true,
+      },
+      contract: null,
+      defaultDueDay: 10,
+    });
+
+    expect(data.company_name).toBe("Imobiliária Real");
+    expect(data.company_legal_name).toBe("Imobiliária Real Ltda.");
+    expect(data.company_document).toBe("12.345.678/0001-90");
+    expect(data.company_address).toContain("São Paulo");
+  });
+});

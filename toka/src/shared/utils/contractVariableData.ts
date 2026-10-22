@@ -3,6 +3,7 @@ import { PARTY_QUALIFICATION_FIELDS, type PartyLike } from "./contractParties";
 import type { Contract } from "../contracts/types";
 import type { FirstChargeType } from "../rentals/types";
 import type { ApiLead } from "../services/lead.service";
+import type { Company } from "../services/auth.service";
 import type { BrokerDTO } from "../services/broker.service";
 import type { DealDTO, Proposal, Signer } from "../services/deal.service";
 import type { PropertyDTO } from "../services/property.service";
@@ -25,6 +26,7 @@ interface ContractVariableDataArgs {
   defaultDueDay: number;
   contract: Contract | null;
   preferContractDates?: boolean;
+  company?: Company | null;
 }
 
 export function buildContractVariableData({
@@ -43,10 +45,20 @@ export function buildContractVariableData({
   defaultDueDay,
   contract,
   preferContractDates = false,
+  company,
 }: ContractVariableDataArgs): Record<string, any> {
   if (!dealDetails) return {};
 
   const PLACEHOLDER = "______________________";
+  const companyAddress = company?.address
+    ? [
+        [company.address.street, company.address.number].filter(Boolean).join(", "),
+        company.address.complement,
+        company.address.district,
+        [company.address.city, company.address.state].filter(Boolean).join(" - "),
+        company.address.zip_code ? `CEP ${company.address.zip_code}` : "",
+      ].filter(Boolean).join(", ")
+    : "";
   const isRentalDeal = dealDetails.type === "RENT";
   const now = new Date();
   const currentDateIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -100,6 +112,12 @@ export function buildContractVariableData({
 
   const buyerParty = isRentalDeal ? primaryTenant : primaryBuyer;
   const sellerParty = primaryOwner;
+  const sellerRoles = parties.filter((p) => p.role === "seller");
+  const landlordRoles = parties.filter((p) => p.role === "landlord");
+  const sellerList = sellerRoles.length > 0 ? sellerRoles : sellerParty ? [sellerParty] : [];
+  const landlordList = landlordRoles.length > 0 ? landlordRoles : isRentalDeal ? owners : [];
+  const primarySeller = sellerRoles.find((p) => p.is_primary) || sellerRoles[0] || sellerParty;
+  const primaryLandlord = landlordRoles.find((p) => p.is_primary) || landlordRoles[0] || (isRentalDeal ? primaryOwner : undefined);
 
   const buyerName = buyerParty?.name || buyerSigner?.name || buyerLead?.name || PLACEHOLDER;
   const buyerEmail = buyerParty?.email || buyerSigner?.email || buyerLead?.email || PLACEHOLDER;
@@ -271,6 +289,18 @@ export function buildContractVariableData({
   const legalRepsLegacy = buildRoleLegacy("legal_representative", "legal_representatives", legalReps, legalReps.find((p) => p.is_primary) || legalReps[0]);
   const guardiansLegacy = buildRoleLegacy("guardian", "guardians", guardians, guardians.find((p) => p.is_primary) || guardians[0]);
   const curatorsLegacy = buildRoleLegacy("curator", "curators", curators, curators.find((p) => p.is_primary) || curators[0]);
+  const sellersLegacy = buildRoleLegacy("seller", "sellers", sellerList, primarySeller);
+  const landlordsLegacy = buildRoleLegacy("landlord", "landlords", landlordList, primaryLandlord);
+
+  const roleObject = (party: PartyLike | undefined) => toPartyLoopItemUtil(party || {}, PLACEHOLDER);
+  const signerList = signers.map((signer) => ({
+    name: signer.name,
+    email: signer.email,
+    role: signer.role,
+    status: signer.status,
+    signed_at: signer.signed_at ? dateBR(signer.signed_at) : "",
+    is_required: signer.is_required === false ? "Não" : "Sim",
+  }));
 
   const data: Record<string, unknown> = {
     buyer_address: buyerObj.address,
@@ -304,6 +334,18 @@ export function buildContractVariableData({
     legal_representatives: legalReps.map(toPartyLoopItem),
     guardians: guardians.map(toPartyLoopItem),
     curators: curators.map(toPartyLoopItem),
+    sellers: sellerList.map(toPartyLoopItem),
+    landlords: landlordList.map(toPartyLoopItem),
+    signers: signerList,
+
+    owner: roleObject(primaryOwner),
+    guarantor: roleObject(guarantors.find((p) => p.is_primary) || guarantors[0]),
+    witness: roleObject(witnesses.find((p) => p.is_primary) || witnesses[0]),
+    spouse: roleObject(spouses.find((p) => p.is_primary) || spouses[0]),
+    attorney: roleObject(attorneys.find((p) => p.is_primary) || attorneys[0]),
+    legal_representative: roleObject(legalReps.find((p) => p.is_primary) || legalReps[0]),
+    guardian: roleObject(guardians.find((p) => p.is_primary) || guardians[0]),
+    curator: roleObject(curators.find((p) => p.is_primary) || curators[0]),
 
     ...tenantsLegacy,
     ...buyersLegacy,
@@ -315,6 +357,8 @@ export function buildContractVariableData({
     ...legalRepsLegacy,
     ...guardiansLegacy,
     ...curatorsLegacy,
+    ...sellersLegacy,
+    ...landlordsLegacy,
     ...scalarQualifications("buyer", buyerObj),
     ...scalarQualifications("seller", sellerObj),
     ...scalarQualifications("tenant", tenantObj),
@@ -428,6 +472,13 @@ export function buildContractVariableData({
     rent_first_charge_type: isRentalDeal ? firstChargeType : PLACEHOLDER,
     rent_first_charge_type_label: isRentalDeal ? firstChargeTypeLabel : PLACEHOLDER,
     rent_standard_due_date: isRentalDeal ? dateBR(standardDueIso) : PLACEHOLDER,
+
+    company_name: company?.name || PLACEHOLDER,
+    company_legal_name: company?.legal_name || company?.name || PLACEHOLDER,
+    company_document: company?.tax_id || PLACEHOLDER,
+    company_email: company?.email || PLACEHOLDER,
+    company_phone: company?.phone || PLACEHOLDER,
+    company_address: companyAddress || PLACEHOLDER,
 
     contract_type: contract?.type || "",
     contract_value_written: contract?.value !== undefined ? currencyToWordsBRL(contract.value) : "",
