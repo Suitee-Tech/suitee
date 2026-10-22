@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, Upload, ChevronDown, PanelLeftOpen } from "lucide-react";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
@@ -15,7 +15,7 @@ import { useIsAtLeastMd } from "../hooks/useMediaQuery";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
 import { TextToVariablePopover } from "../components/contract-editor/TextToVariablePopover";
-import { isSystemVariable } from "../contracts/contractVariables";
+import { getVariableByKey, isSystemVariable } from "../contracts/contractVariables";
 import {
   type DocxVariableMarker,
   formatDocxTemplateIssue,
@@ -155,6 +155,7 @@ export function ContractTemplates({
   const [templateName, setTemplateName] = useState("");
   const [templateDesc, setTemplateDesc] = useState("");
   const [templateFile, setTemplateFile] = useState<File | null>(null);
+  const [docxVariableKeys, setDocxVariableKeys] = useState<string[]>([]);
   const [isFullScreen, setIsFullScreen] = useState(false);
   const isDesktop = useIsAtLeastMd();
   const [sidebarWidth, setSidebarWidth] = useState(320);
@@ -200,11 +201,43 @@ export function ContractTemplates({
     window.addEventListener("pointerup", onUp, { once: true });
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!templateFile) {
+      setDocxVariableKeys([]);
+      return;
+    }
+    fileToBase64(templateFile)
+      .then((base64) => {
+        if (cancelled) return;
+        const inspection = inspectDocxTemplate(base64);
+        setDocxVariableKeys(inspection.valid ? inspection.variables : []);
+      })
+      .catch(() => {
+        if (!cancelled) setDocxVariableKeys([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [templateFile]);
+
   const editorRef = useRef<SuperDocRef>(null);
   const editorCanvasRef = useRef<HTMLDivElement>(null);
   const detection = useVariableDetection(editorRef, {
     getDomText: () => editorCanvasRef.current?.textContent || "",
   });
+
+  // O scan do SuperDoc cobre o corpo visível. O DOCX é a fonte de verdade e
+  // também inclui cabeçalho/rodapé; unir os dois evita "Nenhuma variável
+  // detectada" quando a tag existe apenas no header ou ainda não foi renderizada.
+  const mergedDetection = useMemo(() => {
+    const keys = Array.from(new Set([...(detection.allFoundKeys ?? []), ...docxVariableKeys]));
+    const identifiedVars = keys
+      .map((key) => getVariableByKey(key))
+      .filter((variable): variable is NonNullable<typeof variable> => Boolean(variable));
+    const unidentifiedKeys = keys.filter((key) => !getVariableByKey(key));
+    return { ...detection, allFoundKeys: keys, identifiedVars, unidentifiedKeys };
+  }, [detection, docxVariableKeys]);
 
   // Highlight DOM de variáveis e click delegation (v2 native fallback)
   useDomVariableHighlight(editorCanvasRef, !!templateFile);
@@ -840,9 +873,9 @@ export function ContractTemplates({
             >
               <span className="flex items-center gap-2 text-sm font-bold text-foreground">
                 Variáveis
-                {(detection.allFoundKeys?.length ?? 0) > 0 && (
+                {(mergedDetection.allFoundKeys.length) > 0 && (
                   <span className="rounded-full bg-primary-100 px-1.5 py-0.5 text-caption font-bold text-primary-700">
-                    {(detection.allFoundKeys?.length ?? 0)}
+                    {(mergedDetection.allFoundKeys.length)}
                   </span>
                 )}
               </span>
@@ -850,7 +883,7 @@ export function ContractTemplates({
             </button>
             <div id="mobile-variable-panel" className={cn("flex min-h-0 flex-1", !mobilePanelOpen && "hidden md:flex")}>
               <VariableSidebar
-                detection={detection}
+                detection={mergedDetection}
                 onTriggerScan={detection.triggerScan}
                 onInsertVariable={handleInsertVariable}
                 onMapVariable={handleMapVariable}
