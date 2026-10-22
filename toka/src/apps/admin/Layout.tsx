@@ -153,9 +153,9 @@ export function Layout() {
 
   const hasAnySearchResult =
     search.groups.leads.length +
-      search.groups.properties.length +
-      search.groups.brokers.length +
-      search.groups.deals.length >
+    search.groups.properties.length +
+    search.groups.brokers.length +
+    search.groups.deals.length >
     0;
 
   const isMinimal = theme.sidebarStyle === "minimal";
@@ -276,81 +276,81 @@ export function Layout() {
             const storedOpen = group.id ? openNavGroups[group.id] : undefined;
             const groupOpen = !group.collapsible || !isExpanded || (storedOpen ?? isActiveGroup);
             return (
-            <div key={groupId} className="flex flex-col space-y-1">
-              {group.title && !group.collapsible && (
-                <div
-                  className={clsx(
-                    "px-3 text-xs font-semibold mb-1 transition-all duration-300 text-muted-foreground",
-                    isExpanded ? "opacity-100" : "lg:opacity-0 lg:h-0 lg:overflow-hidden",
-                  )}
-                >
-                  {group.title}
-                </div>
-              )}
-              {group.title && group.collapsible && isExpanded && (
-                <button
-                  type="button"
-                  onClick={() => setOpenNavGroups((current) => ({ ...current, [groupId]: !groupOpen }))}
-                  aria-expanded={groupOpen}
-                  aria-controls={`${groupId}-items`}
-                  aria-label={`${groupOpen ? "Recolher" : "Expandir"} ${group.title} (${group.items.length} itens)`}
-                  title={`${groupOpen ? "Recolher" : "Expandir"} ${group.title}`}
-                  className={clsx(
-                    "group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                    groupOpen
-                      ? "border-border bg-card shadow-sm"
-                      : "border-border/80 bg-muted/70 hover:border-primary-200 hover:bg-muted",
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm">
-                      <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", !groupOpen && "-rotate-90")} />
-                    </span>
-                    <span className="truncate text-xs font-bold text-foreground">{group.title}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-bold text-muted-foreground">{group.items.length}</span>
-                    <span className="text-caption font-bold text-primary-700">{groupOpen ? "Ocultar" : "Mostrar"}</span>
-                  </span>
-                </button>
-              )}
-              {groupOpen && (
-              <div id={`${groupId}-items`} className="flex flex-col space-y-1">
-              {group.items.map((item) => {
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setSidebarOpen(false)}
-                    className={({ isActive }) =>
-                      clsx(
-                        "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
-                        isExpanded
-                          ? "px-3 py-2.5 gap-3"
-                          : isMinimal
-                            ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3"
-                            : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
-                        isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )
-                    }
-                    title={!isExpanded ? item.label : undefined}
+              <div key={groupId} className="flex flex-col space-y-1">
+                {group.title && !group.collapsible && (
+                  <div
+                    className={clsx(
+                      "px-3 text-xs font-semibold mb-1 transition-all duration-300 text-muted-foreground",
+                      isExpanded ? "opacity-100" : "lg:opacity-0 lg:h-0 lg:overflow-hidden",
+                    )}
                   >
-                    <item.icon className="w-5 h-5 shrink-0" />
-                    <span
-                      className={clsx(
-                        "transition-all duration-300 whitespace-nowrap",
-                        isExpanded ? "opacity-100 w-auto" : "lg:w-0 lg:opacity-0 opacity-100 w-auto",
-                      )}
-                    >
-                      {item.label}
+                    {group.title}
+                  </div>
+                )}
+                {group.title && group.collapsible && isExpanded && (
+                  <button
+                    type="button"
+                    onClick={() => setOpenNavGroups((current) => ({ ...current, [groupId]: !groupOpen }))}
+                    aria-expanded={groupOpen}
+                    aria-controls={`${groupId}-items`}
+                    aria-label={`${groupOpen ? "Recolher" : "Expandir"} ${group.title} (${group.items.length} itens)`}
+                    title={`${groupOpen ? "Recolher" : "Expandir"} ${group.title}`}
+                    className={clsx(
+                      "group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                      groupOpen
+                        ? "border-border bg-card shadow-sm"
+                        : "border-border/80 bg-muted/70 hover:border-primary-200 hover:bg-muted",
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm">
+                        <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", !groupOpen && "-rotate-90")} />
+                      </span>
+                      <span className="truncate text-xs font-bold text-foreground">{group.title}</span>
                     </span>
-                  </NavLink>
-                );
-              })}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-bold text-muted-foreground">{group.items.length}</span>
+                      <span className="text-caption font-bold text-primary-700"></span>
+                    </span>
+                  </button>
+                )}
+                {groupOpen && (
+                  <div id={`${groupId}-items`} className="flex flex-col space-y-1">
+                    {group.items.map((item) => {
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setSidebarOpen(false)}
+                          className={({ isActive }) =>
+                            clsx(
+                              "flex items-center rounded-lg text-sm font-medium transition-colors relative group",
+                              isExpanded
+                                ? "px-3 py-2.5 gap-3"
+                                : isMinimal
+                                  ? "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3"
+                                  : "lg:justify-center lg:px-0 lg:py-3 px-3 py-2.5 gap-3",
+                              isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                            )
+                          }
+                          title={!isExpanded ? item.label : undefined}
+                        >
+                          <item.icon className="w-5 h-5 shrink-0" />
+                          <span
+                            className={clsx(
+                              "transition-all duration-300 whitespace-nowrap",
+                              isExpanded ? "opacity-100 w-auto" : "lg:w-0 lg:opacity-0 opacity-100 w-auto",
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              )}
-            </div>
-          );
+            );
           })}
         </nav>
 
