@@ -202,6 +202,33 @@ describe('PayoutOrderDetailModal · painel padrão das ações financeiras', () 
     expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
   });
 
+  it('trata comissão de venda pelo recebimento da venda, não por aluguéis', async () => {
+    renderModal(
+      orderWith({
+        status: 'DRAFT',
+        source_type: 'manual',
+        source_ref: { deal_id: 'deal-1', split_pct: 50 },
+        funding_required_cents: 100000,
+        funded_amount_cents: 40000,
+      }),
+    );
+
+    const dialog = await panel();
+    expect(within(dialog).getAllByText(/Aguardando recebimento da venda/).length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole('heading', { name: 'Cobertura da comissão de venda' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'Cobertura pelo recebimento da venda' })).toBeInTheDocument();
+    expect(within(dialog).queryByText(/aluguéis/i)).not.toBeInTheDocument();
+    expect(within(dialog).getAllByText(/recebimento da venda/).length).toBeGreaterThan(0);
+  });
+
+  it('não repete a ação de fechar quando a ação primária já é Fechar', async () => {
+    renderModal(orderWith({ status: 'DRAFT', source_type: 'manual', source_ref: { deal_id: 'deal-1' } }));
+
+    const dialog = await panel();
+    expect(within(dialog).queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Fechar' })).toBeInTheDocument();
+  });
+
   it('não confirma a baixa em diálogo sobreposto', async () => {
     vi.spyOn(proofService, 'upload').mockResolvedValue({
       url: 'https://storage.example/comprovante-pix.pdf',

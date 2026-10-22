@@ -1,6 +1,7 @@
-import React, { createContext, useContext } from "react";
+import React, { createContext, useContext, useId } from "react";
 
-const FieldLabelContext = createContext<string | undefined>(undefined);
+type FieldContextValue = { label?: string; descriptionId?: string; required?: boolean };
+const FieldLabelContext = createContext<FieldContextValue>({});
 import { motion } from "motion/react";
 import { AlertTriangle } from "lucide-react";
 import { clsx } from "clsx";
@@ -48,19 +49,27 @@ export function SectionCard({
 export function FieldRow({
   label,
   description,
+  required,
   children,
 }: {
   label: string;
   description?: string;
+  required?: boolean;
   children: React.ReactNode;
 }) {
+  const descriptionId = useId();
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
       <div className="min-w-0 sm:max-w-[60%]">
-        <p className="text-sm font-bold text-foreground">{label}</p>
-        {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
+        <p className="text-sm font-bold text-foreground">
+          {label}
+          {required ? <span aria-hidden="true" className="text-status-critical"> *</span> : null}
+        </p>
+        {description && <p id={descriptionId} className="text-xs text-muted-foreground mt-0.5">{description}</p>}
       </div>
-      <FieldLabelContext.Provider value={label}><div className="shrink-0 w-full sm:w-auto">{children}</div></FieldLabelContext.Provider>
+      <FieldLabelContext.Provider value={{ label, descriptionId: description ? descriptionId : undefined, required }}>
+        <div className="shrink-0 w-full sm:w-auto">{children}</div>
+      </FieldLabelContext.Provider>
     </div>
   );
 }
@@ -77,6 +86,7 @@ export function SettingsInput({
   error,
   ariaLabel,
   id,
+  required,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -89,8 +99,18 @@ export function SettingsInput({
   error?: string;
   ariaLabel?: string;
   id?: string;
+  required?: boolean;
 }) {
-  const fieldLabel = useContext(FieldLabelContext);
+  const field = useContext(FieldLabelContext);
+  const errorId = useId();
+  const describedBy = [field.descriptionId, error ? errorId : undefined].filter(Boolean).join(" ") || undefined;
+  const requiredAttr = required ?? field.required;
+  const a11y = {
+    "aria-label": ariaLabel ?? field.label,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": describedBy,
+    "aria-required": requiredAttr || undefined,
+  };
   const inputClassName = clsx(
     "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
     error
@@ -118,11 +138,11 @@ export function SettingsInput({
           </div>
         )}
         {type === "phone" ? (
-          <PhoneInput id={id} aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <PhoneInput id={id} {...a11y} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : type === "cep" ? (
-          <CepInput id={id} aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <CepInput id={id} {...a11y} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : docMode ? (
-          <DocumentInput id={id} aria-label={ariaLabel ?? fieldLabel} mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <DocumentInput id={id} {...a11y} mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : (
           <input
             id={id}
@@ -131,13 +151,13 @@ export function SettingsInput({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
             placeholder={placeholder}
             disabled={disabled}
-            aria-label={ariaLabel ?? fieldLabel}
+            {...a11y}
             className={inputClassName}
           />
         )}
       </div>
       {error && (
-        <p className="text-[11px] text-status-critical font-medium mt-1 flex items-center gap-1">
+        <p id={errorId} role="alert" className="text-micro text-status-critical font-medium mt-1 flex items-center gap-1">
           <AlertTriangle className="w-3 h-3" />
           {error}
         </p>
@@ -155,7 +175,7 @@ export function Toggle({
   onChange: (v: boolean) => void;
   size?: "sm" | "md";
 }) {
-  const fieldLabel = useContext(FieldLabelContext);
+  const field = useContext(FieldLabelContext);
   const w = size === "sm" ? "w-9" : "w-11";
   const h = size === "sm" ? "h-5" : "h-6";
   const dot = size === "sm" ? "w-3.5 h-3.5" : "w-4.5 h-4.5";
@@ -166,7 +186,8 @@ export function Toggle({
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={fieldLabel}
+      aria-label={field.label}
+      aria-describedby={field.descriptionId}
       onClick={() => onChange(!checked)}
       className={clsx(
         "relative inline-flex shrink-0 rounded-full transition-colors duration-200 ease-in-out cursor-pointer",
@@ -191,17 +212,29 @@ export function SettingsSelect({
   onChange,
   options,
   id,
+  required,
+  error,
+  ariaLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
   id?: string;
+  required?: boolean;
+  error?: string;
+  ariaLabel?: string;
 }) {
-  const fieldLabel = useContext(FieldLabelContext);
+  const field = useContext(FieldLabelContext);
+  const errorId = useId();
+  const describedBy = [field.descriptionId, error ? errorId : undefined].filter(Boolean).join(" ") || undefined;
   return (
+    <>
     <select
       id={id}
-      aria-label={fieldLabel}
+      aria-label={ariaLabel ?? field.label}
+      aria-describedby={describedBy}
+      aria-invalid={error ? true : undefined}
+      aria-required={(required ?? field.required) || undefined}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className="w-full sm:w-auto px-3 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 transition-colors cursor-pointer appearance-none pr-8 bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_0.75rem_center]"
@@ -212,6 +245,10 @@ export function SettingsSelect({
         </option>
       ))}
     </select>
+    {error && (
+      <p id={errorId} role="alert" className="text-micro text-status-critical font-medium mt-1">{error}</p>
+    )}
+    </>
   );
 }
 

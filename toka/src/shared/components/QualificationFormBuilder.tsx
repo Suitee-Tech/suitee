@@ -49,21 +49,21 @@ const FIELD_TYPE_META: Record<FieldType, { label: string; icon: React.ComponentT
   select: { label: "Lista (Seleção Unica)", icon: List, color: "text-status-ok bg-status-ok-soft" },
   multiselect: { label: "Lista (Multipla Escolha)", icon: List, color: "text-status-info bg-teal-50" },
   currency: { label: "Moeda (R$)", icon: DollarSign, color: "text-status-warning bg-status-warning-soft" },
-  number: { label: "Numero", icon: Hash, color: "text-status-info bg-sky-50" },
+  number: { label: "Número", icon: Hash, color: "text-status-info bg-sky-50" },
   date: { label: "Data", icon: CalendarDays, color: "text-status-critical bg-status-critical-soft" },
   phone: { label: "Telefone", icon: Phone, color: "text-status-ok bg-status-ok-soft" },
   email: { label: "E-mail", icon: Mail, color: "text-status-info bg-status-info-soft" },
-  boolean: { label: "Sim / Nao", icon: ToggleLeft, color: "text-orange-600 bg-orange-50" },
+  boolean: { label: "Sim / Não", icon: ToggleLeft, color: "text-orange-600 bg-orange-50" },
 };
 
 export const DEFAULT_QUAL_FIELDS: QualField[] = [
   {
     id: "qf-1",
-    label: "Tipo de Negocio",
+    label: "Tipo de Negócio",
     type: "select",
     required: true,
     active: true,
-    options: ["Compra", "Locacao", "Investimento"],
+    options: ["Compra", "Locação", "Investimento"],
     placeholder: "Selecione...",
     helpText: "Define o roteamento por especialidade do corretor",
     conditionalOn: null,
@@ -71,11 +71,11 @@ export const DEFAULT_QUAL_FIELDS: QualField[] = [
   },
   {
     id: "qf-2",
-    label: "Categoria de Imovel",
+    label: "Categoria de Imóvel",
     type: "select",
     required: true,
     active: true,
-    options: ["Residencial", "Comercial", "Lancamento", "Terreno", "Rural"],
+    options: ["Residencial", "Comercial", "Lançamento", "Terreno", "Rural"],
     placeholder: "Selecione...",
     helpText: "Filtra corretores pela categoria de atuacao",
     conditionalOn: null,
@@ -95,7 +95,7 @@ export const DEFAULT_QUAL_FIELDS: QualField[] = [
   },
   {
     id: "qf-4",
-    label: "Orcamento Estimado",
+    label: "Orçamento Estimado",
     type: "currency",
     required: false,
     active: true,
@@ -107,7 +107,7 @@ export const DEFAULT_QUAL_FIELDS: QualField[] = [
   },
   {
     id: "qf-5",
-    label: "Urgencia na Mudanca",
+    label: "Urgência na Mudança",
     type: "select",
     required: false,
     active: true,
@@ -172,7 +172,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
       });
     } catch (error) {
       console.error("Error loading qual form config:", error);
-      toast.error("Erro ao carregar formulario");
+      toast.error("Erro ao carregar formulário");
     }
   };
 
@@ -189,7 +189,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
       type: newFieldType,
       required: false,
       active: true,
-      options: newFieldType === "select" || newFieldType === "multiselect" ? ["Opcao 1"] : [],
+      options: newFieldType === "select" || newFieldType === "multiselect" ? ["Opção 1"] : [],
       placeholder: "",
       helpText: "",
       conditionalOn: null,
@@ -257,13 +257,13 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
         qualRouting: qualRouting as any,
       });
       setDirty(false);
-      toast.success("Formulario de qualificacao salvo com sucesso", {
+      toast.success("Formulário de qualificação salvo com sucesso", {
         description: `${fields.filter((f) => f.active).length} campos ativos, ${fields.filter((f) => f.required).length} obrigatorios`,
       });
       props.onSaved?.(saved);
     } catch (error) {
       console.error("Error saving qual form config:", error);
-      toast.error("Erro ao salvar formulario");
+      toast.error("Erro ao salvar formulário");
     }
   };
 
@@ -271,12 +271,12 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
     setFields(DEFAULT_QUAL_FIELDS);
     setDirty(true);
     setExpandedId(null);
-    toast.info("Formulario restaurado para o padrao (nao salvo)");
+    toast.info("Formulário restaurado para o padrão (não salvo)");
   };
 
   const addOption = (fieldId: string) => {
     setFields((prev) =>
-      prev.map((f) => (f.id === fieldId ? { ...f, options: [...f.options, `Opcao ${f.options.length + 1}`] } : f)),
+      prev.map((f) => (f.id === fieldId ? { ...f, options: [...f.options, `Opção ${f.options.length + 1}`] } : f)),
     );
     markDirty();
   };
@@ -315,11 +315,11 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-2">
           <div>
             <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-              <ListPlus className="w-5 h-5 text-primary-600" /> Formulario de Qualificacao
+              <ListPlus className="w-5 h-5 text-primary-600" /> Formulário de Qualificação
             </h3>
             <p className="text-sm text-muted-foreground mt-1">
               Defina campos obrigatorios que devem ser preenchidos antes do lead entrar na roleta. Arraste para reordenar,
-              configure opcoes de lista e regras condicionais.
+              configure opções de lista e regras condicionais.
             </p>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
@@ -353,7 +353,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
           </span>
           {dirty && (
             <span className="ml-auto flex items-center gap-1.5 text-xs font-bold text-status-warning bg-status-warning-soft px-2.5 py-1 rounded-full border border-status-warning/30">
-              <AlertCircle className="w-3 h-3" /> Alteracoes nao salvas
+              <AlertCircle className="w-3 h-3" /> Alterações não salvas
             </span>
           )}
         </div>
@@ -429,7 +429,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
           >
             <div className="flex items-center gap-2 mb-6">
               <FileText className="w-5 h-5 text-primary-600" />
-              <h3 className="text-base font-bold text-foreground">Preview do Formulario</h3>
+              <h3 className="text-base font-bold text-foreground">Preview do Formulário</h3>
               <span className="text-xs bg-primary-50 text-primary-600 font-bold px-2 py-0.5 rounded-full border border-primary-200">
                 Como o recepcionista vera
               </span>
@@ -472,7 +472,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                           </label>
                           <label className="flex items-center gap-2 cursor-pointer">
                             <input type="radio" name={field.id} className="text-primary-600" />
-                            <span className="text-sm text-foreground">Nao</span>
+                            <span className="text-sm text-foreground">Não</span>
                           </label>
                         </div>
                       ) : (
@@ -554,12 +554,12 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-foreground truncate">{field.label}</span>
                         {field.required && (
-                          <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30 uppercase">
-                            Obrigatorio
+                          <span className="px-1.5 py-0.5 text-caption font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30 uppercase">
+                            Obrigatório
                           </span>
                         )}
                         {condLabel && (
-                          <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-warning bg-status-warning-soft rounded border border-status-warning/30">
+                          <span className="px-1.5 py-0.5 text-caption font-bold text-status-warning bg-status-warning-soft rounded border border-status-warning/30">
                             Condicional
                           </span>
                         )}
@@ -640,7 +640,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                                   const newType = e.target.value as FieldType;
                                   const patch: Partial<QualField> = { type: newType };
                                   if ((newType === "select" || newType === "multiselect") && field.options.length === 0) {
-                                    patch.options = ["Opcao 1"];
+                                    patch.options = ["Opção 1"];
                                   }
                                   updateField(field.id, patch);
                                 }}
@@ -685,7 +685,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                                 onChange={(e) => updateField(field.id, { required: e.target.checked })}
                                 className="rounded border-border text-primary-600 focus:ring-primary-600"
                               />
-                              <span className="text-sm font-bold text-foreground">Campo obrigatorio</span>
+                              <span className="text-sm font-bold text-foreground">Campo obrigatório</span>
                             </label>
                             <label className="flex items-center gap-2.5 cursor-pointer">
                               <input
@@ -701,7 +701,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                           {(field.type === "select" || field.type === "multiselect") && (
                             <div className="mb-5">
                               <label className="block text-xs font-bold text-foreground mb-2">
-                                Opcoes da Lista ({field.options.length})
+                                Opções da Lista ({field.options.length})
                               </label>
                               <div className="space-y-2">
                                 {field.options.map((opt, oi) => (
@@ -730,7 +730,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                                   onClick={() => addOption(field.id)}
                                   className="mt-1 text-xs font-bold text-primary hover:text-primary"
                                 >
-                                  <Plus className="w-3.5 h-3.5" /> Adicionar opcao
+                                  <Plus className="w-3.5 h-3.5" /> Adicionar opção
                                 </Button>
                               </div>
                             </div>
@@ -898,10 +898,10 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
 
             <div className="flex items-center justify-between">
               <Button variant="outline" onClick={handleReset} className="font-bold text-muted-foreground">
-                <RotateCcw className="w-4 h-4" /> Restaurar Padrao
+                <RotateCcw className="w-4 h-4" /> Restaurar Padrão
               </Button>
               <Button onClick={handleSave} disabled={!dirty}>
-                <Save className="w-4 h-4" /> Salvar Formulario
+                <Save className="w-4 h-4" /> Salvar Formulário
               </Button>
             </div>
           </motion.div>

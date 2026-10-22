@@ -114,18 +114,18 @@ export function PortalImoveis() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm font-bold text-foreground truncate">{(p as any).title || "Imóvel"}</p>
-                        {recommended && <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-primary-500/10 text-primary-600 flex-shrink-0">Sugestão do corretor</span>}
+                        {recommended && <span className="px-2 py-0.5 text-caption font-bold rounded-full bg-primary-500/10 text-primary-600 flex-shrink-0">Sugestão do corretor</span>}
                       </div>
                       {((p as any).neighborhood || (p as any).city) && (
                         <p className="text-xs text-muted-foreground mt-0.5 truncate">{[ (p as any).neighborhood, (p as any).city ].filter(Boolean).join(", ")}</p>
                       )}
                       <div className="flex items-center justify-between mt-2">
                         <span className="text-sm font-bold text-foreground tabular-nums">
-                          {valor.label && <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
+                          {valor.label && <span className="mr-1 text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
                           {valor.amount}
-                          {valor.period && <span className="text-[10px] font-normal text-muted-foreground">{valor.period}</span>}
+                          {valor.period && <span className="text-caption font-normal text-muted-foreground">{valor.period}</span>}
                         </span>
-                        {typeof score === "number" && <span className="text-[10px] font-bold text-status-ok">{(score).toFixed(0)}% compatível</span>}
+                        {typeof score === "number" && <span className="text-caption font-bold text-status-ok">{(score).toFixed(0)}% compatível</span>}
                       </div>
                     </div>
                   </div>

@@ -37,6 +37,8 @@ describe("field wrappers", () => {
     render(<Harness onSubmit={vi.fn()} />);
     expect(screen.getByLabelText(/nome/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/cnpj/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/nome/i)).toHaveAttribute("aria-required", "true");
+    expect(screen.getByLabelText(/preço/i)).not.toHaveAttribute("aria-required");
   });
 
   it("aplica a estilização base do Input também nos campos mascarados", () => {
@@ -51,8 +53,12 @@ describe("field wrappers", () => {
     render(<Harness onSubmit={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /salvar/i }));
     expect(await screen.findByText("Mínimo 2 caracteres")).toBeInTheDocument();
+    const error = screen.getByText("Mínimo 2 caracteres");
     expect(screen.getByText("CNPJ inválido")).toBeInTheDocument();
-    expect(screen.getByLabelText(/nome/i)).toHaveAttribute("aria-invalid", "true");
+    const input = screen.getByLabelText(/nome/i);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", expect.stringContaining(error.id));
+    expect(error).toHaveAttribute("role", "alert");
   });
 
   it("submete os valores parseados quando válido", async () => {

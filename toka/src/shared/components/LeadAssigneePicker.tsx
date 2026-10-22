@@ -51,7 +51,7 @@ export function LeadAssigneePicker({
         >
           <Avatar className={clsx(avatarSize, "border-0")}>
             {selected?.avatar ? <AvatarImage src={getAvatarThumbUrl(selected.avatar, 64)} alt={selected?.name || "Sem responsável"} /> : null}
-            <AvatarFallback className="text-[10px] font-bold">
+            <AvatarFallback className="text-caption font-bold">
               {selected?.name ? selected.name.charAt(0).toUpperCase() : "—"}
             </AvatarFallback>
           </Avatar>
@@ -88,7 +88,7 @@ export function LeadAssigneePicker({
                   <div className="flex items-center gap-2">
                     <Avatar className="w-5 h-5 border border-border">
                       {a.avatar ? <AvatarImage src={getAvatarThumbUrl(a.avatar, 40)} alt={a.name} /> : null}
-                      <AvatarFallback className="text-[10px] font-bold">{a.name.charAt(0).toUpperCase()}</AvatarFallback>
+                      <AvatarFallback className="text-caption font-bold">{a.name.charAt(0).toUpperCase()}</AvatarFallback>
                     </Avatar>
                     <span>{a.name}</span>
                   </div>

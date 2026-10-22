@@ -148,9 +148,13 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
         await deleteDealDTO(id);
         if (isCurrent()) toast.success("Negócio removido.");
       } catch (error) {
-        if (!isCurrent()) return;
-        console.error("Erro ao remover negócio:", error);
-        toast.error("Erro ao remover negócio.");
+        if (isCurrent()) {
+          console.error("Erro ao remover negócio:", error);
+          toast.error("Erro ao remover negócio.");
+        }
+        // A confirmação só fecha quando a operação conclui; o diálogo usa esta
+        // rejeição para permanecer aberto e permitir nova tentativa.
+        throw error;
       }
     },
     [beginScopedRequest, deleteDealDTO],

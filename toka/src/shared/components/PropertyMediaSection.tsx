@@ -265,7 +265,7 @@ export function PropertyMediaSection({
                           <>
                             <Loader2 className="h-6 w-6 animate-spin" />
                             <span className="text-xs font-bold">Carregando imagem…</span>
-                            <span className="text-[10px] opacity-80">
+                            <span className="text-caption opacity-80">
                               validando arquivo (timeout {Math.round(IMAGE_PROBE_TIMEOUT_MS / 1000)}s)
                             </span>
                           </>

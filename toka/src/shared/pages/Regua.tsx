@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { ReminderRuleModal } from '../components/ReminderRuleModal';
 import { reminderRuleService, type ReminderRule } from '../services/reminderRule.service';
 import { FinanceAreaNav } from '../components/finance/FinanceAreaNav';
+import { useConfirmAction } from '../hooks/useConfirmAction';
 
 const TRIGGER_LABEL: Record<ReminderRule['trigger_type'], string> = {
   BEFORE_DUE: 'Antes do vencimento',
@@ -14,6 +15,7 @@ const TRIGGER_LABEL: Record<ReminderRule['trigger_type'], string> = {
 };
 
 export default function Regua() {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const [rules, setRules] = useState<ReminderRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<ReminderRule | null>(null);
@@ -48,16 +50,22 @@ export default function Regua() {
     }
   };
 
-  const handleDelete = async (rule: ReminderRule) => {
-    if (!confirm(`Remover a regra "${rule.name}"?`)) return;
-    try {
-      await reminderRuleService.remove(rule.id);
-      toast.success('Regra removida');
-      refresh();
-    } catch (err) {
-      console.error(err);
-      toast.error('Erro ao remover.');
-    }
+  const handleDelete = (rule: ReminderRule) => {
+    confirmAction(
+      `Remover a regra "${rule.name}"? Esta ação não pode ser desfeita.`,
+      async () => {
+        try {
+          await reminderRuleService.remove(rule.id);
+          toast.success('Regra removida');
+          refresh();
+        } catch (err) {
+          console.error(err);
+          toast.error('Erro ao remover.');
+          throw err;
+        }
+      },
+      { title: 'Remover regra', confirmLabel: 'Remover', variant: 'danger' },
+    );
   };
 
   const handleRunNow = async () => {
@@ -160,7 +168,7 @@ export default function Regua() {
               >
                 <Edit2 className="w-4 h-4" />
               </Button>
-              <Button variant="ghost" size="icon" onClick={() => handleDelete(rule)}>
+              <Button variant="ghost" size="icon" onClick={() => handleDelete(rule)} aria-label="Remover regra" title="Remover regra">
                 <Trash2 className="w-4 h-4 text-status-critical" />
               </Button>
             </Card>
@@ -169,6 +177,7 @@ export default function Regua() {
       )}
 
       {showModal && <ReminderRuleModal rule={editing} onClose={handleModalClose} />}
+      {confirmationDialog}
     </div>
   );
 }

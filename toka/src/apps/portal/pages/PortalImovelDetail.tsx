@@ -17,6 +17,7 @@ import { portalKeys } from "../hooks/queryKeys";
 import { isVisitClosed, visitPickerDefaults, visitStatusLabel } from "./portalVisitPresentation";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { notifyApiError } from "../../../shared/services/errorToast";
 
 function formatBRDate(iso?: string): string {
   if (!iso) return "";
@@ -185,7 +186,7 @@ export function PortalImovelDetail() {
       toast.success(activeVisit ? "Novo horário solicitado. Seu corretor fará a confirmação." : "Visita solicitada! Seu corretor confirmará o horário.");
       void overviewQuery.refetch();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível solicitar a visita.");
+      notifyApiError(err, { context: "Solicitar visita" });
       throw err;
     }
   };

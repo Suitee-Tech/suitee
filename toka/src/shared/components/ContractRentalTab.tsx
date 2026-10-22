@@ -3,7 +3,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { InspectionScheduleForm } from "./inspection/InspectionScheduleForm";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useId, useMemo, useCallback } from "react";
 import { motion } from "motion/react";
 import {
   Calendar,
@@ -465,6 +465,7 @@ function RecorrentesSection({
 }) {
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const formId = useId();
   const [form, setForm] = useState<Partial<CreateUtilityAccountDTO>>({
     type: "CONDOMINIO",
     responsible_party: "TENANT",
@@ -543,8 +544,9 @@ function RecorrentesSection({
         <div className="p-5 border-b border-border bg-primary-50/40 dark:bg-primary-950/10 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Tipo</label>
+              <label htmlFor={`${formId}-type`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Tipo</label>
               <select
+                id={`${formId}-type`}
                 value={form.type}
                 onChange={(e) => setForm({ ...form, type: e.target.value as UtilityAccountType })}
                 className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
@@ -557,8 +559,9 @@ function RecorrentesSection({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Responsável</label>
+              <label htmlFor={`${formId}-responsible`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Responsável</label>
               <select
+                id={`${formId}-responsible`}
                 value={form.responsible_party}
                 onChange={(e) => setForm({ ...form, responsible_party: e.target.value as any })}
                 className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
@@ -568,9 +571,11 @@ function RecorrentesSection({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Fornecedor / órgão</label>
+              <label htmlFor={`${formId}-provider`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Fornecedor / órgão <span aria-hidden="true" className="text-status-critical">*</span></label>
               <input
+                id={`${formId}-provider`}
                 type="text"
+                aria-required="true"
                 value={form.provider || ""}
                 onChange={(e) => setForm({ ...form, provider: e.target.value })}
                 placeholder="Ex.: Sabesp, Prefeitura, Condomínio Vila Olímpia"
@@ -578,8 +583,9 @@ function RecorrentesSection({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Nº conta / inscrição</label>
+              <label htmlFor={`${formId}-account`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Nº conta / inscrição</label>
               <input
+                id={`${formId}-account`}
                 type="text"
                 value={form.account_number || ""}
                 onChange={(e) => setForm({ ...form, account_number: e.target.value })}
@@ -587,8 +593,10 @@ function RecorrentesSection({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Valor estimado (R$)</label>
+              <label htmlFor={`${formId}-estimated`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Valor estimado (R$) <span aria-hidden="true" className="text-status-critical">*</span></label>
               <MoneyInput
+                id={`${formId}-estimated`}
+                aria-required="true"
                 withSymbol
                 placeholder="R$ 0,00"
                 value={typeof form.estimated_amount === 'number' ? form.estimated_amount : undefined}
@@ -597,8 +605,9 @@ function RecorrentesSection({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Dia de vencimento</label>
+              <label htmlFor={`${formId}-due-day`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Dia de vencimento</label>
               <input
+                id={`${formId}-due-day`}
                 type="number"
                 min="1"
                 max="31"

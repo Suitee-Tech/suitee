@@ -26,6 +26,8 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../ui/button";
+import { PageState } from "../ui/page-state";
+import { PageHeader } from "../ui/page-header";
 import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
 import { CATEGORY_OPTIONS, getCategoryMeta, getSafeDocumentFallbackUrl, normalizeBackendStatus } from "../lib/documents";
 import { useContractsContext } from "../context/ContractsContext";
@@ -46,6 +48,7 @@ import { settingsService } from "../services/settings.service";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { MultiSelectTagPicker } from "../components/MultiSelectTagPicker";
 import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
+import { useConfirmAction } from "../hooks/useConfirmAction";
 import { DocumentGridCard } from "../components/documents/DocumentGridCard";
 import { DocumentFolderTree } from "../components/documents/DocumentFolderTree";
 import { useDocumentAutoSave, type AutoSaveStatus } from "../hooks/useDocumentAutoSave";
@@ -158,6 +161,7 @@ const SIGNER_STATUS_LABELS: Record<string, string> = {
 };
 
 export function Documents() {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const { deleteDocument: deleteDocFromCrm } = useDocumentsContext();
   const { contracts } = useContractsContext();
   const { properties } = usePropertiesContext();
@@ -344,11 +348,23 @@ export function Documents() {
         if (selectedDocumentId === id) setSelectedDocumentId(null);
       } catch (err) {
         console.warn("Failed to delete document", err);
+        throw err;
       } finally {
         setDeletingDocumentId((current) => (current === id ? null : current));
       }
     },
     [deleteDocFromCrm, deletingDocumentId, invalidateDocuments, selectedDocumentId],
+  );
+
+  const requestDelete = useCallback(
+    (doc: { id: string; name: string }) => {
+      confirmAction(
+        `Excluir o documento "${doc.name}"? Esta ação não pode ser desfeita.`,
+        () => handleDelete(doc.id),
+        { title: "Excluir documento", confirmLabel: "Excluir", variant: "danger" },
+      );
+    },
+    [confirmAction, handleDelete],
   );
 
   const handleDownload = useCallback(async (id: string) => {
@@ -397,20 +413,25 @@ export function Documents() {
       entry={entry}
       onOpen={() => setSelectedDocumentId(entry.doc.id)}
       onDownload={() => void handleDownload(entry.doc.id)}
-      onDelete={() => void handleDelete(entry.doc.id)}
+      onDelete={() => requestDelete(entry.doc)}
       deleting={deletingDocumentId === entry.doc.id}
       deleteDisabled={deletingDocumentId !== null}
     />
   );
 
   const renderResults = () => {
-    if (documentsQuery.isLoading) return <ListSkeleton />;
-    if (documentsQuery.isError) return (
-      <div role="alert" className="rounded-xl border border-status-critical/30 bg-card p-6 space-y-3">
-        <p className="text-sm text-status-critical">Não foi possível carregar o acervo completo. Tente novamente para consultar os documentos.</p>
-        <Button variant="outline" onClick={() => void documentsQuery.refetch()} loading={documentsQuery.isFetching}>Tentar novamente</Button>
-      </div>
-    );
+    if (documentsQuery.isLoading) {
+      return <PageState loading skeleton={<ListSkeleton />}>{null}</PageState>;
+    }
+    if (documentsQuery.isError) {
+      return (
+        <PageState
+          error="Não foi possível carregar o acervo completo. Tente novamente para consultar os documentos."
+          onRetry={() => void documentsQuery.refetch()}
+          retrying={documentsQuery.isFetching}
+        >{null}</PageState>
+      );
+    }
 
     if (visibleEntries.length === 0) {
       return (
@@ -493,7 +514,7 @@ export function Documents() {
           knownTags={knownTags}
           onClose={() => setSelectedDocumentId(null)}
           onSaved={invalidateDocuments}
-          onDelete={() => handleDelete(selectedEntry.doc.id)}
+          onDelete={() => requestDelete(selectedEntry.doc)}
           deletePending={deletingDocumentId === selectedEntry.doc.id}
           onAudit={() => {
             setAuditDocId(selectedEntry.doc.id);
@@ -502,19 +523,18 @@ export function Documents() {
         />
       )}
 
+      {confirmationDialog}
+
       <div className="h-full flex flex-col overflow-hidden">
         <div className="max-w-7xl w-full mx-auto p-6 lg:p-8 space-y-6 flex-1 overflow-y-auto">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">Central de Documentos</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Drive da imobiliária: tudo organizado por origem — contrato, negócio, imóvel e cliente
-              </p>
-            </div>
+          <PageHeader
+            title="Central de Documentos"
+            description="Drive da imobiliária: tudo organizado por origem — contrato, negócio, imóvel e cliente"
+          >
             <div className="flex items-center gap-2">
               <ViewModeToggle value={viewPrefs.viewMode} onChange={(mode) => setViewPrefs({ viewMode: mode })} />
             </div>
-          </div>
+          </PageHeader>
 
           <AnimatePresence>
             {!focusMode && (

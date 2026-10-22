@@ -856,7 +856,7 @@ export function ContractTab({
       onRefresh();
     } catch (error: any) {
       console.error(error);
-      toast.error(error?.response?.data?.error || "Erro ao adicionar assinante. Verifique o tipo de negócio.");
+      notifyApiError(error, { context: "Adicionar assinante" });
     }
   };
 

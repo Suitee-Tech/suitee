@@ -255,13 +255,13 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <div className="min-w-0">
  <div className="flex flex-wrap items-center gap-2">
  <p className="font-medium text-foreground">{row.label}</p>
- <code className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-primary-700">{allocationTypeLabel(row.code)}</code>
+ <code className="rounded bg-muted px-1.5 py-0.5 text-caption font-semibold text-primary-700">{allocationTypeLabel(row.code)}</code>
  </div>
  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{row.description}</p>
  </div>
  <div className="text-right">
  <span className="block whitespace-nowrap font-bold tabular-nums text-foreground">{fmt(row.amountCents)}</span>
- <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{row.group}</span>
+ <span className="text-caption font-semibold uppercase tracking-wide text-muted-foreground">{row.group}</span>
  </div>
  </div>
  ))}
@@ -440,7 +440,7 @@ function SummaryStat({ icon: Icon, label, value, detail }: SummaryStatProps) {
  <Icon className="w-4 h-4 text-primary-600" />
  </div>
  <div className="min-w-0">
- <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
+ <p className="text-caption font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
  <p className="text-sm font-bold text-foreground">{value}</p>
  <p className="text-xs text-muted-foreground">{detail}</p>
  </div>

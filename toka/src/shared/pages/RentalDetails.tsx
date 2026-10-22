@@ -65,6 +65,7 @@ import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia, formatISODate
 import { availableChargeActions, mapChargeStatus } from "../utils/charge";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 import { getOwnerTransferPresentation, type OwnerTransferDisplayStatus } from "../lib/finance/ownerTransferFlow";
+import { notifyApiError } from "../services/errorToast";
 
 export function RentalDetails() {
   const { confirmAction, confirmationDialog } = useConfirmAction();
@@ -225,7 +226,7 @@ export function RentalDetails() {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error: any) {
-      toast.error(error?.response?.data?.message ?? "Falha ao baixar o comprovante");
+      notifyApiError(error, { context: "Baixar comprovante" });
     }
   };
 
@@ -748,7 +749,7 @@ type FactProps = {
 function Fact({ icon: Icon, label, value, to }: FactProps) {
   const content = (
     <>
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold mb-1 flex items-center gap-1.5">
+      <p className="text-caption uppercase tracking-wider text-muted-foreground font-bold mb-1 flex items-center gap-1.5">
         <Icon className="w-3 h-3" /> {label}
       </p>
       <p className="text-sm font-bold text-foreground">{value}</p>

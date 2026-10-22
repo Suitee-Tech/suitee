@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useId } from "react";
 import {
   Building2,
   Globe,
@@ -24,6 +24,7 @@ import { formatPhoneBR, parsePhoneBR } from "../../utils/masks";
 import { MoneyInput } from "../../ui/money-input";
 import { SettingsInput, SettingsSelect, Badge } from "./_shared";
 import { PORTAL_DEFINITIONS, PORTAL_PROPERTY_STATUSES, PORTAL_PROPERTY_TYPES, PORTAL_LISTING_TYPES } from "./_constants";
+import { notifyApiError } from "../../services/errorToast";
 
 export function PortalConfigModal({
   portalDef,
@@ -36,6 +37,15 @@ export function PortalConfigModal({
   onClose: () => void;
   onSaved: (integration: PortalIntegration) => void;
 }) {
+  const contactNameId = useId();
+  const contactEmailId = useId();
+  const contactPhoneId = useId();
+  const syncFrequencyId = useId();
+  const publicationTypeId = useId();
+  const minPriceId = useId();
+  const maxPriceId = useId();
+  const feedUrlId = useId();
+  const webhookUrlId = useId();
   const isEditing = !!backendData;
   const [activeTab, setActiveTab] = useState<"config" | "syncs" | "leads">("config");
   const [saving, setSaving] = useState(false);
@@ -81,7 +91,7 @@ export function PortalConfigModal({
       setSyncHistory(result.data || []);
       setSyncHistoryTotal(result.total || 0);
     } catch {
-      toast.error("Erro ao carregar historico de sincronizacao.");
+      toast.error("Erro ao carregar histórico de sincronização.");
     } finally {
       setLoadingSyncs(false);
     }
@@ -135,7 +145,7 @@ export function PortalConfigModal({
           publication_type: publicationType,
           property_filter: propertyFilter,
         });
-        toast.success("Configuracao atualizada!");
+        toast.success("Configuração atualizada!");
       } else {
         result = await portalService.createIntegration({
           portal: portalDef.portal,
@@ -150,7 +160,7 @@ export function PortalConfigModal({
       }
       onSaved(result);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Erro ao salvar configuracao.");
+      notifyApiError(err, { context: "Salvar integração de portal" });
     } finally {
       setSaving(false);
     }
@@ -251,7 +261,7 @@ export function PortalConfigModal({
           <div>
             <DialogTitle className="text-base font-bold text-foreground">{portalDef.name}</DialogTitle>
             <DialogDescription className="text-xs">
-              {isEditing ? "Configuracao da integracao" : "Nova integracao"}
+              {isEditing ? "Configuração da integração" : "Nova integração"}
             </DialogDescription>
           </div>
         </div>
@@ -259,8 +269,8 @@ export function PortalConfigModal({
         {isEditing && (
           <div className="flex gap-1 px-6 pt-3 border-b border-border">
             {([
-              { key: "config" as const, label: "Configuracao", icon: Settings2 },
-              { key: "syncs" as const, label: "Historico", icon: History },
+              { key: "config" as const, label: "Configuração", icon: Settings2 },
+              { key: "syncs" as const, label: "Histórico", icon: History },
               { key: "leads" as const, label: "Leads", icon: User },
             ]).map(({ key, label, icon: TabIcon }) => (
               <button
@@ -288,7 +298,7 @@ export function PortalConfigModal({
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-xs font-bold">
-                      Erro na integracao ({backendData.consecutive_fails} falha
+                      Erro na integração ({backendData.consecutive_fails} falha
                       {backendData.consecutive_fails !== 1 ? "s" : ""} consecutiva
                       {backendData.consecutive_fails !== 1 ? "s" : ""})
                     </p>
@@ -304,17 +314,17 @@ export function PortalConfigModal({
                 </h4>
                 <div className="space-y-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Nome do contato</label>
-                    <SettingsInput value={contactName} onChange={setContactName} placeholder="Nome completo" icon={<User className="w-4 h-4" />} />
+                    <label htmlFor={contactNameId} className="text-xs font-bold text-foreground">Nome do contato</label>
+                    <SettingsInput id={contactNameId} ariaLabel="Nome do contato" value={contactName} onChange={setContactName} placeholder="Nome completo" icon={<User className="w-4 h-4" />} />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">E-mail</label>
-                      <SettingsInput value={contactEmail} onChange={setContactEmail} placeholder="contato@empresa.com" type="email" icon={<Mail className="w-4 h-4" />} />
+                      <label htmlFor={contactEmailId} className="text-xs font-bold text-foreground">E-mail</label>
+                      <SettingsInput id={contactEmailId} ariaLabel="E-mail" value={contactEmail} onChange={setContactEmail} placeholder="contato@empresa.com" type="email" icon={<Mail className="w-4 h-4" />} />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">Telefone</label>
-                      <SettingsInput value={formatPhoneBR(contactPhone)} onChange={(v) => setContactPhone(parsePhoneBR(v))} placeholder="(11) 99999-9999" icon={<Phone className="w-4 h-4" />} />
+                      <label htmlFor={contactPhoneId} className="text-xs font-bold text-foreground">Telefone</label>
+                      <SettingsInput id={contactPhoneId} ariaLabel="Telefone" value={formatPhoneBR(contactPhone)} onChange={(v) => setContactPhone(parsePhoneBR(v))} placeholder="(11) 99999-9999" icon={<Phone className="w-4 h-4" />} />
                     </div>
                   </div>
                 </div>
@@ -323,12 +333,14 @@ export function PortalConfigModal({
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <RefreshCw className="w-3.5 h-3.5" />
-                  Sincronizacao & Publicacao
+                  Sincronização & Publicação
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Frequencia de sincronizacao</label>
+                    <label htmlFor={syncFrequencyId} className="text-xs font-bold text-foreground">Frequência de sincronização</label>
                     <SettingsSelect
+                      id={syncFrequencyId}
+                      ariaLabel="Frequência de sincronização"
                       value={syncFrequency}
                       onChange={(v) => setSyncFrequency(v as typeof syncFrequency)}
                       options={[
@@ -339,12 +351,14 @@ export function PortalConfigModal({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-foreground">Tipo de publicacao</label>
+                    <label htmlFor={publicationTypeId} className="text-xs font-bold text-foreground">Tipo de publicação</label>
                     <SettingsSelect
+                      id={publicationTypeId}
+                      ariaLabel="Tipo de publicação"
                       value={publicationType}
                       onChange={(v) => setPublicationType(v as typeof publicationType)}
                       options={[
-                        { value: "STANDARD", label: "Padrao" },
+                        { value: "STANDARD", label: "Padrão" },
                         { value: "PREMIUM", label: "Premium" },
                         { value: "SUPER_PREMIUM", label: "Super Premium" },
                       ]}
@@ -356,13 +370,13 @@ export function PortalConfigModal({
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                   <Filter className="w-3.5 h-3.5" />
-                  Filtro de Imoveis
+                  Filtro de Imóveis
                 </h4>
 
                 <div className="space-y-3">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-foreground">Status do imovel</label>
-                    <div className="flex flex-wrap gap-2">
+                    <label className="text-xs font-bold text-foreground">Status do imóvel</label>
+                    <div role="group" aria-label="Status do imóvel" className="flex flex-wrap gap-2">
                       {PORTAL_PROPERTY_STATUSES.map((opt) => (
                         <button
                           key={opt.value}
@@ -381,8 +395,8 @@ export function PortalConfigModal({
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-foreground">Tipo de imovel</label>
-                    <div className="flex flex-wrap gap-2">
+                    <label className="text-xs font-bold text-foreground">Tipo de imóvel</label>
+                    <div role="group" aria-label="Tipo de imóvel" className="flex flex-wrap gap-2">
                       {PORTAL_PROPERTY_TYPES.map((opt) => (
                         <button
                           key={opt.value}
@@ -401,8 +415,8 @@ export function PortalConfigModal({
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-foreground">Tipo de transacao</label>
-                    <div className="flex flex-wrap gap-2">
+                    <label className="text-xs font-bold text-foreground">Tipo de transação</label>
+                    <div role="group" aria-label="Tipo de transação" className="flex flex-wrap gap-2">
                       {PORTAL_LISTING_TYPES.map((opt) => (
                         <button
                           key={opt.value}
@@ -422,12 +436,14 @@ export function PortalConfigModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">Preco minimo (R$)</label>
+                      <label htmlFor={minPriceId} className="text-xs font-bold text-foreground">Preço mínimo (R$)</label>
                       <div className="relative">
                         <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                           <span className="text-xs font-bold">R$</span>
                         </div>
                         <MoneyInput
+                          id={minPriceId}
+                          aria-label="Preço mínimo"
                           fractionDigits={0}
                           value={minPrice ? Number(minPrice) : undefined}
                           onChange={(v) => setMinPrice(v === undefined ? "" : String(v))}
@@ -437,12 +453,14 @@ export function PortalConfigModal({
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">Preco maximo (R$)</label>
+                      <label htmlFor={maxPriceId} className="text-xs font-bold text-foreground">Preço máximo (R$)</label>
                       <div className="relative">
                         <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                           <span className="text-xs font-bold">R$</span>
                         </div>
                         <MoneyInput
+                          id={maxPriceId}
+                          aria-label="Preço máximo"
                           fractionDigits={0}
                           value={maxPrice ? Number(maxPrice) : undefined}
                           onChange={(v) => setMaxPrice(v === undefined ? "" : String(v))}
@@ -459,23 +477,23 @@ export function PortalConfigModal({
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                     <LinkIcon className="w-3.5 h-3.5" />
-                    URLs de Integracao
+                    URLs de Integração
                   </h4>
                   <div className="space-y-3">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">URL do Feed XML</label>
+                      <label htmlFor={feedUrlId} className="text-xs font-bold text-foreground">URL do Feed XML</label>
                       <div className="flex items-center gap-2">
-                        <input readOnly value={backendData.feed_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
-                        <Button variant="outline" size="icon" onClick={() => handleCopyUrl(backendData.feed_url, "URL do feed")} className="shrink-0 text-muted-foreground hover:text-primary-600">
+                        <input id={feedUrlId} readOnly value={backendData.feed_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
+                        <Button variant="outline" size="icon" aria-label="Copiar URL do feed" onClick={() => handleCopyUrl(backendData.feed_url, "URL do feed")} className="shrink-0 text-muted-foreground hover:text-primary-600">
                           <Copy className="w-4 h-4" />
                         </Button>
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-foreground">URL do Webhook</label>
+                      <label htmlFor={webhookUrlId} className="text-xs font-bold text-foreground">URL do Webhook</label>
                       <div className="flex items-center gap-2">
-                        <input readOnly value={backendData.webhook_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
-                        <Button variant="outline" size="icon" onClick={() => handleCopyUrl(backendData.webhook_url, "URL do webhook")} className="shrink-0 text-muted-foreground hover:text-primary-600">
+                        <input id={webhookUrlId} readOnly value={backendData.webhook_url} className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate" />
+                        <Button variant="outline" size="icon" aria-label="Copiar URL do webhook" onClick={() => handleCopyUrl(backendData.webhook_url, "URL do webhook")} className="shrink-0 text-muted-foreground hover:text-primary-600">
                           <Copy className="w-4 h-4" />
                         </Button>
                       </div>
@@ -495,12 +513,12 @@ export function PortalConfigModal({
               ) : syncHistory.length === 0 ? (
                 <div className="text-center py-12">
                   <History className="w-8 h-8 text-muted-foreground/60 mx-auto mb-2" />
-                  <p className="text-sm text-muted-foreground">Nenhuma sincronizacao realizada.</p>
+                  <p className="text-sm text-muted-foreground">Nenhuma sincronização realizada.</p>
                 </div>
               ) : (
                 <>
                   <p className="text-xs text-muted-foreground">
-                    {syncHistoryTotal} sincronizacao{syncHistoryTotal !== 1 ? "es" : ""} no total
+                    {syncHistoryTotal} sincronização{syncHistoryTotal !== 1 ? "es" : ""} no total
                   </p>
                   <div className="overflow-x-auto rounded-xl border border-border">
                     <table className="w-full text-sm">
@@ -592,7 +610,7 @@ export function PortalConfigModal({
           {activeTab === "config" && (
             <Button onClick={handleSave} loading={saving} loadingText="Salvando...">
               <Save className="w-4 h-4" />
-              {isEditing ? "Salvar Alteracoes" : "Conectar Portal"}
+              {isEditing ? "Salvar Alterações" : "Conectar Portal"}
             </Button>
           )}
         </div>

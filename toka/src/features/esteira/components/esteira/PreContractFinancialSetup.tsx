@@ -215,7 +215,7 @@ export function PreContractFinancialSetup({
               <h4 className="font-bold text-foreground">Plano financeiro antes do contrato</h4>
               <span
                 className={clsx(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-caption font-bold uppercase tracking-wide",
                   ready
                     ? "border-status-ok/30 bg-status-ok-soft text-status-ok"
                     : "border-status-warning/30 bg-status-warning-soft text-status-warning",
@@ -271,12 +271,12 @@ export function PreContractFinancialSetup({
               <div key={account.code} className="rounded-xl border border-border bg-card p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-bold text-foreground">{account.label}</p>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-semibold text-muted-foreground">
                     {account.group}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{account.description}</p>
-                <code className="mt-2 block text-[10px] font-semibold text-primary-700">{allocationTypeLabel(account.code)}</code>
+                <code className="mt-2 block text-caption font-semibold text-primary-700">{allocationTypeLabel(account.code)}</code>
               </div>
             ))}
           </div>
@@ -577,7 +577,7 @@ function Field({ label, hint, children }: { label: string; hint: string; childre
     <label className="block">
       <span className="mb-1.5 block text-xs font-bold text-foreground">{label}</span>
       {children}
-      <span className="mt-1 block min-h-8 text-[10px] leading-4 text-muted-foreground">{hint}</span>
+      <span className="mt-1 block min-h-8 text-caption leading-4 text-muted-foreground">{hint}</span>
     </label>
   );
 }
@@ -607,7 +607,7 @@ function ChoiceCard({
         <span className={clsx("size-3 rounded-full border-2", selected ? "border-primary bg-primary" : "border-muted-foreground/50")} />
         {title}
       </span>
-      <span className="mt-1.5 block text-[10px] leading-4 text-muted-foreground">{description}</span>
+      <span className="mt-1.5 block text-caption leading-4 text-muted-foreground">{description}</span>
     </button>
   );
 }
@@ -623,7 +623,7 @@ function Metric({
 }) {
   return (
     <div className="rounded-xl border border-border bg-muted/25 p-3">
-      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+      <p className="flex items-center gap-1.5 text-caption font-bold uppercase tracking-wide text-muted-foreground">
         {Icon && <Icon className="size-3" />}
         {label}
       </p>

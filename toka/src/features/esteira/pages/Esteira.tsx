@@ -41,6 +41,7 @@ import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../../../shared/components/AuditTrailPanel";
 import { type DealStage, type EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDealPipelineContext } from "../context/EsteiraDealPipelineContext";
+import { useConfirmAction } from "../../../shared/hooks/useConfirmAction";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useViewPreferences } from "../../../shared/context/ViewPreferencesContext";
 import { EmptyState } from "../../../shared/ui/EmptyState";
@@ -69,6 +70,7 @@ const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
  const { moveDeal, deleteDeal, movingDealIds } = useEsteiraDealPipelineContext();
+ const { confirmAction, confirmationDialog } = useConfirmAction();
  const { deals, dealsLoading, dealsError, refreshDeals } = useEsteiraDeals();
  const isAtLeastMd = useIsAtLeastMd();
  const wsConnected = useWsConnectionState();
@@ -111,6 +113,16 @@ function EsteiraBoard() {
 
  const [showFilters, setShowFilters] = useState(false);
  const [auditDealId, setAuditDealId] = useState<string | null>(null);
+
+ const requestDelete = (id: string) => {
+  const deal = deals.find((candidate) => candidate.id === id);
+  const label = deal ? `${deal.property}${deal.client ? ` — ${deal.client}` : ''}` : 'este negócio';
+  confirmAction(
+   `Excluir definitivamente o negócio "${label}"? Esta ação não pode ser desfeita.`,
+   () => deleteDeal(id),
+   { title: 'Excluir negócio', confirmLabel: 'Excluir', variant: 'danger' },
+  );
+ };
 
  const filteredDeals = useMemo(() => {
  let result = deals.filter(c => {
@@ -364,7 +376,7 @@ function EsteiraBoard() {
  movingDealIds={movingDealIds}
  onOpenDetails={(deal) => setSelectedDeal(deal)}
  onEdit={handleOpenEdit}
- onDelete={deleteDeal}
+ onDelete={requestDelete}
  onAuditTrail={(id) => setAuditDealId(id)}
  />
  );
@@ -493,7 +505,7 @@ function EsteiraBoard() {
  <Button
  variant="ghost"
  size="icon"
- onClick={() => deleteDeal(deal.id)}
+ onClick={() => requestDelete(deal.id)}
  className="size-9 text-status-critical hover:text-white hover:bg-status-critical"
  title="Excluir Definitivamente"
  >
@@ -519,7 +531,7 @@ function EsteiraBoard() {
  formatCurrency={formatCurrency}
  onOpenDetails={(c) => setSelectedDeal(c)}
  onEdit={handleOpenEdit}
- onDelete={deleteDeal}
+ onDelete={requestDelete}
  onAuditTrail={(id) => setAuditDealId(id)}
  moveDeal={moveDeal}
  />
@@ -546,6 +558,8 @@ function EsteiraBoard() {
  onClose={() => setAuditDealId(null)}
  />
  )}
+
+      {confirmationDialog}
  </div>
  );
 }
@@ -687,7 +701,7 @@ function DraggableCard({ deal, formatCurrency, isMoving, onClick, onEdit, onDele
       case 'Concluído':
         return [
           { label: 'Editar Registro', icon: PenTool, color: 'text-primary-600', action: onEdit, permission: 'deals:write' },
-          { label: 'Arquivar Negócio', icon: FolderArchive, color: 'text-muted-foreground', action: onDelete, permission: 'deals:delete' },
+          { label: 'Excluir Negócio', icon: XCircle, color: 'text-status-critical', action: onDelete, permission: 'deals:delete' },
         ];
       case 'Perdido':
         return [

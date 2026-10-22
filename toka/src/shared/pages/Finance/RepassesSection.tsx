@@ -18,6 +18,8 @@ import type { Transaction } from "../../types/transaction";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { ExportConfig } from "../../components/ExportReportModal";
 import { EmptyState } from "../../ui/EmptyState";
+import { ResponsiveTable } from "../../ui/responsive-table";
+import { PageState, PageStateSkeleton } from "../../ui/page-state";
 import { SkeletonRow } from "../../components/finance/SkeletonRow";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
@@ -168,7 +170,7 @@ export function RepassesSection({
  _ownerBalance: undefined,
  _economicBreakdown: undefined,
  _rawStatus: tx.status,
- 
+
   _sortMonth: (tx as any).month || tx.date.substring(0, 7),
   _priority: legacyRepassePriority(tx.status),
  _includedInTotals: false,
@@ -277,7 +279,7 @@ export function RepassesSection({
  { key: 'modalidade', label: 'Modalidade' },
  { key: 'origem', label: 'Recebimento de origem' },
  { key: 'geracao', label: 'Geração' },
- { key: 'periodo', label: 'Referencia' },
+ { key: 'periodo', label: 'Referência' },
  { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
  { key: 'taxa', label: 'Retenções e deduções', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
  { key: 'liquido', label: 'Valor Líquido', align: 'right', format: (v: number) => formatCurrency(v) },
@@ -327,14 +329,23 @@ export function RepassesSection({
  doubleConfirmLabel: 'Os repasses serão apenas aprovados; nenhum pagamento será marcado como realizado.',
  onConfirm: async () => {
  let ok = 0;
+ let failed = 0;
  for (const tr of pendingTransfers) {
   try {
    await approveTransfer(tr.id);
    ok++;
-  } catch { }
+  } catch {
+   failed++;
+  }
  }
  closeConfirm();
- toast.success(`${ok} repasse(s) aprovado(s) com sucesso.`);
+ if (ok === 0) {
+  toast.error(`Nenhum repasse foi aprovado${failed ? ` (${failed} falha(s))` : ""}. Tente novamente.`);
+ } else if (failed > 0) {
+  toast.warning(`${ok} repasse(s) aprovado(s), ${failed} com falha. Revise os pendentes antes de repetir.`);
+ } else {
+  toast.success(`${ok} repasse(s) aprovado(s) com sucesso.`);
+ }
  },
  });
  }}
@@ -388,191 +399,204 @@ export function RepassesSection({
  <span className="text-xs text-muted-foreground">{filteredRepasses.length} de {repassesList.length}</span>
  </div>
  <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide bg-card">
- <th className="px-6 py-4">Código</th>
- <th className="px-6 py-4">Beneficiário</th>
- <th className="px-6 py-4">Origem</th>
- <th className="px-6 py-4">Referência</th>
- <th className="px-6 py-4">Valor Base</th>
- <th className="px-6 py-4">Retenções e deduções</th>
- <th className="px-6 py-4">Valor Líquido</th>
- <th className="px-6 py-4">Reservado / Disponível</th>
- <th className="px-6 py-4">Data Repasse</th>
- <th className="px-6 py-4">Status</th>
- <th className="px-6 py-4 text-right">Ações</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border">
  {loadingInvoices && filteredRepasses.length === 0 ? (
- Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-rep-${i}`} cols={11} />)
- ) : grouped.map((group) => (
- <Fragment key={group.key}>
- <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 11)}</tr>
- {group.items.map((item) => (
- <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-xs font-bold text-foreground">
-  {item.id}
-  {!item._includedInTotals && <span className="mt-1 block w-fit rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-[10px] text-status-warning">{item._legacy ? 'Legado' : 'Sem conciliação'} · A apurar</span>}
- </td>
- <td className="px-6 py-4 text-sm font-medium text-foreground">{item.prop}</td>
- <td className="px-6 py-4 text-sm text-muted-foreground">
-  <span className="block">{item.imovel}</span>
-  <span className="mt-1 block text-[11px] font-semibold text-foreground">{item.modalidade}</span>
-  {item._automatic && <span className="mt-1 block text-[11px]">Gerado pelo recebimento</span>}
-  <span className="mt-1 block max-w-56 break-all text-[10px]" title={item.origem}>{item.origem}</span>
- </td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.periodo}</td>
- <td className="px-6 py-4 text-sm font-medium text-foreground">{formatCurrency(item.aluguel)}</td>
- <td className="px-6 py-4 text-sm font-medium text-status-critical">
-  -{formatCurrency(item.taxa)}
-  {item._economicBreakdown && (
-   <span className="mt-1 block text-[11px] font-normal leading-relaxed text-muted-foreground">
-    {item._flow === 'rent' && <>Adm. {formatCurrency((item._economicBreakdown.admin_fee_cents ?? 0) / 100)}</>}
-    {(item._economicBreakdown.intermediation_revenue_cents ?? 0) > 0 && `${item._flow === 'rent' ? ' • ' : ''}Intermediação ${formatCurrency((item._economicBreakdown.intermediation_revenue_cents ?? 0) / 100)}`}
-    {item._economicBreakdown.commission_payable_cents > 0 && <span className="block">Corretores a pagar {formatCurrency(item._economicBreakdown.commission_payable_cents / 100)}</span>}
-   </span>
-  )}
- </td>
- <td className="px-6 py-4 text-sm font-bold text-foreground">
-  {formatCurrency(item.liquido)}
-  {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
- </td>
- <td className="px-6 py-4 text-sm text-muted-foreground">
- {item._ownerBalance ? (
-  <span className="tabular-nums">
-   {formatCurrency(item._ownerBalance.reserved_cents / 100)} reservado
-   {' • '}
-   {formatCurrency(item._ownerBalance.available_cents / 100)} disponível
-  </span>
+ <PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState>
  ) : (
-  '—'
+ <ResponsiveTable
+ data={[]}
+ groups={grouped.map((group) => ({
+ key: group.key,
+ label: <span className="flex items-center gap-2">{group.label}<span className="font-medium normal-case tracking-normal text-muted-foreground">({group.items.length})</span></span>,
+ data: group.items,
+ }))}
+ caption="Repasses a proprietários"
+ getRowKey={(item) => item.id}
+ empty={(
+ <EmptyState
+ icon={Search}
+ message={repasseSearch || repasseStatusFilter !== "Todos" ? "Nenhum repasse encontrado para os filtros selecionados." : "Nenhum repasse encontrado. Eles serão gerados ao liquidar cobranças ou recebimentos vinculados."}
+ className="border-none bg-transparent my-6"
+ />
  )}
- </td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.data}</td>
- <td className="px-6 py-4">
- <span className={clsx(
- "px-2.5 py-1 text-caption font-bold rounded-full",
- item.status === 'Concluído' ? "bg-primary-900 text-white" :
- item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
- item.status === 'Liquidado sem saldo' ? "bg-status-ok-soft text-status-ok" :
- item.status === 'Sem saldo' || item.status === 'Encerrado' ? "bg-muted text-muted-foreground" :
- "bg-status-warning-soft text-status-warning"
- )}>
+ columns={[
+ {
+ key: "id",
+ header: "Código",
+ primary: true,
+ cell: (item) => (
+ <div className="text-xs font-bold">
+ {item.id}
+ {!item._includedInTotals && <span className="mt-1 block w-fit rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-caption text-status-warning">{item._legacy ? 'Legado' : 'Sem conciliação'} · A apurar</span>}
+ </div>
+ ),
+ },
+ { key: "prop", header: "Beneficiário", cell: (item) => <span className="font-medium">{item.prop}</span> },
+ {
+ key: "origem",
+ header: "Origem",
+ cell: (item) => (
+ <div className="text-muted-foreground">
+ <span className="block">{item.imovel}</span>
+ <span className="mt-1 block text-[11px] font-semibold text-foreground">{item.modalidade}</span>
+ {item._automatic && <span className="mt-1 block text-[11px]">Gerado pelo recebimento</span>}
+ <span className="mt-1 block max-w-56 break-all text-caption" title={item.origem}>{item.origem}</span>
+ </div>
+ ),
+ },
+ { key: "periodo", header: "Referência", cell: (item) => <span className="text-muted-foreground">{item.periodo}</span> },
+ { key: "aluguel", header: "Valor Base", cell: (item) => formatCurrency(item.aluguel) },
+ {
+ key: "taxa",
+ header: "Retenções e deduções",
+ cell: (item) => (
+ <div className="text-status-critical">
+ -{formatCurrency(item.taxa)}
+ {item._economicBreakdown && (
+ <span className="mt-1 block text-[11px] font-normal leading-relaxed text-muted-foreground">
+ {item._flow === 'rent' && <>Adm. {formatCurrency((item._economicBreakdown.admin_fee_cents ?? 0) / 100)}</>}
+ {(item._economicBreakdown.intermediation_revenue_cents ?? 0) > 0 && `${item._flow === 'rent' ? ' • ' : ''}Intermediação ${formatCurrency((item._economicBreakdown.intermediation_revenue_cents ?? 0) / 100)}`}
+ {item._economicBreakdown.commission_payable_cents > 0 && <span className="block">Corretores a pagar {formatCurrency(item._economicBreakdown.commission_payable_cents / 100)}</span>}
+ </span>
+ )}
+ </div>
+ ),
+ },
+ {
+ key: "liquido",
+ header: "Valor Líquido",
+ cell: (item) => (
+ <div className="font-bold">
+ {formatCurrency(item.liquido)}
+ {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
+ </div>
+ ),
+ },
+ {
+ key: "saldo",
+ header: "Reservado / Disponível",
+ cell: (item) => item._ownerBalance ? (
+ <span className="tabular-nums text-muted-foreground">
+ {formatCurrency(item._ownerBalance.reserved_cents / 100)} reservado{' • '}
+ {formatCurrency(item._ownerBalance.available_cents / 100)} disponível
+ </span>
+ ) : '—',
+ },
+ { key: "data", header: "Data Repasse", cell: (item) => <span className="text-muted-foreground">{item.data}</span> },
+ {
+ key: "status",
+ header: "Status",
+ cell: (item) => (
+ <span className={clsx("px-2.5 py-1 text-caption font-bold rounded-full", item.status === 'Concluído' ? "bg-primary-900 text-white" : item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" : item.status === 'Liquidado sem saldo' ? "bg-status-ok-soft text-status-ok" : item.status === 'Sem saldo' || item.status === 'Encerrado' ? "bg-muted text-muted-foreground" : "bg-status-warning-soft text-status-warning")}>
  {item.status}
  </span>
- </td>
- <td className="px-6 py-4 text-right">
- <div className="flex items-center justify-end gap-2">
- {item._settlementAction === 'approve' && item._transferId && (
- <Can permission="finance:approve_transfer">
- <Button
- variant="ghost"
- size="sm"
- className="text-primary-600 hover:text-primary-700 hover:bg-primary-50"
- onClick={() => {
- openConfirm({
- title: 'Aprovar Repasse',
- description: `Deseja aprovar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"?`,
- confirmLabel: 'Aprovar',
- variant: 'default',
- onConfirm: async () => {
- try {
- await approveTransfer(item._transferId!);
- closeConfirm();
- toast.success('Repasse aprovado', { description: `${item.prop} - ${formatCurrency(item.liquido)}` });
- } catch (error) {
- toast.error('Erro ao aprovar repasse');
- throw error;
- }
+ ),
  },
- });
- }}
- >
- Aprovar
- </Button>
- </Can>
- )}
- {item._settlementAction === 'process' && item._transferId && (
- <Can permission="finance:approve_transfer">
- <Button
- variant="ghost"
- size="sm"
- className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
- onClick={() => {
-  const transfer = transfers.find((t: OwnerTransfer) => t.id === item._transferId);
-  if (transfer) {
-    openProcessRepasse(item._transferId!, transfer);
-  } else {
-    toast.error('O repasse mudou ou não está mais disponível. Atualize a página antes de processar.');
-  }
-}}
- >
- Processar
- </Button>
- </Can>
- )}
- {item._settlementAction === 'settle' && item._transferId && (
- <Can permission="finance:approve_transfer">
- <Button
- variant="ghost"
- size="sm"
- className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
- onClick={() => {
-  const transferId = item._transferId!;
+ {
+ key: "actions",
+ header: "Ações",
+ className: "text-right",
+ cell: (item) => (
+  <div className="flex items-center justify-end gap-2">
+  {item._settlementAction === 'approve' && item._transferId && (
+  <Can permission="finance:approve_transfer">
+  <Button
+  variant="ghost"
+  size="sm"
+  className="text-primary-600 hover:text-primary-700 hover:bg-primary-50"
+  onClick={() => {
   openConfirm({
-  title: 'Concluir repasse sem saldo',
-  description: `Não há valor a transferir para "${item.prop}" nesta competência (líquido ${formatCurrency(item.liquido)}). O repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Esta ação não pode ser desfeita.`,
-  confirmLabel: 'Concluir sem saldo',
+  title: 'Aprovar Repasse',
+  description: `Deseja aprovar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"?`,
+  confirmLabel: 'Aprovar',
   variant: 'default',
   onConfirm: async () => {
   try {
-  await processTransfer(transferId, {});
+  await approveTransfer(item._transferId!);
   closeConfirm();
-  toast.success('Repasse concluído sem saldo', { description: `${item.prop} - ${item.periodo}` });
+  toast.success('Repasse aprovado', { description: `${item.prop} - ${formatCurrency(item.liquido)}` });
   } catch (error) {
-  toast.error('Não foi possível concluir o repasse sem saldo. O repasse mudou ou não está mais disponível; atualize a página e tente novamente.');
+  toast.error('Erro ao aprovar repasse');
   throw error;
   }
   },
   });
+  }}
+  >
+  Aprovar
+  </Button>
+  </Can>
+  )}
+  {item._settlementAction === 'process' && item._transferId && (
+  <Can permission="finance:approve_transfer">
+  <Button
+  variant="ghost"
+  size="sm"
+  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+  onClick={() => {
+   const transfer = transfers.find((t: OwnerTransfer) => t.id === item._transferId);
+   if (transfer) {
+     openProcessRepasse(item._transferId!, transfer);
+   } else {
+     toast.error('O repasse mudou ou não está mais disponível. Atualize a página antes de processar.');
+   }
  }}
- >
- Concluir sem saldo
- </Button>
- </Can>
- )}
- <Button
- variant="ghost"
- size="sm"
- onClick={() => setSelectedTransaction(item)}
- className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- >
- Detalhes
- </Button>
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setAudit({ entityId: item.id, label: item.prop + ' - ' + item.periodo })}
- className="size-7 text-muted-foreground"
- title="Histórico de alterações"
- >
- <History className="w-3.5 h-3.5" />
- </Button>
- </div>
- </td>
- </tr>
- ))}
- </Fragment>
- ))}
- </tbody>
- </table>
- {!loadingInvoices && filteredRepasses.length === 0 && (
- <EmptyState
- icon={Search}
- message={repasseSearch || repasseStatusFilter !== 'Todos' ? 'Nenhum repasse encontrado para os filtros selecionados.' : 'Nenhum repasse encontrado. Eles serão gerados ao liquidar cobranças ou recebimentos vinculados.'}
- className="border-none bg-transparent my-6"
+  >
+  Processar
+  </Button>
+  </Can>
+  )}
+  {item._settlementAction === 'settle' && item._transferId && (
+  <Can permission="finance:approve_transfer">
+  <Button
+  variant="ghost"
+  size="sm"
+  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+  onClick={() => {
+   const transferId = item._transferId!;
+   openConfirm({
+   title: 'Concluir repasse sem saldo',
+   description: `Não há valor a transferir para "${item.prop}" nesta competência (líquido ${formatCurrency(item.liquido)}). O repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Esta ação não pode ser desfeita.`,
+   confirmLabel: 'Concluir sem saldo',
+   variant: 'default',
+   onConfirm: async () => {
+   try {
+   await processTransfer(transferId, {});
+   closeConfirm();
+   toast.success('Repasse concluído sem saldo', { description: `${item.prop} - ${item.periodo}` });
+   } catch (error) {
+   toast.error('Não foi possível concluir o repasse sem saldo. O repasse mudou ou não está mais disponível; atualize a página e tente novamente.');
+   throw error;
+   }
+   },
+   });
+  }}
+  >
+  Concluir sem saldo
+  </Button>
+  </Can>
+  )}
+  <Button
+  variant="ghost"
+  size="sm"
+  onClick={() => setSelectedTransaction(item)}
+  className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+  >
+  Detalhes
+  </Button>
+  <Button
+  variant="ghost"
+  size="icon"
+  onClick={() => setAudit({ entityId: item.id, label: item.prop + ' - ' + item.periodo })}
+  className="size-7 text-muted-foreground"
+  title="Histórico de alterações"
+  >
+  <History className="w-3.5 h-3.5" />
+  </Button>
+  </div>
+
+ ),
+ },
+ ]}
  />
  )}
  </div>

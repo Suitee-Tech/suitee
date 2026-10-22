@@ -72,14 +72,14 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   TenantSettings: "Configurações",
   roulette_config: "Roleta",
   role_permissions: "Matriz de permissões",
-  PayoutOrder: "Payout",
+  PayoutOrder: "ordem de pagamento",
   Party: "Parte",
   maintenance: "Manutenção",
   Inspection: "Vistoria",
   FinancialProof: "Comprovante",
   Document: "Documento",
   company: "Empresa",
-  Tenant: "Tenant",
+  Tenant: "empresa",
   Transfer: "Repasse",
 };
 
@@ -258,7 +258,7 @@ export function AuditTrail() {
             <History className="w-6 h-6 text-foreground" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Audit Trail</h1>
+            <h1 className="text-2xl font-bold text-foreground">Trilha de auditoria</h1>
             <p className="text-sm text-muted-foreground mt-0.5">Auditoria centralizada do sistema — todas as mutações de todos os serviços</p>
           </div>
         </div>

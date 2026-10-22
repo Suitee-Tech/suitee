@@ -6,7 +6,8 @@ const counts = {};
 const patterns = {
   'raw-color': /\b(?:bg|text|border|ring|fill|stroke|from|via|to)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g,
   'arbitrary-font-size': /\btext-\[\d+(?:\.\d+)?px\]/g,
-  'native-confirm': /\bwindow\.confirm\s*\(/g,
+  // Pega `confirm(` e `window.confirm(`, mas não `confirmAction(`/`onConfirm(`.
+  'native-confirm': /(?<![\w])confirm\s*\(/g,
 };
 // Fluxo que coleta comprovante é formulário: roda no painel lateral padrão
 // (FinancialActionPanel). AlertDialog fica reservado à confirmação de ação

@@ -68,9 +68,9 @@ export function NovaTransacaoModal({
   agents = [],
 }: NovaTransacaoModalProps) {
   const isEntrada = direction === "entrada";
-  const descriptionId = `nova-transacao-${direction}-descricao`;
+  const descriptionId = `nova-transacao-${direction}-descrição`;
   const valueId = `nova-transacao-${direction}-valor`;
-  const dateId = `nova-transacao-${direction}-competencia`;
+  const dateId = `nova-transacao-${direction}-competência`;
   const dueDateId = `nova-transacao-${direction}-vencimento`;
   const payerKindId = `nova-transacao-${direction}-papel`;
   const payerNameId = `nova-transacao-${direction}-contraparte`;

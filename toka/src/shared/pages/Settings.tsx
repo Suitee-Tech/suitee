@@ -3,9 +3,12 @@ import { motion, AnimatePresence } from "motion/react";
 import { Save } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { useBlocker } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TABS, type SettingsTab } from "./Settings/_constants";
 import { type TabRef } from "./Settings/_shared";
 import { ProfileTab } from "./Settings/ProfileTab";
@@ -25,6 +28,8 @@ export function Settings() {
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
+  const [pendingTab, setPendingTab] = useState<SettingsTab | null>(null);
+  const blocker = useBlocker(hasChanges);
   const tabRef = useRef<TabRef>(null);
 
   const filteredTabs = useMemo(() => {
@@ -42,6 +47,39 @@ export function Settings() {
 
   const markChanged = useCallback(() => setHasChanges(true), []);
 
+  // Trocar de aba desmonta a aba ativa. Sem esta guarda, a edição local era
+  // descartada e o botão "Salvar" continuava habilitado, dando a impressão de
+  // que o trabalho tinha sido salvo. A troca só acontece depois de uma decisão
+  // explícita ou quando não há alterações pendentes.
+  const requestTabChange = useCallback(
+    (next: SettingsTab) => {
+      if (next === activeTab || isSaving) return;
+      if (hasChanges) {
+        setPendingTab(next);
+        return;
+      }
+      setActiveTab(next);
+    },
+    [activeTab, hasChanges, isSaving],
+  );
+
+  const discardAndSwitch = useCallback(() => {
+    if (!pendingTab) return;
+    setActiveTab(pendingTab);
+    setHasChanges(false);
+    setPendingTab(null);
+  }, [pendingTab]);
+
+  useEffect(() => {
+    if (!hasChanges) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasChanges]);
+
   const handleSave = useCallback(async () => {
     if (!tabRef.current) return;
     setIsSaving(true);
@@ -49,7 +87,7 @@ export function Settings() {
       await tabRef.current.save();
       if (refreshUserData) await refreshUserData();
       setHasChanges(false);
-      toast.success("Configuracoes salvas com sucesso!");
+      toast.success("Configurações salvas com sucesso!");
     } catch (error: any) {
       const status: number | undefined = error?.response?.status;
       const fields: Array<{ field: string; message: string }> | undefined = error?.response?.data?.data?.fields;
@@ -87,7 +125,7 @@ export function Settings() {
       } else if (status === 400 && backendMessage) {
         toast.error(friendly(backendMessage));
       } else {
-        toast.error(error?.message || "Erro ao salvar configuracoes");
+        toast.error(error?.message || "Erro ao salvar configurações");
       }
     } finally {
       setIsSaving(false);
@@ -98,13 +136,10 @@ export function Settings() {
     <div className="h-full flex flex-col bg-muted ">
       <div className="flex-1 overflow-auto p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground tracking-tight">Configuracoes</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Gerencie as parametrizacoes e preferencias do seu sistema suitee.
-              </p>
-            </div>
+          <PageHeader
+            title="Configurações"
+            description="Gerencie as parametrizações e preferências do seu sistema suitee."
+          >
             <div className="flex items-center gap-3">
               {hasChanges && (
                 <motion.span
@@ -112,7 +147,7 @@ export function Settings() {
                   animate={{ opacity: 1, scale: 1 }}
                   className="px-3 py-1.5 bg-status-warning-soft text-status-warning text-xs font-bold rounded-full border border-status-warning/30"
                 >
-                  Alteracoes nao salvas
+                  Alterações não salvas
                 </motion.span>
               )}
               <Button
@@ -123,20 +158,20 @@ export function Settings() {
                 className="min-w-[160px]"
               >
                 <Save className="w-4 h-4" />
-                Salvar Alteracoes
+                Salvar Alterações
               </Button>
             </div>
-          </div>
+          </PageHeader>
 
           <div className="flex flex-col md:flex-row gap-6 items-start">
-            <nav className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
+            <nav aria-label="Seções de configurações" className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
               {filteredTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => requestTabChange(tab.id)}
                     className={clsx(
                       "flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-colors text-left w-full",
                       active ? "bg-primary-50 text-primary-700" : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -172,6 +207,28 @@ export function Settings() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingTab !== null}
+        title="Descartar alterações não salvas?"
+        description={`As alterações em "${filteredTabs.find((tab) => tab.id === activeTab)?.label ?? "Configurações"}" serão perdidas se você trocar de aba. Salve antes de continuar ou descarte para abrir a outra aba.`}
+        confirmLabel="Descartar e trocar"
+        cancelLabel="Continuar editando"
+        variant="warning"
+        onCancel={() => setPendingTab(null)}
+        onConfirm={discardAndSwitch}
+      />
+
+      <ConfirmDialog
+        open={blocker.state === "blocked"}
+        title="Sair sem salvar?"
+        description="Você tem alterações em Configurações que ainda não foram salvas. Se sair agora, elas serão perdidas."
+        confirmLabel="Sair sem salvar"
+        cancelLabel="Continuar editando"
+        variant="warning"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      />
     </div>
   );
 }

@@ -1112,7 +1112,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                                 <div className="flex items-center gap-2 truncate">
                                   <Avatar className="w-5 h-5 border border-border">
                                     <AvatarImage src={selectedBroker.avatar} alt={selectedBroker.name} />
-                                    <AvatarFallback className="text-[10px] font-bold">
+                                    <AvatarFallback className="text-caption font-bold">
                                       {selectedBroker.name.charAt(0).toUpperCase()}
                                     </AvatarFallback>
                                   </Avatar>
@@ -1158,7 +1158,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                                       <div className="flex items-center gap-2">
                                         <Avatar className="w-5 h-5 border border-border">
                                           <AvatarImage src={agent.avatar} alt={agent.name} />
-                                          <AvatarFallback className="text-[10px] font-bold">
+                                          <AvatarFallback className="text-caption font-bold">
                                             {agent.name.charAt(0).toUpperCase()}
                                           </AvatarFallback>
                                         </Avatar>

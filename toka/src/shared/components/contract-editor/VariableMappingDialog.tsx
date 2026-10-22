@@ -253,7 +253,7 @@ export function VariableMappingDialog({
                             {v.key === variableKey ? (
                               <CheckCircle className="w-4 h-4 text-status-ok shrink-0 ml-2" />
                             ) : (
-                              <div className="opacity-0 group-hover:opacity-100 px-2 py-1 bg-card border border-border rounded text-[10px] font-semibold text-muted-foreground shadow-sm transition-opacity ml-2 shrink-0">
+                              <div className="opacity-0 group-hover:opacity-100 px-2 py-1 bg-card border border-border rounded text-caption font-semibold text-muted-foreground shadow-sm transition-opacity ml-2 shrink-0">
                                 Selecionar
                               </div>
                             )}

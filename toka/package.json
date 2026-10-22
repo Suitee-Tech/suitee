@@ -16,7 +16,7 @@
     "bundle:check": "node scripts/check-bundle-budget.mjs",
     "check": "pnpm lint && pnpm test && pnpm build:ci",
     "dev": "vite",
-    "lint": "pnpm lint:types && pnpm lint:boundaries && pnpm lint:quality && pnpm lint:design && pnpm test:tooling",
+    "lint": "pnpm lint:types && pnpm lint:boundaries && pnpm lint:quality && pnpm lint:design && pnpm lint:text-floor && pnpm lint:copy && pnpm test:tooling",
     "lint:types": "tsc --build --noEmit",
     "lint:boundaries": "node scripts/check-feature-boundaries.mjs --all",
     "test": "vitest run",
@@ -25,7 +25,9 @@
     "lint:quality": "node scripts/check-code-quality.mjs",
     "lint:design": "node scripts/check-design-system.mjs",
     "test:tooling": "node --test scripts/*.test.mjs",
-    "test:e2e:visual": "E2E_VISUAL=1 playwright test --config=playwright.ci.config.ts settings-consistency"
+    "test:e2e:visual": "E2E_VISUAL=1 playwright test --config=playwright.ci.config.ts settings-consistency",
+    "lint:copy": "node scripts/check-copy.mjs",
+    "lint:text-floor": "node scripts/check-text-floor.mjs"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",

@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { notifyApiError } from "../services/errorToast";
 import { useSessionRecovery } from '../../shared/context/SessionRecoveryContext';
 import { useSearchParams } from 'react-router';
 import { Loader2, Save, Percent, Calendar, DollarSign, FileCheck } from 'lucide-react';
@@ -158,7 +159,7 @@ export default function FinancialSettings() {
       }
     } catch (err) {
       console.error(err);
-      toast.error(err instanceof Error ? err.message : 'Erro ao salvar.');
+      notifyApiError(err, { context: "Salvar configurações financeiras" });
     } finally {
       setSaving(false);
     }
@@ -311,7 +312,7 @@ export default function FinancialSettings() {
                   <label className="w-40 text-sm font-medium flex items-center gap-1.5">
                     {ROLE_LABELS[role]}
                     {isImobiliaria && (
-                      <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                      <span className="text-caption text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                         resto
                       </span>
                     )}
