@@ -24,6 +24,7 @@ import {
 import { useCan } from '../permissions/usePermission';
 import { PayoutOrder, payoutOrderService } from '../services/payoutOrder.service';
 import { formatMoneyBR, formatCompetencia } from '../utils/format';
+import { payoutCoverageCopy, payoutOriginLabel, payoutStatusLabel } from '../lib/payoutOrderContext';
 import { notifyApiError } from "../services/errorToast";
 
 interface PayoutOrderDetailModalProps {
@@ -47,14 +48,7 @@ const DEDUCTION_LABEL: Record<string, string> = {
   ADVANCE: 'Adiantamento abatido',
 };
 
-const STATUS_LABEL: Record<PayoutOrder['status'], string> = {
-  DRAFT: 'Aguardando aluguéis',
-  PENDING_REVIEW: 'Aguardando revisão',
-  APPROVED: 'Aprovado',
-  PAID: 'Pago',
-  FAILED: 'Falhou',
-  CANCELLED: 'Cancelado',
-};
+
 
 // O "chip" do ícone no cabeçalho acompanha o status: verde quando a ordem já foi
 // paga e vermelho quando encerrou sem pagamento. Tokens de status, nunca cores
@@ -305,19 +299,16 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
     void form.handleSubmit(onSubmitMarkPaid)(event);
   };
 
-  const originLabel =
-    order.source_type === 'manual'
-      ? 'Contrato assinado'
-      : order.source_type === 'charge'
-        ? 'Cobrança recebida'
-        : 'Liquidação de royalty';
+  const originLabel = payoutOriginLabel(order);
+  const statusLabel = payoutStatusLabel(order);
+  const coverageCopy = payoutCoverageCopy(order);
 
   return (
     <>
       <FinancialActionPanel
         onClose={onClose}
         title="Ordem de pagamento"
-        subtitle={`${order.recipient_label || order.recipient_id || 'Destinatário não informado'} · ${STATUS_LABEL[order.status]}`}
+        subtitle={`${order.recipient_label || order.recipient_id || 'Destinatário não informado'} · ${statusLabel}`}
         icon={<WalletCards className="size-5" />}
         iconClassName={ICON_CLASS[order.status]}
         formId={formId}
@@ -329,6 +320,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
         disableSubmit={approvalBlocked}
         error={submitError}
         ariaLabel="Ordem de pagamento"
+        showCancel={primaryAction !== 'close'}
         secondaryAction={
           <>
             {/* Mesma dica que já existia no rodapé quando o caixa recebido ainda
@@ -416,7 +408,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
                   <p className="text-xs font-semibold text-muted-foreground">Valor contratual</p>
                   <p className="font-mono text-lg font-bold text-foreground">{formatMoneyBR(order.amount_cents / 100)}</p>
                   <span className="mt-1 inline-flex rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-bold text-foreground">
-                    {STATUS_LABEL[order.status]}
+                    {statusLabel}
                   </span>
                 </div>
               </div>
@@ -431,7 +423,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
                 </div>
                 <div className="min-w-0">
                   <dt className="text-xs text-muted-foreground">Status</dt>
-                  <dd className="font-bold text-foreground">{STATUS_LABEL[order.status]}</dd>
+                  <dd className="font-bold text-foreground">{statusLabel}</dd>
                 </div>
                 <div className="min-w-0 sm:col-span-2">
                   <dt className="text-xs text-muted-foreground">Identificador da ordem</dt>
@@ -440,18 +432,30 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
               </dl>
             </PanelSection>
 
-            <PanelSection title="Cobertura dos aluguéis" description="Caixa já recebido que cobre o valor desta ordem.">
+            <PanelSection title={coverageCopy.sectionTitle} description={coverageCopy.description}>
               <RentalFundingProgressCard
                 requiredCents={fundingRequiredCents}
                 fundedCents={fundedAmountCents}
                 entries={order.funding_entries}
+                hasReceivedRent={Boolean(order.funding_entries?.length)}
+                title={coverageCopy.title}
+                description={coverageCopy.description}
+                emptyDescription={coverageCopy.emptyDescription}
+                emptyBadge={coverageCopy.emptyBadge}
+                emptyHint={coverageCopy.emptyHint}
+                emptyOutstandingHint={coverageCopy.emptyOutstandingHint}
+                completedDescription={coverageCopy.completedDescription}
+                ariaLabel={coverageCopy.ariaLabel}
+                valueLabel={coverageCopy.valueLabel}
+                coveredLabel={coverageCopy.coveredLabel}
+                outstandingLabel={coverageCopy.outstandingLabel}
               />
 
               {fundingBlocked && (
                 <FinancialActionNotice>
-                  <span className="font-bold">Aprovação ainda bloqueada. </span>
-                  Faltam {formatMoneyBR(fundingOutstandingCents / 100)} de caixa recebido. O sistema liberará esta
-                  ordem automaticamente para revisão quando os próximos aluguéis completarem a cobertura.
+                  <span className="font-bold">{coverageCopy.blockedPrefix}</span>
+                  {formatMoneyBR(fundingOutstandingCents / 100)}
+                  {coverageCopy.blockedSuffix}
                 </FinancialActionNotice>
               )}
             </PanelSection>

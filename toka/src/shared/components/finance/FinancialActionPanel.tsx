@@ -62,6 +62,12 @@ export interface FinancialActionPanelProps {
   error?: string | null;
   /** Ação crítica opcional exposta no rodapé (ex.: cancelar ordem). */
   secondaryAction?: ReactNode;
+  /**
+   * Quando a ação primária já é "Fechar", o botão genérico de cancelar vira
+   * uma segunda saída idêntica. O fluxo pode escondê-lo para manter uma única
+   * ação de fechamento.
+   */
+  showCancel?: boolean;
   ariaLabel?: string;
   children: ReactNode;
 }
@@ -84,6 +90,7 @@ export function FinancialActionPanel({
   cancelLabel = "Cancelar",
   error,
   secondaryAction,
+  showCancel = true,
   ariaLabel,
   children,
 }: FinancialActionPanelProps) {
@@ -131,9 +138,11 @@ export function FinancialActionPanel({
 
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:gap-3 sm:px-6">
           {secondaryAction}
-          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
-            {cancelLabel}
-          </Button>
+          {showCancel && (
+            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+              {cancelLabel}
+            </Button>
+          )}
           <Button
             type={formId ? "submit" : "button"}
             form={formId}

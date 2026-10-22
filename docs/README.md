@@ -29,6 +29,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[P2-07 — PageState, skeletons e erros](./diagnostics/2026-10-21-p2-07-page-state.md)**: contrato único de loading/erro/vazio e correção do sucesso em lote de repasses.
 - **[P2-08 — menu financeiro e rótulos de tela](./diagnostics/2026-10-21-p2-08-menu-rotulos.md)**: grupo Financeiro colapsável e alinhamento entre menu, `<h1>` e título da rota.
 - **[P3 — CTAs, KPIs e piso de texto](./diagnostics/2026-10-21-p3-ajustes.md)**: CTA único de Lead, KPIs 2×2 no mobile e piso de 11 px com lint.
+- **[Ordens de pagamento — contexto de venda × locação](./diagnostics/2026-10-21-payout-order-context.md)**: copy contextual de cobertura e fim do fechamento duplicado.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
