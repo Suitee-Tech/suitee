@@ -80,3 +80,17 @@ chevron pequeno; na prática parecia um rótulo de seção, não um controle.
 Validação: Vitest **289 arquivos / 2.223 testes**; Playwright de navegação
 **4 cenários**; `pnpm build:ci` **311,2 KiB gzip**. O beta ainda executa
 `beaf9b9d`; este refinamento é o próximo candidato a release.
+
+### Deploy do refinamento — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `e25cb297faa4da5f57b0e949129b4c5c0b0af733` |
+| Rollback validado | `beaf9b9d` (P3) |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `env.js` | `VITE_APP_VERSION=e25cb297...-beta` |
+| Build no Docker | 312,0 KiB gzip, 91 chunks |
+| Bundle publicado | “Mostrar”, “Ocultar”, “Expandir” e “Recolher” presentes no chunk principal |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros |
