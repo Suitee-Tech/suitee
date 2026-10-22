@@ -28,6 +28,28 @@ type Props = {
   isLoading?: boolean;
 };
 
+const INPUT_LABELS: Record<string, string> = {
+  date: "Data",
+  start_date: "Data inicial",
+  end_date: "Data final",
+  due_date: "Vencimento",
+  owner_id: "Proprietário",
+  tenant_id: "Inquilino",
+  property_id: "Imóvel",
+  contract_id: "Contrato",
+  amount: "Valor",
+  value: "Valor",
+  status: "Status",
+  reason: "Motivo",
+  note: "Observação",
+};
+
+const labelForInput = (key: string, prop: unknown) => {
+  const schemaLabel = (prop as { title?: unknown; description?: unknown } | null)?.title;
+  if (typeof schemaLabel === "string" && schemaLabel.trim()) return schemaLabel;
+  return INPUT_LABELS[key] ?? key.replace(/_/g, " ");
+};
+
 export function ActionCard({ action, onPrimary, onSecondary, isLoading }: Props) {
   const [showRaw, setShowRaw] = useState(false);
   const schema = action.inputs_schema;
@@ -67,7 +89,7 @@ export function ActionCard({ action, onPrimary, onSecondary, isLoading }: Props)
                 if (type === "string" && enumValues && enumValues.length > 0) {
                   return (
                     <div key={key} className="space-y-1">
-                      <div className="text-xs text-muted-foreground">{key}</div>
+                      <div className="text-xs text-muted-foreground">{labelForInput(key, prop)}</div>
                       <Select value={String(form.watch(key) ?? "")} onValueChange={(v) => form.setValue(key, v, { shouldDirty: true })}>
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Selecione" />
@@ -86,7 +108,7 @@ export function ActionCard({ action, onPrimary, onSecondary, isLoading }: Props)
                 if (type === "boolean") {
                   return (
                     <div key={key} className="flex items-center justify-between gap-3">
-                      <div className="text-xs text-muted-foreground">{key}</div>
+                      <div className="text-xs text-muted-foreground">{labelForInput(key, prop)}</div>
                       <Switch checked={Boolean(form.watch(key))} onCheckedChange={(v) => form.setValue(key, v, { shouldDirty: true })} />
                     </div>
                   );
@@ -94,7 +116,7 @@ export function ActionCard({ action, onPrimary, onSecondary, isLoading }: Props)
                 if (type === "number" || type === "integer") {
                   return (
                     <div key={key} className="space-y-1">
-                      <div className="text-xs text-muted-foreground">{key}</div>
+                      <div className="text-xs text-muted-foreground">{labelForInput(key, prop)}</div>
                       <Input
                         type="number"
                         value={form.watch(key) ?? ""}
@@ -109,7 +131,7 @@ export function ActionCard({ action, onPrimary, onSecondary, isLoading }: Props)
                 if (type === "string" || type === undefined) {
                   return (
                     <div key={key} className="space-y-1">
-                      <div className="text-xs text-muted-foreground">{key}</div>
+                      <div className="text-xs text-muted-foreground">{labelForInput(key, prop)}</div>
                       <Input
                         value={form.watch(key) ?? ""}
                         onChange={(e) => form.setValue(key, e.target.value, { shouldDirty: true })}
@@ -120,7 +142,7 @@ export function ActionCard({ action, onPrimary, onSecondary, isLoading }: Props)
                 }
                 return (
                   <div key={key} className="space-y-1">
-                    <div className="text-xs text-muted-foreground">{key}</div>
+                    <div className="text-xs text-muted-foreground">{labelForInput(key, prop)}</div>
                     <Textarea
                       value={JSON.stringify(form.watch(key) ?? null, null, 2)}
                       onChange={(e) => {
