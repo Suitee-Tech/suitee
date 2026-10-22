@@ -54,3 +54,13 @@ O beta será atualizado primeiro; produção permanece na release `43fe5fb0`.
 | Bundle | “Como usar as variáveis”, “Recentes” e “Calcular data ou vencimento” presentes |
 
 Produção permanece em `43fe5fb0`; a validação visual é no beta.
+
+## Ajuste de tipografia das abas — 22/10/2026
+
+As abas `SISTEMA`/`NO DOCUMENTO` usavam `text-caption` (11 px) com caixa alta e
+tracking, e “NO DOCUMENTO” quebrava em duas linhas em painéis estreitos. Passaram
+a usar `text-micro` (10 px), `tracking-wide` e `whitespace-nowrap`; o contador
+também foi alinhado ao novo tamanho.
+
+Validação: Vitest focado do painel **5 testes**; `pnpm lint` e `pnpm build:ci`
+passaram. Deploy pendente no beta.
