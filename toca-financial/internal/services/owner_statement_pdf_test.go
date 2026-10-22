@@ -95,3 +95,10 @@ func TestOwnerStatementPDFRendersDeductions(t *testing.T) {
 	// Um PDF válido começa com a assinatura %PDF.
 	assert.Equal(t, "%PDF", string(content[:4]))
 }
+
+func TestOwnerStatementIssuerLineUsesRealCompany(t *testing.T) {
+	now := time.Date(2026, 10, 21, 23, 58, 0, 0, time.UTC)
+	assert.Equal(t, "Emitido por Imobiliária Real em 21/10/2026 23:58", ownerStatementIssuerLine(" Imobiliária Real ", now))
+	assert.Equal(t, "Emitido em 21/10/2026 23:58", ownerStatementIssuerLine("", now))
+	assert.NotContains(t, ownerStatementIssuerLine("", now), "Toca")
+}

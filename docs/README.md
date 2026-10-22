@@ -33,6 +33,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[Deploy de produção — 21/10/2026](./diagnostics/2026-10-21-production-deploy.md)**: publicação da onda de UX em `app.suitee.com.br`.
 - **[Incidente — webhook Clicksign em produção](./diagnostics/2026-10-21-clicksign-webhook-producao.md)**: causa do 405, correção do proxy e passos de reativação.
 - **[Configurações — 400 ao salvar Geral & Sistema](./diagnostics/2026-10-21-settings-save-tzdata.md)**: tzdata embutido no core e deploy em beta/produção.
+- **[Relatórios — empresa real no cabeçalho](./diagnostics/2026-10-21-relatorios-branding.md)**: extrato do proprietário com imobiliária e proprietário reais.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
