@@ -54,3 +54,18 @@ mantendo streaming, histórico, ferramentas, ações e sugestões.
 | Deploy | pendente no beta |
 
 Produção permanece em `cc7358a1`; o beta será atualizado primeiro.
+
+## Deploy em beta
+
+| Item | Resultado |
+| --- | --- |
+| Release | `ff6253d1d5ce407682361b931d0dd6b321b5b57f` |
+| Rollback | `cc7358a1` |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke | gateway 200, core 200, frontend 200, webhook 403 esperado |
+| `env.js` | `VITE_APP_VERSION=ff6253d1...-beta` |
+| Build | 311,7 KiB gzip, 90 chunks |
+| Chunk AIChat | contém “Conectada”, “Título”, “Resultados da consulta”, “Tabela da resposta” e `overflow-x-auto` |
+
+Produção permanece em `cc7358a1`; a validação é no beta.
