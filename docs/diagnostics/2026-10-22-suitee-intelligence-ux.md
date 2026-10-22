@@ -1,0 +1,56 @@
+# Suitee Intelligence — consistência visual e UX
+
+Data: 22/10/2026. Implementação da proposta de UX do painel de inteligência,
+mantendo streaming, histórico, ferramentas, ações e sugestões.
+
+## Entregas
+
+| Área | Mudança |
+| --- | --- |
+| Cabeçalho | Status curto “Conectada/Desconectada”, contagem de ferramentas secundária, marca menor e uma única animação de status |
+| Mobile | Ações em alvos de 32 px, título truncável, status sem caixa alta e sem quebra desnecessária |
+| Leitura | Conversa centralizada em `max-w-3xl`; composer alinhado à mesma largura |
+| Estado vazio | Welcome/sugestões só aparecem quando `messages.length === 0`; nunca depois de uma resposta ou histórico |
+| Tipografia | Títulos, parágrafos, listas e código do Markdown com hierarquia explícita, usando tokens |
+| Tabelas Markdown | Desktop mantém a tabela; mobile vira cards “rótulo: valor”, com caption acessível |
+| Resultados JSON | Colunas traduzidas (`Título`, `Nome`, `Status`, `Cadastro`), paths internos ocultos e ação “Abrir” |
+| Status | Badges de status localizados (`Pendente`, `Pago` etc.) e cores por tokens |
+| IDs | UUIDs truncados com valor completo no `title`; paths não aparecem como texto |
+| ActionCard | Rótulos conhecidos traduzidos; schema bruto continua disponível em “Editar” |
+| Ferramentas | Nome amigável no badge, sem `snake_case` |
+| Acessibilidade | `role="log"`, `aria-live`, `aria-busy`, `inert` no painel fechado e captions |
+| Design system | Removidos `text-[11px]`, `emerald-*`, `rgb(...)` e bordas de status cruas |
+
+## O que foi preservado
+
+- Histórico, nova conversa, expandir/fechar.
+- Streaming, parar geração, retry e mensagens de erro.
+- Sugestões contextuais e ferramentas da tela.
+- Comandos `/`, Enter/Shift+Enter e atalhos.
+- Tabelas, links, cópia, navegação por `open_path`.
+- Action cards, confirmação e execução.
+- Blocos `suitee_cards`, Markdown e conteúdo bruto em “Editar”.
+
+## Limites conhecidos
+
+- Uma tabela Markdown pode conter um path interno em texto literal; o
+  `JsonTable` oculta os paths estruturados. A correção definitiva é o backend
+  devolver `suitee_cards`/campos semânticos em vez de `path`.
+- Evidências continuam no corpo; o colapso automático exigiria um contrato
+  estruturado da resposta.
+- A tabela mobile em cards é gerada a partir do Markdown; tabelas muito
+  irregulares podem perder alinhamento, mas não conteúdo.
+- O painel continua sem e2e visual autenticado; os novos componentes de tabela
+  têm testes unitários.
+
+## Validação
+
+| Verificação | Resultado |
+| --- | --- |
+| Vitest completo | **295 arquivos / 2.243 testes** |
+| Testes novos | tabela Markdown responsiva, caption e JsonTable localizado/sem paths |
+| `pnpm lint` | Passou |
+| `pnpm build:ci` | 311,0 KiB gzip |
+| Deploy | pendente no beta |
+
+Produção permanece em `cc7358a1`; o beta será atualizado primeiro.
