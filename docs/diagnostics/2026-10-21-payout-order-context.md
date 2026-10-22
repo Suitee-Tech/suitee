@@ -70,3 +70,17 @@ continua visível e confirmada em diálogo.
 Nenhuma ação foi removida. O backend não foi alterado; quando expuser
 `funding_basis`/`origin_kind`, o helper passa a preferir o campo explícito.
 O beta continua na release `e25cb297`.
+
+## Deploy em beta — 21/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release promovida | `f7f02586326c63a5bd394f389d3aa3225f7aa2fa` |
+| Rollback validado | `e25cb297` (affordance do menu) |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke do pipeline | gateway 200, core via gateway 200, frontend 200 |
+| `env.js` | `VITE_APP_VERSION=f7f02586...-beta` |
+| Build no Docker | 312,0 KiB gzip, 91 chunks |
+| Bundle publicado | “Aguardando recebimento da venda”, “Cobertura pelo recebimento da venda” e “Aguardando cobertura” no chunk de Payouts |
+| Smoke público | `/login` 200, título “Entrar · suitee”, sem erros |
