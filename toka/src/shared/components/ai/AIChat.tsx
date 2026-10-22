@@ -1348,9 +1348,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       className={
         isPage
           ? "fixed inset-0 z-50"
-          : `shrink-0 z-50 h-full relative ${isMounted ? "transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""} ${
-              open ? (isExpanded ? "w-0 md:w-[600px]" : "w-0 md:w-[400px]") : "w-0"
-            }`
+          : `fixed bottom-0 right-0 top-16 z-50 flex w-full flex-col transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] md:w-[400px] ${
+              isExpanded ? "md:w-[600px]" : ""
+            } ${open ? "translate-x-0" : "translate-x-full"}`
       }
       role="complementary"
       aria-label="Suitee Intelligence"
@@ -1362,9 +1362,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         className={
           isPage
             ? "h-full w-full bg-card flex flex-col"
-            : `fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l border-border/50 bg-card shadow-2xl md:static md:inset-auto md:h-full md:w-full md:shadow-none ${
-                isMounted ? "transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]" : ""
-              } ${open ? "translate-x-0" : "translate-x-full"}`
+            : "flex h-full w-full flex-col border-l border-border/50 bg-card shadow-2xl md:shadow-none"
         }
         style={{
           visibility: open || isMounted === false ? "visible" : "hidden",

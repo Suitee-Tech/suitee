@@ -91,3 +91,15 @@ conteúdo podia aparecer deslocado/cortado na captura.
   confirmados no host.
 - A conexão SSH caiu após o rolling update, mas a release já estava promovida;
   smoke público respondeu 200.
+
+### Painel como overlay fixo — 22/10/2026
+
+A versão em fluxo flex ainda podia ser afetada pelo scroll/foco do conteúdo
+quando o painel abria em rotas longas. O painel passou a ser um **overlay
+fixed**, abaixo do header (`top-16`), com altura explícita até o fim da tela:
+
+- não reserva largura no flex nem desloca o conteúdo da página;
+- não participa do scroll do documento;
+- desktop: 400/600 px à direita;
+- mobile: tela cheia;
+- header e composer ficam sempre dentro do viewport.
