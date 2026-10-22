@@ -56,8 +56,45 @@ probe() {
   return 1
 }
 
+# O webhook da Clicksign já ficou 10 dias em 405 porque a URL do painel aponta
+# para o domínio do app e o nginx não proxyava o caminho. O smoke não pode
+# considerar 405/404 como saudável: sem HMAC, o handler responde 401/403 (ou 400
+# se a allowlist estiver desligada), o que prova que a rota chegou ao backend.
+probe_webhook() {
+  local url="$1"
+  local attempt status
+  for ((attempt = 1; attempt <= SMOKE_ATTEMPTS; attempt++)); do
+    status="$(curl --silent --show-error \
+      --connect-timeout 5 \
+      --max-time "$SMOKE_REQUEST_TIMEOUT_SECONDS" \
+      --request POST \
+      --header 'Content-Type: application/json' \
+      --data '{}' \
+      --output /dev/null \
+      --write-out '%{http_code}' \
+      "$url" || true)"
+    case "$status" in
+      400|401|403)
+        printf '[smoke] OK %-20s HTTP %s %s\n' 'clicksign-webhook' "$status" "$url"
+        return 0
+        ;;
+      *)
+        printf '[smoke] tentativa %d/%d: clicksign-webhook respondeu HTTP %s (esperado 400/401/403)\n' \
+          "$attempt" "$SMOKE_ATTEMPTS" "${status:-000}" >&2
+        ;;
+    esac
+    if (( attempt < SMOKE_ATTEMPTS )); then
+      sleep "$SMOKE_DELAY_SECONDS"
+    fi
+  done
+  printf '[smoke] ERRO: clicksign-webhook nao chegou ao handler depois de %d tentativas\n' \
+    "$SMOKE_ATTEMPTS" >&2
+  return 1
+}
+
 printf '[smoke] validando endpoints publicos de %s\n' "$DEPLOY_ENV"
 probe 'gateway' "${SMOKE_API_URL%/}/health" '"status"[[:space:]]*:[[:space:]]*"ok"'
 probe 'core-via-gateway' "${SMOKE_API_URL%/}/api/v1/health" '"success"[[:space:]]*:[[:space:]]*true'
 probe 'frontend' "${SMOKE_FRONTEND_URL%/}/" '<!doctype|<html'
+probe_webhook "${SMOKE_FRONTEND_URL%/}/webhooks/clicksign"
 printf '[smoke] release verificada com sucesso\n'
