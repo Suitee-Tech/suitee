@@ -16,10 +16,11 @@ import { PageState, PageStateSkeleton } from '../ui/page-state';
 import { PayoutOrderDetailModal } from './PayoutOrderDetailModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useCan } from '../permissions/usePermission';
+import { payoutCoveragePendingLabel, payoutOriginLabel, payoutStatusLabel } from '../lib/payoutOrderContext';
 
 const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
   { value: '', label: 'Todos' },
-  { value: 'DRAFT', label: 'Aguardando recursos' },
+  { value: 'DRAFT', label: 'Aguardando cobertura' },
   { value: 'PENDING_REVIEW', label: 'Aguardando revisão' },
   { value: 'APPROVED', label: 'Aprovados' },
   { value: 'PAID', label: 'Pagos' },
@@ -27,7 +28,7 @@ const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
 ];
 
 const STATUS_LABEL: Record<PayoutStatus, string> = {
-  DRAFT: 'Aguardando recursos',
+  DRAFT: 'Aguardando cobertura',
   PENDING_REVIEW: 'Aguardando revisão',
   APPROVED: 'Aprovado',
   PAID: 'Pago',
@@ -183,9 +184,10 @@ export function PayoutOrderTable() {
                     disabled={!selectableFor(order)}
                     aria-label={selectableFor(order)
                       ? `Selecionar ordem de ${order.recipient_label || order.recipient_id || 'pagamento'}`
-                      : Math.max(0, (order.funding_required_cents ?? 0) - (order.funded_amount_cents ?? 0)) > 0
-                        ? 'Ordem aguardando cobertura por aluguéis'
-                        : 'Ordem encerrada ou indisponível para ação em lote'}
+                      : payoutCoveragePendingLabel(
+                          order,
+                          Math.max(0, (order.funding_required_cents ?? 0) - (order.funded_amount_cents ?? 0)),
+                        )}
                   />
                 ),
               },
@@ -204,10 +206,7 @@ export function PayoutOrderTable() {
                 key: "source",
                 header: "Origem",
                 cell: (order) => (
-                  <div className="text-muted-foreground">
-                    {order.source_type === 'charge' ? 'Cobrança' : order.source_type}
-                    {order.source_id && <div className="text-xs font-mono">{order.source_id.slice(0, 8)}</div>}
-                  </div>
+                  <span className="text-muted-foreground">{payoutOriginLabel(order)}</span>
                 ),
               },
               {
@@ -241,7 +240,7 @@ export function PayoutOrderTable() {
                           : order.status === 'CANCELLED' ? 'bg-status-critical-soft text-status-critical'
                             : 'bg-status-pending-soft text-status-pending'
                   }`}>
-                    {STATUS_LABEL[order.status]}
+                    {payoutStatusLabel(order)}
                   </span>
                 ),
               },
