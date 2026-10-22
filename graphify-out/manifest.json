@@ -1165,8 +1165,8 @@
     "semantic_hash": ""
   },
   "toca-ai/internal/services/prompt_builder.go": {
-    "mtime": 1791669661.3793905,
-    "ast_hash": "110b8f7540102b3f4e0922c0d1bc6968",
+    "mtime": 1792706720.8367455,
+    "ast_hash": "197c6bbabd951f025d929ea4a7ed7960",
     "semantic_hash": ""
   },
   "toca-ai/internal/services/sse_error.go": {
@@ -7345,8 +7345,8 @@
     "semantic_hash": "f9d6026fa3f1552d5d7e374daf54fa68"
   },
   "toka/src/shared/components/ai/AIChat.tsx": {
-    "mtime": 1792697305.1549969,
-    "ast_hash": "d38815780a474aed4027351dca2ec3c9",
+    "mtime": 1792706639.1765711,
+    "ast_hash": "fda1eb26771774b0665d8db40182e354",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/ActionCard.tsx": {
@@ -7355,13 +7355,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/MessageContent.tsx": {
-    "mtime": 1792693447.937409,
-    "ast_hash": "0ea5b8b04cc662cc596c40d59af5b575",
+    "mtime": 1792706748.973374,
+    "ast_hash": "e6804900ef0d6a23159b8ab57bda1687",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/ResultCards.tsx": {
-    "mtime": 1792693515.236923,
-    "ast_hash": "03bcafb27e28d9c2f6ce9440076f9988",
+    "mtime": 1792706768.734674,
+    "ast_hash": "10f5945052a822f21b76ffad69f4db1d",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/SlashMenu.tsx": {
@@ -9950,8 +9950,8 @@
     "semantic_hash": ""
   },
   "toca-ai/internal/services/chat_tool_routing.go": {
-    "mtime": 1791669661.3776958,
-    "ast_hash": "3b7088b821839b1f086ded3eff6483e7",
+    "mtime": 1792706946.9139016,
+    "ast_hash": "57f39d5d64ca9961caafe1a77a252ab0",
     "semantic_hash": ""
   },
   "toca-ai/internal/services/deepseek_client_contract_test.go": {
@@ -10090,7 +10090,7 @@
     "semantic_hash": ""
   },
   "toka/e2e/suites.json": {
-    "mtime": 1792694855.5966043,
+    "mtime": 1792706934.9940152,
     "ast_hash": "b0b57f7b7b6db8713506e60fbb2d1ddf",
     "semantic_hash": ""
   },
@@ -10675,8 +10675,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/JsonTable.tsx": {
-    "mtime": 1792693467.2683496,
-    "ast_hash": "a6f91c004cf9c349a6c47f75dc90241e",
+    "mtime": 1792706946.8858585,
+    "ast_hash": "16aae685c7e58b1952a027b3bdeedb8f",
     "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/PreviewVariableForm.test.tsx": {
@@ -18100,18 +18100,18 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/JsonTable.test.tsx": {
-    "mtime": 1792693474.6067855,
-    "ast_hash": "f7ab1958f96ffebf3a0204ae65390962",
+    "mtime": 1792706652.6439626,
+    "ast_hash": "502405137b3a873e23be61e720127e0c",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/MarkdownTable.tsx": {
-    "mtime": 1792693447.881813,
-    "ast_hash": "8d5703bed46322faa5f16bd267a51927",
+    "mtime": 1792706873.1157653,
+    "ast_hash": "457434703bf428a70b2331ab87bfaffd",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/MessageContent.test.tsx": {
-    "mtime": 1792693482.4727423,
-    "ast_hash": "de94bebdb853a6dfb4a32c6eb8d9bf05",
+    "mtime": 1792706720.836338,
+    "ast_hash": "49585d4ff97d9299679e9095f469c245",
     "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/VariableSidebar.test.tsx": {
@@ -18350,8 +18350,8 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-10-22-suitee-intelligence-ux.md": {
-    "mtime": 1792704057.9677632,
-    "ast_hash": "c26df9d5d8d965bd1854a62f451cc4fd",
+    "mtime": 1792707599.086132,
+    "ast_hash": "476e90afe985101bb1e680146caad08d",
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-10-22-variaveis-editor-ux.md": {
@@ -18537,6 +18537,16 @@
   "docs/product/design/revisao-dados/mockup-revisao.png": {
     "mtime": 1792447291.744453,
     "ast_hash": "01036517ffbdb9df974aafc0698126be",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/aiPaths.test.ts": {
+    "mtime": 1792706623.8195379,
+    "ast_hash": "0b03e01382f4f2f42c30e3289acfdf07",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/aiPaths.ts": {
+    "mtime": 1792706658.276573,
+    "ast_hash": "c7b4b6c9f6e37b65eb3c35f738113ccb",
     "semantic_hash": ""
   }
 }
