@@ -107,6 +107,7 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"  - ### Insights\n"+
 			"  - ### Próximos passos\n"+
 			"  - ### Perguntas (se necessário)\n\n"+
+			"Rotas canônicas para open_path e links (nunca use equivalentes em inglês): /leads/{id}, /imoveis/{id}, /esteira, /esteira/deals/{id}, /contratos/{id}, /documentos, /financeiro, /financeiro/repasses, /financeiro/cobrancas, /financeiro/lancamentos, /financeiro/comissoes, /financeiro/impostos, /financeiro/payouts, /agenda, /mensagens, /relatorios, /parceiros, /locacao/{id}, /manutencao, /chamados, /ajuda. Nunca use /properties, /deals, /transfers, /finance, /contracts, /documents.\n\n"+
 			"Formato de cards:\n"+
 			"Use ```suitee_cards``` somente quando listar entidades navegáveis com ação (ex.: lead, imóvel, deal, item de checklist) e houver um open_path claro.\n"+
 			"Não use cards para métricas agregadas, comparações, resumos financeiros, agenda (eventos), explicações ou recomendações — nesses casos use Markdown tradicional.\n"+

@@ -24,7 +24,7 @@ export function SlashMenu({ open, query, commands, activeIndex, onSelect }: Slas
                 onSelect={() => onSelect(c)}
                 className={`flex items-center justify-between gap-3 ${idx === activeIndex ? "bg-accent text-accent-foreground aria-selected:bg-accent" : ""}`}
               >
-                <span className="font-mono text-[13px]">{c.label}</span>
+                <span className="font-mono text-label">{c.label}</span>
                 <span className="text-xs text-muted-foreground truncate">{c.description}</span>
               </CommandItem>
             ))}

@@ -1,7 +1,10 @@
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
+import { Link } from 'react-router';
 import remarkGfm from 'remark-gfm';
 import { JsonTable } from './JsonTable';
+import { MarkdownTable } from './MarkdownTable';
+import { normalizeAiPath } from '../../utils/aiPaths';
 
 function extractTextFromChildren(children: React.ReactNode): string {
   let text = '';
@@ -26,19 +29,27 @@ function isJsonArray(str: string): boolean {
 
 export function MessageContent({ content }: { content: string }) {
   return (
-    <div className="prose prose-sm max-w-none dark:prose-invert prose-a:text-primary prose-a:underline break-words">
+    <div className="prose prose-sm max-w-none break-words dark:prose-invert prose-a:text-primary prose-a:underline">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          table: ({ children }) => (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">{children}</table>
-            </div>
-          ),
-          th: ({ children }) => <th className="border border-border/60 bg-muted/30 px-3 py-2 text-left">{children}</th>,
-          td: ({ children }) => <td className="border border-border/60 px-3 py-2 align-top">{children}</td>,
+          h1: ({ children }) => <h1 className="mb-2 mt-4 text-base font-bold text-foreground">{children}</h1>,
+          h2: ({ children }) => <h2 className="mb-2 mt-4 text-sm font-bold text-foreground">{children}</h2>,
+          h3: ({ children }) => <h3 className="mb-1.5 mt-3 text-sm font-semibold text-foreground">{children}</h3>,
+          a: ({ href, children }) => {
+            const normalized = typeof href === "string" ? normalizeAiPath(href) : "";
+            if (normalized.startsWith("/") && !normalized.startsWith("//")) {
+              return <Link to={normalized} className="font-medium text-primary underline underline-offset-2">{children}</Link>;
+            }
+            return <a href={href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-2">{children}</a>;
+          },
+          p: ({ children }) => <p className="my-3 text-sm leading-relaxed text-foreground">{children}</p>,
+          strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
+          table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
+          th: ({ children }) => <th className="break-words border border-border/60 bg-muted/30 px-3 py-2 text-left font-semibold">{children}</th>,
+          td: ({ children }) => <td className="border border-border/60 px-3 py-2 align-top break-words">{children}</td>,
           code: ({ children }) => (
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all">{children}</code>
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-caption break-all">{children}</code>
           ),
           pre: ({ children }) => {
             const text = extractTextFromChildren(children).trim();
@@ -49,8 +60,9 @@ export function MessageContent({ content }: { content: string }) {
               <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs leading-relaxed">{children}</pre>
             );
           },
-          ul: ({ children }) => <ul className="list-disc pl-6">{children}</ul>,
-          ol: ({ children }) => <ol className="list-decimal pl-6">{children}</ol>,
+          ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 text-sm">{children}</ul>,
+          ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5 text-sm">{children}</ol>,
+          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
         }}
       >
         {content}

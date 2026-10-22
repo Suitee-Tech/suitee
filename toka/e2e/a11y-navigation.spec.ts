@@ -164,3 +164,34 @@ test.describe('Central de Ajuda — tabelas', () => {
     expect(tableScroll.scrollWidth).toBeGreaterThan(tableScroll.clientWidth);
   });
 });
+
+test.describe('Suitee Intelligence — layout', () => {
+  test('abre sem deslocar a página e mantém cabeçalho e composer', async ({ page }) => {
+    await page.setViewportSize({ width: 1722, height: 962 });
+    await boot(page);
+    await page.goto('/roleta');
+    await page.getByRole('button', { name: /Assistente de inteligência/ }).click();
+
+    await expect(page.getByRole('heading', { name: 'Suitee Intelligence' })).toBeVisible();
+    await expect(page.getByRole('textbox')).toBeVisible();
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+    await page.getByRole('button', { name: 'Fechar inteligência' }).click();
+    await expect(page.getByRole('heading', { name: 'Suitee Intelligence' })).toBeHidden();
+  });
+
+  test('no mobile o painel ocupa a tela sem overflow da página', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await boot(page);
+    await page.goto('/roleta');
+    await page.getByRole('button', { name: /Assistente de inteligência/ }).click();
+
+    await expect(page.getByRole('heading', { name: 'Suitee Intelligence' })).toBeVisible();
+    await expect(page.getByRole('textbox')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+});
