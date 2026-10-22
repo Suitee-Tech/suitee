@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import {
   Building2,
   Search,
@@ -13,6 +13,7 @@ import {
   Sparkles,
   UserCog,
   Plus,
+  ChevronDown,
 } from "lucide-react";
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { clsx } from "clsx";
@@ -39,7 +40,9 @@ import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessCo
 import { SidebarPlanIndicator, planIndicatorView } from "../../shared/components/subscription/SidebarPlanIndicator";
 
 export function Layout() {
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>({});
   const sidebarRef = useRef<HTMLElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const isDesktop = useIsDesktop();
@@ -265,9 +268,16 @@ export function Layout() {
               onNavigate={() => setSidebarOpen(false)}
             />
           )}
-          {filteredNavGroups.map((group, index) => (
-            <div key={index} className="flex flex-col space-y-1">
-              {group.title && (
+          {filteredNavGroups.map((group, index) => {
+            const groupId = group.id ?? `nav-group-${index}`;
+            const isActiveGroup = group.items.some((item) =>
+              location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
+            );
+            const storedOpen = group.id ? openNavGroups[group.id] : undefined;
+            const groupOpen = !group.collapsible || !isExpanded || (storedOpen ?? isActiveGroup);
+            return (
+            <div key={groupId} className="flex flex-col space-y-1">
+              {group.title && !group.collapsible && (
                 <div
                   className={clsx(
                     "px-3 text-xs font-semibold mb-1 transition-all duration-300 text-muted-foreground",
@@ -277,6 +287,23 @@ export function Layout() {
                   {group.title}
                 </div>
               )}
+              {group.title && group.collapsible && isExpanded && (
+                <button
+                  type="button"
+                  onClick={() => setOpenNavGroups((current) => ({ ...current, [groupId]: !groupOpen }))}
+                  aria-expanded={groupOpen}
+                  aria-controls={`${groupId}-items`}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <span>{group.title}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-micro font-bold text-muted-foreground">{group.items.length}</span>
+                    <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", groupOpen && "rotate-180")} />
+                  </span>
+                </button>
+              )}
+              {groupOpen && (
+              <div id={`${groupId}-items`} className="flex flex-col space-y-1">
               {group.items.map((item) => {
                 return (
                   <NavLink
@@ -308,8 +335,11 @@ export function Layout() {
                   </NavLink>
                 );
               })}
+              </div>
+              )}
             </div>
-          ))}
+          );
+          })}
         </nav>
 
         <div className="p-4 border-t border-border overflow-hidden">

@@ -42,6 +42,10 @@ export type AdminNavItem = {
 export type AdminNavGroup = {
   title: string;
   permission?: string;
+  /** Identificador estável para grupos colapsáveis. */
+  id?: string;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
   items: AdminNavItem[];
 };
 
@@ -75,17 +79,19 @@ export const adminNavGroups: AdminNavGroup[] = [
     title: "Gestão de Locação",
     permission: "module:rentals",
     items: [
-      { icon: Key, label: "Locação", to: "/locacao", permission: "rentals:read" },
+      { icon: Key, label: "Contratos de locação", to: "/locacao", permission: "rentals:read" },
       { icon: Wrench, label: "Manutenção", to: "/manutencao", permission: "rentals:inspect" },
       { icon: MessageSquare, label: "Chamados (Portal)", to: "/chamados", permission: "tickets:read" },
     ],
   },
   {
     title: "Financeiro",
+    id: "finance",
     permission: "module:finance",
+    collapsible: true,
     items: [
       { icon: Wallet, label: "Painel financeiro", to: "/financeiro", permission: "finance:read" },
-      { icon: Inbox, label: "Operações", to: "/financeiro/lancamentos", permission: "finance:read" },
+      { icon: Inbox, label: "Lançamentos", to: "/financeiro/lancamentos", permission: "finance:read" },
       { icon: Receipt, label: "Recebimentos", to: "/financeiro/cobrancas", permission: "finance:read" },
       { icon: HandCoins, label: "Comissões", to: "/financeiro/comissoes", permission: "finance:read" },
       { icon: Banknote, label: "Adiantamentos", to: "/financeiro/adiantamentos", permission: "finance:read" },
@@ -95,7 +101,7 @@ export const adminNavGroups: AdminNavGroup[] = [
       { icon: Repeat, label: "Conferência", to: "/financeiro/conciliacao", permission: "finance:read" },
       { icon: BadgeDollarSign, label: "Ordens de pagamento", to: "/financeiro/payouts", permission: "finance:read" },
       { icon: FileBarChart, label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
-      { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia", permission: "charges:read" },
+      { icon: AlertCircle, label: "Inadimplência", to: "/inadimplencia", permission: "charges:read" },
     ],
   },
   {

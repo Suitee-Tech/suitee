@@ -1,3 +1,4 @@
+import { PageHeader } from "../ui/page-header";
 import { useCallback, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
@@ -136,13 +137,10 @@ export function Inadimplencia() {
   return (
     <div className="flex flex-col h-full bg-muted/50 font-sans relative overflow-hidden">
       <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-foreground tracking-tight">Gestão de Inadimplência</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Cobranças, garantias e processos judiciais com dados do servidor
-            </p>
-          </div>
+        <PageHeader
+          title="Inadimplência"
+          description="Cobranças, garantias e processos judiciais com dados do servidor"
+        >
           {canWrite ? (
             <Button onClick={handleProcess} loading={processing} loadingText="Processando...">
               Processar Inadimplência
@@ -152,7 +150,7 @@ export function Inadimplencia() {
               Seu perfil não tem <strong>charges:write</strong>: a tela está em modo somente leitura.
             </p>
           )}
-        </div>
+        </PageHeader>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">

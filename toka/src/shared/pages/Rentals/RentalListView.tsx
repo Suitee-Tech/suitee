@@ -95,7 +95,7 @@ export function RentalListView({
  {/* Sticky Header */}
  <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
  <PageHeader
- title="Contratos"
+ title="Contratos de locação"
  description="Gerencie todos os contratos de locação e configurações"
  >
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
