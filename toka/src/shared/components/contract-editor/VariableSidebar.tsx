@@ -136,7 +136,7 @@ export function VariableSidebar({
             {detection.allFoundKeys.length > 0 && (
               <span
                 className={cn(
-                  "text-[10px] font-bold min-w-[18px] h-[18px] rounded-full inline-flex items-center justify-center transition-colors",
+                  "text-caption font-bold min-w-[18px] h-[18px] rounded-full inline-flex items-center justify-center transition-colors",
                   activeTab === "documento"
                     ? "bg-primary-100 text-primary-700"
                     : "bg-muted text-muted-foreground",

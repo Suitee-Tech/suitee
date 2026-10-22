@@ -263,7 +263,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
                               </span>
                               {v.description && <span className="text-[11px] text-muted-foreground leading-relaxed">{v.description}</span>}
                             </div>
-                            <div className="opacity-0 group-hover:opacity-100 px-2 py-1 bg-card border border-border rounded text-[10px] font-semibold text-muted-foreground shadow-sm transition-opacity ml-2 shrink-0">
+                            <div className="opacity-0 group-hover:opacity-100 px-2 py-1 bg-card border border-border rounded text-caption font-semibold text-muted-foreground shadow-sm transition-opacity ml-2 shrink-0">
                               Selecionar
                             </div>
                           </button>

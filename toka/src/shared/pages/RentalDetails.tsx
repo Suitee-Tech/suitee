@@ -749,7 +749,7 @@ type FactProps = {
 function Fact({ icon: Icon, label, value, to }: FactProps) {
   const content = (
     <>
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold mb-1 flex items-center gap-1.5">
+      <p className="text-caption uppercase tracking-wider text-muted-foreground font-bold mb-1 flex items-center gap-1.5">
         <Icon className="w-3 h-3" /> {label}
       </p>
       <p className="text-sm font-bold text-foreground">{value}</p>

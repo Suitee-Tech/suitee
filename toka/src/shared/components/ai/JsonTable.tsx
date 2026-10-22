@@ -129,7 +129,7 @@ export function JsonTable({ content }: JsonTableProps) {
                         name={title}
                         avatarUrl={img}
                         className="h-6 w-6"
-                        fallbackClassName="bg-secondary text-secondary-foreground text-[10px]"
+                        fallbackClassName="bg-secondary text-secondary-foreground text-caption"
                       />
                     ) : (
                       <div className="h-6 w-6" />
@@ -149,7 +149,7 @@ export function JsonTable({ content }: JsonTableProps) {
           })}
         </tbody>
       </table>
-      <div className="px-3 py-1.5 text-[10px] text-muted-foreground/60 border-t border-border/40 bg-muted/20">
+      <div className="px-3 py-1.5 text-caption text-muted-foreground/60 border-t border-border/40 bg-muted/20">
         {items.length} {items.length === 1 ? "registro" : "registros"}
       </div>
     </div>

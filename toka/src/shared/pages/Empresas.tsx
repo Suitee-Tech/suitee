@@ -215,7 +215,7 @@ export function Empresas() {
                       {current.name}
                     </h3>
                     <span className={clsx(
-                      "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold sm:hidden shrink-0",
+                      "inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-caption font-bold sm:hidden shrink-0",
                       "bg-status-ok-soft text-status-ok"
                     )}>
                       <Check className="w-3 h-3" /> Conectado
@@ -288,7 +288,7 @@ export function Empresas() {
                       </h3>
                       {isActive && (
                         <span className={clsx(
-                          "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0",
+                          "inline-flex items-center px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider shrink-0",
                           "bg-primary/10 text-primary"
                         )}>
                           Ativo
@@ -317,7 +317,7 @@ export function Empresas() {
                         </span>
                       )}
                       <span className={clsx(
-                        "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0",
+                        "inline-flex items-center px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider shrink-0",
                         "bg-muted text-muted-foreground"
                       )}>
                         {company.profile === "owner" ? "Dono" : "Membro"}

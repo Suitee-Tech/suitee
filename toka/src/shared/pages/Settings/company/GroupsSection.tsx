@@ -173,7 +173,7 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
                 cell: (group) => (
                   <span className="font-bold">
                     {group.name}
-                    {group.is_default && <span className="ml-2 text-[10px] font-bold uppercase text-muted-foreground">padrão</span>}
+                    {group.is_default && <span className="ml-2 text-caption font-bold uppercase text-muted-foreground">padrão</span>}
                   </span>
                 ),
               },

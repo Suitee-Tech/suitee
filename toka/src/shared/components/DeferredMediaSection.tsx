@@ -136,7 +136,7 @@ export function DeferredMediaSection<TFieldValues extends FieldValues>({
                 <div className="aspect-[16/10] bg-muted relative">
                   <img src={src} alt="" className="w-full h-full object-cover" />
                   {isPending && (
-                    <span className="absolute top-2 left-2 text-[10px] font-bold uppercase tracking-wider bg-primary text-primary-foreground px-2 py-0.5 rounded-full">
+                    <span className="absolute top-2 left-2 text-caption font-bold uppercase tracking-wider bg-primary text-primary-foreground px-2 py-0.5 rounded-full">
                       Pendente
                     </span>
                   )}
