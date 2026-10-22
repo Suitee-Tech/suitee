@@ -63,4 +63,6 @@ a usar `text-micro` (10 px), `tracking-wide` e `whitespace-nowrap`; o contador
 também foi alinhado ao novo tamanho.
 
 Validação: Vitest focado do painel **5 testes**; `pnpm lint` e `pnpm build:ci`
-passaram. Deploy pendente no beta.
+passaram. Deploy beta: `e994fdd8be174016d00083804e27b106a8f6e413` (rollback `e475c898`).
+Build: 311,0 KiB gzip; `text-micro` e os rótulos das abas presentes no chunk
+`ContractTemplates`. Smoke beta 200 e webhook 403 esperado.
