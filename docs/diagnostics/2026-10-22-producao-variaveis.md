@@ -29,3 +29,17 @@ da documentação correspondente.
 - Core com tzdata embutido (correção do salvamento de Configurações).
 
 Produção não teve alteração de schema nesta release.
+
+## Correção de overflow das tabelas — 22/10/2026
+
+Release `cc7358a1c7c51cf77f55c5c566df7d59ffacee9c` publicada em beta e
+produção; rollback `e24e69e5`.
+
+- Tabelas Markdown da Ajuda agora têm `overflow-x-auto`, `max-w-full` e
+  `min-w-[560px]`; a rolagem fica contida no wrapper, sem vazar a página.
+- Células usam `break-words`.
+- E2E em 390 px valida que o documento não tem overflow e que a rolagem
+  acontece dentro da tabela.
+- Chunk `Help` de produção contém `overflow-x-auto`, `min-w-[560px]` e
+  `break-words`.
+- 0 migrations; 25 imagens; smoke frontend/core 200 e webhook 403 esperado.
