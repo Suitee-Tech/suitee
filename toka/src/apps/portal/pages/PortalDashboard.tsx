@@ -422,7 +422,7 @@ export function PortalDashboard() {
                         <div className="flex items-center justify-between mt-2">
                           <p className="flex items-baseline gap-1.5 text-xl font-bold text-foreground tabular-nums">
                             {valor.label && (
-                              <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                              <span className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
                             )}
                             <span>{valor.amount}</span>
                             {valor.period && <span className="text-xs font-normal text-muted-foreground">{valor.period}</span>}
@@ -447,7 +447,7 @@ export function PortalDashboard() {
                         {lead.broker_avatar ? (
                           <img src={lead.broker_avatar} alt={lead.broker_name} className="w-6 h-6 rounded-full object-cover" />
                         ) : (
-                          <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-[10px] font-bold flex items-center justify-center"><UserRound className="w-3 h-3" /></div>
+                          <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-caption font-bold flex items-center justify-center"><UserRound className="w-3 h-3" /></div>
                         )}
                         Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
                       </span>
@@ -522,9 +522,9 @@ export function PortalDashboard() {
                       <div className="text-right shrink-0">
                         {valor.hasPrice && (
                           <p className="text-sm font-bold text-foreground">
-                            {valor.label && <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
+                            {valor.label && <span className="mr-1 text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
                             {valor.amount}
-                            {valor.period && <span className="text-[10px] font-normal text-muted-foreground">{valor.period}</span>}
+                            {valor.period && <span className="text-caption font-normal text-muted-foreground">{valor.period}</span>}
                           </p>
                         )}
                         {mp.score != null && (
@@ -819,7 +819,7 @@ export function PortalDashboard() {
                     return (
                       <p className="mb-3 flex items-baseline gap-1.5 text-sm font-bold text-foreground">
                         {valor.label && (
-                          <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                          <span className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
                         )}
                         <span>{valor.amount}</span>
                         {valor.period && <span className="text-micro font-normal text-muted-foreground">{valor.period}</span>}

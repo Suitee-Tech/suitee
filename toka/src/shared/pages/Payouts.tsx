@@ -173,7 +173,7 @@ export default function Payouts() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${STATUS_TONE[p.status] || ''}`}
+                      className={`px-2 py-0.5 rounded-full text-caption font-semibold uppercase ${STATUS_TONE[p.status] || ''}`}
                     >
                       {STATUS_LABEL[p.status] || p.status}
                     </span>

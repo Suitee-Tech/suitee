@@ -396,7 +396,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   <span className={clsx("text-xs font-bold", settings.sidebarStyle === opt.value ? "text-primary-700" : "text-muted-foreground")}>
                     {opt.label}
                   </span>
-                  <span className="text-[10px] text-muted-foreground">{opt.desc}</span>
+                  <span className="text-caption text-muted-foreground">{opt.desc}</span>
                 </button>
               ))}
             </div>

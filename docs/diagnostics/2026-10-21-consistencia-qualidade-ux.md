@@ -461,6 +461,8 @@ P2-07 executado: [PageState, skeletons e erros](2026-10-21-p2-07-page-state.md).
 
 P2-08 executado: [menu financeiro e rótulos de tela](2026-10-21-p2-08-menu-rotulos.md).
 
+Ajustes P3 executados: [CTAs, KPIs e piso de texto](2026-10-21-p3-ajustes.md).
+
 P2-03b executado: [formulário de cobrança de Locação](2026-10-21-p2-03b-locacao.md).
 
 P2-03c executado: [Locação e Financeiro com controles crus](2026-10-21-p2-03c-locacao-financeiro.md).

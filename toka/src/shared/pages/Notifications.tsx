@@ -200,14 +200,14 @@ export function Notifications() {
 
                   <div className="flex items-center gap-2 mt-3">
                     {notif.priority === "urgent" && (
-                      <Badge variant="destructive" className="text-[10px] px-2 py-0 h-5">
+                      <Badge variant="destructive" className="text-caption px-2 py-0 h-5">
                         Urgente
                       </Badge>
                     )}
                     {notif.type === "chat_message" && (
                       <Badge
                         variant="outline"
-                        className="text-[10px] px-2 py-0 h-5 bg-status-info-soft text-status-info border-status-info/30"
+                        className="text-caption px-2 py-0 h-5 bg-status-info-soft text-status-info border-status-info/30"
                       >
                         Chat
                       </Badge>
@@ -215,7 +215,7 @@ export function Notifications() {
                     {notif.type === "lead_assigned" && (
                       <Badge
                         variant="outline"
-                        className="text-[10px] px-2 py-0 h-5 bg-status-warning-soft text-status-warning border-status-warning/30"
+                        className="text-caption px-2 py-0 h-5 bg-status-warning-soft text-status-warning border-status-warning/30"
                       >
                         CRM
                       </Badge>

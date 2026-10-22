@@ -188,7 +188,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  {party.name || "(sem nome)"}
  </span>
  {party.is_primary && (
- <span className="text-[10px] uppercase font-semibold text-primary-700 bg-primary-50 border border-primary-200 px-1.5 py-0.5 rounded">
+ <span className="text-caption uppercase font-semibold text-primary-700 bg-primary-50 border border-primary-200 px-1.5 py-0.5 rounded">
  Principal
  </span>
  )}
@@ -253,7 +253,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  </span>
  <span
  className={clsx(
- "text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded border",
+ "text-caption uppercase font-semibold px-1.5 py-0.5 rounded border",
  signer.status === "SIGNED"
  ? "text-status-ok bg-status-ok-soft border-status-ok/30"
  : signer.status === "REJECTED"

@@ -426,7 +426,7 @@ export function RepassesSection({
  cell: (item) => (
  <div className="text-xs font-bold">
  {item.id}
- {!item._includedInTotals && <span className="mt-1 block w-fit rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-[10px] text-status-warning">{item._legacy ? 'Legado' : 'Sem conciliação'} · A apurar</span>}
+ {!item._includedInTotals && <span className="mt-1 block w-fit rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-caption text-status-warning">{item._legacy ? 'Legado' : 'Sem conciliação'} · A apurar</span>}
  </div>
  ),
  },
@@ -439,7 +439,7 @@ export function RepassesSection({
  <span className="block">{item.imovel}</span>
  <span className="mt-1 block text-[11px] font-semibold text-foreground">{item.modalidade}</span>
  {item._automatic && <span className="mt-1 block text-[11px]">Gerado pelo recebimento</span>}
- <span className="mt-1 block max-w-56 break-all text-[10px]" title={item.origem}>{item.origem}</span>
+ <span className="mt-1 block max-w-56 break-all text-caption" title={item.origem}>{item.origem}</span>
  </div>
  ),
  },

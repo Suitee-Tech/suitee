@@ -291,7 +291,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
               {new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })}
             </div>
             {(config.filterDescription || isDateRangeActive) && (
-              <span className="inline-flex items-center px-2.5 py-1 text-[10px] font-bold bg-status-warning-soft text-status-warning border border-status-warning/30 rounded-lg">
+              <span className="inline-flex items-center px-2.5 py-1 text-caption font-bold bg-status-warning-soft text-status-warning border border-status-warning/30 rounded-lg">
                 Filtros ativos
               </span>
             )}
@@ -315,7 +315,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
               </div>
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="flex-1">
-                  <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Data inicial</label>
+                  <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1">Data inicial</label>
                   <input
                     type="date"
                     value={dateFrom}
@@ -326,7 +326,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                 </div>
                 <div className="flex items-end pb-2 text-muted-foreground text-xs font-medium">ate</div>
                 <div className="flex-1">
-                  <label className="block text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">Data final</label>
+                  <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1">Data final</label>
                   <input
                     type="date"
                     value={dateTo}
@@ -338,11 +338,11 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
               </div>
               {isDateRangeActive && (
                 <div className="mt-2 flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-200 rounded-lg">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 text-caption font-bold bg-primary-50 text-primary-700 border border-primary-200 rounded-lg">
                     <CalendarRange className="w-3 h-3" />
                     {effectiveData.length} de {config.data.length} registros no periodo
                   </span>
-                  {effectiveData.length === 0 && <span className="text-[10px] text-status-critical font-medium">Nenhum registro encontrado neste periodo</span>}
+                  {effectiveData.length === 0 && <span className="text-caption text-status-critical font-medium">Nenhum registro encontrado neste periodo</span>}
                 </div>
               )}
             </div>
@@ -352,7 +352,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {effectiveSummary.map((sr, idx) => (
                 <div key={idx} className="bg-card p-3 rounded-xl border border-border shadow-sm">
-                  <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">{sr.label}</p>
+                  <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1">{sr.label}</p>
                   <p className="text-sm font-bold" style={{ color: sr.color || "#0f172a" }}>
                     {sr.value}
                   </p>
@@ -376,7 +376,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                 </div>
                 <div>
                   <p className={clsx("text-sm font-bold", format === "csv" ? "text-primary-700" : "text-foreground")}>CSV (Excel)</p>
-                  <p className="text-[10px] text-muted-foreground">Planilha editavel, compativel com Excel e Google Sheets</p>
+                  <p className="text-caption text-muted-foreground">Planilha editavel, compativel com Excel e Google Sheets</p>
                 </div>
               </button>
               <button
@@ -391,7 +391,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                 </div>
                 <div>
                   <p className={clsx("text-sm font-bold", format === "pdf" ? "text-primary-700" : "text-foreground")}>PDF (Impressão)</p>
-                  <p className="text-[10px] text-muted-foreground">Documento formatado com cabeçalho e layout profissional</p>
+                  <p className="text-caption text-muted-foreground">Documento formatado com cabeçalho e layout profissional</p>
                 </div>
               </button>
             </div>
@@ -432,7 +432,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                         <th
                           key={col.key}
                           className={clsx(
-                            "px-3 py-2.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider whitespace-nowrap",
+                            "px-3 py-2.5 text-caption font-bold text-muted-foreground uppercase tracking-wider whitespace-nowrap",
                             col.align === "right" && "text-right",
                             col.align === "center" && "text-center",
                           )}
@@ -470,7 +470,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                 </table>
               </div>
               {effectiveData.length > PREVIEW_PAGE_SIZE && (
-                <div className="px-3 py-2 bg-muted border-t border-border text-[10px] text-muted-foreground flex items-center gap-1">
+                <div className="px-3 py-2 bg-muted border-t border-border text-caption text-muted-foreground flex items-center gap-1">
                   <Table2 className="w-3 h-3" />
                   Mostrando {previewData.length} de {effectiveData.length} registros - todos serão incluidos na exportação
                 </div>

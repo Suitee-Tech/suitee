@@ -424,7 +424,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     solicitParty ? (
       <span
         className={clsx(
-          "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+          "text-caption font-bold px-1.5 py-0.5 rounded-full",
           filled ? "text-status-ok bg-status-ok-soft" : "text-status-warning bg-status-warning-soft",
         )}
       >

@@ -175,7 +175,7 @@ function Donut({
             <text x={center} y={center} textAnchor="middle" dominantBaseline="middle" className="fill-foreground text-lg font-bold">
               {centerValue ?? ""}
             </text>
-            <text x={center} y={center + 18} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground text-[10px]">
+            <text x={center} y={center + 18} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground text-caption">
               {centerLabel ?? ""}
             </text>
           </>

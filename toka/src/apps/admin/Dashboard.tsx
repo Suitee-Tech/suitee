@@ -238,7 +238,7 @@ export function Dashboard() {
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                 <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all">
                   <div>
                     <p className="text-muted-foreground text-sm font-medium mb-1">Leads Ativos</p>
@@ -380,7 +380,7 @@ export function Dashboard() {
           <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col">
             <div className="p-5 border-b border-border flex items-center justify-between">
               <h3 className="font-bold text-foreground flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 text-status-warning" /> Leads Recentes
+                <Users className="w-5 h-5 text-primary-600" /> Leads Recentes
               </h3>
             </div>
             <div className="p-5 flex-1 space-y-4">

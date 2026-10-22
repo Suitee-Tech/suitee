@@ -306,7 +306,7 @@ export function NovoParceiroModal({
                     "Localização não informada"}
                 </p>
                 {!found.is_active && (
-                  <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider text-status-warning">
+                  <span className="inline-block mt-1 text-caption font-bold uppercase tracking-wider text-status-warning">
                     Empresa inativa
                   </span>
                 )}

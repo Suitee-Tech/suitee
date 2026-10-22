@@ -1394,7 +1394,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                     onClick={() => void reloadTools()}
                     title="Tentar conectar novamente"
                     aria-label="Tentar conectar novamente"
-                    className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning-soft px-1.5 py-0.5 text-[10px] font-bold text-status-warning hover:bg-status-warning-soft/70"
+                    className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning-soft px-1.5 py-0.5 text-caption font-bold text-status-warning hover:bg-status-warning-soft/70"
                   >
                     <RefreshCw className="h-2.5 w-2.5" />
                     Tentar novamente
@@ -1770,7 +1770,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                     O servidor de ferramentas (MCP) não está acessível agora. O chat funciona, mas ações com dados do
                     sistema estão indisponíveis.
                   </p>
-                  {toolsError && <p className="text-[10px] text-muted-foreground break-words">{toolsError}</p>}
+                  {toolsError && <p className="text-caption text-muted-foreground break-words">{toolsError}</p>}
                 </div>
               ) : screenShortcutTools.length === 0 ? (
                 <p className="text-xs text-muted-foreground">

@@ -202,7 +202,7 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
           <Users className="w-4 h-4 text-muted-foreground shrink-0" />
           <h4 className="text-caption font-bold text-foreground">Comissão</h4>
           {locked && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+            <span className="inline-flex items-center gap-1 text-caption font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
               Travado
             </span>
           )}

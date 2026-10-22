@@ -512,7 +512,7 @@ export function SLARulesConfig() {
                         {tier.timeLimitMin}min
                       </span>
                       {tier.actions.markAsUrgent && (
-                        <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30">
+                        <span className="px-1.5 py-0.5 text-caption font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30">
                           URGENTE
                         </span>
                       )}

@@ -97,7 +97,7 @@ export function ChannelSidebar({
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-foreground dark:text-white">Mensagens</h1>
               {totalUnread > 0 && (
-                <span className="px-2 py-0.5 bg-primary text-primary-foreground text-[10px] font-bold rounded-full min-w-[20px] text-center">
+                <span className="px-2 py-0.5 bg-primary text-primary-foreground text-caption font-bold rounded-full min-w-[20px] text-center">
                   {totalUnread > 99 ? "99+" : totalUnread}
                 </span>
               )}
@@ -317,7 +317,7 @@ export function ChannelSidebar({
                       <div className="flex items-center gap-1.5 flex-shrink-0">
                         {channel.is_muted && <BellOff className="w-3.5 h-3.5 text-muted-foreground" />}
                         {hasUnread && (
-                          <span className="px-1.5 py-0.5 bg-primary text-primary-foreground text-[10px] font-bold rounded-full min-w-[18px] text-center">
+                          <span className="px-1.5 py-0.5 bg-primary text-primary-foreground text-caption font-bold rounded-full min-w-[18px] text-center">
                             {channel.unread_count! > 99 ? "99+" : channel.unread_count}
                           </span>
                         )}
