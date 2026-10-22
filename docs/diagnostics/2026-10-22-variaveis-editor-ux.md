@@ -67,3 +67,16 @@ Validação: Vitest focado do painel **5 testes**; `pnpm lint` e `pnpm build:ci`
 passaram. Deploy beta: `e994fdd8be174016d00083804e27b106a8f6e413` (rollback `e475c898`).
 Build: 311,0 KiB gzip; `text-micro` e os rótulos das abas presentes no chunk
 `ContractTemplates`. Smoke beta 200 e webhook 403 esperado.
+
+### Segundo ajuste tipográfico — 22/10/2026
+
+Mesmo a 10 px, as abas em caixa alta e bold ainda pareciam grandes ao lado do
+conteúdo. O ajuste final:
+
+- caixa sentença: **Sistema** / **No documento**;
+- `font-semibold` em vez de `font-bold`;
+- `tracking-normal` e `py-1.5`;
+- `text-micro` (10 px) mantido, sem quebra.
+
+Release beta: `0724d5aeede7a4a27680ceae8652d1bc3e77cb58` (rollback
+`e994fdd8`); build 311,8 KiB gzip.
