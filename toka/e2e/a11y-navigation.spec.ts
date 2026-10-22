@@ -99,3 +99,22 @@ test.describe('Navegação acessível do admin', () => {
     expect(await page.locator('#admin-sidebar').getAttribute('aria-hidden')).toBe('true');
   });
 });
+
+test.describe('Menu financeiro', () => {
+  test('recolhe e expande os 12 destinos sem perder o estado acessível', async ({ page }) => {
+    await boot(page);
+    await page.goto('/financeiro');
+
+    const toggle = page.getByRole('button', { name: /Financeiro/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('link', { name: 'Lançamentos', exact: true })).toBeVisible();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('link', { name: 'Lançamentos', exact: true })).toBeHidden();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('link', { name: 'Lançamentos', exact: true })).toBeVisible();
+  });
+});

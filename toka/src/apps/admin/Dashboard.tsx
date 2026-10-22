@@ -210,8 +210,10 @@ export function Dashboard() {
       <div className="flex-none px-6 py-6 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Olá, {user?.firstname || "Corretor"}</h1>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">Painel</h1>
             <div className="flex items-center gap-2 mt-1">
+              <span className="text-sm font-medium text-foreground">Olá, {user?.firstname || "Corretor"}</span>
+              <span className="text-muted-foreground/60">|</span>
               <CompanyLogo logoUrl={theme?.logoUrl} className="w-4 h-4 object-contain opacity-80" />
               <p className="text-sm font-medium text-foreground ">{companyName}</p>
               <span className="text-muted-foreground/60">|</span>

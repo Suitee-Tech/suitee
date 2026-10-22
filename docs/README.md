@@ -27,6 +27,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[P2-01 — PageHeader compartilhado](./diagnostics/2026-10-21-p2-01-page-header.md)**: contrato de título/descrição/ações e migração de 10 telas principais.
 - **[P2-05 — tabelas responsivas](./diagnostics/2026-10-21-p2-05-tabelas-responsivas.md)**: `ResponsiveTable` com caption/scope e cards em 8 tabelas de produto.
 - **[P2-07 — PageState, skeletons e erros](./diagnostics/2026-10-21-p2-07-page-state.md)**: contrato único de loading/erro/vazio e correção do sucesso em lote de repasses.
+- **[P2-08 — menu financeiro e rótulos de tela](./diagnostics/2026-10-21-p2-08-menu-rotulos.md)**: grupo Financeiro colapsável e alinhamento entre menu, `<h1>` e título da rota.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
