@@ -103,3 +103,10 @@ fixed**, abaixo do header (`top-16`), com altura explícita até o fim da tela:
 - desktop: 400/600 px à direita;
 - mobile: tela cheia;
 - header e composer ficam sempre dentro do viewport.
+
+### Deploy do overlay fixo — 22/10/2026
+
+- Release beta: `4cf059eeb995c32490e64df396aac9a5fe5d8f18`.
+- Rollback: `3a3a959e`.
+- `env.js` e `current-sha` confirmados no beta; HTML 200.
+- E2E de layout em 1722×962 e 390×844 passou antes do deploy.
