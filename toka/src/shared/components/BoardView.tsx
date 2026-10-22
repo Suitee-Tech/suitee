@@ -246,7 +246,7 @@ function Card({
  {lead.name}
  </h4>
  <div className="flex flex-wrap items-center text-xs text-muted-foreground mt-0.5 gap-1.5">
- <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${leadTypeDetails.color}`}>
+ <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-caption font-bold uppercase tracking-wider border ${leadTypeDetails.color}`}>
  <TypeIcon className="w-2.5 h-2.5 mr-1" />
  {leadTypeDetails.label}
  </span>
@@ -279,7 +279,7 @@ function Card({
 
  <div className="flex items-center justify-between pt-3 border-t border-border">
  <div className="flex items-center gap-1.5">
- <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${column.bg} ${column.color}`}>
+ <span className={`px-2 py-1 rounded text-caption font-bold uppercase tracking-wider ${column.bg} ${column.color}`}>
  {lead.status}
  </span>
  </div>

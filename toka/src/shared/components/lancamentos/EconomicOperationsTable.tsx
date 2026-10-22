@@ -357,7 +357,7 @@ function RentalOperationSummary({
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-primary-600" aria-hidden="true" />
             <h3 className="text-xs font-bold text-foreground">Destinos do valor</h3>
-            <span className="ml-auto text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="ml-auto text-caption font-semibold uppercase tracking-wide text-muted-foreground">
               {allocationStateLabel(summary.allocationState)}
             </span>
           </div>
@@ -448,7 +448,7 @@ function RentalOperationSummary({
 function SummaryValue({ label, value, accent, strong }: { label: string; value?: number; accent?: boolean; strong?: boolean }) {
   return (
     <div className="min-w-0">
-      <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground" title={label}>{label}</p>
+      <p className="truncate text-caption font-semibold uppercase tracking-wide text-muted-foreground" title={label}>{label}</p>
       <p className={clsx("mt-0.5 truncate text-sm tabular-nums", strong ? "font-extrabold" : "font-bold", accent ? "text-status-ok" : "text-foreground")}>
         {value === undefined ? "A apurar" : formatMoneyBR(value, { withSymbol: true })}
       </p>
@@ -461,7 +461,7 @@ function RentalComponentRow({ component }: { component: RentalChargeComponent })
     <div className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="truncate text-xs font-bold text-foreground" title={component.description}>{component.description}</p>
-        <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] font-semibold">
+        <div className="mt-1 flex flex-wrap gap-1.5 text-caption font-semibold">
           <span className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-muted-foreground">
             {billingLabel(component.billing)}
           </span>

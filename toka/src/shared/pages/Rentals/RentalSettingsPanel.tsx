@@ -252,7 +252,7 @@ export function RentalSettingsPanel({
  <p className="mt-1 text-xs text-muted-foreground">Configure na ordem e emita somente depois de revisar a prévia.</p>
  </div>
  <span className={clsx(
- "rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
+ "rounded-full border px-2.5 py-1 text-caption font-bold uppercase tracking-wide",
  chargesCount > 0 ? "border-status-ok/20 bg-status-ok-soft text-status-ok" : "border-status-warning/20 bg-status-warning-soft text-status-warning",
  )}>{chargesCount > 0 ? `${chargesCount} emitida${chargesCount === 1 ? '' : 's'}` : 'Ainda não emitido'}</span>
  </div>
@@ -268,28 +268,28 @@ export function RentalSettingsPanel({
  {step.done ? <CheckCircle2 className="size-4 text-status-ok" /> : <span className="size-4 rounded-full border-2 border-muted-foreground/40" />}
  <p className="text-xs font-bold text-foreground">{step.label}</p>
  </div>
- <p className="mt-1 pl-6 text-[10px] text-muted-foreground">{step.helper}</p>
+ <p className="mt-1 pl-6 text-caption text-muted-foreground">{step.helper}</p>
  </div>
  ))}
  </div>
  </div>
  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
  <div className="rounded-xl border border-border bg-card p-4">
- <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Aluguel base</p>
+ <p className="text-caption font-bold uppercase tracking-wide text-muted-foreground">Aluguel base</p>
  <p className="mt-1 text-xl font-bold text-foreground">{formatCurrency(monthlyBase)}</p>
  </div>
  <div className="rounded-xl border border-border bg-card p-4">
- <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Itens fixos inclusos</p>
+ <p className="text-caption font-bold uppercase tracking-wide text-muted-foreground">Itens fixos inclusos</p>
  <p className="mt-1 text-xl font-bold text-foreground">{formatCurrency(bundledTotal)}</p>
  </div>
  <div className="rounded-xl border border-primary-100 bg-primary-50 p-4">
- <p className="text-[10px] font-bold uppercase tracking-wide text-primary-700">Receita da imobiliária · {effectiveAdminFeePct.toLocaleString('pt-BR')}%</p>
+ <p className="text-caption font-bold uppercase tracking-wide text-primary-700">Receita da imobiliária · {effectiveAdminFeePct.toLocaleString('pt-BR')}%</p>
  <p className="mt-1 text-xl font-bold text-primary-800">{formatCurrency(agencyRevenue)}</p>
  </div>
  <div className="rounded-xl border border-status-ok/20 bg-status-ok-soft p-4">
- <p className="text-[10px] font-bold uppercase tracking-wide text-status-ok">Repasse-base ao proprietário</p>
+ <p className="text-caption font-bold uppercase tracking-wide text-status-ok">Repasse-base ao proprietário</p>
  <p className="mt-1 text-xl font-bold text-status-ok">{formatCurrency(ownerBaseEstimate)}</p>
- <p className="mt-1 text-[10px] text-muted-foreground">Antes de contas e outras deduções.</p>
+ <p className="mt-1 text-caption text-muted-foreground">Antes de contas e outras deduções.</p>
  </div>
  </div>
  {chargeConfigLocked && (
@@ -311,7 +311,7 @@ export function RentalSettingsPanel({
  disabled={Boolean(rentalChargeConfig) || chargeConfigLocked}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
  />
- <p className="text-[10px] text-muted-foreground mt-1">{rentalChargeConfig ? 'Para alterar o valor, aplique um Reajuste.' : 'Definido na criação da configuração.'}</p>
+ <p className="text-caption text-muted-foreground mt-1">{rentalChargeConfig ? 'Para alterar o valor, aplique um Reajuste.' : 'Definido na criação da configuração.'}</p>
  </div>
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">Dia de Vencimento</label>
@@ -380,7 +380,7 @@ export function RentalSettingsPanel({
  placeholder={String(defaultAdminFeePct)}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
- <p className="text-[10px] text-muted-foreground mt-1">Aplicada na hora de gerar repasses</p>
+ <p className="text-caption text-muted-foreground mt-1">Aplicada na hora de gerar repasses</p>
  </div>
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">Multa por Atraso (%)</label>
@@ -392,7 +392,7 @@ export function RentalSettingsPanel({
  placeholder={String(defaultLateFeePct)}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
- <p className="text-[10px] text-muted-foreground mt-1">Percentual flat aplicado quando a cobrança vence</p>
+ <p className="text-caption text-muted-foreground mt-1">Percentual flat aplicado quando a cobrança vence</p>
  </div>
  <div className="col-span-2">
  <label className="block text-xs font-medium text-foreground mb-1">Juros por Atraso (% ao mês)</label>
@@ -404,7 +404,7 @@ export function RentalSettingsPanel({
  placeholder={String(defaultMonthlyInterestPct)}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
- <p className="text-[10px] text-muted-foreground mt-1">Convertido em juros pro-rata diários sobre o valor em aberto</p>
+ <p className="text-caption text-muted-foreground mt-1">Convertido em juros pro-rata diários sobre o valor em aberto</p>
  </div>
  </div>
  <div className="flex justify-end pt-3">
@@ -495,14 +495,14 @@ export function RentalSettingsPanel({
  <div className="flex flex-wrap items-center gap-2">
  <h4 className="text-sm font-bold text-foreground">{utilityTypeLabel(account.type)}</h4>
  <span className={clsx(
- "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
+ "text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
  account.billing_mode === 'VARIABLE_SEPARATE'
  ? "bg-status-warning-soft text-status-warning border-status-warning/20"
  : account.billing_mode === 'BUNDLED'
  ? "bg-primary-50 text-primary-700 border-primary-100"
  : "bg-muted text-muted-foreground border-border"
  )}>{modeLabel(account)}</span>
- {account.auto_pay_enabled && <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-ok-soft text-status-ok border-status-ok/20">Forma recorrente conferida</span>}
+ {account.auto_pay_enabled && <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-ok-soft text-status-ok border-status-ok/20">Forma recorrente conferida</span>}
  </div>
  <p className="text-xs text-muted-foreground mt-0.5">
  {account.provider} — {formatCurrency((account.estimated_amount_cents || 0) / 100)} · Responsável: {account.responsible_party === 'TENANT' ? 'Inquilino' : account.responsible_party === 'OWNER' ? 'Proprietário' : 'Imobiliária'}
@@ -658,12 +658,12 @@ export function RentalSettingsPanel({
  <div className="flex-1 min-w-0">
  <div className="flex items-center gap-3 mb-2 flex-wrap">
  <h4 className="text-sm font-bold text-foreground">{rule.name}</h4>
- <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full border border-border">{triggerLabel}</span>
- {offsetLabel && <span className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1"><Clock className="w-3 h-3" /> {offsetLabel}</span>}
+ <span className="text-caption font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full border border-border">{triggerLabel}</span>
+ {offsetLabel && <span className="text-caption font-semibold text-muted-foreground flex items-center gap-1"><Clock className="w-3 h-3" /> {offsetLabel}</span>}
  {rule.channels.map((c) => (
- <span key={c} className="text-[10px] font-semibold text-primary-700 bg-primary-50 px-2 py-0.5 rounded-full border border-primary-200">{c}</span>
+ <span key={c} className="text-caption font-semibold text-primary-700 bg-primary-50 px-2 py-0.5 rounded-full border border-primary-200">{c}</span>
  ))}
- {!rule.enabled && <span className="text-[10px] font-semibold text-status-critical bg-status-critical-soft px-2 py-0.5 rounded-full border border-status-critical/20">Pausada</span>}
+ {!rule.enabled && <span className="text-caption font-semibold text-status-critical bg-status-critical-soft px-2 py-0.5 rounded-full border border-status-critical/20">Pausada</span>}
  </div>
  {rule.description && (
  <p className="text-[11px] text-muted-foreground italic mb-1">{rule.description}</p>

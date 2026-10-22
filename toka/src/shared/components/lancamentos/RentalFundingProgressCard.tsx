@@ -140,7 +140,7 @@ function FundingMetric({
         <Icon className="size-3.5" /> {label}
       </p>
       <p className="mt-1 font-mono text-sm font-bold text-foreground">{formatMoneyBR(cents / 100)}</p>
-      {hint && <p className="mt-0.5 text-[10px] font-semibold text-muted-foreground">{hint}</p>}
+      {hint && <p className="mt-0.5 text-caption font-semibold text-muted-foreground">{hint}</p>}
     </div>
   );
 }

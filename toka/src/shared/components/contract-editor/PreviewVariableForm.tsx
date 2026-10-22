@@ -58,7 +58,7 @@ function TypeBadge({ type, isDate = false }: { type: VariableMeta['type']; isDat
     null: 'Vazio',
   };
   return (
-    <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+    <span className="text-caption font-semibold uppercase tracking-wider text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
       {isDate ? 'Data' : label[type] || type}
     </span>
   );
@@ -312,7 +312,7 @@ export function PreviewVariableForm({
         <div className="px-5 py-4 space-y-5">
           {Object.entries(groupedVars).map(([category, vars]) => (
             <div key={category}>
-              <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-3">
+              <h4 className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-3">
                 {category}
               </h4>
               <div className="space-y-3">
@@ -352,7 +352,7 @@ export function PreviewVariableForm({
                             <span className="text-xs text-foreground flex-1 truncate">
                               {meta!.preview || (meta!.type === 'array' ? 'Vazio' : 'Objeto')}
                             </span>
-                            <span className="text-[10px] font-semibold text-muted-foreground bg-card px-1.5 py-0.5 rounded border border-border shrink-0">
+                            <span className="text-caption font-semibold text-muted-foreground bg-card px-1.5 py-0.5 rounded border border-border shrink-0">
                               Auto
                             </span>
                           </div>
@@ -384,7 +384,7 @@ export function PreviewVariableForm({
                             }`}
                           />
                           {!isPlaceholder && !currentValue && (
-                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-caption font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                               Auto
                             </span>
                           )}

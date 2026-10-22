@@ -448,7 +448,7 @@ export function Layout() {
               <span className="w-full pl-10 pr-16 py-2 border-transparent rounded-lg text-sm bg-muted text-muted-foreground hover:bg-muted/80 transition-colors truncate">
                 Buscar leads, imóveis, corretores, negócios...
               </span>
-              <kbd className="pointer-events-none absolute right-3 hidden sm:inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted-foreground">
+              <kbd className="pointer-events-none absolute right-3 hidden sm:inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-caption font-mono font-medium text-muted-foreground">
                 ⌘K
               </kbd>
             </button>
@@ -517,10 +517,12 @@ export function Layout() {
             </TooltipProvider>
             <NotificationBell userId={user?.id} />
             <SystemNotificationPermissionPrompt />
-            <Button onClick={() => navigate("/leads")} className="hidden sm:flex" variant="default">
-              <Plus className="w-4 h-4" />
-              Novo Lead
-            </Button>
+            {!location.pathname.startsWith("/leads") && (
+              <Button onClick={() => navigate("/leads")} className="hidden sm:flex" variant="default">
+                <Plus className="w-4 h-4" />
+                Novo Lead
+              </Button>
+            )}
           </div>
         </header>
 

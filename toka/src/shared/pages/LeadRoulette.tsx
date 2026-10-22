@@ -1023,7 +1023,7 @@ export function LeadRoulette() {
                                   <span
                                     className={clsx(
                                       "bg-primary-100 text-primary-700 rounded-full uppercase tracking-wider font-bold",
-                                      liveViewMode === "cards" ? "px-2 py-0.5 text-micro" : "px-1.5 py-0.5 text-[9px]",
+                                      liveViewMode === "cards" ? "px-2 py-0.5 text-micro" : "px-1.5 py-0.5 text-caption",
                                     )}
                                   >
                                     Próximo

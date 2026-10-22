@@ -1687,7 +1687,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  />
  <span
  className={clsx(
- "text-[8px] font-bold mt-0.5",
+ "text-caption font-bold mt-0.5",
  doc.status === "assinado"
  ? "text-status-ok"
  : hasPending
@@ -1794,7 +1794,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  title={`${s.name} (${s.role}) - ${s.status === "assinado" ? "Assinado" : "Pendente"
  }`}
  className={clsx(
- "w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold border-2",
+ "w-6 h-6 rounded-full flex items-center justify-center text-caption font-bold border-2",
  s.status === "assinado"
  ? "bg-status-ok-soft text-status-ok border-status-ok/30"
  : "bg-status-warning-soft text-status-warning border-status-warning/30"

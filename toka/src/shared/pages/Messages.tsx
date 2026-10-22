@@ -1922,7 +1922,7 @@ export function Messages() {
                             <div className="text-sm font-medium text-foreground truncate">{pName}</div>
                             <div className="flex items-center gap-1.5">
                               {pRole === "admin" && (
-                                <span className="text-[9px] font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded">
+                                <span className="text-caption font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded">
                                   Admin
                                 </span>
                               )}

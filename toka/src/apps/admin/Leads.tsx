@@ -443,15 +443,7 @@ export function Leads() {
               <EmptyState
                 icon={Users}
                 title="Sua base de leads está vazia"
-                message="Comece a construir sua carteira de clientes adicionando seu primeiro lead para acompanhar no funil de vendas."
-                action={
-                  <Can permission="leads:write">
-                    <Button onClick={() => setIsNewLeadModalOpen(true)}>
-                      <Plus className="w-4 h-4" />
-                      Adicionar Novo Lead
-                    </Button>
-                  </Can>
-                }
+                message="Use o botão Novo Lead no topo da página para adicionar seu primeiro lead e acompanhá-lo no funil de vendas."
               />
             </div>
           ) : filteredLeads.length === 0 ? (

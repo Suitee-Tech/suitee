@@ -188,7 +188,7 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
                 <label className="w-40 text-sm font-medium flex items-center gap-1.5">
                   {ROLE_LABELS[role]}
                   {isImobiliaria && (
-                    <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                    <span className="text-caption text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                       resto
                     </span>
                   )}

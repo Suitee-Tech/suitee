@@ -1530,25 +1530,25 @@ export function Rentals() {
  {/* Resumo financeiro */}
  <div className="bg-card p-5 rounded-xl border border-border shadow-sm grid grid-cols-2 gap-4">
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Bruto</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Bruto</p>
  <p className="text-sm font-bold text-foreground">{formatCurrency(auditTransfer.grossRent)}</p>
  </div>
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Taxa Admin.</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Taxa Admin.</p>
  <p className="text-sm font-bold text-status-critical">-{formatCurrency(auditTransfer.adminFee)}</p>
  </div>
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Deduções</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Deduções</p>
  <p className="text-sm font-bold text-status-critical">-{formatCurrency(auditTransfer.utilityDeductions + auditTransfer.maintenanceDeductions)}</p>
  </div>
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Líquido</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Líquido</p>
  <p className="text-lg font-bold text-status-ok">{formatCurrency(auditTransfer.netRepasse)}</p>
  </div>
  <div className="col-span-2">
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Status</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Status</p>
  <span className={clsx(
- "inline-flex items-center gap-1.5 py-0.5 px-2 rounded-full text-[10px] font-bold border uppercase tracking-wider",
+ "inline-flex items-center gap-1.5 py-0.5 px-2 rounded-full text-caption font-bold border uppercase tracking-wider",
  auditTransfer.status === 'Processado'
    ? "bg-status-ok-soft text-status-ok border-status-ok/30"
    : auditTransfer.status === 'Aprovado'
@@ -1672,17 +1672,17 @@ export function Rentals() {
  {/* Resumo */}
  <div className="bg-card p-5 rounded-xl border border-border shadow-sm grid grid-cols-2 gap-4">
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Valor</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Valor</p>
  <p className="text-lg font-bold text-foreground">{formatCurrency(auditCharge.value || 0)}</p>
  </div>
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Vencimento</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Vencimento</p>
  <p className="text-sm font-bold text-foreground">{formatISODateBR(auditCharge.dueDate) || auditCharge.dueDate}</p>
  </div>
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Status</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Status</p>
  <span className={clsx(
- "inline-flex items-center gap-1.5 py-0.5 px-2 rounded-full text-[10px] font-bold border uppercase tracking-wider",
+ "inline-flex items-center gap-1.5 py-0.5 px-2 rounded-full text-caption font-bold border uppercase tracking-wider",
  auditCharge.status === 'Pago' ? "bg-status-ok-soft text-status-ok border-status-ok/30" :
  auditCharge.status === 'A Vencer' ? "bg-status-info-soft text-status-info border-status-info/30" :
  auditCharge.status === 'Em Atraso' ? "bg-status-critical-soft text-status-critical border-status-critical/30" :
@@ -1691,7 +1691,7 @@ export function Rentals() {
  )}>{auditCharge.status}</span>
  </div>
  <div>
- <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Referência</p>
+ <p className="text-caption text-muted-foreground uppercase tracking-wider mb-1">Referência</p>
  <p className="text-sm font-bold text-foreground">{auditCharge.referenceMonth || '—'}</p>
  </div>
  </div>
@@ -1753,7 +1753,7 @@ export function Rentals() {
  {sentAt ? sentAt.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
  </span>
  {entry.channels.map((ch) => (
- <span key={ch} className="text-[10px] font-semibold text-primary-700 bg-primary-50 px-2 py-0.5 rounded-full border border-primary-200 uppercase tracking-wider">{ch}</span>
+ <span key={ch} className="text-caption font-semibold text-primary-700 bg-primary-50 px-2 py-0.5 rounded-full border border-primary-200 uppercase tracking-wider">{ch}</span>
  ))}
  </div>
  {entry.recipient && (

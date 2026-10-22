@@ -554,12 +554,12 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-foreground truncate">{field.label}</span>
                         {field.required && (
-                          <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30 uppercase">
+                          <span className="px-1.5 py-0.5 text-caption font-bold text-status-critical bg-status-critical-soft rounded border border-status-critical/30 uppercase">
                             Obrigatório
                           </span>
                         )}
                         {condLabel && (
-                          <span className="px-1.5 py-0.5 text-[9px] font-bold text-status-warning bg-status-warning-soft rounded border border-status-warning/30">
+                          <span className="px-1.5 py-0.5 text-caption font-bold text-status-warning bg-status-warning-soft rounded border border-status-warning/30">
                             Condicional
                           </span>
                         )}

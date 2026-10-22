@@ -462,7 +462,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
             </button>
             {showDateFilter && (
               <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 p-3 min-w-[260px]">
-                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Filtrar por periodo</p>
+                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-2">Filtrar por periodo</p>
                 <div className="space-y-2">
                   <div>
                     <label className="text-xs text-muted-foreground mb-0.5 block">De</label>
@@ -508,7 +508,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
             )}
           </div>
         </div>
-        <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">Ordenado por data</span>
+        <span className="text-caption text-muted-foreground font-medium uppercase tracking-wider">Ordenado por data</span>
       </div>
 
       <div className="px-6 py-2.5 border-b border-border flex-shrink-0">
@@ -591,7 +591,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-md border", config.bg, config.color, config.border)}>
+                          <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-caption font-bold rounded-md border", config.bg, config.color, config.border)}>
                             <Icon className="w-3 h-3" />
                             {config.label}
                           </span>
@@ -599,21 +599,21 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                             <>
                               <span
                                 className={clsx(
-                                  "text-[10px] font-bold px-1.5 py-0.5 rounded border border-border",
+                                  "text-caption font-bold px-1.5 py-0.5 rounded border border-border",
                                   ENTITY_TYPE_LABELS[entry.entityType]?.bg || "bg-muted",
                                   ENTITY_TYPE_LABELS[entry.entityType]?.color || "text-muted-foreground",
                                 )}
                               >
                                 {ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType}
                               </span>
-                              <span className="text-[10px] font-bold text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+                              <span className="text-caption font-bold text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
                                 {entry.entityId}
                               </span>
                             </>
                           )}
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="text-[10px] text-muted-foreground">{ts.relative}</span>
+                          <span className="text-caption text-muted-foreground">{ts.relative}</span>
                           {isExpanded ? (
                             <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
                           ) : (
@@ -645,7 +645,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                           <div className="space-y-2">
                             {entry.changes.map((ch, ci) => (
                               <div key={ci} className="bg-muted rounded-lg p-2.5 border border-border">
-                                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{ch.field}</p>
+                                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{ch.field}</p>
                                 <div className="flex items-center gap-2 text-xs">
                                   {ch.oldValue ? (
                                     <>
@@ -699,7 +699,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
           >
             <FileTextIcon className="w-3.5 h-3.5" /> PDF
           </Button>
-          <span className="text-[10px] text-muted-foreground ml-1">{filteredEntries.length} registro(s)</span>
+          <span className="text-caption text-muted-foreground ml-1">{filteredEntries.length} registro(s)</span>
         </div>
         <Button variant="outline" onClick={onClose}>
           Fechar

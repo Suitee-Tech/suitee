@@ -72,7 +72,7 @@ export function CompanySelection() {
  <div className="flex-1 min-w-0">
  <h3 className="text-lg font-bold text-foreground truncate group-hover:text-primary-600 transition-colors">{company.name}</h3>
  <div className="flex items-center gap-3 mt-1">
- <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-primary-50 text-primary-700">
+ <span className="inline-flex items-center px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider bg-primary-50 text-primary-700">
  {company.profile || 'Membro'}
  </span>
  <span className="text-xs text-muted-foreground font-medium">
