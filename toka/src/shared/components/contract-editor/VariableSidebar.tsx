@@ -301,7 +301,7 @@ export function VariableSidebar({
               }
             }}
             className={cn(
-              "flex-1 rounded-md py-2 text-caption font-bold uppercase tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300",
+              "flex-1 whitespace-nowrap rounded-md py-2 text-micro font-bold uppercase tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300",
               activeTab === "sistema"
                 ? "bg-card text-primary-700 shadow-sm ring-1 ring-black/5"
                 : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
@@ -324,7 +324,7 @@ export function VariableSidebar({
               }
             }}
             className={cn(
-              "inline-flex flex-1 items-center justify-center gap-1.5 rounded-md py-2 text-caption font-bold uppercase tracking-wider transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300",
+              "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md py-2 text-micro font-bold uppercase tracking-wide transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300",
               activeTab === "documento"
                 ? "bg-card text-primary-700 shadow-sm ring-1 ring-black/5"
                 : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
@@ -334,7 +334,7 @@ export function VariableSidebar({
             {detection.allFoundKeys.length > 0 && (
               <span
                 className={cn(
-                  "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full text-caption font-bold transition-colors",
+                  "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full text-micro font-bold transition-colors",
                   activeTab === "documento" ? "bg-primary-100 text-primary-700" : "bg-muted text-muted-foreground",
                 )}
               >
