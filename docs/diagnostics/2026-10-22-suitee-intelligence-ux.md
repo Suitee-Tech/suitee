@@ -69,3 +69,16 @@ Produção permanece em `cc7358a1`; o beta será atualizado primeiro.
 | Chunk AIChat | contém “Conectada”, “Título”, “Resultados da consulta”, “Tabela da resposta” e `overflow-x-auto` |
 
 Produção permanece em `cc7358a1`; a validação é no beta.
+
+## Correção de abertura do painel — 22/10/2026
+
+A abertura no desktop usava um painel `absolute` dentro do flex, enquanto o
+`aside` reservava a largura. Em combinação com a transição de 700 ms, o
+conteúdo podia aparecer deslocado/cortado na captura.
+
+- Desktop: painel entra no **fluxo flex** (`md:static`), sem overlay sobre a
+  largura reservada;
+- Mobile: continua `fixed` em tela cheia;
+- Transição reduzida de 700 ms para **300 ms**;
+- E2E novo em 1722×962 e 390×844 valida cabeçalho, composer, fechamento e
+  ausência de overflow da página.
