@@ -15,6 +15,7 @@ import {
   type PayoutStatus,
 } from '../services/payoutOrder.service';
 import { FinanceAreaNav } from '../components/finance/FinanceAreaNav';
+import { PayoutViewSwitcher } from '../components/payouts/PayoutViewSwitcher';
 import { Can } from '../../lib/permissions/Can';
 
 const STATUS_LABEL: Record<PayoutStatus | string, string> = {
@@ -119,7 +120,7 @@ export default function Payouts() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <FinanceAreaNav />
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Wallet className="w-6 h-6 text-primary-600" />
@@ -129,6 +130,7 @@ export default function Payouts() {
             Pagamentos de comissões, repasses e royalties que liquidam off-platform (PIX, TED).
           </p>
         </div>
+        <PayoutViewSwitcher />
       </div>
 
       <Card className="p-4">
@@ -139,10 +141,11 @@ export default function Payouts() {
               key={f.value}
               type="button"
               onClick={() => setStatusFilter(f.value)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+              aria-pressed={statusFilter === f.value}
+              className={`px-3 py-1.5 rounded-full border text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                 statusFilter === f.value
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                  ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                  : 'border-border bg-card text-foreground hover:bg-muted'
               }`}
             >
               {f.label}

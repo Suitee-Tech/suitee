@@ -118,3 +118,25 @@ test.describe('Menu financeiro', () => {
     await expect(page.getByRole('link', { name: 'Lançamentos', exact: true })).toBeVisible();
   });
 });
+
+test.describe('Ordens de pagamento — modos de visualização', () => {
+  test('alterna entre padrão e listagem simples com estado atual visível', async ({ page }) => {
+    await boot(page);
+    await page.goto('/financeiro/payouts');
+
+    const tableMode = page.getByRole('link', { name: 'Padrão' });
+    const listMode = page.getByRole('link', { name: 'Listagem simples' });
+
+    await expect(tableMode).toHaveAttribute('aria-current', 'page');
+    await expect(listMode).not.toHaveAttribute('aria-current', 'page');
+
+    await listMode.click();
+    await expect(page).toHaveURL(/\/financeiro\/payouts-lista$/);
+    await expect(listMode).toHaveAttribute('aria-current', 'page');
+    await expect(tableMode).not.toHaveAttribute('aria-current', 'page');
+
+    await tableMode.click();
+    await expect(page).toHaveURL(/\/financeiro\/payouts$/);
+    await expect(tableMode).toHaveAttribute('aria-current', 'page');
+  });
+});
