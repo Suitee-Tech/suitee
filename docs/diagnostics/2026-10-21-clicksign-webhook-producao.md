@@ -42,29 +42,34 @@ domínio do app.
 | Smoke | gateway 200, core 200, frontend 200; webhook **403** (handler alcançado) |
 | Logs após o deploy | requisição em `app.suitee.com.br/webhooks/clicksign` registrada no `toca-signature` |
 
-## Ação externa pendente
+## Reativação aplicada
 
-O código não consegue reativar o hook: a ativação é uma ação de administrador no
-painel da Clicksign.
+O hook foi corrigido e reativado via API da Clicksign, usando a credencial de
+produção já configurada no `toca-signature`:
 
-1. Abrir `https://app.clicksign.com/accounts/1312908/api_settings`.
-2. Recomendado: trocar o endpoint para
-   `https://api.suitee.com.br/webhooks/clicksign` (canônico). A URL atual
-   `https://app.suitee.com.br/webhooks/clicksign` também funciona após esta
-   release.
-3. Conferir se o **HMAC secret** do hook é o mesmo configurado no ambiente/
-   credencial do tenant.
-4. Clicar em **Ativar**.
-5. Enviar um evento de teste e conferir no `toca-signature`:
-   - `clicksign webhook received ... hmac_present=true`;
-   - ausência de `hmac rejected` e de `source ip not allowed`.
+| Item | Antes | Depois |
+| --- | --- | --- |
+| Hook | `1615222b-5e6f-4798-bd6e-f1d5286c9ac5` | mesmo hook |
+| Endpoint | `https://app.suitee.com.br/webhooks/clicksign` | `https://api.suitee.com.br/webhooks/clicksign` |
+| Status | `inactive` | **`active`** |
+| HMAC secret | — | confere com `CLICKSIGN_WEBHOOK_SECRET` do ambiente |
 
-Se após reativar aparecer `hmac rejected`, o próximo passo é rotacionar o
-`CLICKSIGN_WEBHOOK_SECRET` para o secret exibido no painel da Clicksign.
+A URL do app continua aceita pelo proxy desta release, mas o endpoint canônico
+da API é o recomendado. O secret **não** foi rotacionado.
 
-## Validação local
+### Validação
 
-- `bash -n scripts/deployment/smoke-production.sh`.
-- Smoke real em produção: `clicksign-webhook HTTP 403` (esperado para requisição
-  sem HMAC vinda de IP fora da allowlist).
-- `make test-deployment`: passou.
+- `GET /api/v3/webhooks` retorna o hook com `status=active` e o endpoint da API.
+- `POST https://app.suitee.com.br/webhooks/clicksign` passou de **405** para
+  **403** (handler alcançado; IP do teste fora da allowlist).
+- `POST https://api.suitee.com.br/webhooks/clicksign` chega ao handler.
+- A allowlist contém o IP de produção da Clicksign (`34.204.113.69`); o smoke
+  agora falha se a rota voltar a responder 404/405.
+
+### Acompanhamento
+
+O próximo evento real de assinatura deve aparecer no log do `toca-signature`
+como `clicksign webhook received ... hmac_present=true`, sem `hmac rejected` e
+sem `source ip not allowed`. Se isso não ocorrer, o caminho é conferir o
+`Content-Hmac` e a entrega no painel da Clicksign; o endpoint e a allowlist já
+estão corretos.
