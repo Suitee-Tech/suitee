@@ -102,3 +102,18 @@ calculadas por `resolveContractDateVariable`, não são lacunas.
 | Deploy | pendente no beta |
 
 Nenhuma variável existente foi removida; as novas são aditivas.
+
+## Deploy em beta
+
+| Item | Resultado |
+| --- | --- |
+| Release | `18365da33c8a046a4ccfc36aa703597e8c7e8de2` |
+| Rollback | `0724d5ae` |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke | gateway 200, core 200, frontend 200, webhook 403 (handler) |
+| `env.js` | `VITE_APP_VERSION=18365da3...-beta` |
+| Build | 311,8 KiB gzip |
+| Bundle | `company_name` presente no chunk principal |
+
+Produção permanece em `43fe5fb0`; a validação é no beta.
