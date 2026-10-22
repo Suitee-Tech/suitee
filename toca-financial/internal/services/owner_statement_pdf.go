@@ -49,11 +49,7 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 
 	pdf.SetFont("Arial", "", 10)
 	pdf.SetTextColor(100, 116, 139)
-	org := strings.TrimSpace(ctx.OrgName)
-	if org == "" {
-		org = "Toca"
-	}
-	cell(0, 6, fmt.Sprintf("Emitido por %s em %s", org, time.Now().Format("02/01/2006 15:04")), "", 1, "L", false, 0, "")
+	cell(0, 6, ownerStatementIssuerLine(ctx.OrgName, time.Now()), "", 1, "L", false, 0, "")
 	pdf.Ln(4)
 
 	// Reference block
@@ -358,4 +354,14 @@ func statementStatusLabel(status string) string {
 	default:
 		return "A apurar"
 	}
+}
+
+// ownerStatementIssuerLine imprime o emissor somente quando o nome real da
+// imobiliária foi resolvido. Nunca usa uma marca fixa como "Toca".
+func ownerStatementIssuerLine(org string, now time.Time) string {
+	emittedAt := now.Format("02/01/2006 15:04")
+	if strings.TrimSpace(org) == "" {
+		return fmt.Sprintf("Emitido em %s", emittedAt)
+	}
+	return fmt.Sprintf("Emitido por %s em %s", strings.TrimSpace(org), emittedAt)
 }
