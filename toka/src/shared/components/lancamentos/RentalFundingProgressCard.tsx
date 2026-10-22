@@ -22,6 +22,17 @@ interface RentalFundingProgressCardProps {
    * liberou nada" — sem isso, um R$ 0,00 de cobertura parece falta de valor.
    */
   hasReceivedRent?: boolean;
+  title?: string;
+  description?: string;
+  emptyDescription?: string;
+  emptyBadge?: string;
+  emptyHint?: string;
+  emptyOutstandingHint?: string;
+  completedDescription?: string;
+  ariaLabel?: string;
+  valueLabel?: string;
+  coveredLabel?: string;
+  outstandingLabel?: string;
 }
 
 const competenceLabel = (referenceMonth: string) => {
@@ -35,6 +46,17 @@ export function RentalFundingProgressCard({
   entries = [],
   compact = false,
   hasReceivedRent,
+  title = "Cobertura pelos aluguéis recebidos",
+  description = "A taxa de administração é apropriada primeiro. O saldo da comissão será coberto automaticamente pelos próximos aluguéis recebidos.",
+  emptyDescription = "Nenhum aluguel recebido até agora. A comissão é liberada conforme os aluguéis entram, por isso a cobertura está em R$ 0,00 — não é ausência de valor contratado.",
+  emptyBadge = "Nada a pagar ainda",
+  emptyHint = "Nenhum aluguel recebido",
+  emptyOutstandingHint = "Liberado a partir do 1º aluguel",
+  completedDescription = "Cobertura concluída. A obrigação pode seguir para revisão e pagamento.",
+  ariaLabel = "Cobertura da comissão pelos aluguéis",
+  valueLabel = "Comissão contratual",
+  coveredLabel = "Coberta por recebimentos",
+  outstandingLabel,
 }: RentalFundingProgressCardProps) {
   if (requiredCents <= 0) return null;
 
@@ -43,7 +65,7 @@ export function RentalFundingProgressCard({
   const completed = outstandingCents === 0;
   const percentage = Math.min(100, Math.round((normalizedFunded / requiredCents) * 100));
   // Primeira parcela: nada recebido ainda, então nada pode ser liberado.
-  const awaitingFirstRent = !completed && normalizedFunded === 0 && hasReceivedRent === false;
+  const awaitingFirstRent = !completed && normalizedFunded === 0 && hasReceivedRent !== true;
 
   return (
     <section
@@ -52,7 +74,7 @@ export function RentalFundingProgressCard({
           ? "rounded-xl border border-status-ok/30 bg-status-ok-soft p-4"
           : "rounded-xl border border-status-warning/30 bg-status-warning-soft p-4"
       }
-      aria-label="Cobertura da comissão pelos aluguéis"
+      aria-label={ariaLabel}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
@@ -65,19 +87,15 @@ export function RentalFundingProgressCard({
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-foreground">Cobertura pelos aluguéis recebidos</h3>
+              <h3 className="text-sm font-bold text-foreground">{title}</h3>
               {awaitingFirstRent && (
                 <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
-                  Nada a pagar ainda
+                  {emptyBadge}
                 </span>
               )}
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {completed
-                ? "Cobertura concluída. A obrigação pode seguir para revisão e pagamento."
-                : awaitingFirstRent
-                  ? "Nenhum aluguel recebido até agora. A comissão é liberada conforme os aluguéis entram, por isso a cobertura está em R$ 0,00 — não é ausência de valor contratado."
-                  : "A taxa de administração é apropriada primeiro. O saldo da comissão será coberto automaticamente pelos próximos aluguéis recebidos."}
+              {completed ? completedDescription : awaitingFirstRent ? emptyDescription : description}
             </p>
           </div>
         </div>
@@ -87,18 +105,18 @@ export function RentalFundingProgressCard({
       <Progress value={percentage} className="mt-4 h-2 bg-background/70" />
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <FundingMetric label="Comissão contratual" cents={requiredCents} hint="Valor devido pelo contrato" />
+        <FundingMetric label={valueLabel} cents={requiredCents} hint="Valor devido pelo contrato" />
         <FundingMetric
-          label="Coberta por recebimentos"
+          label={coveredLabel}
           cents={normalizedFunded}
           tone="ok"
-          hint={awaitingFirstRent ? "Nenhum aluguel recebido" : undefined}
+          hint={awaitingFirstRent ? emptyHint : undefined}
         />
         <FundingMetric
-          label={completed ? "Saldo" : "Saldo para próximos meses"}
+          label={completed ? "Saldo" : outstandingLabel ?? "Saldo para próximos meses"}
           cents={outstandingCents}
           tone={completed ? "ok" : "warning"}
-          hint={awaitingFirstRent ? "Liberado a partir do 1º aluguel" : undefined}
+          hint={awaitingFirstRent ? emptyOutstandingHint : undefined}
         />
       </div>
 
