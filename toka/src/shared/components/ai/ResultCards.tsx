@@ -1,5 +1,6 @@
 import { ExternalLink, Copy, Wand2 } from "lucide-react";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "../../ui/card";
+import { cn } from "../../ui/utils";
 import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";
 
@@ -28,6 +29,13 @@ type Props = {
   onAction: (prompt: string) => void;
 };
 
+const STATUS_BORDER: Record<NonNullable<SuiteeCardItem["status_color"]>, string> = {
+  green: "border-l-status-ok",
+  yellow: "border-l-status-warning",
+  red: "border-l-status-critical",
+  gray: "border-l-muted-foreground",
+};
+
 export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
   const labelForMeta = (kind: "currency" | "date" | "phone" | "duration" | string) => {
     switch (kind) {
@@ -51,22 +59,11 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
         {block.items.map((it, idx) => (
           <Card
             key={it.key || `${it.title}_${idx}`}
-            className="border-border/60 bg-background/60"
-            style={
-              it.status_color
-                ? {
-                    borderLeftWidth: 4,
-                    borderLeftColor:
-                      it.status_color === "green"
-                        ? "rgb(34 197 94)"
-                        : it.status_color === "yellow"
-                          ? "rgb(234 179 8)"
-                          : it.status_color === "red"
-                            ? "rgb(239 68 68)"
-                            : "rgb(156 163 175)",
-                  }
-                : undefined
-            }
+            className={cn(
+              "border-border/60 bg-background/60",
+              it.status_color && "border-l-4",
+              it.status_color && STATUS_BORDER[it.status_color],
+            )}
           >
             <CardHeader className="pb-2">
               <CardTitle className="text-sm">{it.title}</CardTitle>
@@ -85,7 +82,7 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
               {it.metadata && it.metadata.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {it.metadata.slice(0, 4).map((m, i) => (
-                    <span key={i} className="text-[11px] text-muted-foreground">
+                    <span key={i} className="text-caption text-muted-foreground">
                       <span className="text-foreground/70">{labelForMeta(m.kind)}: </span>
                       {m.value}
                     </span>
@@ -95,7 +92,7 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
               {it.details && it.details.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                   {it.details.slice(0, 6).map((d, i) => (
-                    <div key={i} className="text-[11px] text-muted-foreground truncate">
+                    <div key={i} className="truncate text-caption text-muted-foreground">
                       <span className="text-foreground/70">{d.label}: </span>
                       {d.value}
                     </div>

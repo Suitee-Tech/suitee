@@ -1,80 +1,94 @@
+import { ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router";
+
+import { Button } from "../../ui/button";
 import { UserAvatar } from "../UserAvatar";
 
 interface JsonTableProps {
   content: string;
 }
 
-/**
- * Extrai o tipo amigável de entidade a partir de um path.
- * Ex: /leads/uuid → "Lead", /brokers/uuid → "Corretor", /imoveis/uuid → "Imóvel"
- */
+const HIDDEN_COLUMNS = new Set(["path", "open_path"]);
+const HEADER_LABELS: Record<string, string> = {
+  title: "Título",
+  name: "Nome",
+  nome: "Nome",
+  subtitle: "Detalhe",
+  description: "Descrição",
+  descricao: "Descrição",
+  status: "Status",
+  role: "Perfil",
+  email: "Email",
+  phone: "Telefone",
+  created_at: "Cadastro",
+  updated_at: "Atualizado",
+  date: "Data",
+  value: "Valor",
+  total: "Total",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  PENDING: "Pendente",
+  APPROVED: "Aprovado",
+  PAID: "Pago",
+  ACTIVE: "Ativo",
+  INACTIVE: "Inativo",
+  CANCELLED: "Cancelado",
+};
+
 function friendlyEntity(path: string): string {
   if (path.startsWith("/leads/")) return "Lead";
   if (path.startsWith("/brokers/")) return "Corretor";
   if (path.startsWith("/imoveis/") || path.startsWith("/properties/")) return "Imóvel";
   if (path.startsWith("/esteira/deals/")) return "Negócio";
   if (path.startsWith("/agenda/")) return "Compromisso";
-  return path;
+  return "Abrir";
 }
 
-/**
- * Detecta se um valor de string parece um caminho interno da aplicação.
- */
 function isAppPath(value: string): boolean {
-  return /^\/(leads|brokers|imoveis|properties|esteira|agenda|mensagens|messages)\/[a-f0-9-]+/i.test(value);
+  return /^\/(leads|brokers|imoveis|properties|esteira|agenda|mensagens|messages|transfers|financeiro)\//i.test(value);
 }
 
-/**
- * Detecta se uma chave parece ser de imagem.
- */
 function isImageKey(key: string): boolean {
   const k = key.toLowerCase();
   return k === "image" || k === "avatar" || k === "avatar_url" || k === "photo" || k === "picture" || k === "img" || k === "icon";
 }
 
-/**
- * Detecta se uma chave parece ser um ID (UUID ou similar).
- */
-function isIdKey(key: string): boolean {
-  const k = key.toLowerCase();
-  return k === "id" || k.endsWith("_id") || k === "uuid" || k === "guid";
+function headerLabel(key: string): string {
+  return HEADER_LABELS[key] ?? key.replace(/_/g, " ").replace(/^\w/, (char) => char.toUpperCase());
+}
+
+function getOpenPath(item: Record<string, unknown>): string | undefined {
+  const value = item.open_path ?? item.path;
+  return typeof value === "string" && isAppPath(value) ? value : undefined;
 }
 
 export function JsonTable({ content }: JsonTableProps) {
   const navigate = useNavigate();
 
-  // Tenta parsear JSON
-  let parsed: any;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(content);
   } catch {
-    return null; // Não é JSON válido → renderiza como code block normal
+    return null;
   }
 
-  // Precisa ser um array de objetos
   if (!Array.isArray(parsed) || parsed.length === 0 || typeof parsed[0] !== "object" || parsed[0] === null) {
     return null;
   }
 
-  const items = parsed as Record<string, any>[];
-
-  // Coleta todas as chaves únicas, priorizando as mais comuns primeiro
+  const items = parsed as Record<string, unknown>[];
   const allKeys = new Set<string>();
   for (const item of items) {
-    for (const key of Object.keys(item)) {
-      allKeys.add(key);
-    }
+    for (const key of Object.keys(item)) allKeys.add(key);
   }
 
-  // Ordena chaves: title primeiro, subtitle depois, path por último, imagens por último
   const priorityKeys = ["title", "name", "nome", "subtitle", "description", "descricao"];
   const keys = Array.from(allKeys).sort((a, b) => {
     const aImg = isImageKey(a);
     const bImg = isImageKey(b);
     if (aImg && !bImg) return 1;
     if (!aImg && bImg) return -1;
-
     const aIdx = priorityKeys.indexOf(a);
     const bIdx = priorityKeys.indexOf(b);
     if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
@@ -83,51 +97,60 @@ export function JsonTable({ content }: JsonTableProps) {
     return a.localeCompare(b);
   });
 
-  // Filtra colunas de imagem da tabela (serão mostradas como avatar inline)
   const imageKeys = keys.filter(isImageKey);
-  const tableKeys = keys.filter((k) => !imageKeys.includes(k));
-
-  // Pega a primeira imagem disponível como avatar da linha
-  const getImage = (item: Record<string, any>): string | undefined => {
-    for (const k of imageKeys) {
-      const v = item[k];
-      if (typeof v === "string" && v.startsWith("http")) return v;
+  const tableKeys = keys.filter((key) => !imageKeys.includes(key) && !HIDDEN_COLUMNS.has(key));
+  const hasActions = items.some((item) => Boolean(getOpenPath(item)));
+  const titleOf = (item: Record<string, unknown>) => String(item.title ?? item.name ?? item.nome ?? "");
+  const getImage = (item: Record<string, unknown>) => {
+    for (const key of imageKeys) {
+      const value = item[key];
+      if (typeof value === "string" && value.startsWith("http")) return value;
     }
     return undefined;
   };
 
-  const getTitle = (item: Record<string, any>): string => {
-    return item["title"] || item["name"] || item["nome"] || "";
+  const renderActions = (item: Record<string, unknown>) => {
+    const path = getOpenPath(item);
+    if (!path) return null;
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 gap-1 px-2 text-caption"
+        onClick={() => navigate(path)}
+      >
+        <ExternalLink className="h-3.5 w-3.5" />
+        {friendlyEntity(path)}
+      </Button>
+    );
   };
 
   return (
-    <div className="my-3 overflow-x-auto rounded-lg border border-border/60">
-      <table className="w-full text-xs border-collapse">
-        <thead>
-          <tr className="bg-muted/50">
-            {imageKeys.length > 0 && <th className="text-left px-3 py-2 font-semibold text-muted-foreground w-8" />}
-            {tableKeys.map((key) => (
-              <th
-                key={key}
-                className="text-left px-3 py-2 font-semibold text-muted-foreground whitespace-nowrap first:min-w-[140px]"
-              >
-                {key === "path" ? "" : key.replace(/_/g, " ")}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item, i) => {
-            const img = getImage(item);
-            const title = getTitle(item);
-            return (
-              <tr key={i} className="border-t border-border/40 hover:bg-muted/20 transition-colors">
+    <div className="my-3 min-w-0">
+      <div className="hidden overflow-x-auto rounded-lg border border-border/60 md:block">
+        <table className="w-full min-w-[560px] border-collapse text-xs">
+          <caption className="sr-only">Resultados da consulta</caption>
+          <thead>
+            <tr className="bg-muted/50">
+              {imageKeys.length > 0 && <th className="w-8 px-3 py-2 text-left font-semibold text-muted-foreground" />}
+              {tableKeys.map((key) => (
+                <th key={key} className="whitespace-nowrap px-3 py-2 text-left font-semibold text-muted-foreground first:min-w-[140px]">
+                  {headerLabel(key)}
+                </th>
+              ))}
+              {hasActions && <th className="px-3 py-2 text-right font-semibold text-muted-foreground">Ação</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item, index) => (
+              <tr key={index} className="border-t border-border/40 transition-colors hover:bg-muted/20">
                 {imageKeys.length > 0 && (
                   <td className="px-3 py-2">
-                    {img ? (
+                    {getImage(item) ? (
                       <UserAvatar
-                        name={title}
-                        avatarUrl={img}
+                        name={titleOf(item)}
+                        avatarUrl={getImage(item)}
                         className="h-6 w-6"
                         fallbackClassName="bg-secondary text-secondary-foreground text-caption"
                       />
@@ -136,21 +159,60 @@ export function JsonTable({ content }: JsonTableProps) {
                     )}
                   </td>
                 )}
-                {tableKeys.map((key) => {
-                  const value = item[key];
-                  return (
-                    <td key={key} className="px-3 py-2 text-foreground whitespace-nowrap">
-                      <CellValue value={value} navigate={navigate} />
-                    </td>
-                  );
-                })}
+                {tableKeys.map((key) => (
+                  <td key={key} className="max-w-[280px] px-3 py-2 align-top text-foreground">
+                    <CellValue value={item[key]} columnKey={key} navigate={navigate} />
+                  </td>
+                ))}
+                {hasActions && <td className="px-3 py-2 text-right">{renderActions(item)}</td>}
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="px-3 py-1.5 text-caption text-muted-foreground/60 border-t border-border/40 bg-muted/20">
-        {items.length} {items.length === 1 ? "registro" : "registros"}
+            ))}
+          </tbody>
+        </table>
+        <div className="border-t border-border/40 bg-muted/20 px-3 py-1.5 text-caption text-muted-foreground/70">
+          {items.length} {items.length === 1 ? "registro" : "registros"}
+        </div>
+      </div>
+
+      <div className="space-y-2 md:hidden">
+        {items.map((item, index) => {
+          const title = titleOf(item);
+          const details = tableKeys.filter((key) => !["title", "name", "nome", "subtitle"].includes(key));
+          return (
+            <div key={index} className="rounded-xl border border-border/60 bg-background/70 p-3">
+              <div className="flex items-start gap-2">
+                {getImage(item) && (
+                  <UserAvatar
+                    name={title}
+                    avatarUrl={getImage(item)}
+                    className="h-7 w-7"
+                    fallbackClassName="bg-secondary text-secondary-foreground text-caption"
+                  />
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">{title || `Registro ${index + 1}`}</p>
+                  {typeof item.subtitle === "string" && item.subtitle && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">{item.subtitle}</p>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2 space-y-1.5">
+                {details.map((key) => (
+                  <div key={key} className="grid grid-cols-[minmax(84px,32%)_1fr] gap-2 text-xs">
+                    <span className="font-semibold text-muted-foreground">{headerLabel(key)}</span>
+                    <span className="min-w-0 break-words text-foreground">
+                      <CellValue value={item[key]} columnKey={key} navigate={navigate} />
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {renderActions(item) && <div className="mt-3 flex justify-end">{renderActions(item)}</div>}
+            </div>
+          );
+        })}
+        <p className="px-1 text-caption text-muted-foreground/70">
+          {items.length} {items.length === 1 ? "registro" : "registros"}
+        </p>
       </div>
     </div>
   );
@@ -158,70 +220,60 @@ export function JsonTable({ content }: JsonTableProps) {
 
 function CellValue({
   value,
+  columnKey,
   navigate,
 }: {
-  value: any;
+  value: unknown;
+  columnKey: string;
   navigate: ReturnType<typeof useNavigate>;
 }) {
-  if (value === null || value === undefined) {
-    return <span className="text-muted-foreground/40">—</span>;
-  }
+  if (value === null || value === undefined) return <span className="text-muted-foreground/40">—</span>;
 
   if (typeof value === "boolean") {
-    return <span className={value ? "text-emerald-600" : "text-muted-foreground"}>{value ? "Sim" : "Não"}</span>;
+    return <span className={value ? "font-medium text-status-ok" : "text-muted-foreground"}>{value ? "Sim" : "Não"}</span>;
   }
 
   if (typeof value === "number") {
-    // Se parece com timestamp em segundos (10 dígitos) ou ms (13 dígitos)
     if ((value > 1_000_000_000 && value < 2_000_000_000) || (value > 1_000_000_000_000 && value < 2_000_000_000_000)) {
-      try {
-        const d = new Date(value > 1_000_000_000_000 ? value : value * 1000);
-        if (!isNaN(d.getTime())) {
-          return <span>{d.toLocaleDateString("pt-BR")}</span>;
-        }
-      } catch {}
+      const date = new Date(value > 1_000_000_000_000 ? value : value * 1000);
+      if (!Number.isNaN(date.getTime())) return <span>{date.toLocaleDateString("pt-BR")}</span>;
     }
     return <span>{value.toLocaleString("pt-BR")}</span>;
   }
 
   if (typeof value === "string") {
-    // Paths internos viram links com nome amigável
+    if (columnKey === "status") {
+      const label = STATUS_LABELS[value] ?? value;
+      return <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-caption font-semibold text-foreground">{label}</span>;
+    }
     if (isAppPath(value)) {
       return (
-        <button
-          type="button"
-          className="text-primary hover:underline font-medium cursor-pointer bg-transparent border-0 p-0 text-xs"
-          onClick={() => navigate(value)}
-        >
+        <button type="button" className="font-medium text-primary hover:underline" onClick={() => navigate(value)}>
           {friendlyEntity(value)}
         </button>
       );
     }
-
-    // UUIDs soltos mostram só os primeiros 8 caracteres
     if (/^[a-f0-9-]{32,}$/i.test(value.trim())) {
-      return (
-        <span className="text-muted-foreground font-mono" title={value}>
-          {value.slice(0, 8)}…
-        </span>
-      );
+      return <span className="break-all font-mono text-muted-foreground" title={value}>{value.slice(0, 8)}…</span>;
     }
-
-    // URLs externas
+    if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
+      const date = new Date(value);
+      if (!Number.isNaN(date.getTime())) {
+        return <span>{date.toLocaleDateString("pt-BR", { timeZone: "UTC" })}</span>;
+      }
+    }
     if (value.startsWith("http://") || value.startsWith("https://")) {
       return (
-        <a href={value} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
-          {value.length > 50 ? value.slice(0, 47) + "…" : value}
+        <a href={value} target="_blank" rel="noopener noreferrer" className="break-all text-primary hover:underline">
+          {value.length > 50 ? `${value.slice(0, 47)}…` : value}
         </a>
       );
     }
-
-    return <span>{value}</span>;
+    return <span className="break-words">{value}</span>;
   }
 
-  // Objetos e arrays aninhados → mostra como JSON compacto
   try {
-    return <span className="text-muted-foreground font-mono text-[11px]">{JSON.stringify(value)}</span>;
+    return <span className="break-all font-mono text-caption text-muted-foreground">{JSON.stringify(value)}</span>;
   } catch {
     return <span className="text-muted-foreground">—</span>;
   }
