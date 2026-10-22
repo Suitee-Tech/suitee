@@ -59,8 +59,9 @@ Produção permanece em `43fe5fb0`; a validação visual é no beta.
 
 As abas `SISTEMA`/`NO DOCUMENTO` usavam `text-caption` (11 px) com caixa alta e
 tracking, e “NO DOCUMENTO” quebrava em duas linhas em painéis estreitos. Passaram
-a usar `text-micro` (10 px), `tracking-wide` e `whitespace-nowrap`; o contador
-também foi alinhado ao novo tamanho.
+a usar `text-micro` (10 px), caixa sentença (“Sistema”, “No documento”), peso
+semibold e padding vertical menor; `whitespace-nowrap` impede a quebra e o
+contador foi alinhado ao novo tamanho.
 
 Validação: Vitest focado do painel **5 testes**; `pnpm lint` e `pnpm build:ci`
 passaram. Deploy beta: `e994fdd8be174016d00083804e27b106a8f6e413` (rollback `e475c898`).

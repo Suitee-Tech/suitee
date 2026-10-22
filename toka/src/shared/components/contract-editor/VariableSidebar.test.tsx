@@ -55,8 +55,8 @@ describe("VariableSidebar", () => {
   it("expõe abas com semântica e alterna para o documento", () => {
     renderSidebar();
     expect(screen.getByRole("tab", { name: "Sistema" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("tab", { name: /No Documento/ }));
-    expect(screen.getByRole("tab", { name: /No Documento/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: /No documento/ }));
+    expect(screen.getByRole("tab", { name: /No documento/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Identificadas (1)");
   });
 
