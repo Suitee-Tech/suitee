@@ -39,3 +39,18 @@ apenas começam recolhidas para reduzir a densidade e o custo de renderização.
 | `pnpm build:ci` | 311,0 KiB gzip, 91 chunks |
 
 O beta será atualizado primeiro; produção permanece na release `43fe5fb0`.
+
+## Deploy em beta
+
+| Item | Resultado |
+| --- | --- |
+| Release | `e475c89828801b8460c2dd2ab6e5ba4cabf999ff` |
+| Rollback | `43fe5fb03961f7da7d8c580ce2aca6cedeed9e7d` |
+| Migrations | 0 pendentes |
+| Imagens | 25 por digest |
+| Smoke | gateway 200, core 200, frontend 200, webhook 403 (handler) |
+| `env.js` | `VITE_APP_VERSION=e475c898...-beta` |
+| Build | 311,8 KiB gzip, 90 chunks |
+| Bundle | “Como usar as variáveis”, “Recentes” e “Calcular data ou vencimento” presentes |
+
+Produção permanece em `43fe5fb0`; a validação visual é no beta.
