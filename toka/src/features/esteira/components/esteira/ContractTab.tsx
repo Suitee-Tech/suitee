@@ -11,6 +11,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useAuthUser } from "../../../../shared/context/AuthUserContext";
+import { useOptionalAuth } from "../../../../shared/context/AuthContext";
 import { useDealContractMutationsContext } from "../../../../shared/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { dealService, DealDTO } from "../../../../shared/services/deal.service";
@@ -142,6 +143,8 @@ export function ContractTab({
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
   const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
   const { user: me } = useAuthUser();
+  const auth = useOptionalAuth();
+  const currentCompany = auth?.companies.find((company) => company.id === me?.current_company_id) ?? auth?.companies[0] ?? null;
   const { can, isLoading: isLoadingPermissions } = usePermissionsContext();
   // Quem configura o plano financeiro pré-contrato: quem enxerga o módulo
   // financeiro (`finance:read`) ou quem edita cobranças/recebimento
@@ -598,6 +601,7 @@ export function ContractTab({
       defaultDueDay,
       contract,
       preferContractDates: !!contract && !regenerating,
+      company: currentCompany,
     });
 
   const fingerprintVariableData = (data: Record<string, any>): string => {

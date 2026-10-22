@@ -40,6 +40,21 @@ describe("contract variable vocabulary", () => {
       expect(isSystemVariable(key), key).toBe(false);
     }
   });
+  it("expõe listas e objetos para todos os papéis, inclusive vendedor e locador", () => {
+    for (const key of ["sellers", "landlords", "signers", "guarantor", "witness", "spouse", "attorney", "legal_representative", "guardian", "curator", "owner"]) {
+      expect(getVariableByKey(key), key).toBeDefined();
+    }
+    expect(getVariableByKey("sellers")?.kind).toBe("list");
+    expect(getVariableByKey("signers")?.fields?.map((field) => field.key)).toContain("status");
+    expect(getVariableByKey("guarantor.name")?.label).toContain("Fiador");
+    expect(data.signers).toEqual([]);
+  });
+
+  it("mantém o comprador escalar na categoria Pessoas", () => {
+    expect(getVariableByKey("buyer_name")?.category).toBe("Pessoas");
+    expect(getVariableByKey("seller_name")?.category).toBe("Pessoas");
+  });
+
   it("preserves the existing broker keys and exposes English replacements", () => {
     expect(getVariableByKey("broker_captador_name")?.legacyAliasFor).toBe("broker_listing_name");
     expect(getVariableByKey("broker_visitador_name")?.legacyAliasFor).toBe("broker_visiting_name");
