@@ -26,6 +26,7 @@ import { CounterpartyLancamentosLink } from "../../../shared/components/lancamen
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
+import { notifyApiError } from "../../../shared/services/errorToast";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -130,7 +131,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
       setVisitaOpen(false);
       setVisita({ date: "", time: "" });
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível agendar a visita.");
+      notifyApiError(err, { context: "Agendar visita" });
     } finally {
       setVisitaLoading(false);
     }
@@ -208,7 +209,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   ) : (
                     <h2 className="text-xl font-bold text-foreground">{contract.client}</h2>
                   )}
-                  <span className="inline-block max-w-[8rem] truncate align-middle text-[10px] font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border sm:max-w-none">
+                  <span className="inline-block max-w-[8rem] truncate align-middle text-caption font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border sm:max-w-none">
                     {contract.id}
                   </span>
                   <span className={clsx(
@@ -239,7 +240,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                       participation. Uses the dealDetails state populated by
                       the existing DealService.getById call. */}
                   {dealDetails?.broker_participations?.find(p => p.role === 'captador')?.broker_id && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold border border-primary/20">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-caption font-semibold border border-primary/20">
                       <Award className="w-3 h-3" />
                       Captador
                     </span>
@@ -318,7 +319,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                 {tab.badge ? (
                   <span
                     className={clsx(
-                      "ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full border",
+                      "ml-1 text-caption font-bold px-2 py-0.5 rounded-full border",
                       activeTab === tab.id
                         ? "bg-muted text-foreground border-border"
                         : "bg-card text-muted-foreground border-border"

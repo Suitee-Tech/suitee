@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   Building2,
@@ -81,6 +81,7 @@ export function UtilityAccountModal({
   onClose,
 }: UtilityAccountModalProps) {
   const createMutation = useCreateUtilityAccountMutation();
+  const fieldId = useId();
   const [form, setForm] = useState({
     type: "ENERGIA" as UtilityAccountType,
     provider: "",
@@ -194,6 +195,7 @@ export function UtilityAccountModal({
                 <button
                   key={option.value}
                   type="button"
+                  aria-pressed={form.type === option.value}
                   onClick={() => setForm((current) => ({ ...current, type: option.value }))}
                   className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-xs font-medium transition ${
                     form.type === option.value
@@ -208,8 +210,10 @@ export function UtilityAccountModal({
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-foreground">Concessionária / fornecedor *</label>
+                <label htmlFor={`${fieldId}-provider`} className="mb-1 block text-xs font-medium text-foreground">Concessionária / fornecedor <span aria-hidden="true" className="text-status-critical">*</span></label>
                 <input
+                  id={`${fieldId}-provider`}
+                  aria-required="true"
                   value={form.provider}
                   onChange={(event) => setForm((current) => ({ ...current, provider: event.target.value }))}
                   placeholder="Ex.: Enel, Sabesp, condomínio…"
@@ -217,8 +221,9 @@ export function UtilityAccountModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-foreground">Número da conta / unidade</label>
+                <label htmlFor={`${fieldId}-account`} className="mb-1 block text-xs font-medium text-foreground">Número da conta / unidade</label>
                 <input
+                  id={`${fieldId}-account`}
                   value={form.accountNumber}
                   onChange={(event) => setForm((current) => ({ ...current, accountNumber: event.target.value }))}
                   className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
@@ -233,11 +238,12 @@ export function UtilityAccountModal({
               <p className="text-xs text-muted-foreground">O responsável define quem absorve o valor; o modo define como ele vira lançamento.</p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div role="group" aria-label="Responsável pela conta" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {RESPONSIBILITY_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   type="button"
+                  aria-pressed={form.responsibleParty === option.value}
                   onClick={() => setForm((current) => ({ ...current, responsibleParty: option.value }))}
                   className={`rounded-xl border p-4 text-left transition ${
                     form.responsibleParty === option.value
@@ -251,11 +257,12 @@ export function UtilityAccountModal({
               ))}
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-3">
+            <div role="group" aria-label="Modo de cobrança" className="mt-4 grid grid-cols-1 gap-3">
               {BILLING_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   type="button"
+                  aria-pressed={form.billingMode === option.value}
                   onClick={() => setForm((current) => ({
                     ...current,
                     billingMode: option.value,
@@ -278,10 +285,12 @@ export function UtilityAccountModal({
 
             {form.billingMode === "BUNDLED" && (
               <div className="mt-4 rounded-xl border border-border bg-card p-4">
-                <label className="mb-1 block text-xs font-medium text-foreground">Item da composição mensal *</label>
+                <label htmlFor={`${fieldId}-bundled-item`} className="mb-1 block text-xs font-medium text-foreground">Item da composição mensal <span aria-hidden="true" className="text-status-critical">*</span></label>
                 {bundledItems.length > 0 ? (
                   <>
                     <SearchableSelect
+                      id={`${fieldId}-bundled-item`}
+                      aria-label="Item da composição mensal"
                       value={form.bundledItemKey}
                       onValueChange={(value) => setForm((current) => ({ ...current, bundledItemKey: value }))}
                       options={bundledItems.map((item) => ({
@@ -315,8 +324,9 @@ export function UtilityAccountModal({
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-foreground">Valor estimado</label>
+                <label htmlFor={`${fieldId}-estimated`} className="mb-1 block text-xs font-medium text-foreground">Valor estimado</label>
                 <MoneyInput
+                  id={`${fieldId}-estimated`}
                   withSymbol
                   value={form.estimatedAmount === "" ? undefined : (parseMoneyBR(form.estimatedAmount) ?? undefined)}
                   onChange={(value) => setForm((current) => ({ ...current, estimatedAmount: value === undefined ? "" : String(value) }))}
@@ -325,8 +335,9 @@ export function UtilityAccountModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-foreground">Dia de vencimento</label>
+                <label htmlFor={`${fieldId}-due-day`} className="mb-1 block text-xs font-medium text-foreground">Dia de vencimento</label>
                 <input
+                  id={`${fieldId}-due-day`}
                   type="number"
                   min={1}
                   max={31}
@@ -336,8 +347,9 @@ export function UtilityAccountModal({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-medium text-foreground">Forma recorrente cadastrada</label>
+                <label htmlFor={`${fieldId}-payment-method`} className="mb-1 block text-xs font-medium text-foreground">Forma recorrente cadastrada</label>
                 <input
+                  id={`${fieldId}-payment-method`}
                   value={form.paymentMethod}
                   onChange={(event) => setForm((current) => ({ ...current, paymentMethod: event.target.value }))}
                   placeholder="Ex.: débito em conta, cartão recorrente, boleto…"
@@ -357,8 +369,9 @@ export function UtilityAccountModal({
                 </label>
               </div>
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-medium text-foreground">Observações</label>
+                <label htmlFor={`${fieldId}-notes`} className="mb-1 block text-xs font-medium text-foreground">Observações</label>
                 <textarea
+                  id={`${fieldId}-notes`}
                   value={form.notes}
                   onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))}
                   rows={3}
@@ -369,7 +382,7 @@ export function UtilityAccountModal({
           </section>
 
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-status-critical/30 bg-status-critical-soft p-3 text-xs font-medium text-status-critical">
+            <div role="alert" className="flex items-start gap-2 rounded-xl border border-status-critical/30 bg-status-critical-soft p-3 text-xs font-medium text-status-critical">
               <AlertCircle className="mt-0.5 size-4 shrink-0" /> {error}
             </div>
           )}

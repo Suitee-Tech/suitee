@@ -1,4 +1,5 @@
 import { Dialog, DialogContent, DialogTitle } from "../../../shared/ui/dialog";
+import { notifyApiError } from "../../../shared/services/errorToast";
 import { useConfirmAction } from "../../../shared/hooks/useConfirmAction";
 import { useSearchParams } from "react-router";
 import { PortalContactChooser } from "../components/PortalContactChooser";
@@ -255,7 +256,7 @@ export function PortalMessages() {
         ...uploaded.filter((attachment): attachment is PortalAttachment => Boolean(attachment?.url)),
       ]);
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || 'Não foi possível anexar o arquivo.');
+      notifyApiError(error, { context: "Anexar arquivo" });
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -706,14 +707,14 @@ export function PortalMessages() {
                                       <FileText className="size-4 shrink-0" />
                                       <span className="min-w-0 flex-1">
                                         <span className="block truncate text-caption font-semibold">{attachment.name || 'Arquivo'}</span>
-                                        {attachment.size ? <span className="block text-[9px] opacity-70">{formatFileSize(attachment.size)}</span> : null}
+                                        {attachment.size ? <span className="block text-caption opacity-70">{formatFileSize(attachment.size)}</span> : null}
                                       </span>
                                     </button>
                                   );
                                 })}
                               </div>
                             ) : null}
-                            <div className={clsx('mt-1 flex items-center justify-end gap-1 text-[9px]', isMe ? 'text-primary-100' : 'text-muted-foreground')}>
+                            <div className={clsx('mt-1 flex items-center justify-end gap-1 text-caption', isMe ? 'text-primary-100' : 'text-muted-foreground')}>
                               {message.is_pinned && <Pin className="size-3" />}
                               {message.is_edited && <span className="italic">editada</span>}
                               <span>{new Date(message.sent_at || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
@@ -913,7 +914,7 @@ export function PortalMessages() {
                     </Button>
                   </form>
                 )}
-                <p className="mt-1.5 hidden text-center text-[9px] text-muted-foreground md:block">Enter envia · Shift + Enter quebra a linha</p>
+                <p className="mt-1.5 hidden text-center text-caption text-muted-foreground md:block">Enter envia · Shift + Enter quebra a linha</p>
               </div>
             </>
           ) : (

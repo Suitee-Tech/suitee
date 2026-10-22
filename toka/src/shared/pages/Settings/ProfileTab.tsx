@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
+import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle, useId } from "react";
 import { Upload, Phone, Key } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
@@ -15,6 +15,7 @@ import { leadService, type QualField, type QualRoutingConfig } from "../../servi
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../../services/broker.service";
 import { formatPhoneBR, parsePhoneBR } from "../../utils/masks";
 import { SectionCard, SettingsInput, type TabRef } from "./_shared";
+import { notifyApiError } from "../../services/errorToast";
 
 export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user, refreshUserData } = useAuth();
@@ -46,6 +47,11 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordData, setPasswordData] = useState({ current: "", new: "", confirm: "" });
   const [passwordError, setPasswordError] = useState("");
+  const bioId = useId();
+  const passwordCurrentId = useId();
+  const passwordNewId = useId();
+  const passwordConfirmId = useId();
+  const passwordErrorId = useId();
 
   const handleChangePassword = async () => {
     if (!passwordData.new || passwordData.new !== passwordData.confirm) {
@@ -82,7 +88,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       if (refreshUserData) await refreshUserData();
       onChange();
     } catch (error: any) {
-      toast.error(error.message || "Erro ao fazer upload da foto.");
+      notifyApiError(error, { context: "Enviar foto de perfil" });
     }
   };
 
@@ -248,16 +254,16 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nome Completo</label>
-              <SettingsInput value={profile.name} onChange={(v) => update("name", v)} />
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nome Completo <span aria-hidden="true" className="text-status-critical">*</span></label>
+              <SettingsInput ariaLabel="Nome Completo" required value={profile.name} onChange={(v) => update("name", v)} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">E-mail (Login)</label>
-              <SettingsInput value={profile.email} onChange={(v) => update("email", v)} type="email" disabled />
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">E-mail (Login) <span aria-hidden="true" className="text-status-critical">*</span></label>
+              <SettingsInput ariaLabel="E-mail (Login)" required value={profile.email} onChange={(v) => update("email", v)} type="email" disabled />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Telefone</label>
-              <SettingsInput value={formatPhoneBR(profile.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} />
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Telefone <span aria-hidden="true" className="text-status-critical">*</span></label>
+              <SettingsInput ariaLabel="Telefone" required value={formatPhoneBR(profile.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Cargo / Papel</label>
@@ -266,8 +272,9 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               </div>
             </div>
             <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Bio / Descrição Breve</label>
+              <label htmlFor={bioId} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Bio / Descrição Breve</label>
               <textarea
+                id={bioId}
                 value={profile.bio}
                 onChange={(e) => update("bio", e.target.value)}
                 className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 min-h-[80px]"
@@ -375,7 +382,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
           <div>
             <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Ultima alteracao: ha 30 dias</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Última alteração: há 30 dias</p>
           </div>
           <Button variant="outline" onClick={() => setShowPasswordModal(true)} className="w-full sm:w-auto">
             <Key className="w-4 h-4" /> Alterar Senha
@@ -400,32 +407,50 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
           <div className="p-6 space-y-4">
             {passwordError && (
-              <div className="p-3 bg-status-critical-soft text-status-critical text-sm font-medium rounded-xl border border-status-critical/20">
+              <div id={passwordErrorId} role="alert" className="p-3 bg-status-critical-soft text-status-critical text-sm font-medium rounded-xl border border-status-critical/20">
                 {passwordError}
               </div>
             )}
             <div>
-              <label className="block text-sm font-bold text-foreground mb-1.5">Senha Atual</label>
+              <label htmlFor={passwordCurrentId} className="block text-sm font-bold text-foreground mb-1.5">Senha Atual</label>
               <input
+                id={passwordCurrentId}
                 type="password"
+                autoComplete="current-password"
+                required
+                aria-required="true"
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordError ? passwordErrorId : undefined}
                 value={passwordData.current}
                 onChange={(e) => setPasswordData((prev) => ({ ...prev, current: e.target.value }))}
                 className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
               />
             </div>
             <div>
-              <label className="block text-sm font-bold text-foreground mb-1.5">Nova Senha</label>
+              <label htmlFor={passwordNewId} className="block text-sm font-bold text-foreground mb-1.5">Nova Senha</label>
               <input
+                id={passwordNewId}
                 type="password"
+                autoComplete="new-password"
+                required
+                aria-required="true"
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordError ? passwordErrorId : undefined}
                 value={passwordData.new}
                 onChange={(e) => setPasswordData((prev) => ({ ...prev, new: e.target.value }))}
                 className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
               />
             </div>
             <div>
-              <label className="block text-sm font-bold text-foreground mb-1.5">Confirmar Nova Senha</label>
+              <label htmlFor={passwordConfirmId} className="block text-sm font-bold text-foreground mb-1.5">Confirmar Nova Senha</label>
               <input
+                id={passwordConfirmId}
                 type="password"
+                autoComplete="new-password"
+                required
+                aria-required="true"
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={passwordError ? passwordErrorId : undefined}
                 value={passwordData.confirm}
                 onChange={(e) => setPasswordData((prev) => ({ ...prev, confirm: e.target.value }))}
                 className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"

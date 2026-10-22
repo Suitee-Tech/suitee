@@ -1,4 +1,4 @@
-import { FinanceLoadError } from "../components/finance/FinanceLoadError";
+import { PageState, PageStateSkeleton } from "../ui/page-state";
 import { useCallback, useState, type Dispatch } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { toast } from "sonner";
@@ -54,11 +54,25 @@ export default function RepassesPage() {
     }
   }, []);
 
-  if (errors?.transfers || errors?.transactions) return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError
-    message="Repasses incompletos: não foi possível carregar todas as origens."
-    onRetry={() => { void refetchTransfers(); void refetchTransactions(); }}
-  /></div>;
-  if (loading.transactions || loading.transfers) return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando repasses…</p></div>;
+  if (errors?.transfers || errors?.transactions) {
+    return (
+      <div className="p-6 space-y-4">
+        <FinanceAreaNav />
+        <PageState
+          error="Repasses incompletos: não foi possível carregar todas as origens."
+          onRetry={() => { void refetchTransfers(); void refetchTransactions(); }}
+        >{null}</PageState>
+      </div>
+    );
+  }
+  if (loading.transactions || loading.transfers) {
+    return (
+      <div className="p-6 space-y-4">
+        <FinanceAreaNav />
+        <PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">

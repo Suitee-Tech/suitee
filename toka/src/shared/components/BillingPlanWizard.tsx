@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { AlertCircle, ClipboardList, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -65,6 +65,7 @@ export function BillingPlanWizard({
   dealId,
 }: BillingPlanWizardProps) {
   const isDraftMode = mode === "draft";
+  const fieldId = useId();
   const [saving, setSaving] = useState(false);
 
   // RENT state — bundled items only (the base rent + dates come from the
@@ -364,17 +365,20 @@ export function BillingPlanWizard({
                   <div key={`${it.key}-${idx}`} className="flex items-center gap-3 rounded-md border border-border p-3">
                     <input
                       type="checkbox"
+                      aria-label={`Incluir item ${idx + 1}`}
                       checked={it.enabled}
                       onChange={(e) => updateItem(idx, { enabled: e.target.checked })}
                       className="h-4 w-4"
                     />
                     <input
                       type="text"
+                      aria-label={`Descrição do item ${idx + 1}`}
                       value={it.description}
                       onChange={(e) => updateItem(idx, { description: e.target.value })}
                       className="flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
                     />
                     <MoneyInput
+                      aria-label={`Valor do item ${idx + 1}`}
                       withSymbol
                       placeholder="R$ 0,00"
                       value={it.amount_cents / 100}
@@ -385,7 +389,7 @@ export function BillingPlanWizard({
                       }
                       className="w-32 rounded-md border border-border bg-background px-2 py-1 text-sm text-right"
                     />
-                    <Button variant="ghost" size="icon" onClick={() => removeItem(idx)}>
+                    <Button variant="ghost" size="icon" aria-label={`Remover item ${idx + 1}`} onClick={() => removeItem(idx)}>
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>
                   </div>
@@ -414,9 +418,10 @@ export function BillingPlanWizard({
             <FinancialFlowSummary flow="sale" compact />
             <div>
               <label className="block text-sm font-bold mb-1">Estrutura do recebimento</label>
-              <div className="flex gap-2">
+              <div role="group" aria-label="Estrutura do recebimento" className="flex gap-2">
                 <Button
                   type="button"
+                  aria-pressed={saleMode === "SINGLE"}
                   variant={saleMode === "SINGLE" ? "secondary" : "outline"}
                   onClick={() => setSaleMode("SINGLE")}
                 >
@@ -424,6 +429,7 @@ export function BillingPlanWizard({
                 </Button>
                 <Button
                   type="button"
+                  aria-pressed={saleMode === "INSTALLMENTS"}
                   variant={saleMode === "INSTALLMENTS" ? "secondary" : "outline"}
                   onClick={() => setSaleMode("INSTALLMENTS")}
                 >
@@ -432,8 +438,10 @@ export function BillingPlanWizard({
               </div>
             </div>
             <div>
-              <label className="block text-sm font-bold mb-1">Valor total da venda *</label>
+              <label htmlFor={`${fieldId}-total`} className="block text-sm font-bold mb-1">Valor total da venda <span aria-hidden="true" className="text-status-critical">*</span></label>
               <MoneyInput
+                id={`${fieldId}-total`}
+                aria-required="true"
                 withSymbol
                 placeholder="R$ 0,00"
                 value={totalAmount === "" ? undefined : (parseMoneyBR(totalAmount) ?? undefined)}
@@ -442,8 +450,9 @@ export function BillingPlanWizard({
               />
             </div>
             <div>
-              <label className="block text-sm font-bold mb-1">Entrada (opcional)</label>
+              <label htmlFor={`${fieldId}-down-payment`} className="block text-sm font-bold mb-1">Entrada (opcional)</label>
               <MoneyInput
+                id={`${fieldId}-down-payment`}
                 withSymbol
                 placeholder="R$ 0,00"
                 value={downPayment === "" ? undefined : (parseMoneyBR(downPayment) ?? undefined)}
@@ -454,8 +463,10 @@ export function BillingPlanWizard({
             {saleMode === "INSTALLMENTS" && (
               <>
                 <div>
-                  <label className="block text-sm font-bold mb-1">Número de parcelas *</label>
+                  <label htmlFor={`${fieldId}-installments`} className="block text-sm font-bold mb-1">Número de parcelas <span aria-hidden="true" className="text-status-critical">*</span></label>
                   <input
+                    id={`${fieldId}-installments`}
+                    aria-required="true"
                     type="number"
                     min={2}
                     max={360}
@@ -465,8 +476,9 @@ export function BillingPlanWizard({
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-bold mb-1">Valor por parcela</label>
+                  <label htmlFor={`${fieldId}-installment-amount`} className="block text-sm font-bold mb-1">Valor por parcela</label>
                   <MoneyInput
+                    id={`${fieldId}-installment-amount`}
                     withSymbol
                     placeholder="Deixe em branco para calcular"
                     value={installmentAmount === "" ? undefined : (parseMoneyBR(installmentAmount) ?? undefined)}
@@ -478,8 +490,10 @@ export function BillingPlanWizard({
               </>
             )}
             <div>
-              <label className="block text-sm font-bold mb-1">Primeira cobrança *</label>
+              <label htmlFor={`${fieldId}-first-due`} className="block text-sm font-bold mb-1">Primeira cobrança <span aria-hidden="true" className="text-status-critical">*</span></label>
               <input
+                id={`${fieldId}-first-due`}
+                aria-required="true"
                 type="date"
                 value={firstDueDate}
                 onChange={(e) => setFirstDueDate(e.target.value)}
@@ -511,6 +525,7 @@ export function BillingPlanWizard({
                 </div>
                 <input
                   type="text"
+                  aria-label="Descrição do bem de dação em pagamento"
                   placeholder="Descrição do bem (ex: imóvel em Praia Grande)"
                   value={dacaoDescription}
                   onChange={(e) => setDacaoDescription(e.target.value)}
@@ -531,6 +546,7 @@ export function BillingPlanWizard({
                 </div>
                 <input
                   type="text"
+                  aria-label="Descrição da propriedade trocada"
                   placeholder="Descrição da propriedade trocada"
                   value={trocaDescription}
                   onChange={(e) => setTrocaDescription(e.target.value)}
@@ -552,8 +568,10 @@ export function BillingPlanWizard({
                 {(parseMoneyBR(saldoAmount) ?? 0) > 0 && (
                   <>
                     <div className="flex items-center gap-2">
-                      <label className="w-32 text-sm">Vencimento do saldo *</label>
+                      <label htmlFor={`${fieldId}-saldo-due`} className="w-32 text-sm">Vencimento do saldo <span aria-hidden="true" className="text-status-critical">*</span></label>
                       <input
+                        id={`${fieldId}-saldo-due`}
+                        aria-required="true"
                         type="date"
                         value={saldoDueDate}
                         onChange={(e) => setSaldoDueDate(e.target.value)}
@@ -562,6 +580,7 @@ export function BillingPlanWizard({
                     </div>
                     <input
                       type="text"
+                      aria-label="Descrição do saldo"
                       placeholder="Descrição (ex: Saldo pós-financiamento)"
                       value={saldoDescription}
                       onChange={(e) => setSaldoDescription(e.target.value)}

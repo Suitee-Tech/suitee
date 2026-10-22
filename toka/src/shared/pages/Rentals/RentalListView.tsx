@@ -21,6 +21,7 @@ import { clsx } from "clsx";
 import { AnimatePresence, motion } from "motion/react";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { PageHeader } from "../../ui/page-header";
 import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import type { Contract } from "../../contracts/types";
 import { formatISODateBR } from "../../utils/format";
@@ -93,11 +94,10 @@ export function RentalListView({
  <>
  {/* Sticky Header */}
  <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
- <div>
- <h1 className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight">Contratos</h1>
- <p className="text-sm text-muted-foreground mt-1">Gerencie todos os contratos de locação e configurações</p>
- </div>
+ <PageHeader
+ title="Contratos de locação"
+ description="Gerencie todos os contratos de locação e configurações"
+ >
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
  {perms.chargesWrite && (
  <Button variant="outline" onClick={handleHeaderConfigurarPlano} className="flex-1 sm:flex-none"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Plano financeiro</span></Button>
@@ -110,7 +110,7 @@ export function RentalListView({
  )}
  <Button onClick={handleHeaderNovoContrato} className="flex-1 sm:flex-none"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></Button>
  </div>
- </div>
+ </PageHeader>
  </div>
 
  <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
@@ -130,11 +130,11 @@ export function RentalListView({
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><DollarSign className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Aluguel administrado</p><div className="flex items-baseline gap-2"><h2 className="text-2xl font-bold text-foreground">{formatCurrency(managedRentTotal)}</h2></div><p className="mt-1 text-[10px] text-muted-foreground">Valor bruto sob gestão</p></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Aluguel administrado</p><div className="flex items-baseline gap-2"><h2 className="text-2xl font-bold text-foreground">{formatCurrency(managedRentTotal)}</h2></div><p className="mt-1 text-caption text-muted-foreground">Valor bruto sob gestão</p></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-primary-50 flex items-center justify-center border border-primary-100"><Wallet className="w-6 h-6 text-primary-700" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita de administração</p><h2 className="text-2xl font-bold text-foreground">{formatCurrency(agencyAdminRevenue)}</h2><p className="mt-1 text-[10px] text-muted-foreground">Estimativa mensal da imobiliária</p></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita de administração</p><h2 className="text-2xl font-bold text-foreground">{formatCurrency(agencyAdminRevenue)}</h2><p className="mt-1 text-caption text-muted-foreground">Estimativa mensal da imobiliária</p></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Clock className="w-6 h-6 text-muted-foreground" /></div>
@@ -241,7 +241,7 @@ export function RentalListView({
  {contract.display_id || contract.id.substring(0, 8)}
  </span>
  {(contract as any).isDeal && (
- <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-[9px] uppercase tracking-wider whitespace-nowrap">
+ <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-caption uppercase tracking-wider whitespace-nowrap">
  Negócio
  </span>
  )}
@@ -302,7 +302,7 @@ export function RentalListView({
  <td className="px-6 py-4">
  <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
  {contract.display_id || contract.id.substring(0, 8)}
- {(contract as any).isDeal && <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-[9px] uppercase tracking-wider">Negócio</span>}
+ {(contract as any).isDeal && <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-caption uppercase tracking-wider">Negócio</span>}
  </span>
  </td>
  <td className="px-6 py-4">
@@ -318,7 +318,7 @@ export function RentalListView({
  <td className="px-6 py-4">
  <div className="flex items-center gap-1.5">
  <span className="text-xs font-bold text-foreground">{contract.adjust_index || contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
- {(contract.auto_adjust || contract.autoIndex) && <span className="text-[10px] font-bold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded border border-primary-100">Auto</span>}
+ {(contract.auto_adjust || contract.autoIndex) && <span className="text-caption font-bold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded border border-primary-100">Auto</span>}
  </div>
  </td>
  <td className="px-6 py-4"><span className="text-sm text-muted-foreground">{formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span></td>

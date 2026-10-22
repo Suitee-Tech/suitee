@@ -15,6 +15,21 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 
 - **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por código, configuração, testes, segurança e beta em **03/10/2026** (seção "Estado atual" no topo; histórico de julho preservado abaixo).
 - **[Diagnóstico detalhado da rodada de outubro](./diagnostics/2026-10-03-diagnostico-estado-atual.md)**: auditoria completa por área (serviços, segurança, qualidade, dívida e documentação).
+- **[Diagnóstico de consistência e qualidade de UX do frontend — 21/10/2026](./diagnostics/2026-10-21-consistencia-qualidade-ux.md)**: auditoria da experiência do `toka` (cabeçalhos, estados, formulários, acessibilidade, mobile e microcopy), com evidências de navegador e plano de correção em ondas.
+- **[Onda 0 da consistência de UX — implementação e beta](./diagnostics/2026-10-21-onda-0-implementacao.md)**: correções P1 (Configurações, Comissões, exclusões, estados de Leads/Contratos/Imóveis e cabeçalho de Imóveis), validação e roteiro de beta.
+- **[Wave 1A — navegação acessível e títulos de rota](./diagnostics/2026-10-21-wave-1a-navegacao.md)**: skip link, `document.title` por rota, foco preso no menu mobile e bloqueio de navegação com edições em Configurações.
+- **[P2-06 — copy em pt-BR, acentuação e jargão](./diagnostics/2026-10-21-p2-06-copy.md)**: revisão das telas principais, “Trilha de auditoria”, `tenant`/`payout` na copy e trava `lint:copy`.
+- **[P2-03 — labels, erros e obrigatoriedade nos formulários](./diagnostics/2026-10-21-p2-03-formularios.md)**: primitivas de formulário, Configurações e criação de Lead com nome, erro e obrigatoriedade acessíveis.
+- **[P2-03b — formulário de cobrança de Locação](./diagnostics/2026-10-21-p2-03b-locacao.md)**: labels, obrigatoriedade, erros anunciados e grupos de categoria/recorrência no fluxo de Nova Cobrança.
+- **[P2-03c — Locação e Financeiro com controles crus](./diagnostics/2026-10-21-p2-03c-locacao-financeiro.md)**: labels, obrigatoriedade e erros associados em `ContractRentalTab`, `UtilityAccountModal` e `UtilityChargeModal`.
+- **[P2-03d — BillingPlanWizard e Financeiro cru](./diagnostics/2026-10-21-p2-03d-financeiro.md)**: labels, obrigatoriedade, nomes contextuais na composição e estado dos modos de recebimento.
+- **[P2-04 — contraste de status e marca clara](./diagnostics/2026-10-21-p2-04-contraste.md)**: tokens de texto de status, preenchimentos em AA e `--primary-text` aplicado no claro e no escuro.
+- **[P2-01 — PageHeader compartilhado](./diagnostics/2026-10-21-p2-01-page-header.md)**: contrato de título/descrição/ações e migração de 10 telas principais.
+- **[P2-05 — tabelas responsivas](./diagnostics/2026-10-21-p2-05-tabelas-responsivas.md)**: `ResponsiveTable` com caption/scope e cards em 8 tabelas de produto.
+- **[P2-07 — PageState, skeletons e erros](./diagnostics/2026-10-21-p2-07-page-state.md)**: contrato único de loading/erro/vazio e correção do sucesso em lote de repasses.
+- **[P2-08 — menu financeiro e rótulos de tela](./diagnostics/2026-10-21-p2-08-menu-rotulos.md)**: grupo Financeiro colapsável e alinhamento entre menu, `<h1>` e título da rota.
+- **[P3 — CTAs, KPIs e piso de texto](./diagnostics/2026-10-21-p3-ajustes.md)**: CTA único de Lead, KPIs 2×2 no mobile e piso de 11 px com lint.
+- **[Ordens de pagamento — contexto de venda × locação](./diagnostics/2026-10-21-payout-order-context.md)**: copy contextual de cobertura e fim do fechamento duplicado.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 

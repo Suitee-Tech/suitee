@@ -42,6 +42,7 @@ import {
 } from "../contracts/types";
 import type { ContractDocument, DocumentCategory, DocumentStatus, DocumentSigner } from "../types/contractDocument";
 import { useDocumentsContext } from "../context/DocumentsContext";
+import { useConfirmAction } from "../hooks/useConfirmAction";
 import { SignaturePad, formatFileSize } from "./DocumentsTabSignaturePad";
 import { AuditTrailPanel } from "./AuditTrailPanel";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -72,6 +73,7 @@ interface DocumentsTabProps {
 }
 
 export function DocumentsTab({ contract }: DocumentsTabProps) {
+ const { confirmAction, confirmationDialog } = useConfirmAction();
  const { documents, addDocument, updateDocument, deleteDocument } = useDocumentsContext();
  const { getAuditLog } = useAuditLogContext();
  const [filter, setFilter] = useState<string>("Todos");
@@ -137,7 +139,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  if (roleLower === 'buyer') return 'Comprador';
  if (roleLower === 'seller') return 'Vendedor';
  if (roleLower === 'tenant') return 'Inquilino';
- if (roleLower === 'landlord') return 'Proprietario';
+ if (roleLower === 'landlord') return 'Proprietário';
  if (roleLower === 'owner') return 'Locador';
  if (roleLower === 'guarantor') return 'Fiador';
  return null;
@@ -409,7 +411,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  if (pending.length > 0) {
  const names = pending.map((s) => s.name).join(", ");
  toast.success(`Lembrete enviado com sucesso`, {
- description: `Notificacao enviada para: ${names}`,
+ description: `Notificação enviada para: ${names}`,
  duration: 4000,
  });
  } else {
@@ -549,7 +551,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  onChange={(e) =>
  setUploadForm((prev) => ({ ...prev, name: e.target.value }))
  }
- placeholder="Ex: Contrato de Locacao Residencial"
+ placeholder="Ex: Contrato de Locação Residencial"
  className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  </div>
@@ -814,7 +816,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  >
  <option>Inquilino</option>
- <option>Proprietario</option>
+ <option>Proprietário</option>
  <option>Locador</option>
  <option>Locatário</option>
  <option>Comprador</option>
@@ -1244,7 +1246,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  variant="outline"
  onClick={() => { setAuditDocId(showDocDetail.id); setAuditDocLabel(showDocDetail.name); }}
  >
- <History className="w-4 h-4" /> Historico
+ <History className="w-4 h-4" /> Histórico
  </Button>
  <Button variant="outline">
  <Download className="w-4 h-4" /> Download
@@ -1252,19 +1254,25 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <Button
  variant="outline"
  size="icon"
- onClick={async () => {
- setDocumentMutationPending(true);
- try {
-  const applied = await deleteDocument(showDocDetail.id);
-  if (!applied) return;
-  setShowDocDetail(null);
- } catch {
-  // Keep the drawer open after a failed deletion.
- } finally {
-  setDocumentMutationPending(false);
- }
+ onClick={() => {
+  confirmAction(
+   `Excluir o documento "${showDocDetail.name}"? Esta ação não pode ser desfeita.`,
+   async () => {
+    setDocumentMutationPending(true);
+    try {
+     const applied = await deleteDocument(showDocDetail.id);
+     if (!applied) return;
+     setShowDocDetail(null);
+    } finally {
+     setDocumentMutationPending(false);
+    }
+   },
+   { title: "Excluir documento", confirmLabel: "Excluir", variant: "danger" },
+  );
  }}
  disabled={documentMutationPending}
+ aria-label="Excluir documento"
+ title="Excluir documento"
  className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
  <Trash2 className="w-4 h-4" />
@@ -1508,7 +1516,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Anterior
  </Button>
  <span className="text-xs text-muted-foreground">
- Pagina {pdfPage} de {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
+ Página {pdfPage} de {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
  </span>
  <Button
  variant="outline"
@@ -1517,7 +1525,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  disabled={pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
  className="text-xs font-bold"
  >
- Proxima
+ Próxima
  </Button>
  </div>
  </motion.div>
@@ -1533,6 +1541,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {renderSignModal()}
  {renderDocDetailModal()}
  {renderPdfPreview()}
+ {confirmationDialog}
 
  <motion.div
  initial={{ opacity: 0, y: 8 }}
@@ -1678,7 +1687,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  />
  <span
  className={clsx(
- "text-[8px] font-bold mt-0.5",
+ "text-caption font-bold mt-0.5",
  doc.status === "assinado"
  ? "text-status-ok"
  : hasPending
@@ -1754,7 +1763,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  size="sm"
  onClick={() => { setAuditDocId(doc.id); setAuditDocLabel(doc.name); }}
  className="text-xs font-bold text-muted-foreground hover:text-foreground"
- title="Historico de alteracoes"
+ title="Histórico de alterações"
  >
  <History className="w-3 h-3" />
  </Button>
@@ -1785,7 +1794,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  title={`${s.name} (${s.role}) - ${s.status === "assinado" ? "Assinado" : "Pendente"
  }`}
  className={clsx(
- "w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-bold border-2",
+ "w-6 h-6 rounded-full flex items-center justify-center text-caption font-bold border-2",
  s.status === "assinado"
  ? "bg-status-ok-soft text-status-ok border-status-ok/30"
  : "bg-status-warning-soft text-status-warning border-status-warning/30"

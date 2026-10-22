@@ -155,7 +155,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   const previewSubtitle = settings.loginSubtitle || DEFAULT_THEME.loginSubtitle;
   const previewSourceLabel =
     activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM && hasUploadedBanner
-      ? "Imagem enviada pela imobiliaria"
+      ? "Imagem enviada pela imobiliária"
       : `Modelo: ${findLoginBanner(settings.loginBannerPreset)?.label ?? "padrao"}`;
   // Guarda o `src` que falhou (e não um booleano) para a prévia se recuperar
   // sozinha quando o usuário troca de imagem, sem precisar de useEffect.
@@ -175,7 +175,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   // O upload grava a imagem no storage e devolve a URL; ela vira
   // `loginBannerUrl` e passa a ser a imagem ATIVA (quem envia quer usá-la). O
   // preset escolhido continua guardado. Só o "Salvar" do rodapé persiste a
-  // escolha para o tenant inteiro.
+  // escolha para a empresa inteira.
   const handleBannerFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     // Limpa o input para que reenviar o MESMO arquivo volte a disparar onChange.
@@ -192,7 +192,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     } catch {
       // O backend valida o MIME real do conteúdo e o limite de 5MB do bucket
       // `toca-logos`; a mensagem evita expor o erro cru da API.
-      toast.error("Nao foi possivel enviar a imagem. Use PNG, JPG ou WebP de ate 5MB.");
+      toast.error("Não foi possível enviar a imagem. Use PNG, JPG ou WebP de ate 5MB.");
     } finally {
       setUploadingBanner(false);
     }
@@ -205,7 +205,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     });
     dirtyRef.current = true;
     onChange();
-    toast.success("Configuracoes de aparencia restauradas para o padrao.");
+    toast.success("Configurações de aparência restauradas para o padrão.");
   };
 
   return (
@@ -218,8 +218,8 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
         >
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <p>
-            Estas alteracoes estao aplicadas neste navegador, mas ainda nao foram salvas.
-            Clique em <strong>Salvar Alteracoes</strong> para valer para toda a equipe.
+            Estas alterações estao aplicadas neste navegador, mas ainda não foram salvas.
+            Clique em <strong>Salvar Alterações</strong> para valer para toda a equipe.
           </p>
         </div>
       )}
@@ -322,7 +322,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
           </div>
 
           <div className="p-4 bg-muted rounded-2xl border border-border">
-            <p className="text-xs font-bold text-muted-foreground mb-3">Pre-visualizacao</p>
+            <p className="text-xs font-bold text-muted-foreground mb-3">Pré-visualização</p>
             <div className="flex flex-wrap items-center gap-3">
               <button
                 className="px-4 py-2 rounded-xl text-sm font-bold"
@@ -376,7 +376,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
             </p>
             <div className="flex gap-3">
               {([
-                { value: "default", label: "Padrao", icon: Monitor, desc: "Completa com rotulos" },
+                { value: "default", label: "Padrão", icon: Monitor, desc: "Completa com rótulos" },
                 { value: "compact", label: "Compacta", icon: Settings2, desc: "Icones com tooltip" },
                 { value: "minimal", label: "Minimal", icon: Type, desc: "Apenas icones" },
               ] as const).map((opt) => (
@@ -396,14 +396,14 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   <span className={clsx("text-xs font-bold", settings.sidebarStyle === opt.value ? "text-primary-700" : "text-muted-foreground")}>
                     {opt.label}
                   </span>
-                  <span className="text-[10px] text-muted-foreground">{opt.desc}</span>
+                  <span className="text-caption text-muted-foreground">{opt.desc}</span>
                 </button>
               ))}
             </div>
           </div>
 
           <div className="divide-y divide-border">
-            <FieldRow label="Tema do painel" description="Aparencia visual claro, escuro ou automatico">
+            <FieldRow label="Tema do painel" description="Aparência visual claro, escuro ou automático">
               <div className="flex items-center gap-1 bg-muted rounded-xl p-1">
                 {([
                   { value: "light", icon: Sun },
@@ -426,7 +426,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
             <FieldRow label="Exibir logotipo na tela de Login" description="Substitui o logo suitee pelo da sua empresa">
               <Toggle checked={settings.showLogoLogin} onChange={(v) => update("showLogoLogin", v)} />
             </FieldRow>
-            <FieldRow label="Habilitar modo escuro para usuarios" description="Permitir que cada usuario ative o tema escuro">
+            <FieldRow label="Habilitar modo escuro para usuários" description="Permitir que cada usuário ative o tema escuro">
               <Toggle checked={settings.darkModeEnabled} onChange={(v) => update("darkModeEnabled", v)} />
             </FieldRow>
           </div>
@@ -437,7 +437,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1">
-              <SettingsInput value={settings.customDomain} onChange={(v) => update("customDomain", v)} icon={<Globe className="w-4 h-4" />} />
+              <SettingsInput ariaLabel="Domínio personalizado" value={settings.customDomain} onChange={(v) => update("customDomain", v)} icon={<Globe className="w-4 h-4" />} />
             </div>
             <Button
               onClick={handleVerifyDomain}
@@ -474,7 +474,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       <SectionCard title="Personalizacao da Marca" subtitle="Textos e identidade em telas publicas e e-mails" delay={0.15}>
         <div className="space-y-5">
           <div className="space-y-1.5">
-            <label htmlFor={`${fieldId}-loginTagline`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Titulo do Login</label>
+            <label htmlFor={`${fieldId}-loginTagline`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Título do Login</label>
             <SettingsInput
               id={`${fieldId}-loginTagline`} value={settings.loginTagline}
               onChange={(v) => update("loginTagline", v)}
@@ -483,11 +483,11 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
             />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor={`${fieldId}-loginSubtitle`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Subtitulo do Login</label>
+            <label htmlFor={`${fieldId}-loginSubtitle`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Subtítulo do Login</label>
             <SettingsInput
               id={`${fieldId}-loginSubtitle`} value={settings.loginSubtitle}
               onChange={(v) => update("loginSubtitle", v)}
-              placeholder="Segunda linha, abaixo do titulo"
+              placeholder="Segunda linha, abaixo do título"
               icon={<Type className="w-4 h-4" />}
             />
           </div>
@@ -505,7 +505,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
 
       <SectionCard
         title="Imagem da Tela de Login"
-        subtitle="Aparece no painel a esquerda do formulario, no desktop, para toda a equipe"
+        subtitle="Aparece no painel a esquerda do formulário, no desktop, para toda a equipe"
         delay={0.2}
       >
         <div className="space-y-5">
@@ -513,18 +513,18 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                  Pre-visualizacao no desktop
+                  Pré-visualização no desktop
                 </p>
                 <span className="text-[11px] font-medium text-muted-foreground">{previewSourceLabel}</span>
               </div>
               {/* Espelha o painel esquerdo de `Login.tsx`: mesma imagem, mesmo
-                  gradiente e mesmos textos, para a previa nao mentir. */}
+                  gradiente e mesmos textos, para a previa não mentir. */}
               <div className="relative overflow-hidden rounded-2xl border border-border bg-slate-900 aspect-[16/9] max-w-lg">
                 {bannerPreviewFailed ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
                     <AlertTriangle className="w-5 h-5 text-status-warning" />
                     <p className="text-xs text-white/80">
-                      Nao foi possivel carregar esta imagem. Envie outra ou escolha um modelo abaixo —
+                      Não foi possível carregar esta imagem. Envie outra ou escolha um modelo abaixo —
                       no login o painel ficaria sem imagem.
                     </p>
                   </div>
@@ -555,7 +555,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 type="button"
                 data-testid="login-banner-tile-custom"
                 aria-pressed={activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM}
-                aria-label="Usar imagem enviada pela imobiliaria"
+                aria-label="Usar imagem enviada pela imobiliária"
                 onClick={useUploadedBanner}
                 className={clsx(
                   "relative overflow-hidden rounded-xl border-2 aspect-[4/3] text-left transition-colors",
@@ -636,7 +636,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               loadingText="Enviando..."
             >
               <Upload className="w-4 h-4" />
-              {hasUploadedBanner ? "Trocar imagem" : "Enviar imagem da imobiliaria"}
+              {hasUploadedBanner ? "Trocar imagem" : "Enviar imagem da imobiliária"}
             </Button>
             {hasUploadedBanner && (
               <>
@@ -662,7 +662,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
           <p className="text-[11px] text-muted-foreground">
             {hasUploadedBanner
               ? "Clique em qualquer imagem para trocar a que aparece no login. A sua imagem continua guardada — nada e apagado sem clicar em Remover imagem."
-              : "Escolha um dos modelos do sistema ou envie a imagem da sua imobiliaria."}
+              : "Escolha um dos modelos do sistema ou envie a imagem da sua imobiliária."}
           </p>
         </div>
       </SectionCard>

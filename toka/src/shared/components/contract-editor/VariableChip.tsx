@@ -135,7 +135,7 @@ export function VariableChip({
             <code className="block break-all font-mono text-xs leading-relaxed">{`{{${variableKey}}}`}</code>
             {label !== variableKey && <span className="block text-[11px] leading-relaxed text-muted-foreground">{label}</span>}
             {description && <span className="block text-[11px] leading-relaxed text-muted-foreground">{description}</span>}
-            {inDocument && status === "system" && <span className="block text-[10px] text-primary-700">Em uso no documento</span>}
+            {inDocument && status === "system" && <span className="block text-caption text-primary-700">Em uso no documento</span>}
           </div>
           {status === "system" && (
             <Copy className="w-3.5 h-3.5 opacity-0 group-hover:opacity-50 group-hover:text-primary-600 shrink-0 ml-auto transition-all" />

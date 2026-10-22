@@ -678,7 +678,7 @@ export function LeadDetails() {
                         !!lead.sharedFrom && !can("shared_content:operate") ? "Sem permissão para operar conteúdo compartilhado" : undefined
                       }
                     >
-                      <Briefcase className="w-4 h-4" /> {lead.sharedFrom ? "Iniciar negócio" : "Novo Negocio"}
+                      <Briefcase className="w-4 h-4" /> {lead.sharedFrom ? "Iniciar negócio" : "Novo Negócio"}
                     </Button>
                     {!isClient && (
                       <Popover>
@@ -837,7 +837,7 @@ export function LeadDetails() {
                                 </span>
                               </div>
                             ) : (
-                              <span className="text-muted-foreground">Nao atribuido</span>
+                              <span className="text-muted-foreground">Não atribuído</span>
                             )}
                             <ChevronsUpDown className="w-4 h-4 text-muted-foreground opacity-50" />
                           </button>
@@ -857,7 +857,7 @@ export function LeadDetails() {
                                   className="cursor-pointer"
                                 >
                                   <Check className={clsx("w-4 h-4 mr-2", !lead.agentId ? "opacity-100" : "opacity-0")} />
-                                  <span className="italic text-muted-foreground">Nao atribuido</span>
+                                  <span className="italic text-muted-foreground">Não atribuído</span>
                                 </CommandItem>
                                 {agents.map((agent) => (
                                   <CommandItem
@@ -942,7 +942,7 @@ export function LeadDetails() {
                             ))}
                           </select>
                         ) : (
-                          <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ""] || "Nao informado"}</p>
+                          <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ""] || "Não informado"}</p>
                         )}
                       </div>
                     </div>
@@ -1105,7 +1105,7 @@ export function LeadDetails() {
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-bold text-foreground">Negócios do Lead</h3>
                 <Button onClick={() => setIsCreatingDeal(true)}>
-                  <Briefcase className="w-4 h-4" /> Novo Negocio
+                  <Briefcase className="w-4 h-4" /> Novo Negócio
                 </Button>
               </div>
 
@@ -1521,7 +1521,7 @@ function AgentDisplay({ agentId, agents, user }: { agentId?: string; agents: { i
     (agentId === user?.id && user
       ? { id: user.id, name: user.fullname || `${user.firstname || ""} ${user.lastname || ""}`.trim() || "Você", role: user.role || "Corretor", avatar: user.avatar_url || "" }
       : undefined);
-  if (!agentToDisplay) return <div className="text-sm font-medium text-muted-foreground italic">Nao atribuido</div>;
+  if (!agentToDisplay) return <div className="text-sm font-medium text-muted-foreground italic">Não atribuído</div>;
   return (
     <div className="flex items-center gap-3">
       <Avatar className="w-8 h-8 border border-border">

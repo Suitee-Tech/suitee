@@ -161,6 +161,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     | null
     | { kind: "replace"; partyId: string | null; templateId: ChecklistTemplateId }
     | { kind: "clear"; partyId: string | null }
+    | { kind: "remove-item"; itemId: string; itemName: string }
   >(null);
 
   const [statusFilter, setStatusFilter] = useState<DocStatusFilter>("all");
@@ -423,7 +424,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     solicitParty ? (
       <span
         className={clsx(
-          "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+          "text-caption font-bold px-1.5 py-0.5 rounded-full",
           filled ? "text-status-ok bg-status-ok-soft" : "text-status-warning bg-status-warning-soft",
         )}
       >
@@ -1003,13 +1004,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-status-critical"
-                onSelect={() => {
-                  if (review?.item?.id === item.id) setReview(null);
-                  if (formReview?.item.id === item.id) setFormReview(null);
-                  void removeChecklistItem(dealId, item.id).then(() =>
-                    extractionDocsQuery.refetch(),
-                  );
-                }}
+                onSelect={() =>
+                  setConfirmAction({ kind: "remove-item", itemId: item.id, itemName: item.name })
+                }
               >
                 <Trash2 className="mr-2 h-4 w-4" /> Remover
               </DropdownMenuItem>
@@ -1725,28 +1722,49 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
         <ConfirmDialog
           open={!!confirmAction}
-          title={confirmAction?.kind === "replace" ? "Substituir checklist" : "Limpar checklist"}
+          title={
+            confirmAction?.kind === "replace"
+              ? "Substituir checklist"
+              : confirmAction?.kind === "remove-item"
+                ? "Remover item do checklist"
+                : "Limpar checklist"
+          }
           description={
             confirmAction?.kind === "replace"
               ? "Isso vai remover os documentos atuais desse escopo e aplicar o novo modelo."
-              : "Isso vai remover os documentos atuais desse escopo."
+              : confirmAction?.kind === "remove-item"
+                ? `Remover "${confirmAction.itemName}" deste checklist? Esta ação não pode ser desfeita.`
+                : "Isso vai remover os documentos atuais desse escopo."
           }
-          confirmLabel={confirmAction?.kind === "replace" ? "Substituir" : "Limpar"}
+          confirmLabel={
+            confirmAction?.kind === "replace"
+              ? "Substituir"
+              : confirmAction?.kind === "remove-item"
+                ? "Remover"
+                : "Limpar"
+          }
           cancelLabel="Cancelar"
           variant={confirmAction?.kind === "replace" ? "warning" : "danger"}
           onCancel={() => setConfirmAction(null)}
           onConfirm={async () => {
             const action = confirmAction;
-            setConfirmAction(null);
             if (!action) return;
             try {
-              if (action.kind === "clear") {
+              if (action.kind === "remove-item") {
+                await removeChecklistItem(dealId, action.itemId);
+                if (review?.item?.id === action.itemId) setReview(null);
+                if (formReview?.item?.id === action.itemId) setFormReview(null);
+                await extractionDocsQuery.refetch();
+              } else if (action.kind === "clear") {
                 await clearPartyChecklist(action.partyId);
-                return;
+              } else {
+                await applyTemplate(action.templateId, action.partyId, "replace");
               }
-              await applyTemplate(action.templateId, action.partyId, "replace");
+              setConfirmAction(null);
             } catch (e) {
               toast.error("Não foi possível aplicar a alteração no checklist.");
+              // Mantém o diálogo aberto para nova tentativa.
+              throw e;
             }
           }}
         />

@@ -375,7 +375,7 @@ export function RentalDetailView({
  <h3 className="text-sm font-medium text-muted-foreground">Receita de administração ({adminFeePct.toLocaleString('pt-BR')}%)</h3>
  </div>
  <p className="text-2xl font-bold text-foreground">{formatCurrency((selectedContract.value || 0) * (adminFeePct / 100))}</p>
- <p className="mt-1 text-[10px] text-muted-foreground">Receita da imobiliária, não aluguel bruto.</p>
+ <p className="mt-1 text-caption text-muted-foreground">Receita da imobiliária, não aluguel bruto.</p>
  </div>
  </div>
 
@@ -440,17 +440,17 @@ export function RentalDetailView({
  <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
  <p className="text-xs text-muted-foreground mb-1">Total Contas Inquilino</p>
  <p className="text-xl font-bold text-foreground">{formatCurrency(utilityStats.tenantTotalCents / 100)}</p>
- <p className="text-[10px] text-muted-foreground mt-1">{utilityStats.tenantCount} contas vinculadas</p>
+ <p className="text-caption text-muted-foreground mt-1">{utilityStats.tenantCount} contas vinculadas</p>
  </div>
  <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
  <p className="text-xs text-muted-foreground mb-1">Total Contas Proprietário</p>
  <p className="text-xl font-bold text-foreground">{formatCurrency(utilityStats.ownerTotalCents / 100)}</p>
- <p className="text-[10px] text-muted-foreground mt-1">{utilityStats.ownerCount} contas vinculadas</p>
+ <p className="text-caption text-muted-foreground mt-1">{utilityStats.ownerCount} contas vinculadas</p>
  </div>
  <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
  <p className="text-xs text-muted-foreground mb-1">Inativas</p>
  <p className="text-xl font-bold text-status-critical">{utilityStats.inactiveCount}</p>
- <p className="text-[10px] text-muted-foreground mt-1">contas marcadas como inativas</p>
+ <p className="text-caption text-muted-foreground mt-1">contas marcadas como inativas</p>
  </div>
  </div>
 
@@ -477,14 +477,14 @@ export function RentalDetailView({
  <div className="flex items-center gap-2 mb-1">
  <h4 className="text-sm font-bold text-foreground">{utilityTypeLabel(account.type)}</h4>
  <span className={clsx(
- "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
+ "text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
  account.status === 'ACTIVE' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-muted text-muted-foreground border-border"
  )}>{account.status === 'ACTIVE' ? 'Ativa' : 'Inativa'}</span>
  {account.auto_pay_enabled && (
- <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20">Forma recorrente conferida</span>
+ <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20">Forma recorrente conferida</span>
  )}
  <span className={clsx(
- "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
+ "text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
  account.billing_mode === 'VARIABLE_SEPARATE' ? "bg-status-warning-soft text-status-warning border-status-warning/20" :
  account.billing_mode === 'BUNDLED' ? "bg-primary-50 text-primary-700 border-primary-100" :
  "bg-muted text-muted-foreground border-border",
@@ -507,10 +507,10 @@ export function RentalDetailView({
  <div className="text-right shrink-0">
  <p className="text-lg font-bold text-foreground">{formatCurrency((account.estimated_amount_cents || 0) / 100)}</p>
  {account.next_due_date && (
- <p className="text-[10px] text-muted-foreground mt-1">Próx. Venc: {formatISODateBR(account.next_due_date)}</p>
+ <p className="text-caption text-muted-foreground mt-1">Próx. Venc: {formatISODateBR(account.next_due_date)}</p>
  )}
  {account.due_day ? (
- <p className="text-[10px] text-muted-foreground mt-1">Dia {account.due_day} de cada mês</p>
+ <p className="text-caption text-muted-foreground mt-1">Dia {account.due_day} de cada mês</p>
  ) : null}
  <div className="flex items-center gap-1.5 mt-2 justify-end">
  {account.billing_mode === 'VARIABLE_SEPARATE' && (
@@ -584,19 +584,19 @@ export function RentalDetailView({
  {/* Stats Bar */}
  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
  <div className="rounded-xl p-3 border bg-muted border-border">
- <p className="text-[10px] font-medium text-muted-foreground">Total Cobrado</p>
+ <p className="text-caption font-medium text-muted-foreground">Total Cobrado</p>
  <p className="text-lg font-bold text-foreground">{formatCurrency(chargeStats.total)}</p>
  </div>
  <div className="rounded-xl p-3 border bg-status-ok-soft border-status-ok/20">
- <p className="text-[10px] font-medium text-status-ok">Recebido</p>
+ <p className="text-caption font-medium text-status-ok">Recebido</p>
  <p className="text-lg font-bold text-status-ok">{formatCurrency(chargeStats.paid)}</p>
  </div>
  <div className="rounded-xl p-3 border bg-status-critical-soft border-status-critical/20">
- <p className="text-[10px] font-medium text-status-critical">Em Atraso</p>
+ <p className="text-caption font-medium text-status-critical">Em Atraso</p>
  <p className="text-lg font-bold text-status-critical">{formatCurrency(chargeStats.overdue)}</p>
  </div>
  <div className="rounded-xl p-3 border bg-status-info-soft border-status-info/20">
- <p className="text-[10px] font-medium text-status-info">A Vencer</p>
+ <p className="text-caption font-medium text-status-info">A Vencer</p>
  <p className="text-lg font-bold text-status-info">{formatCurrency(chargeStats.pending)}</p>
  </div>
  </div>
@@ -736,7 +736,7 @@ export function RentalDetailView({
  <button
  onClick={() => setAuditChargeId(charge.id)}
  title="Ver histórico de lembretes"
- className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20 inline-flex items-center gap-1 hover:bg-status-info/20 transition-colors"
+ className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20 inline-flex items-center gap-1 hover:bg-status-info/20 transition-colors"
  >
  <Bell className="w-3 h-3" />
  {charge.remindersCount}
@@ -1010,12 +1010,12 @@ export function RentalDetailView({
  <button
  onClick={() => setAuditTransferId(rep.id)}
  title="Ver histórico do repasse"
- className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20 inline-flex items-center gap-1 hover:bg-status-info/20 transition-colors"
+ className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20 inline-flex items-center gap-1 hover:bg-status-info/20 transition-colors"
  ><History className="w-3 h-3" />{rep.history.length}</button>
  )}
  </div>
  {(rep.approvedBy || rep.processedBy) && (
- <div className="text-[10px] text-muted-foreground mt-0.5 space-y-0.5">
+ <div className="text-caption text-muted-foreground mt-0.5 space-y-0.5">
  {rep.approvedBy && (
  <div>Aprovado por <span className="font-medium text-foreground">{rep.approvedLabel || resolveActorName(rep.approvedBy)}</span>{rep.approvedAt ? ` em ${formatISODateBR(rep.approvedAt)}` : ''}</div>
  )}

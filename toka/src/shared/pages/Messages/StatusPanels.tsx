@@ -84,7 +84,7 @@ export function MetricsPanel({ metrics, onClose }: MetricsPanelProps) {
                   <Shield className="w-4 h-4 text-status-critical" />
                   Fila de Moderação
                 </h3>
-                <span className="px-2 py-1 bg-status-critical-soft text-status-critical text-[10px] font-bold rounded-md">{metrics?.flagged_messages || 0} pendentes</span>
+                <span className="px-2 py-1 bg-status-critical-soft text-status-critical text-caption font-bold rounded-md">{metrics?.flagged_messages || 0} pendentes</span>
               </div>
               <div className="p-5">
                 {(metrics?.flagged_messages ?? 0) > 0 ? (

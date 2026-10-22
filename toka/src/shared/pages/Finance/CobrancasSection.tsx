@@ -34,6 +34,8 @@ import type { Charge } from "../../services/charge.service";
 import type { ExportConfig } from "../../components/ExportReportModal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui/dropdown-menu";
 import { EmptyState } from "../../ui/EmptyState";
+import { ResponsiveTable } from "../../ui/responsive-table";
+import { PageState, PageStateSkeleton } from "../../ui/page-state";
 import { SkeletonRow } from "../../components/finance/SkeletonRow";
 import { Button } from "../../ui/button";
 import { Can } from "../../../lib/permissions/Can";
@@ -441,159 +443,170 @@ export function CobrancasSection({
  </div>
 
  <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="text-muted-foreground text-xs font-bold uppercase border-b border-border">
- <th className="py-3 px-4">Pessoa / Contrato</th>
- <th className="py-3 px-4">Imóvel</th>
- <th className="py-3 px-4">Categoria / Descrição</th>
- <th className="py-3 px-4">Valor</th>
- <th className="py-3 px-4">Vencimento / Recebimento</th>
- <th className="py-3 px-4">Status</th>
- <th className="py-3 px-4 text-right">Ações</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border text-sm">
  {loadingInvoices && filteredList.length === 0 ? (
- Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-${i}`} cols={7} />)
- ) : grouped.map((group) => (
- <Fragment key={group.key}>
- <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 7)}</tr>
- {group.items.map((tx) => (
- <tr key={tx.id} className="hover:bg-muted/50 transition-colors group">
- <td className="py-4 px-4 font-bold text-foreground">{tx.pessoa}</td>
- <td className="py-4 px-4 text-muted-foreground">{tx.imovel}</td>
- <td className="py-4 px-4">
+ <PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState>
+ ) : (
+ <ResponsiveTable
+ data={[]}
+ groups={grouped.map((group) => ({
+ key: group.key,
+ label: <span className="flex items-center gap-2">{group.label}<span className="font-medium normal-case tracking-normal text-muted-foreground">({group.items.length})</span></span>,
+ data: group.items,
+ }))}
+ caption="Cobranças e recebimentos"
+ getRowKey={(tx) => tx.id}
+ empty={(
+ <EmptyState
+ icon={Search}
+ message={cobrancaSearch || cobrancaStatusFilter !== "Todos" ? "Nenhuma cobrança encontrada para os filtros selecionados." : "Nenhuma cobrança encontrada."}
+ className="border-none bg-transparent my-6"
+ />
+ )}
+ columns={[
+ { key: "pessoa", header: "Pessoa / Contrato", primary: true, cell: (tx) => <span className="font-bold">{tx.pessoa}</span> },
+ { key: "imovel", header: "Imóvel", cell: (tx) => <span className="text-muted-foreground">{tx.imovel}</span> },
+ {
+ key: "categoria",
+ header: "Categoria / Descrição",
+ cell: (tx) => (
  <div className="flex flex-col gap-1">
  <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-micro font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-muted text-muted-foreground border-border')}>
  <Zap className="w-3 h-3" /> {tx.categoria}
  </span>
  <span className="text-xs text-muted-foreground truncate max-w-[200px]" title={tx.desc}>{tx.desc}</span>
  </div>
- </td>
- <td className="py-4 px-4 font-bold text-foreground">{formatCurrency(tx.valor)}</td>
- <td className="py-4 px-4 text-muted-foreground">
+ ),
+ },
+ { key: "valor", header: "Valor", cell: (tx) => <span className="font-bold">{formatCurrency(tx.valor)}</span> },
+ {
+ key: "data",
+ header: "Vencimento / Recebimento",
+ cell: (tx) => (
+ <div className="text-muted-foreground">
  <div className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> {tx.data}</div>
  {tx.recebidoEm && <div className="mt-1 text-xs">Recebido em {tx.recebidoEm}</div>}
- </td>
- <td className="py-4 px-4">
- <StatusBadge status={tx.status} />
- </td>
- <td className="py-4 px-4 text-right">
- <div className="flex items-center justify-end gap-2 relative">
- {tx._includedInTotals && (tx.status === 'Pendente' || tx.status === 'Parcial') && (
- <Button
- variant="outline"
- size="sm"
- className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
- onClick={() => {
- // Baixa é formulário (valor/destinos ou método + data + comprovante),
- // resolvida pelo mesmo handler do detalhe do lançamento: cobrança abre a
- // baixa de cobrança e as demais origens, a baixa padronizada de lançamento.
- onRegisterPayment(tx, tx._pendingAmount + tx._lateAmount);
- }}
- >
- <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
- </Button>
- )}
- {tx._source === 'transaction' && (
- <Button
- variant="ghost"
- size="sm"
- onClick={() => {
- const originalTx = transactions.find(t => t.id === tx.id);
- if (originalTx) setEditing({ tx: originalTx, mode: 'cobranca' });
- }}
- className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- >
- <Pencil className="w-3.5 h-3.5" /> Editar
- </Button>
- )}
- <Button
-   variant="ghost"
-   size="sm"
-   onClick={() => {
-     // Para charges, abre o drawer especializado (audit/line items/ações
-     // condicionais por status). Caso contrário, mantém o painel legado
-     // de Transaction, que ainda atende outras origens.
-     if (tx._source === 'charge' && tx._chargeId) {
-       setSelectedChargeId(tx._chargeId as string);
-     } else {
-       setSelectedTransaction(tx);
-     }
-   }}
-   className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- >
-   <Eye className="w-4 h-4" /> Detalhes
- </Button>
- {tx._source === 'charge' && tx._chargeId && (() => {
-   const liveCharge = charges.find((c: Charge) => c.id === tx._chargeId);
-   if (!liveCharge) return null;
-   const acts = availableChargeActions(liveCharge.status);
-   if (acts.length === 0) return null;
-   return (
-     <DropdownMenu>
-       <DropdownMenuTrigger
-         type="button"
-         className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-         aria-label="Mais ações"
-         title="Mais ações"
-       >
-         <MoreHorizontal className="w-4 h-4" />
-       </DropdownMenuTrigger>
-       <DropdownMenuContent align="end" className="w-52">
-         {acts.includes('pay') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('pay', liveCharge)}>
-             <DollarSign className="w-4 h-4 mr-2" /> Marcar Pago
-           </DropdownMenuItem>
-         )}
-         {acts.includes('edit') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('edit', liveCharge)}>
-             <Pencil className="w-4 h-4 mr-2" /> Editar
-           </DropdownMenuItem>
-         )}
-         {acts.includes('notify') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('notify', liveCharge)}>
-             <Send className="w-4 h-4 mr-2" /> Notificar
-           </DropdownMenuItem>
-         )}
-         {acts.includes('receipt') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('receipt', liveCharge)}>
-             <Receipt className="w-4 h-4 mr-2" /> Recibo
-           </DropdownMenuItem>
-         )}
-         {acts.includes('cancel') && (
-           <>
-             <DropdownMenuSeparator />
-             <DropdownMenuItem
-               onSelect={() => handleChargeAction('cancel', liveCharge)}
-               className="text-status-critical focus:bg-status-critical-soft focus:text-status-critical"
-             >
-               <XCircle className="w-4 h-4 mr-2" /> Cancelar Cobrança
-             </DropdownMenuItem>
-           </>
-         )}
-       </DropdownMenuContent>
-     </DropdownMenu>
-   );
- })()}
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
- className="size-8 text-muted-foreground"
- title="Histórico de alterações"
- >
- <History className="w-3.5 h-3.5" />
- </Button>
  </div>
- </td>
- </tr>
- ))}
- </Fragment>
- ))}
- </tbody>
- </table>
+ ),
+ },
+ { key: "status", header: "Status", cell: (tx) => <StatusBadge status={tx.status} /> },
+ {
+ key: "actions",
+ header: "Ações",
+ className: "text-right",
+ cell: (tx) => (
+  <div className="flex items-center justify-end gap-2 relative">
+  {tx._includedInTotals && (tx.status === 'Pendente' || tx.status === 'Parcial') && (
+  <Button
+  variant="outline"
+  size="sm"
+  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
+  onClick={() => {
+  // Baixa é formulário (valor/destinos ou método + data + comprovante),
+  // resolvida pelo mesmo handler do detalhe do lançamento: cobrança abre a
+  // baixa de cobrança e as demais origens, a baixa padronizada de lançamento.
+  onRegisterPayment(tx, tx._pendingAmount + tx._lateAmount);
+  }}
+  >
+  <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
+  </Button>
+  )}
+  {tx._source === 'transaction' && (
+  <Button
+  variant="ghost"
+  size="sm"
+  onClick={() => {
+  const originalTx = transactions.find(t => t.id === tx.id);
+  if (originalTx) setEditing({ tx: originalTx, mode: 'cobranca' });
+  }}
+  className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+  >
+  <Pencil className="w-3.5 h-3.5" /> Editar
+  </Button>
+  )}
+  <Button
+    variant="ghost"
+    size="sm"
+    onClick={() => {
+      // Para charges, abre o drawer especializado (audit/line items/ações
+      // condicionais por status). Caso contrário, mantém o painel legado
+      // de Transaction, que ainda atende outras origens.
+      if (tx._source === 'charge' && tx._chargeId) {
+        setSelectedChargeId(tx._chargeId as string);
+      } else {
+        setSelectedTransaction(tx);
+      }
+    }}
+    className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+  >
+    <Eye className="w-4 h-4" /> Detalhes
+  </Button>
+  {tx._source === 'charge' && tx._chargeId && (() => {
+    const liveCharge = charges.find((c: Charge) => c.id === tx._chargeId);
+    if (!liveCharge) return null;
+    const acts = availableChargeActions(liveCharge.status);
+    if (acts.length === 0) return null;
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          type="button"
+          className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          aria-label="Mais ações"
+          title="Mais ações"
+        >
+          <MoreHorizontal className="w-4 h-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          {acts.includes('pay') && (
+            <DropdownMenuItem onSelect={() => handleChargeAction('pay', liveCharge)}>
+              <DollarSign className="w-4 h-4 mr-2" /> Marcar Pago
+            </DropdownMenuItem>
+          )}
+          {acts.includes('edit') && (
+            <DropdownMenuItem onSelect={() => handleChargeAction('edit', liveCharge)}>
+              <Pencil className="w-4 h-4 mr-2" /> Editar
+            </DropdownMenuItem>
+          )}
+          {acts.includes('notify') && (
+            <DropdownMenuItem onSelect={() => handleChargeAction('notify', liveCharge)}>
+              <Send className="w-4 h-4 mr-2" /> Notificar
+            </DropdownMenuItem>
+          )}
+          {acts.includes('receipt') && (
+            <DropdownMenuItem onSelect={() => handleChargeAction('receipt', liveCharge)}>
+              <Receipt className="w-4 h-4 mr-2" /> Recibo
+            </DropdownMenuItem>
+          )}
+          {acts.includes('cancel') && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => handleChargeAction('cancel', liveCharge)}
+                className="text-status-critical focus:bg-status-critical-soft focus:text-status-critical"
+              >
+                <XCircle className="w-4 h-4 mr-2" /> Cancelar Cobrança
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  })()}
+  <Button
+  variant="ghost"
+  size="icon"
+  onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
+  className="size-8 text-muted-foreground"
+  title="Histórico de alterações"
+  >
+  <History className="w-3.5 h-3.5" />
+  </Button>
+  </div>
+
+ ),
+ },
+ ]}
+ />
+ )}
  {!loadingInvoices && filteredList.length === 0 && (
  <EmptyState
  icon={Search}

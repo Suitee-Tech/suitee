@@ -97,7 +97,7 @@ export function PanelSectionHeader({
     <header className="flex items-end justify-between gap-3 mb-3">
       <div className="min-w-0">
         {eyebrow && (
-          <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.08em] mb-1">{eyebrow}</p>
+          <p className="text-caption font-bold text-muted-foreground uppercase tracking-[0.08em] mb-1">{eyebrow}</p>
         )}
         <h3 className="text-base font-bold text-foreground leading-tight truncate">{title}</h3>
       </div>

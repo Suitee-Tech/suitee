@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarDays, Droplet, Receipt } from "lucide-react";
 import { toast } from "sonner";
@@ -31,6 +31,7 @@ function defaultDueDate(dueDay?: number): string {
 
 export function UtilityChargeModal({ contract, account, accountLabel, onClose }: UtilityChargeModalProps) {
   const queryClient = useQueryClient();
+  const fieldId = useId();
   const [referenceMonth, setReferenceMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [dueDate, setDueDate] = useState(() => defaultDueDate(account.due_day));
   const [amount, setAmount] = useState(() => String((account.estimated_amount_cents || 0) / 100));
@@ -142,9 +143,11 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">Competência *</label>
+              <label htmlFor={`${fieldId}-reference-month`} className="mb-1 block text-xs font-medium text-foreground">Competência <span aria-hidden="true" className="text-status-critical">*</span></label>
               <input
+                id={`${fieldId}-reference-month`}
                 type="month"
+                aria-required="true"
                 value={referenceMonth}
                 onChange={(event) => setReferenceMonth(event.target.value)}
                 className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
@@ -152,10 +155,12 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
               <p className="mt-1 text-[11px] text-muted-foreground">Também impede duplicidade para a mesma conta e mês.</p>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-foreground">Vencimento *</label>
+              <label htmlFor={`${fieldId}-due-date`} className="mb-1 block text-xs font-medium text-foreground">Vencimento <span aria-hidden="true" className="text-status-critical">*</span></label>
               <div className="relative">
                 <input
+                  id={`${fieldId}-due-date`}
                   type="date"
+                  aria-required="true"
                   value={dueDate}
                   onChange={(event) => setDueDate(event.target.value)}
                   className="h-11 w-full rounded-xl border border-border bg-card px-3 pr-10 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
@@ -164,8 +169,10 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
               </div>
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-foreground">Valor efetivo *</label>
+              <label htmlFor={`${fieldId}-amount`} className="mb-1 block text-xs font-medium text-foreground">Valor efetivo <span aria-hidden="true" className="text-status-critical">*</span></label>
               <MoneyInput
+                id={`${fieldId}-amount`}
+                aria-required="true"
                 withSymbol
                 value={amount === "" ? undefined : (parseMoneyBR(amount) ?? undefined)}
                 onChange={(value) => setAmount(value === undefined ? "" : String(value))}
@@ -177,8 +184,9 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
               </p>
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-foreground">Descrição no lançamento</label>
+              <label htmlFor={`${fieldId}-description`} className="mb-1 block text-xs font-medium text-foreground">Descrição no lançamento</label>
               <input
+                id={`${fieldId}-description`}
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 placeholder={`${accountLabel} — ${referenceMonth}`}
@@ -188,7 +196,7 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
           </div>
 
           {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-status-critical/30 bg-status-critical-soft p-3 text-xs font-medium text-status-critical">
+            <div role="alert" className="flex items-start gap-2 rounded-xl border border-status-critical/30 bg-status-critical-soft p-3 text-xs font-medium text-status-critical">
               <AlertCircle className="mt-0.5 size-4 shrink-0" /> {error}
             </div>
           )}

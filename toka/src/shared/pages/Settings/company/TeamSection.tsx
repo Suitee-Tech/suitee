@@ -10,6 +10,7 @@ import { getMediaUrl } from "../../../media";
 import { settingsService, type CustomRole } from "../../../services/settings.service";
 import { SectionCard, SettingsInput, SettingsSelect } from "../_shared";
 import { roleDisplayName } from "../accessProfiles";
+import { notifyApiError } from "../../../services/errorToast";
 
 /**
  * Chip do papel/perfil do vínculo. Um PERFIL DE ACESSO personalizado (`cr_…`)
@@ -86,7 +87,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       await onReload();
       refreshBrokers().catch(() => {});
     } catch (error: any) {
-      toast.error(error.response?.data?.message || error.message || "Erro ao enviar convite");
+      notifyApiError(error, { context: "Enviar convite" });
     }
   };
 
@@ -97,7 +98,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       toast.success("Convite reenviado com sucesso!");
       await onReload();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || error.message || "Erro ao reenviar convite");
+      notifyApiError(error, { context: "Reenviar convite" });
     }
   };
 
@@ -108,7 +109,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       toast.success("Convite cancelado!");
       await onReload();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || error.message || "Erro ao cancelar convite");
+      notifyApiError(error, { context: "Cancelar convite" });
     }
   };
 
@@ -121,7 +122,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
         await Promise.resolve().then(onReload).catch(() => { toast.error("A alteração foi salva, mas a lista não atualizou. Recarregue a página."); });
         void refreshBrokers().catch(() => {});
       } catch (error: any) {
-        toast.error(error.response?.data?.message || error.message || "Erro ao remover membro");
+        notifyApiError(error, { context: "Remover membro" });
         throw error;
       }
     }, { title: "Remover membro", confirmLabel: "Remover", variant: "danger" });
@@ -137,7 +138,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
         await Promise.resolve().then(onReload).catch(() => { toast.error("A alteração foi salva, mas a lista não atualizou. Recarregue a página."); });
         void refreshBrokers().catch(() => {});
       } catch (error: any) {
-        toast.error(error.response?.data?.message || error.message || "Erro ao alterar o acesso do membro");
+        notifyApiError(error, { context: "Alterar acesso do membro" });
         throw error;
       }
     };
@@ -157,7 +158,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       setTargetGroupId("");
       await onReload();
     } catch (error: any) {
-      toast.error(error.message || "Erro ao mover membro");
+      notifyApiError(error, { context: "Mover membro" });
     }
   };
 

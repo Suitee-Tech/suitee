@@ -178,7 +178,7 @@ function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry,
               {valor.hasPrice && (
                 <p className="flex shrink-0 items-baseline gap-1.5 text-base font-bold text-foreground tabular-nums">
                   {valor.label && (
-                    <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                    <span className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
                   )}
                   <span>{valor.amount}</span>
                   {valor.period && <span className="text-xs font-normal text-muted-foreground">{valor.period}</span>}

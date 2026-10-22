@@ -162,7 +162,7 @@ export function Finance() {
       } catch (err) {
         // Silently degrade — UI ainda funciona com defaults locais e
         // sem dropdown popular de brokers.
-        console.warn('Finance: failed to load tenant defaults', err);
+        console.warn('Finance: failed to load empresa defaults', err);
       }
     })();
   }, []);
@@ -267,7 +267,7 @@ export function Finance() {
     else closeAnyModal();
   }, [openExportModal, closeAnyModal]);
 
-  // Audit Trail — entityId + label sempre setados/limpos juntos.
+  // Trilha de auditoria — entityId + label sempre setados/limpos juntos.
   const audit = modalState.modal === "audit" ? { entityId: modalState.entityId, label: modalState.label } : null;
   const setAudit = useCallback((next: SetStateAction<{ entityId: string; label: string } | null>) => {
     const value = typeof next === "function" ? null : next;
@@ -357,7 +357,7 @@ export function Finance() {
     }
   }, [notifyCharge]);
 
-  // localStorage persistence for lancamento form — envelope versionado
+  // localStorage persistence for lançamento form — envelope versionado
   // valida o payload com Zod no restore. Drafts incompatíveis (mudou
   // shape de campo, ex.: commission_percent → commissionPct) são
   // descartados em vez de aplicados quebrados.
@@ -411,7 +411,7 @@ export function Finance() {
     isRestoringRef.current = true;
     draftDispatch({ type: 'RESTORE', draft: payload });
     toast.info('Rascunho restaurado', {
-      description: 'Um lancamento em andamento foi recuperado automaticamente.',
+      description: 'Um lançamento em andamento foi recuperado automaticamente.',
       action: {
         label: 'Descartar',
         onClick: () => {
@@ -464,7 +464,7 @@ export function Finance() {
       } else if (commissionDistribution.overallocated) {
         errors.distribution = 'A soma destinada aos corretores não pode passar de 100%';
       }
-      if (commissionDataError) errors.commissionData = 'Dados de comissionamento nao foram carregados corretamente';
+      if (commissionDataError) errors.commissionData = 'Dados de comissionamento não foram carregados corretamente';
     }
     return errors;
   };
@@ -1052,7 +1052,7 @@ export function Finance() {
                   {lancamentoTipo === 'recebimento' ? 'Novo Recebimento' : 'Novo Comissionamento'}
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {lancamentoTipo === 'recebimento' ? 'Lance um recebimento vinculado a contrato' : 'Registre comissao para corretor ou parceiro'}
+                  {lancamentoTipo === 'recebimento' ? 'Lance um recebimento vinculado a contrato' : 'Registre comissão para corretor ou parceiro'}
                 </p>
               </div>
             </div>
@@ -1075,7 +1075,7 @@ export function Finance() {
                   lancamentoTipo === 'comissao' ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                Comissao
+                Comissão
               </button>
             </div>
           </div>
@@ -1092,7 +1092,7 @@ export function Finance() {
                     lancamentoOrigem === 'venda' ? "bg-primary-50 border-primary-200 text-primary-700" : "bg-card border-border text-muted-foreground hover:bg-muted"
                   )}
                 >
-                  Venda de Imovel
+                  Venda de Imóvel
                 </button>
                 <button
                   onClick={() => handleOrigemChange('locacao')}
@@ -1101,7 +1101,7 @@ export function Finance() {
                     lancamentoOrigem === 'locacao' ? "bg-primary-50 border-primary-200 text-primary-700" : "bg-card border-border text-muted-foreground hover:bg-muted"
                   )}
                 >
-                  Locacao
+                  Locação
                 </button>
               </div>
             </div>
@@ -1118,7 +1118,7 @@ export function Finance() {
                       transition={{ duration: 0.4 }}
                     >
                       <label className="block text-sm font-medium text-foreground mb-1.5">
-                        Contrato / Imovel <span className="text-status-critical">*</span>
+                        Contrato / Imóvel <span className="text-status-critical">*</span>
                       </label>
                       <select
                         value={selectedContractId}
@@ -1146,7 +1146,7 @@ export function Finance() {
                     </motion.div>
                     <div>
                       <label className="block text-sm font-medium text-foreground mb-1.5">Cliente Pagador</label>
-                      <input type="text" className="w-full px-3 py-2.5 bg-muted border border-border rounded-xl text-sm text-muted-foreground" disabled value={selectedContract?.client || ''} placeholder="Automatico ao selecionar contrato" />
+                      <input type="text" className="w-full px-3 py-2.5 bg-muted border border-border rounded-xl text-sm text-muted-foreground" disabled value={selectedContract?.client || ''} placeholder="Automático ao selecionar contrato" />
                     </div>
                   </div>
 
@@ -1218,7 +1218,7 @@ export function Finance() {
                     <label className="block text-sm font-medium text-foreground mb-1.5">Categoria / Conta</label>
                     <select className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
                       <option>Receitas com Vendas</option>
-                      <option>Receitas com Locacao</option>
+                      <option>Receitas com Locação</option>
                       <option>Taxas Administrativas</option>
                     </select>
                   </div>
@@ -1300,7 +1300,7 @@ export function Finance() {
 
                           <div className="grid grid-cols-2 gap-4">
                             <div>
-                              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Comissao Total (%)</label>
+                              <label className="block text-xs font-medium text-muted-foreground mb-1.5">Comissão Total (%)</label>
                               <div className="relative">
                                 <PercentInput
                                   value={commissionPercent}
@@ -1334,7 +1334,7 @@ export function Finance() {
                           {commissionBrokerParticipants.length > 0 && (
                             <div className="bg-card rounded-xl border border-border p-3">
                               <div className="flex items-center justify-between text-xs mb-2">
-                                <span className="font-medium text-muted-foreground">Distribuicao Total</span>
+                                <span className="font-medium text-muted-foreground">Distribuição Total</span>
                                 <span className={clsx("font-bold", commissionDistribution.overallocated || commissionDistribution.invalid ? "text-status-critical" : "text-status-ok")}>
                                   {commissionDistribution.totalPercentage}% de 100%
                                 </span>
@@ -1371,7 +1371,7 @@ export function Finance() {
                 <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Dados do Comissionamento</p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <motion.div
-                    key={`comissao-contract-shake-${shakeKey}`}
+                    key={`comissão-contract-shake-${shakeKey}`}
                     animate={formTouched.contractId && formErrors.contractId && shakeKey > 0 ? { x: [0, -8, 8, -8, 8, -4, 4, 0] } : {}}
                     transition={{ duration: 0.4 }}
                   >
@@ -1464,7 +1464,7 @@ export function Finance() {
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <motion.div
-                    key={`comissao-value-shake-${shakeKey}`}
+                    key={`comissão-value-shake-${shakeKey}`}
                     animate={formTouched.baseValue && formErrors.baseValue && shakeKey > 0 ? { x: [0, -8, 8, -8, 8, -4, 4, 0] } : {}}
                     transition={{ duration: 0.4 }}
                   >
@@ -1491,7 +1491,7 @@ export function Finance() {
                   </motion.div>
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-1.5">
-                      % Comissao {selectedBeneficiaryId ? '' : ''}
+                      % Comissão {selectedBeneficiaryId ? '' : ''}
                     </label>
                     <div className="relative">
                       <PercentInput
@@ -1527,8 +1527,8 @@ export function Finance() {
                   <div className="bg-primary-50 p-4 rounded-xl border border-primary-100 flex items-start gap-3">
                     <Info className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" />
                     <div className="text-xs">
-                      <p className="font-bold text-primary-900">Regra de Locacao</p>
-                      <p className="text-primary-700 mt-0.5">Normalmente a comissao de locacao equivale a 1 ou mais alugueis, ou porcentagem da taxa de administracao mensal.</p>
+                      <p className="font-bold text-primary-900">Regra de Locação</p>
+                      <p className="text-primary-700 mt-0.5">Normalmente a comissão de locação equivale a 1 ou mais aluguéis, ou porcentagem da taxa de administração mensal.</p>
                     </div>
                   </div>
                 )}
@@ -1560,7 +1560,7 @@ export function Finance() {
                   setFormTouched({});
                   setShowPreview(false);
                   clearDraft();
-                  if (hadData) toast.info('Formulario limpo', { description: 'Todos os campos foram resetados.' });
+                  if (hadData) toast.info('Formulário limpo', { description: 'Todos os campos foram resetados.' });
                 }}
               >
                 Limpar
@@ -1579,7 +1579,7 @@ export function Finance() {
                   setShowPreview(true);
                 }}
               >
-                <Eye className="w-4 h-4" /> Revisar Lancamento
+                <Eye className="w-4 h-4" /> Revisar Lançamento
               </Button>
             </div>
 
@@ -1599,7 +1599,7 @@ export function Finance() {
                         <div className="p-1.5 bg-primary-100 rounded-lg">
                           <FileText className="w-4 h-4 text-primary-600" />
                         </div>
-                        <h4 className="font-bold text-foreground">Resumo do Lancamento</h4>
+                        <h4 className="font-bold text-foreground">Resumo do Lançamento</h4>
                       </div>
                       <Button
                         variant="ghost"
@@ -1621,7 +1621,7 @@ export function Finance() {
                       <div className="flex items-center justify-between px-4 py-3">
                         <span className="text-xs font-medium text-muted-foreground">Origem</span>
                         <span className="text-sm font-bold text-foreground">
-                          {lancamentoOrigem === 'venda' ? 'Venda de Imovel' : 'Locacao'}
+                          {lancamentoOrigem === 'venda' ? 'Venda de Imóvel' : 'Locação'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between px-4 py-3">
@@ -1785,8 +1785,8 @@ export function Finance() {
                         {lancamentoTipo === 'recebimento' && lancamentoOrigem === 'venda'
                           ? `Será gerado 1 recebimento${payableCommissionParticipants.length > 0 ? ` + ${payableCommissionParticipants.length} ${payableCommissionParticipants.length > 1 ? 'comissões' : 'comissão'}` : ''}; o repasse do proprietário nasce somente na baixa`
                           : lancamentoTipo === 'recebimento' && distributeCommission && payableCommissionParticipants.length > 0
-                          ? `Serao gerados ${1 + payableCommissionParticipants.length} lancamentos no total; o restante da imobiliária é retido automaticamente`
-                          : 'Sera gerado 1 lancamento'
+                          ? `Serão gerados ${1 + payableCommissionParticipants.length} lançamentos no total; o restante da imobiliária é retido automaticamente`
+                          : 'Será gerado 1 lançamento'
                         }
                       </p>
                       <Button
@@ -2118,7 +2118,7 @@ export function Finance() {
               <thead>
                 <tr className="bg-muted border-b border-border text-micro font-bold text-muted-foreground uppercase tracking-wider">
                   <th className="px-6 py-3">ID</th>
-                  <th className="px-6 py-3">Descricao</th>
+                  <th className="px-6 py-3">Descrição</th>
                   <th className="px-6 py-3">Contrato</th>
                   <th className="px-6 py-3">Data</th>
                   <th className="px-6 py-3 text-right">Valor</th>
@@ -2546,7 +2546,7 @@ export function Finance() {
           onProcess={async (transferId, evidence) => {
             await processTransfer(transferId, evidence);
             closeAnyModal();
-            toast.success("Repasse processado", { description: "Comprovante registrado no audit trail." });
+            toast.success("Repasse processado", { description: "Comprovante registrado no Trilha de auditoria." });
           }}
         />
       )}

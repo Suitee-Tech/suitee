@@ -47,6 +47,7 @@ import {
 } from "./portalPropertyPresentation";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { notifyApiError } from "../../../shared/services/errorToast";
 
 type SearchPropertyEntry = {
   property: PortalPropertyView;
@@ -213,7 +214,7 @@ export function PortalBuscar() {
 
       toast.success("Visita solicitada. A imobiliária confirmará o horário com você.");
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || "Não foi possível solicitar a visita. Tente novamente.");
+      notifyApiError(error, { context: "Solicitar visita" });
       throw error;
     } finally {
       setIsScheduling(false);

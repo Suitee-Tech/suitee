@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { notifyApiError } from "../services/errorToast";
 import { contractService } from "../services/contract.service";
 import {
   chargeService,
@@ -85,7 +86,7 @@ export function useNotifyChargeMutation() {
       }
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível enviar o lembrete");
+      notifyApiError(error, { context: "Enviar lembrete" });
     },
   });
 }
@@ -105,7 +106,7 @@ export function useMarkChargePaidMutation(contractId: string | null | undefined)
       toast.success("Pagamento registrado");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível dar baixa nesta cobrança");
+      notifyApiError(error, { context: "Registrar pagamento" });
     },
   });
 }
@@ -167,7 +168,7 @@ export function useRepairRentalAllocationsMutation(contractId: string | null | u
       toast.success("Alocações reparadas", { description: parts.join(" · ") || undefined });
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível reparar as alocações desta cobrança");
+      notifyApiError(error, { context: "Reparar alocações" });
     },
   });
 }
@@ -181,7 +182,7 @@ export function useCreateChargeMutation() {
       toast.success("Cobrança criada com sucesso");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível criar a cobrança");
+      notifyApiError(error, { context: "Criar cobrança" });
     },
   });
 }
@@ -196,7 +197,7 @@ export function useCreateTransferMutation() {
       toast.success("Repasse gerado com sucesso");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível gerar o repasse");
+      notifyApiError(error, { context: "Gerar repasse" });
     },
   });
 }
@@ -211,7 +212,7 @@ export function useApproveTransferMutation(contractId: string | null | undefined
       toast.success("Repasse aprovado");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível aprovar o repasse");
+      notifyApiError(error, { context: "Aprovar repasse" });
     },
   });
 }
@@ -237,7 +238,7 @@ export function useProcessTransferMutation(contractId: string | null | undefined
       toast.success("Repasse processado");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível processar o repasse");
+      notifyApiError(error, { context: "Processar repasse" });
     },
   });
 }
@@ -264,7 +265,7 @@ export function useCreateRentalChargeConfigMutation() {
       toast.success("Plano-base salvo. Revise a composição e emita as cobranças quando estiver pronto.");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível salvar a configuração");
+      notifyApiError(error, { context: "Salvar configuração" });
     },
   });
 }
@@ -307,7 +308,7 @@ export function useGenerateRentalChargesMutation(contractId: string | null | und
       }
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível gerar cobranças");
+      notifyApiError(error, { context: "Gerar cobranças" });
     },
   });
 }
@@ -332,7 +333,7 @@ export function useCreateUtilityAccountMutation() {
       toast.success("Conta vinculada com sucesso");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível vincular a conta");
+      notifyApiError(error, { context: "Vincular conta" });
     },
   });
 }
@@ -366,7 +367,7 @@ export function useUpdateUtilityAccountMutation(contractId: string | null | unde
       if (context?.queryKey && context.previous !== undefined) {
         qc.setQueryData(context.queryKey, context.previous);
       }
-      toast.error(error?.response?.data?.message ?? "Não foi possível atualizar a conta");
+      notifyApiError(error, { context: "Atualizar conta" });
     },
     onSettled: () => {
       if (contractId) {
@@ -385,7 +386,7 @@ export function useDeleteUtilityAccountMutation(contractId: string | null | unde
       toast.success("Conta removida");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível remover a conta");
+      notifyApiError(error, { context: "Remover conta" });
     },
   });
 }
@@ -409,7 +410,7 @@ export function useCreateReminderRuleMutation() {
       toast.success("Regra criada");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível criar a regra");
+      notifyApiError(error, { context: "Criar regra" });
     },
   });
 }
@@ -437,7 +438,7 @@ export function useUpdateReminderRuleMutation() {
       if (context?.previous !== undefined) {
         qc.setQueryData(context.queryKey, context.previous);
       }
-      toast.error(error?.response?.data?.message ?? "Não foi possível atualizar a regra");
+      notifyApiError(error, { context: "Atualizar regra" });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: reminderRulesKey() });
@@ -454,7 +455,7 @@ export function useDeleteReminderRuleMutation() {
       toast.success("Regra removida");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível remover a regra");
+      notifyApiError(error, { context: "Remover regra" });
     },
   });
 }
@@ -469,7 +470,7 @@ export function useRunReminderRulesNowMutation() {
       }
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível executar a régua");
+      notifyApiError(error, { context: "Executar régua" });
     },
   });
 }
@@ -483,7 +484,7 @@ export function useTerminateContractMutation() {
       toast.success("Contrato encerrado");
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message ?? "Não foi possível encerrar o contrato");
+      notifyApiError(error, { context: "Encerrar contrato" });
     },
   });
 }
@@ -538,7 +539,7 @@ export function useAdjustContractMutation() {
       if (context?.previous !== undefined) {
         qc.setQueryData(context.queryKey, context.previous);
       }
-      toast.error(error?.response?.data?.message ?? "Não foi possível aplicar o reajuste");
+      notifyApiError(error, { context: "Aplicar reajuste" });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: contractsKeys.list() });
