@@ -45,6 +45,12 @@ topics:
     summary: Modelos, contratos, assinatura eletrônica e documentos.
     tags: [contrato, modelo, assinatura, clicksign, documento, superdoc]
     roles: [admin, gestor, corretor, operacoes, financeiro]
+  - id: variaveis-contrato
+    file: topicos/21-variaveis-contrato.md
+    title: Variáveis de Contrato
+    summary: Tabela completa, sintaxe, loops, datas calculadas e solução de problemas das variáveis de contrato.
+    tags: [contrato, variáveis, variaveis, docx, modelo, template, loop, data]
+    roles: [admin, gestor, corretor, operacoes, financeiro]
   - id: locacao
     file: topicos/08-locacao.md
     title: Locação e Manutenção
