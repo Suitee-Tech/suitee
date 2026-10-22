@@ -1,19 +1,21 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, Upload } from "lucide-react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, Upload, ChevronDown, PanelLeftOpen } from "lucide-react";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { cn } from "../ui/utils";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
 import { useVariableDetection } from "../hooks/useVariableDetection";
 import { useConfirmAction } from "../hooks/useConfirmAction";
 import { useDomVariableHighlight } from "../hooks/useDomVariableHighlight";
+import { useIsAtLeastMd } from "../hooks/useMediaQuery";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
 import { TextToVariablePopover } from "../components/contract-editor/TextToVariablePopover";
-import { isSystemVariable } from "../contracts/contractVariables";
+import { getVariableByKey, isSystemVariable } from "../contracts/contractVariables";
 import {
   type DocxVariableMarker,
   formatDocxTemplateIssue,
@@ -153,7 +155,13 @@ export function ContractTemplates({
   const [templateName, setTemplateName] = useState("");
   const [templateDesc, setTemplateDesc] = useState("");
   const [templateFile, setTemplateFile] = useState<File | null>(null);
+  const [docxVariableKeys, setDocxVariableKeys] = useState<string[]>([]);
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const isDesktop = useIsAtLeastMd();
+  const [sidebarWidth, setSidebarWidth] = useState(320);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(true);
+  const sidebarRef = useRef<HTMLDivElement>(null);
 
   const [mappingDialogOpen, setMappingDialogOpen] = useState(false);
   const [mappingTarget, setMappingTarget] = useState<{
@@ -168,11 +176,68 @@ export function ContractTemplates({
 
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
 
+  useEffect(() => {
+    const stored = Number(window.localStorage.getItem("contract-editor-sidebar-width"));
+    if (Number.isFinite(stored) && stored >= 280 && stored <= 440) setSidebarWidth(stored);
+  }, []);
+
+  const beginSidebarResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarRef.current?.getBoundingClientRect().width ?? sidebarWidth;
+    const onMove = (moveEvent: PointerEvent) => {
+      const next = Math.min(440, Math.max(280, startWidth + moveEvent.clientX - startX));
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setSidebarWidth((current) => {
+        window.localStorage.setItem("contract-editor-sidebar-width", String(current));
+        return current;
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp, { once: true });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!templateFile) {
+      setDocxVariableKeys([]);
+      return;
+    }
+    fileToBase64(templateFile)
+      .then((base64) => {
+        if (cancelled) return;
+        const inspection = inspectDocxTemplate(base64);
+        setDocxVariableKeys(inspection.valid ? inspection.variables : []);
+      })
+      .catch(() => {
+        if (!cancelled) setDocxVariableKeys([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [templateFile]);
+
   const editorRef = useRef<SuperDocRef>(null);
   const editorCanvasRef = useRef<HTMLDivElement>(null);
   const detection = useVariableDetection(editorRef, {
     getDomText: () => editorCanvasRef.current?.textContent || "",
   });
+
+  // O scan do SuperDoc cobre o corpo visível. O DOCX é a fonte de verdade e
+  // também inclui cabeçalho/rodapé; unir os dois evita "Nenhuma variável
+  // detectada" quando a tag existe apenas no header ou ainda não foi renderizada.
+  const mergedDetection = useMemo(() => {
+    const keys = Array.from(new Set([...(detection.allFoundKeys ?? []), ...docxVariableKeys]));
+    const identifiedVars = keys
+      .map((key) => getVariableByKey(key))
+      .filter((variable): variable is NonNullable<typeof variable> => Boolean(variable));
+    const unidentifiedKeys = keys.filter((key) => !getVariableByKey(key));
+    return { ...detection, allFoundKeys: keys, identifiedVars, unidentifiedKeys };
+  }, [detection, docxVariableKeys]);
 
   // Highlight DOM de variáveis e click delegation (v2 native fallback)
   useDomVariableHighlight(editorCanvasRef, !!templateFile);
@@ -421,7 +486,35 @@ export function ContractTemplates({
 
   const handleInsertVariable = useCallback((key: string) => {
     navigator.clipboard.writeText(`{{${key}}}`);
-    toast.success(`Copiado: {{${key}}}`);
+    toast.success(`Copiado: {{${key}}}. Cole no documento.`);
+    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches) {
+      setMobilePanelOpen(false);
+    }
+  }, []);
+
+  const handleLocateVariable = useCallback((key: string) => {
+    const root = editorCanvasRef.current;
+    if (!root) return;
+    const target = `{{${key}}}`;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node: Node | null = walker.nextNode();
+    while (node) {
+      const text = node.nodeValue || "";
+      const offset = text.indexOf(target);
+      if (offset >= 0) {
+        const range = document.createRange();
+        range.setStart(node, offset);
+        range.setEnd(node, offset + target.length);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        const element = node.parentElement;
+        element?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      node = walker.nextNode();
+    }
+    toast.info(`Variável {{${key}}} não encontrada no texto do documento.`);
   }, []);
 
   const handleMapVariable = useCallback((key: string) => {
@@ -672,7 +765,7 @@ export function ContractTemplates({
       >
         <div className="bg-card border-b border-border shadow-sm relative z-10">
           <div className="flex flex-col md:flex-row md:items-center justify-between px-4 md:px-5 py-3 md:py-2.5 gap-3 md:gap-0">
-            <div className="flex flex-wrap items-center gap-2 md:gap-3 min-w-0 w-full md:w-auto">
+            <div className="flex min-w-0 flex-1 items-start gap-2 md:gap-3">
               <Button
                 variant="ghost"
                 size="icon"
@@ -692,22 +785,25 @@ export function ContractTemplates({
               >
                 <X className="w-4 h-4" />
               </Button>
-              <div className="h-5 w-px bg-muted hidden md:block" />
-              <input
-                type="text"
-                placeholder="Nome do modelo..."
-                value={templateName}
-                onChange={(e) => setTemplateName(e.target.value)}
-                className="px-0 py-1 bg-transparent border-none text-base font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal min-w-[150px] flex-1 focus:outline-none"
-              />
-              <span className="text-muted-foreground/60 shrink-0 hidden md:block">|</span>
-              <input
-                type="text"
-                placeholder="Descrição (opcional)"
-                value={templateDesc}
-                onChange={(e) => setTemplateDesc(e.target.value)}
-                className="px-0 py-1 bg-transparent border-none text-sm text-muted-foreground placeholder:text-muted-foreground min-w-[120px] w-full md:w-auto focus:outline-none hidden md:block"
-              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <input
+                  type="text"
+                  placeholder="Nome do modelo..."
+                  aria-label="Nome do modelo"
+                  title={templateName}
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  className="w-full min-w-0 rounded-sm border-none bg-transparent px-0 py-1 text-base font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
+                />
+                <input
+                  type="text"
+                  placeholder="Descrição (opcional)"
+                  aria-label="Descrição do modelo"
+                  value={templateDesc}
+                  onChange={(e) => setTemplateDesc(e.target.value)}
+                  className="w-full rounded-sm border-none bg-transparent px-0 py-0.5 text-xs text-muted-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
+                />
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto justify-between md:justify-end border-t md:border-0 border-border pt-3 md:pt-0">
               <div className="flex items-center gap-2">
@@ -757,19 +853,70 @@ export function ContractTemplates({
           </div>
         </div>
 
-        <div className="flex-1 overflow-hidden flex flex-col-reverse md:flex-row">
-          <div className="w-full md:w-80 shrink-0 border-t md:border-t-0 md:border-r border-border bg-card flex flex-col overflow-hidden h-[35vh] md:h-full">
-            <VariableSidebar
-              detection={detection}
-              onTriggerScan={detection.triggerScan}
-              onInsertVariable={handleInsertVariable}
-              onMapVariable={handleMapVariable}
-              onRemapVariable={handleRemapVariable}
-            />
+        <div className="flex flex-1 flex-col-reverse overflow-hidden md:flex-row">
+          <div
+            ref={sidebarRef}
+            style={isDesktop ? { width: sidebarCollapsed ? 0 : sidebarWidth } : undefined}
+            className={cn(
+              "flex w-full shrink-0 flex-col overflow-hidden border-t border-border bg-card md:border-r md:border-t-0",
+              mobilePanelOpen ? "h-[55vh]" : "h-12",
+              "md:h-full",
+              sidebarCollapsed && "md:border-r-0",
+            )}
+          >
+            <button
+              type="button"
+              className="flex w-full shrink-0 items-center justify-between px-4 py-3 text-left md:hidden"
+              aria-expanded={mobilePanelOpen}
+              aria-controls="mobile-variable-panel"
+              onClick={() => setMobilePanelOpen((open) => !open)}
+            >
+              <span className="flex items-center gap-2 text-sm font-bold text-foreground">
+                Variáveis
+                {(mergedDetection.allFoundKeys.length) > 0 && (
+                  <span className="rounded-full bg-primary-100 px-1.5 py-0.5 text-caption font-bold text-primary-700">
+                    {(mergedDetection.allFoundKeys.length)}
+                  </span>
+                )}
+              </span>
+              <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", mobilePanelOpen && "rotate-180")} />
+            </button>
+            <div id="mobile-variable-panel" className={cn("flex min-h-0 flex-1", !mobilePanelOpen && "hidden md:flex")}>
+              <VariableSidebar
+                detection={mergedDetection}
+                onTriggerScan={detection.triggerScan}
+                onInsertVariable={handleInsertVariable}
+                onMapVariable={handleMapVariable}
+                onRemapVariable={handleRemapVariable}
+                onLocateVariable={handleLocateVariable}
+                onCollapse={() => setSidebarCollapsed(true)}
+              />
+            </div>
           </div>
 
+          {!sidebarCollapsed && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Redimensionar painel de variáveis"
+              onPointerDown={beginSidebarResize}
+              className="hidden w-1.5 shrink-0 cursor-col-resize bg-border/60 transition-colors hover:bg-primary-300 md:block"
+            />
+          )}
+
           {templateFile && (
-            <div ref={editorCanvasRef} className="flex-1 h-full overflow-auto bg-muted">
+            <div ref={editorCanvasRef} className="relative h-full flex-1 overflow-auto bg-muted">
+              {sidebarCollapsed && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSidebarCollapsed(false)}
+                  className="absolute left-3 top-3 z-20 hidden gap-1.5 md:flex"
+                  aria-label="Abrir painel de variáveis"
+                >
+                  <PanelLeftOpen className="size-4" /> Variáveis
+                </Button>
+              )}
               <div className="flex justify-center min-h-full py-6 px-4">
                 <div
                   className={`w-full max-w-[850px] bg-card rounded-lg shadow-md min-h-full transition-all duration-150 ${

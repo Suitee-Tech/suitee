@@ -241,6 +241,13 @@ const BASE_CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'rent_standard_due_date', label: 'Próximo Vencimento Padrão (Data)', category: 'Financeiro' },
 
  // Contrato
+ { key: 'company_name', label: 'Nome da Imobiliária', category: 'Contrato' },
+ { key: 'company_legal_name', label: 'Razão Social da Imobiliária', category: 'Contrato' },
+ { key: 'company_document', label: 'CNPJ da Imobiliária', category: 'Contrato' },
+ { key: 'company_email', label: 'Email da Imobiliária', category: 'Contrato' },
+ { key: 'company_phone', label: 'Telefone da Imobiliária', category: 'Contrato' },
+ { key: 'company_address', label: 'Endereço da Imobiliária', category: 'Contrato' },
+
  { key: 'contract_id', label: 'ID do Contrato', category: 'Contrato' },
  { key: 'contract_display_id', label: 'Código do Contrato', category: 'Contrato' },
  { key: 'contract_status', label: 'Status do Contrato', category: 'Contrato' },
@@ -287,6 +294,7 @@ export const CONTRACT_PARTY_FIELDS: ContractVariableField[] = Object.entries(PAR
 
 const PARTY_ROLES = [
  ["buyer", "buyers", "Comprador"], ["tenant", "tenants", "Inquilino"], ["owner", "owners", "Proprietário"],
+ ["seller", "sellers", "Vendedor"], ["landlord", "landlords", "Locador"],
  ["guarantor", "guarantors", "Fiador"], ["witness", "witnesses", "Testemunha"], ["spouse", "spouses", "Cônjuge"],
  ["attorney", "attorneys", "Procurador"], ["legal_representative", "legal_representatives", "Representante legal"],
  ["guardian", "guardians", "Tutor"], ["curator", "curators", "Curador"],
@@ -308,13 +316,29 @@ const additionalVariables: ContractVariable[] = [
    key: `${singular}${i ? `_${i + 1}` : ""}_${field}`, label: `${label} ${i + 1}: ${PARTY_FIELD_LABELS[field]}`, category: "Partes",
   }))).flat(),
  ]),
- ...["buyer", "seller", "tenant", "landlord"].flatMap((role): ContractVariable[] => [
-  { key: role, label: `${role} (Objeto)`, category: "Pessoas", kind: "object", fields: CONTRACT_PARTY_FIELDS,
-    description: "Acesse os campos da parte principal com ponto.", example: `{{${role}.name}} — {{${role}.document}}, {{${role}.address}}` },
-  ...PARTY_QUALIFICATION_FIELDS.map((field): ContractVariable => ({ key: `${role}_${field}`, label: `${role}: ${PARTY_FIELD_LABELS[field]}`, category: "Partes" })),
- ]),
+ ...PARTY_ROLES.map(([singular, , label]): ContractVariable => ({
+   key: singular,
+   label: `${label} (Objeto)`,
+   category: "Pessoas",
+   kind: "object",
+   fields: CONTRACT_PARTY_FIELDS,
+   description: "Acesse os campos da parte principal com ponto.",
+   example: `{{${singular}.name}} — {{${singular}.document}}, {{${singular}.address}}`,
+ })),
+ ...PARTY_ROLES.flatMap(([singular]): ContractVariable[] =>
+   PARTY_QUALIFICATION_FIELDS.map((field): ContractVariable => ({
+     key: `${singular}_${field}`,
+     label: `${singular}: ${PARTY_FIELD_LABELS[field]}`,
+     category: "Partes",
+   })),
+ ),
  { key: "parties", label: "Todas as partes (Lista)", category: "Pessoas", kind: "list", fields: CONTRACT_PARTY_FIELDS,
    description: "Inclui todas as partes cadastradas e suas qualificações.", example: "{{#parties}}{{name}} — {{role}} — {{document}}{{/parties}}" },
+ { key: "signers", label: "Signatários (Lista)", category: "Negociação", kind: "list", fields: [
+   { key: "name", label: "Nome", kind: "text" }, { key: "email", label: "Email", kind: "text" },
+   { key: "role", label: "Papel", kind: "text" }, { key: "status", label: "Status", kind: "text" },
+   { key: "signed_at", label: "Assinado em", kind: "text" }, { key: "is_required", label: "Assinatura obrigatória", kind: "text" },
+ ], description: "Repete o trecho para cada signatário do envelope.", example: "{{#signers}}{{name}} — {{role}} — {{status}}{{/signers}}" },
  ...[
   ["property_id", "ID do imóvel"], ["property_description", "Descrição do imóvel"], ["property_status", "Status do imóvel"],
   ["property_condition", "Condição do imóvel"], ["property_country", "País do imóvel"], ["property_state_code", "UF do imóvel"],
@@ -354,7 +378,7 @@ const additionalVariables: ContractVariable[] = [
 const variableMap = new Map(BASE_CONTRACT_VARIABLES.map((variable) => [variable.key, variable]));
 for (const variable of additionalVariables) {
  const existing = variableMap.get(variable.key);
- variableMap.set(variable.key, existing ? { ...existing, ...variable, label: existing.label } : variable);
+ variableMap.set(variable.key, existing ? { ...existing, ...variable, label: existing.label, category: existing.category } : variable);
 }
 for (const [legacy, canonical] of [["captador", "listing"], ["visitador", "visiting"], ["fechamento", "closing"]]) {
  const key = `broker_${legacy}_name`;
