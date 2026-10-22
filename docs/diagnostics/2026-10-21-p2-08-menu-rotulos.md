@@ -64,3 +64,19 @@ Não houve deploy nesta etapa. O beta continua na release `de337613`.
 | Build no Docker | 311,8 KiB gzip, 91 chunks |
 | Bundle publicado | “Contratos de locação”, “Inadimplência”, “Lançamentos” e “Painel” presentes no chunk principal |
 | Smoke público | `/login` 200, título “Entrar · suitee”, sem erros |
+
+## Refinamento do affordance — 21/10/2026
+
+O primeiro deploy deixava o grupo apenas como um cabeçalho de texto com um
+chevron pequeno; na prática parecia um rótulo de seção, não um controle.
+
+- O cabeçalho virou um **cartão clicável** com borda/fundo (`bg-card`/`bg-muted`),
+  sombra sutil e estado de hover.
+- O chevron ganhou um quadrado com borda à esquerda, reforçando “abre”.
+- O contador `12` passou a conviver com a ação explícita **“Mostrar”/“Ocultar”**.
+- `aria-label` e `title` dizem “Expandir/Recolher Financeiro (12 itens)”.
+- `focus-visible:ring` garante o foco de teclado.
+
+Validação: Vitest **289 arquivos / 2.223 testes**; Playwright de navegação
+**4 cenários**; `pnpm build:ci` **311,2 KiB gzip**. O beta ainda executa
+`beaf9b9d`; este refinamento é o próximo candidato a release.

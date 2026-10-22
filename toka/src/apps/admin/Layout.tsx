@@ -293,12 +293,24 @@ export function Layout() {
                   onClick={() => setOpenNavGroups((current) => ({ ...current, [groupId]: !groupOpen }))}
                   aria-expanded={groupOpen}
                   aria-controls={`${groupId}-items`}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  aria-label={`${groupOpen ? "Recolher" : "Expandir"} ${group.title} (${group.items.length} itens)`}
+                  title={`${groupOpen ? "Recolher" : "Expandir"} ${group.title}`}
+                  className={clsx(
+                    "group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                    groupOpen
+                      ? "border-border bg-card shadow-sm"
+                      : "border-border/80 bg-muted/70 hover:border-primary-200 hover:bg-muted",
+                  )}
                 >
-                  <span>{group.title}</span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-micro font-bold text-muted-foreground">{group.items.length}</span>
-                    <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", groupOpen && "rotate-180")} />
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground shadow-sm">
+                      <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", !groupOpen && "-rotate-90")} />
+                    </span>
+                    <span className="truncate text-xs font-bold text-foreground">{group.title}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-bold text-muted-foreground">{group.items.length}</span>
+                    <span className="text-caption font-bold text-primary-700">{groupOpen ? "Ocultar" : "Mostrar"}</span>
                   </span>
                 </button>
               )}
