@@ -82,3 +82,12 @@ conteúdo podia aparecer deslocado/cortado na captura.
 - Transição reduzida de 700 ms para **300 ms**;
 - E2E novo em 1722×962 e 390×844 valida cabeçalho, composer, fechamento e
   ausência de overflow da página.
+
+### Deploy da correção de layout — 22/10/2026
+
+- Release beta: `3a3a959eaec42bbf3ad1334d41842273d5126f2d`.
+- Rollback: `ff6253d1`.
+- `env.js` em beta confirma a release; `current-sha` e `previous-sha`
+  confirmados no host.
+- A conexão SSH caiu após o rolling update, mas a release já estava promovida;
+  smoke público respondeu 200.
