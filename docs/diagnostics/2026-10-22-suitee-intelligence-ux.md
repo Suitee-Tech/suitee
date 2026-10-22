@@ -166,3 +166,13 @@ rotas canônicas e proibir os equivalentes em inglês.
 - `pnpm lint` e build: passaram; **311,0 KiB gzip**.
 
 Beta será atualizado primeiro; produção permanece em `99c19d26` até validação.
+
+### Deploy das tabelas e links — 22/10/2026
+
+- Release beta: `86e28ec42026d23727358d7f3072383d2befbb3e`.
+- Rollback: `4cf059ee`.
+- `env.js` e `current-sha` confirmados; HTML 200.
+- CSS contém container queries (`@container`, `700px`); chunk AIChat contém
+  `/properties` como alias normalizado, `/imoveis`, “Tabela da resposta” e
+  “Resultados da consulta”.
+- Produção permanece em `99c19d26` até validação no beta.
