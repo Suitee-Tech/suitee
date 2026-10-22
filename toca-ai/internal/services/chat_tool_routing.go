@@ -85,9 +85,10 @@ func (s *ChatService) llmInterpretToolResult(ctx context.Context, userMessage st
 		"Use somente esses dados para responder. Não invente números.\n" +
 		"Responda em pt-BR e use Markdown estruturado.\n" +
 		"Faça análise/síntese (resumo, evidências, insights, próximos passos).\n" +
-		"Não escreva menu de opções genérico.\n"
+		"Não escreva menu de opções genérico.\n" +
+		"Se usar links ou open_path, use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
 	if listWanted {
-		sys += "O usuário pediu explicitamente uma listagem. Você pode usar no máximo 1 bloco ```suitee_cards``` para listar entidades navegáveis com open_path.\n"
+		sys += "O usuário pediu explicitamente uma listagem. Você pode usar no máximo 1 bloco ```suitee_cards``` para listar entidades navegáveis com open_path. Use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
 	} else {
 		sys += "O usuário NÃO pediu listagem explícita. Não use ```suitee_cards```. Prefira resumo e agregações em Markdown.\n"
 	}

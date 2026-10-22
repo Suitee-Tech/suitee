@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { JsonTable } from "./JsonTable";
 
 const content = JSON.stringify([
-  { title: "Repasse — Aluguel 2026-11", subtitle: "Líquido R$ 2.614,62", status: "PENDING", open_path: "/transfers/abc" },
+  { title: "Repasse — Aluguel 2026-11", subtitle: "Líquido R$ 2.614,62", status: "PENDING", open_path: "/properties/abc" },
 ]);
 
 describe("JsonTable", () => {
@@ -15,6 +15,6 @@ describe("JsonTable", () => {
     expect(screen.getAllByText("Título").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Pendente").length).toBeGreaterThan(0);
     expect(screen.queryByText(/\/transfers\//)).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /Abrir/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Imóvel/ }).length).toBeGreaterThan(0);
   });
 });

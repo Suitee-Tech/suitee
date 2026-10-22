@@ -20,10 +20,10 @@ function rowsOf(node: ReactNode): React.ReactElement[] {
 }
 
 function cellsOf(row: React.ReactElement): React.ReactElement[] {
-  return childrenOf((row.props as { children?: ReactNode }).children).filter((child) => {
-    const name = elementName(child);
-    return name === "th" || name === "td";
-  });
+  // O ReactMarkdown troca <td>/<th> pelos componentes customizados de
+  // MessageContent (funções, não strings). A linha contém apenas células,
+  // então preservamos todos os elementos filhos.
+  return childrenOf((row.props as { children?: ReactNode }).children);
 }
 
 /**
@@ -43,15 +43,15 @@ export function MarkdownTable({ children }: { children?: ReactNode }) {
   const bodyRows = rowsOf((body?.props as { children?: ReactNode } | undefined)?.children);
 
   return (
-    <div className="my-3 min-w-0">
-      <div className="hidden overflow-x-auto rounded-lg border border-border/60 md:block">
-        <table className="w-full min-w-[560px] border-collapse text-xs">
+    <div className="@container my-3 min-w-0">
+      <div className="hidden overflow-x-auto rounded-lg border border-border/60 @[700px]:block">
+        <table className="w-full table-fixed border-collapse text-xs">
           <caption className="sr-only">Tabela da resposta</caption>
           {children}
         </table>
       </div>
 
-      <div className="space-y-2 md:hidden">
+      <div className="space-y-2 @[700px]:hidden">
         {bodyRows.map((row, rowIndex) => {
           const cells = cellsOf(row);
           return (
