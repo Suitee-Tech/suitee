@@ -37,6 +37,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 - **[Editor de modelos — UX do painel de variáveis](./diagnostics/2026-10-22-variaveis-editor-ux.md)**: busca contextual, cópia explícita, fixadas/recentes, painel responsivo e acessível.
 - **[Auditoria de variáveis de contrato](./diagnostics/2026-10-22-auditoria-variaveis-contratos.md)**: cobertura, objetos/listas por papel, signatários, empresa e lacunas.
 - **[Referência de variáveis de contrato](./contratos/VARIAVEIS-CONTRATO.md)**: tabela completa, sintaxe, loops, datas e solução de problemas.
+- **[Produção — variáveis e Ajuda](./diagnostics/2026-10-22-producao-variaveis.md)**: release `e24e69e5` publicada com o catálogo e a documentação.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
