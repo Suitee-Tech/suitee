@@ -140,3 +140,27 @@ test.describe('Ordens de pagamento — modos de visualização', () => {
     await expect(tableMode).toHaveAttribute('aria-current', 'page');
   });
 });
+
+test.describe('Central de Ajuda — tabelas', () => {
+  test('tabela de variáveis rola dentro do artigo e não vaza no mobile', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await boot(page);
+    await page.goto('/ajuda?t=variaveis-contrato');
+
+    await expect(page.getByRole('heading', { name: 'Variáveis de Contrato' })).toBeVisible();
+    const table = page.locator('table').first();
+    await expect(table).toBeVisible();
+
+    const overflow = await page.evaluate(() => ({
+      doc: document.documentElement.scrollWidth,
+      viewport: document.documentElement.clientWidth,
+    }));
+    expect(overflow.doc).toBeLessThanOrEqual(overflow.viewport + 1);
+
+    const tableScroll = await table.evaluate((element) => {
+      const wrapper = element.parentElement as HTMLElement;
+      return { scrollWidth: wrapper.scrollWidth, clientWidth: wrapper.clientWidth };
+    });
+    expect(tableScroll.scrollWidth).toBeGreaterThan(tableScroll.clientWidth);
+  });
+});

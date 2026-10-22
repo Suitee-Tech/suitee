@@ -136,3 +136,16 @@ Produção permanece em `43fe5fb0`; a validação é no beta.
 - `Help` chunk contém “Variáveis de Contrato”, “Tabela completa de variáveis”
   e a seção de solução de problemas.
 - Produção permanece em `43fe5fb0`.
+
+## Correção de overflow das tabelas — 22/10/2026
+
+As tabelas Markdown da Central de Ajuda não tinham contêiner de rolagem e
+podiam vazar horizontalmente no mobile, principalmente a tabela completa de
+variáveis.
+
+- `HelpMarkdown` agora envolve toda tabela em `overflow-x-auto` com
+  `max-w-full`;
+- a tabela tem `min-w-[560px]` para leitura e rolagem interna;
+- células usam `break-words` para reduzir linhas excessivamente largas;
+- o teste Playwright em 390 px confirma que o documento não vaza e que a
+  rolagem acontece dentro do wrapper da tabela.
