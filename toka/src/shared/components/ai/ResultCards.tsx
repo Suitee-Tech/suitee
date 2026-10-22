@@ -1,6 +1,7 @@
 import { ExternalLink, Copy, Wand2 } from "lucide-react";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "../../ui/card";
 import { cn } from "../../ui/utils";
+import { normalizeAiPath } from "../../utils/aiPaths";
 import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";
 
@@ -102,7 +103,7 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
             </CardContent>
             <CardFooter className="gap-2 flex-wrap">
               {it.open_path && (
-                <Button size="sm" variant="outline" onClick={() => onOpen(it.open_path!)}>
+                <Button size="sm" variant="outline" onClick={() => onOpen(normalizeAiPath(it.open_path))}>
                   <ExternalLink className="h-4 w-4" />
                   Abrir
                 </Button>

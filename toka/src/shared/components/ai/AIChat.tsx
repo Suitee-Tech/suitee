@@ -43,6 +43,7 @@ import { decidirDesfechoDoStream, escolherRespostaRecuperada } from "../../utils
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
 import { ResultCards, type SuiteeCardsBlock } from "./ResultCards";
+import { normalizeAiPath } from "../../utils/aiPaths";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../ui/sheet";
 import {
   AlertDialog,
@@ -1669,7 +1670,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                         <ResultCards
                           key={`${msg.id}_cards_${idx}`}
                           block={b}
-                          onOpen={(path) => navigate(path)}
+                          onOpen={(path) => navigate(normalizeAiPath(path))}
                           onCopy={async (text) => {
                             try {
                               await navigator.clipboard.writeText(text);
