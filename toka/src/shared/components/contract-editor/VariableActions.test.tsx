@@ -74,7 +74,7 @@ describe("contract variable actions", () => {
   // por timeout de 5s quando a suíte completa roda em paralelo (jsdom + 177
   // arquivos). O corpo é síncrono; o tempo é do render sob carga. Timeout
   // explícito para a suíte não produzir falha falsa.
-  it("exposes the date builder in the sidebar using the existing copy callback", { timeout: 20000 }, () => {
+  it("exposes the date builder in the sidebar using the existing copy callback", { timeout: 40000 }, () => {
     const onInsertVariable = vi.fn();
     const detection = { identifiedVars: [], unidentifiedKeys: [], allFoundKeys: [], isScanning: false } as unknown as VariableDetectionState;
     render(<VariableSidebar detection={detection} onTriggerScan={vi.fn()} onInsertVariable={onInsertVariable} onMapVariable={vi.fn()} onRemapVariable={vi.fn()} />);
