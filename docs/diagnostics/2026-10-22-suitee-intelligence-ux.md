@@ -110,3 +110,20 @@ fixed**, abaixo do header (`top-16`), com altura explícita até o fim da tela:
 - Rollback: `3a3a959e`.
 - `env.js` e `current-sha` confirmados no beta; HTML 200.
 - E2E de layout em 1722×962 e 390×844 passou antes do deploy.
+
+## Produção — 22/10/2026
+
+| Item | Resultado |
+| --- | --- |
+| Release | `99c19d260ed4074ed1576d3e134f5bdbb6810f1e` |
+| Rollback | `cc7358a1` |
+| Migrations | 0 pendentes; ledger reconciliado |
+| Imagens | 25 por digest |
+| Smoke | gateway/core/core-via-gateway 200; webhook 403 esperado |
+| `env.js` | `VITE_APP_VERSION=99c19d26...-prod` |
+| Build | 311,8 KiB gzip |
+| AIChat chunk | contém painel fixo, “Conectada”, “Título”, “Tabela da resposta” e “Resultados da consulta” |
+
+O pacote publicado inclui cabeçalho compacto, largura de leitura, estado vazio
+corrigido, tabelas responsivas, resultados localizados, acessibilidade e o
+painel em overlay fixo abaixo do header.
