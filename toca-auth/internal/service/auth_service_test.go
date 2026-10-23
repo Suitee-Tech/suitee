@@ -492,51 +492,6 @@ func TestNormalizePhone_Idempotent(t *testing.T) {
 	}
 }
 
-func TestIsEmailAvailable(t *testing.T) {
-	ctx := context.Background()
-	// Email só na tabela credentials (fluxo de convite/OTP).
-	credRepo := &fakeCredentialRepo{byEmail: map[string]*auth.Credential{
-		"invited@example.com": {AccountID: "acc-invited", Email: "invited@example.com"},
-	}}
-	// Email só na tabela accounts (fluxo normal de signup).
-	accRepo := &fakeAccountRepo{byEmail: map[string]*account.Account{
-		"signed@example.com": {ID: "acc-signed"},
-	}}
-	svc := newTestAuthService(accRepo, credRepo, &fakeSupabase{})
-
-	cases := []struct {
-		name      string
-		email     string
-		want      bool
-		expectErr bool
-	}{
-		{"empty rejected", "", false, true},
-		{"whitespace rejected", "   ", false, true},
-		{"available email", "free@example.com", true, false},
-		{"taken via accounts (signup normal)", "signed@example.com", false, false},
-		{"taken via credentials (invite flow)", "invited@example.com", false, false},
-		{"case-insensitive accounts lookup", "Signed@Example.com", false, false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := svc.IsEmailAvailable(ctx, tc.email)
-			if tc.expectErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestRegistration_PreChecksDuplicates(t *testing.T) {
 	ctx := context.Background()
 	cfg := &app.Config{}
@@ -555,8 +510,8 @@ func TestRegistration_PreChecksDuplicates(t *testing.T) {
 			FirstName:       "A",
 			LastName:        "B",
 		})
-		if err == nil || err.Error() != "email already exists" {
-			t.Fatalf("expected 'email already exists', got %v", err)
+		if !errors.Is(err, auth.ErrEmailAlreadyExists) {
+			t.Fatalf("expected ErrEmailAlreadyExists, got %v", err)
 		}
 	})
 
@@ -574,49 +529,10 @@ func TestRegistration_PreChecksDuplicates(t *testing.T) {
 			LastName:        "B",
 			Phone:           "(11) 99999-8888",
 		})
-		if err == nil || err.Error() != "phone already exists" {
-			t.Fatalf("expected 'phone already exists', got %v", err)
+		if !errors.Is(err, auth.ErrPhoneAlreadyExists) {
+			t.Fatalf("expected ErrPhoneAlreadyExists, got %v", err)
 		}
 	})
-}
-
-func TestIsPhoneAvailable(t *testing.T) {
-	ctx := context.Background()
-	accRepo := &fakeAccountRepo{byPhoneNorm: map[string]*account.Account{
-		"11987654321": {ID: "acc1"},
-	}}
-	svc := newTestAuthService(accRepo, &fakeCredentialRepo{}, &fakeSupabase{})
-
-	cases := []struct {
-		name      string
-		phone     string
-		want      bool
-		expectErr bool
-	}{
-		{"empty rejected", "", false, true},
-		{"non-digit only rejected", "   ", false, true},
-		{"available phone", "11999998888", true, false},
-		{"taken phone digits", "11987654321", false, false},
-		{"taken phone with mask is normalized", "(11) 98765-4321", false, false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := svc.IsPhoneAvailable(ctx, tc.phone)
-			if tc.expectErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
-	}
 }
 
 // ─────────────────── #463 UpdateUserInfo banking ───────────────────

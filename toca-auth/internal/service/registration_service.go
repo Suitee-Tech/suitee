@@ -52,12 +52,12 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	emailLower := strings.ToLower(strings.TrimSpace(req.Email))
 	if emailLower != "" {
 		if existing, _ := s.accountRepo.GetByIndividualEmailService(ctx, emailLower); existing != nil {
-			return nil, errors.New("email already exists")
+			return nil, auth.ErrEmailAlreadyExists
 		}
 	}
 	if req.Type == "individual" && strings.TrimSpace(req.Phone) != "" {
 		if existing, _ := s.accountRepo.GetByIndividualPhoneService(ctx, req.Phone); existing != nil {
-			return nil, errors.New("phone already exists")
+			return nil, auth.ErrPhoneAlreadyExists
 		}
 	}
 
@@ -70,7 +70,7 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	now := time.Now()
 
 	if existing, _ := s.accountRepo.GetByIDService(ctx, userID); existing != nil {
-		return nil, errors.New("email already exists")
+		return nil, auth.ErrEmailAlreadyExists
 	}
 
 	var tenantID string
