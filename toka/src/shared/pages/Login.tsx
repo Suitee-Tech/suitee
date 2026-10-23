@@ -22,8 +22,6 @@ import { clsx } from "clsx";
 import { useTheme, DEFAULT_THEME } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
-import { useDebouncedValue } from "../hooks/useDebouncedValue";
-import { checkEmailAvailability, checkPhoneAvailability } from "../services/auth.service";
 import { isAbortedError } from "../lib/retry";
 
 import { CompanyLogo } from "../components/CompanyLogo";
@@ -263,70 +261,6 @@ export function Login() {
  confirmPassword: ""
  });
 
- // Availability state for Step 1 inline checks ("já está sendo utilizado").
- type AvailabilityStatus = 'idle' | 'checking' | 'available' | 'taken';
- const [emailStatus, setEmailStatus] = useState<AvailabilityStatus>('idle');
- const [phoneStatus, setPhoneStatus] = useState<AvailabilityStatus>('idle');
-
- const debouncedEmail = useDebouncedValue(regData.email, 400);
- const debouncedPhone = useDebouncedValue(regData.phone, 400);
-
- useEffect(() => {
-   if (isLogin || step !== 1) return;
-   const email = debouncedEmail.trim();
-   if (!email) { setEmailStatus('idle'); return; }
-   if (!step1Schema.shape.email.safeParse(email).success) {
-     setEmailStatus('idle');
-     return;
-   }
-   let cancelled = false;
-   setEmailStatus('checking');
-   checkEmailAvailability(email)
-     .then((available) => {
-       if (cancelled) return;
-       setEmailStatus(available ? 'available' : 'taken');
-       setFieldErrors((prev) => {
-         const next = { ...prev };
-         if (!available) {
-           next.email = 'E-mail já está sendo utilizado';
-         } else if (next.email === 'E-mail já está sendo utilizado') {
-           delete next.email;
-         }
-         return next;
-       });
-     })
-     .catch(() => { if (!cancelled) setEmailStatus('idle'); });
-   return () => { cancelled = true; };
- }, [debouncedEmail, isLogin, step]);
-
- useEffect(() => {
-   if (isLogin || step !== 1) return;
-   const phone = debouncedPhone.trim();
-   if (!phone) { setPhoneStatus('idle'); return; }
-   if (!step1Schema.shape.phone.safeParse(phone).success) {
-     setPhoneStatus('idle');
-     return;
-   }
-   let cancelled = false;
-   setPhoneStatus('checking');
-   checkPhoneAvailability(phone)
-     .then((available) => {
-       if (cancelled) return;
-       setPhoneStatus(available ? 'available' : 'taken');
-       setFieldErrors((prev) => {
-         const next = { ...prev };
-         if (!available) {
-           next.phone = 'Telefone já está sendo utilizado';
-         } else if (next.phone === 'Telefone já está sendo utilizado') {
-           delete next.phone;
-         }
-         return next;
-       });
-     })
-     .catch(() => { if (!cancelled) setPhoneStatus('idle'); });
-   return () => { cancelled = true; };
- }, [debouncedPhone, isLogin, step]);
-
  const loginDisabled = useMemo(() => {
    if (isLoading) return true;
    return !loginSchema.safeParse({ email: loginEmail, password: loginPassword }).success;
@@ -337,11 +271,7 @@ export function Login() {
    if (isLoading) return true;
    if (isLogin) return false;
    if (step === 1) {
-     const fmt = step1Schema.safeParse({ email: regData.email, phone: regData.phone }).success;
-     if (!fmt) return true;
-     if (emailStatus === 'checking' || emailStatus === 'taken') return true;
-     if (phoneStatus === 'checking' || phoneStatus === 'taken') return true;
-     return false;
+     return !step1Schema.safeParse({ email: regData.email, phone: regData.phone }).success;
    }
    if (step === 2) {
      return !step2Schema.safeParse({
@@ -357,7 +287,7 @@ export function Login() {
      }).success;
    }
    return false;
- }, [isLoading, isLogin, step, regData.email, regData.phone, regData.firstName, regData.lastName, regData.role, regData.password, regData.confirmPassword, emailStatus, phoneStatus]);
+ }, [isLoading, isLogin, step, regData.email, regData.phone, regData.firstName, regData.lastName, regData.role, regData.password, regData.confirmPassword]);
 
  const validateLogin = () => {
  try {
@@ -468,22 +398,15 @@ export function Login() {
         const bmLower = bm.toLowerCase();
 
         let message: string;
-        const isEmailDuplicate =
-          status === 409 && /e-?mail/i.test(bm);
-        const isPhoneDuplicate =
-          status === 409 && /telefone|phone/i.test(bm);
 
-        if (isEmailDuplicate) {
-          // Volta o usuário para o Passo 1 com o erro no campo de e-mail.
-          setFieldErrors(prev => ({ ...prev, email: 'Este e-mail já está cadastrado' }));
-          setEmailStatus('taken');
+        if (status === 409) {
+          // Conflito de cadastro: o backend responde genérico de propósito para
+          // não confirmar qual identificador já existe. Ignoramos até a message
+          // do backend no 409 para que uma resposta antiga/específica nunca
+          // reintroduza o oráculo. Voltamos ao Passo 1 sem erro de campo.
+          setFieldErrors({});
           setStep(1);
-          message = bm || 'Este e-mail já está cadastrado.';
-        } else if (isPhoneDuplicate) {
-          setFieldErrors(prev => ({ ...prev, phone: 'Este telefone já está cadastrado' }));
-          setPhoneStatus('taken');
-          setStep(1);
-          message = bm || 'Este telefone já está cadastrado.';
+          message = 'Não foi possível concluir o cadastro com os dados informados.';
         } else if (bmLower.includes('password must')) {
           // Erro técnico de senha (em inglês) vindo do backend → leva ao Passo 3.
           setFieldErrors(prev => ({ ...prev, password: bm }));
@@ -576,7 +499,7 @@ export function Login() {
  )}
  ></div>
  <button
- onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); setEmailStatus('idle'); setPhoneStatus('idle'); }}
+ onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); }}
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
  isLogin ? "text-primary-600" : "text-muted-foreground hover:text-foreground"
@@ -585,7 +508,7 @@ export function Login() {
  Entrar
  </button>
  <button
- onClick={() => { setIsLogin(false); setFieldErrors({}); setError(""); setEmailStatus('idle'); setPhoneStatus('idle'); }}
+ onClick={() => { setIsLogin(false); setFieldErrors({}); setError(""); }}
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
  !isLogin ? "text-primary-600" : "text-muted-foreground hover:text-foreground"

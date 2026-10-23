@@ -148,18 +148,6 @@ export const register = async (data: RegisterRequest): Promise<RegisterResponse>
   return tokens;
 };
 
-export const checkEmailAvailability = async (email: string): Promise<boolean> => {
-  const response = await api.get<any>('/auth/check-email', { params: { email } });
-  const data = extractData<{ available: boolean }>(response);
-  return data.available;
-};
-
-export const checkPhoneAvailability = async (phone: string): Promise<boolean> => {
-  const response = await api.get<any>('/auth/check-phone', { params: { phone } });
-  const data = extractData<{ available: boolean }>(response);
-  return data.available;
-};
-
 export const logout = async (): Promise<void> => {
   try {
     await api.post('/auth/logout-all', {});

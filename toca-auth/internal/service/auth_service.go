@@ -884,42 +884,6 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	}, nil
 }
 
-// IsEmailAvailable returns true when no account or credential exists for the given email.
-// Used by the signup form to provide inline feedback before submission. Checks both
-// `accounts` (populated by regular signup) and `credentials` (populated by invitation/OTP flows).
-func (s *AuthService) IsEmailAvailable(ctx context.Context, email string) (bool, error) {
-	email = strings.TrimSpace(strings.ToLower(email))
-	if email == "" {
-		return false, errors.New("email is required")
-	}
-	acc, err := s.accountServiceRepo.GetByIndividualEmailService(ctx, email)
-	if err != nil {
-		return false, err
-	}
-	if acc != nil {
-		return false, nil
-	}
-	cred, err := s.credentialServiceRepo.GetByEmailService(ctx, email)
-	if err != nil {
-		return false, err
-	}
-	return cred == nil, nil
-}
-
-// IsPhoneAvailable returns true when no individual account exists with the given phone.
-// Phone is normalized (digits only, optional leading "+") before lookup.
-func (s *AuthService) IsPhoneAvailable(ctx context.Context, phone string) (bool, error) {
-	phone = normalizePhone(phone)
-	if phone == "" {
-		return false, errors.New("phone is required")
-	}
-	acc, err := s.accountServiceRepo.GetByIndividualPhoneService(ctx, phone)
-	if err != nil {
-		return false, err
-	}
-	return acc == nil, nil
-}
-
 // EnsureClientAccount checks if an account exists for the email/phone. If not, creates it.
 func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phone string) (string, error) {
 	// Check if exists by email
