@@ -230,9 +230,14 @@ web3 = 30
 # secret = ""
 
 [auth.email]
-# Allow/disallow new user signups via email to your project.
-# T-02: idem acima — cadastro só via toca-auth (API admin).
-enable_signup = false
+# Este flag é o provider de e-mail do GoTrue (GOTRUE_EXTERNAL_EMAIL_ENABLED),
+# não o signup público. A combinação abaixo é "invite-only": login, convites e
+# OTP por e-mail funcionam, e o cadastro continua exclusivo do toca-auth via
+# API admin ([auth] enable_signup = false). Com o provider desligado, o login
+# por senha de um usuário criado via API admin falha com
+# "email_provider_disabled". No projeto hospedado, mantenha o provider de
+# e-mail ligado e o signup público desligado.
+enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
