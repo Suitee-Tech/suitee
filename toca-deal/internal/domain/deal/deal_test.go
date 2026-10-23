@@ -166,7 +166,7 @@ func TestDeal_UpdatePartyDueDiligence(t *testing.T) {
 	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 1000, "tenant-1")
 	_ = d.AddParty(deal.Party{ID: "p1", Role: deal.PartyRoleTenant, IsPrimary: true})
 
-	oldStatus, newStatus, err := d.UpdatePartyDueDiligence("p1", nil, "", "", "PENDING")
+	oldStatus, newStatus, err := d.UpdatePartyDueDiligence("p1", nil, "", "", nil, "PENDING")
 	if err != nil {
 		t.Fatalf("UpdatePartyDueDiligence error: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestDeal_UpdatePartyDueDiligence(t *testing.T) {
 		t.Fatalf("unexpected statuses old=%s new=%s", oldStatus, newStatus)
 	}
 
-	oldStatus, newStatus, err = d.UpdatePartyDueDiligence("p1", nil, "", "", "APPROVED")
+	oldStatus, newStatus, err = d.UpdatePartyDueDiligence("p1", nil, "", "", nil, "APPROVED")
 	if err != nil {
 		t.Fatalf("UpdatePartyDueDiligence error: %v", err)
 	}
