@@ -34,6 +34,12 @@ o que fecha a enumeração em massa é o limite de borda por IP. Resposta genér
 nesses dois endpoints segue como decisão de produto em aberto — está anotado aqui
 em vez de silenciado.
 
+> **Atualização 2026-10-23:** decisão revertida. Os endpoints públicos
+> `/auth/check-email` e `/auth/check-phone` e o check inline do Passo 1 foram
+> removidos para eliminar a enumeração; conflito de cadastro agora é 409
+> genérico no submit. O limite estrito da borda para essas rotas permanece como
+> defesa em profundidade caso voltem.
+
 ## M17 — erros internos (SQL) devolvidos ao cliente
 
 238 pontos de 500 devolviam `err.Error()`: nome de tabela/coluna, violação de

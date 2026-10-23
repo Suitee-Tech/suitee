@@ -160,8 +160,6 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		auth := v1.Group("/auth")
 		{
 			auth.POST("/register", authHandler.Register)
-			auth.GET("/check-email", authHandler.CheckEmail)
-			auth.GET("/check-phone", authHandler.CheckPhone)
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/oauth/login", authHandler.OAuthLogin)
 			auth.POST("/refresh", authHandler.RefreshToken)

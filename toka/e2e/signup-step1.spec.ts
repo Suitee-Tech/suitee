@@ -1,36 +1,7 @@
-import { test, expect, Page } from '@playwright/test';
-
-const EMAIL_TAKEN = 'ja-existe@example.com';
-const PHONE_TAKEN_DIGITS = '11912345678';
-
-// Mock both check endpoints. By default email/phone are available; specific values are flagged as taken.
-async function mockAvailability(page: Page) {
-  await page.route(/\/api\/v1\/auth\/check-email\b.*/, async (route) => {
-    const url = new URL(route.request().url());
-    const email = (url.searchParams.get('email') || '').toLowerCase();
-    const available = email !== EMAIL_TAKEN;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ success: true, message: 'ok', statusCode: 200, data: { available } }),
-    });
-  });
-
-  await page.route(/\/api\/v1\/auth\/check-phone\b.*/, async (route) => {
-    const url = new URL(route.request().url());
-    const phone = (url.searchParams.get('phone') || '').replace(/\D/g, '');
-    const available = phone !== PHONE_TAKEN_DIGITS;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ success: true, message: 'ok', statusCode: 200, data: { available } }),
-    });
-  });
-}
+import { test, expect } from '@playwright/test';
 
 test.describe('Cadastro - Passo 1 (UI)', () => {
   test.beforeEach(async ({ page }) => {
-    await mockAvailability(page);
     await page.goto('/login');
     await page.getByRole('button', { name: 'Cadastre-se' }).click();
   });
@@ -49,6 +20,33 @@ test.describe('Cadastro - Passo 1 (UI)', () => {
     await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill(`e2e-${Date.now()}@test.com`);
     await page.getByPlaceholder('(00) 00000-0000').fill('11999998888');
     await page.getByRole('button', { name: /Continuar/i }).click();
+    await expect(page.getByText('Passo 2 de 4')).toBeVisible();
+  });
+
+  // O Passo 1 não consulta mais disponibilidade: um e-mail já cadastrado não
+  // pode ser confirmado pela tela antes do submit (anti-enumeração).
+  test('não consulta disponibilidade no Passo 1', async ({ page }) => {
+    let availabilityChecked = false;
+    await page.route(/\/api\/v1\/auth\/check-(email|phone)\b.*/, async (route) => {
+      availabilityChecked = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, message: 'ok', statusCode: 200, data: { available: false } }),
+      });
+    });
+
+    await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill('ja-existe@example.com');
+    await page.getByPlaceholder('(00) 00000-0000').fill('11999998888');
+    await page.waitForTimeout(600);
+
+    expect(availabilityChecked).toBe(false);
+    await expect(page.getByText('E-mail já está sendo utilizado')).toBeHidden();
+    await expect(page.getByText('Telefone já está sendo utilizado')).toBeHidden();
+
+    const button = page.getByRole('button', { name: /Continuar/i });
+    await expect(button).toBeEnabled();
+    await button.click();
     await expect(page.getByText('Passo 2 de 4')).toBeVisible();
   });
 
@@ -99,22 +97,8 @@ test.describe('Cadastro - Passo 1 (UI)', () => {
     await expect(email).toHaveValue('user@example.com');
   });
 
-  // @input @validar @email_ja_existente
-  test('email já existente mostra "E-mail já está sendo utilizado"', async ({ page }) => {
-    await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill(EMAIL_TAKEN);
-    await page.getByPlaceholder('(00) 00000-0000').fill('11999998888');
-    await expect(page.getByText('E-mail já está sendo utilizado')).toBeVisible();
-  });
-
-  // @input @validar @telefone_ja_existente
-  test('telefone já existente mostra "Telefone já está sendo utilizado"', async ({ page }) => {
-    await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill(`livre-${Date.now()}@example.com`);
-    await page.getByPlaceholder('(00) 00000-0000').fill(PHONE_TAKEN_DIGITS);
-    await expect(page.getByText('Telefone já está sendo utilizado')).toBeVisible();
-  });
-
   // @habilitar-botao @continuar
-  test('botão Continuar fica habilitado quando ambos os campos são válidos e disponíveis', async ({ page }) => {
+  test('botão Continuar fica habilitado quando ambos os campos são válidos', async ({ page }) => {
     await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill(`disponivel-${Date.now()}@example.com`);
     await page.getByPlaceholder('(00) 00000-0000').fill('11999998888');
     const button = page.getByRole('button', { name: /Continuar/i });
@@ -132,21 +116,5 @@ test.describe('Cadastro - Passo 1 (UI)', () => {
     await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill('ok@example.com');
     await page.getByPlaceholder('(00) 00000-0000').fill('11');
     await expect(button).toBeDisabled();
-  });
-
-  // @desabilitar-botao + @email_ja_existente
-  test('botão Continuar fica desabilitado quando email já existente', async ({ page }) => {
-    await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill(EMAIL_TAKEN);
-    await page.getByPlaceholder('(00) 00000-0000').fill('11999998888');
-    await expect(page.getByText('E-mail já está sendo utilizado')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Continuar/i })).toBeDisabled();
-  });
-
-  // @desabilitar-botao + @telefone_ja_existente
-  test('botão Continuar fica desabilitado quando telefone já existente', async ({ page }) => {
-    await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill(`livre-${Date.now()}@example.com`);
-    await page.getByPlaceholder('(00) 00000-0000').fill(PHONE_TAKEN_DIGITS);
-    await expect(page.getByText('Telefone já está sendo utilizado')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Continuar/i })).toBeDisabled();
   });
 });
