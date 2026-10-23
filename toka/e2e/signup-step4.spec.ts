@@ -8,23 +8,6 @@ const TEST_LASTNAME = 'Silva';
 const TEST_ROLE_VALUE = 'Administrador';
 const TEST_PASSWORD = 'SenhaForte1!';
 
-async function mockAvailability(page: Page) {
-  await page.route(/\/api\/v1\/auth\/check-email\b.*/, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ success: true, message: 'ok', statusCode: 200, data: { available: true } }),
-    });
-  });
-  await page.route(/\/api\/v1\/auth\/check-phone\b.*/, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ success: true, message: 'ok', statusCode: 200, data: { available: true } }),
-    });
-  });
-}
-
 // Roteia o /auth/register conforme o caso de teste configurado pelo cenário.
 type RegisterMock =
   | { kind: 'success' }
@@ -103,7 +86,6 @@ async function mockRegister(page: Page, mock: RegisterMock) {
 }
 
 async function gotoStep4(page: Page) {
-  await mockAvailability(page);
   await page.goto('/login');
   await page.getByRole('button', { name: 'Cadastre-se' }).click();
   // Passo 1
@@ -167,9 +149,10 @@ test.describe('Cadastro - Passo 4 (UI)', () => {
 
   // @revisao @termos
   test('aviso de termos de serviço está visível', async ({ page }) => {
-    await expect(
-      page.getByText(/Termos de Serviço e Políticas de Privacidade/)
-    ).toBeVisible();
+    // Copy atual (commit 61d4ea9f): "Termos de Uso" + "Política de Privacidade".
+    await expect(page.getByText(/Ao clicar em "Criar conta"/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Termos de Uso' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Política de Privacidade' })).toBeVisible();
   });
 
   // @submit @sucesso
@@ -192,25 +175,19 @@ test.describe('Cadastro - Passo 4 (UI)', () => {
     await expect(submit.locator('.animate-spin')).toBeVisible();
   });
 
-  // @submit @erro @email_taken — backend devolve 409 com mensagem específica de e-mail duplicado
-  test('email duplicado (409) volta ao Passo 1 com erro inline', async ({ page }) => {
+  // @submit @erro @conflito — 409 genérico não confirma qual dado já existe
+  test('conflito 409 volta ao Passo 1 com mensagem genérica, sem apontar o campo', async ({ page }) => {
+    // Mesmo que o backend devolva uma mensagem específica (legado), a borda
+    // ignora e mostra o texto genérico — nada de confirmar qual dado existe.
     await mockRegister(page, { kind: 'error', status: 409, message: 'Este e-mail já está cadastrado.' });
     await page.getByRole('button', { name: 'Criar minha conta' }).click();
     await expect(page.getByText('Passo 1 de 4')).toBeVisible();
-    // Erro inline no campo de email (sem ponto final).
-    await expect(
-      page.locator('p').filter({ hasText: 'Este e-mail já está cadastrado' })
-    ).toBeVisible();
-  });
-
-  // @submit @erro @phone_taken
-  test('telefone duplicado (409) volta ao Passo 1 com erro inline', async ({ page }) => {
-    await mockRegister(page, { kind: 'error', status: 409, message: 'Este telefone já está cadastrado.' });
-    await page.getByRole('button', { name: 'Criar minha conta' }).click();
-    await expect(page.getByText('Passo 1 de 4')).toBeVisible();
-    await expect(
-      page.locator('p').filter({ hasText: 'Este telefone já está cadastrado' })
-    ).toBeVisible();
+    await expect(page.getByText('Não foi possível concluir o cadastro com os dados informados.')).toBeVisible();
+    await expect(page.getByText('Este e-mail já está cadastrado.')).toBeHidden();
+    await expect(page.getByText('E-mail já está sendo utilizado')).toBeHidden();
+    await expect(page.getByText('Telefone já está sendo utilizado')).toBeHidden();
+    await expect(page.locator('p').filter({ hasText: 'Este e-mail já está cadastrado' })).toBeHidden();
+    await expect(page.locator('p').filter({ hasText: 'Este telefone já está cadastrado' })).toBeHidden();
   });
 
   // @submit @erro @generico_400 — qualquer outro 400 mostra a mensagem do backend
