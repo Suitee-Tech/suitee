@@ -343,17 +343,12 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	tokens, err := h.regService.Register(c.Request.Context(), &req)
 	if err != nil {
 		errMsg := err.Error()
-		errLower := strings.ToLower(errMsg)
 
-		// Duplicate detection: catch our pre-check sentinels and Supabase-leaked patterns.
-		if errMsg == "email already exists" ||
-			strings.Contains(errLower, "user_already_exists") ||
-			strings.Contains(errLower, "already registered") {
-			response.Error(c, http.StatusConflict, "Este e-mail já está cadastrado.")
-			return
-		}
-		if errMsg == "phone already exists" {
-			response.Error(c, http.StatusConflict, "Este telefone já está cadastrado.")
+		// Conflito de cadastro: 409 com texto genérico. Não confirmamos qual
+		// dado colidiu nem detalhes da conta — e-mail e telefone respondem
+		// igual, para não transformar o cadastro em oráculo de enumeração.
+		if isDuplicateRegistrationError(err) {
+			response.Error(c, http.StatusConflict, registrationConflictMessage)
 			return
 		}
 		if errMsg == "password must be at least 8 characters" ||
@@ -376,56 +371,33 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	h.respondWithTokens(c, "User registered successfully", tokens, http.StatusCreated)
 }
 
-// CheckEmail godoc
-// @Summary      Check email availability
-// @Description  Returns whether the given email is available for signup. Public endpoint used by the registration form.
-// @Tags         auth
-// @Produce      json
-// @Param        email query string true "Email to check"
-// @Success      200  {object}  response.Response{data=map[string]bool}
-// @Failure      400  {object}  response.Response
-// @Router       /auth/check-email [get]
-func (h *AuthHandler) CheckEmail(c *gin.Context) {
-	email := strings.TrimSpace(c.Query("email"))
-	if email == "" {
-		response.ValidationError(c, "email is required")
-		return
+const registrationConflictMessage = "Não foi possível concluir o cadastro com os dados informados."
+
+// isDuplicateRegistrationError centraliza o reconhecimento de conflito de
+// cadastro. Os sentinelas cobrem o serviço e o cliente Supabase; as duas
+// strings mantêm compatibilidade com repositórios que ainda devolvem erro
+// textual de unicidade.
+func isDuplicateRegistrationError(err error) bool {
+	if err == nil {
+		return false
 	}
-
-	available, err := h.authService.IsEmailAvailable(c.Request.Context(), email)
-	if err != nil {
-		logger.FromContext(c.Request.Context()).Error("check email failed", "error", err)
-		response.InternalServerError(c, "Ocorreu um erro interno.")
-		return
+	if errors.Is(err, auth.ErrEmailAlreadyExists) || errors.Is(err, auth.ErrPhoneAlreadyExists) {
+		return true
 	}
-
-	response.Success(c, "Email availability checked", gin.H{"available": available})
-}
-
-// CheckPhone godoc
-// @Summary      Check phone availability
-// @Description  Returns whether the given phone is available for signup. Public endpoint used by the registration form.
-// @Tags         auth
-// @Produce      json
-// @Param        phone query string true "Phone to check (digits only or with country code)"
-// @Success      200  {object}  response.Response{data=map[string]bool}
-// @Failure      400  {object}  response.Response
-// @Router       /auth/check-phone [get]
-func (h *AuthHandler) CheckPhone(c *gin.Context) {
-	phone := strings.TrimSpace(c.Query("phone"))
-	if phone == "" {
-		response.ValidationError(c, "phone is required")
-		return
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"email already exists",
+		"phone already exists",
+		"user_already_exists",
+		"email_exists",
+		"already registered",
+		"already been registered",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
 	}
-
-	available, err := h.authService.IsPhoneAvailable(c.Request.Context(), phone)
-	if err != nil {
-		logger.FromContext(c.Request.Context()).Error("check phone failed", "error", err)
-		response.InternalServerError(c, "Ocorreu um erro interno.")
-		return
-	}
-
-	response.Success(c, "Phone availability checked", gin.H{"available": available})
+	return false
 }
 
 // Login godoc
@@ -1339,6 +1311,12 @@ func (h *AuthHandler) AcceptPublicInvitation(c *gin.Context) {
 
 	pair, err := h.invitationService.AcceptPublicInvitation(c.Request.Context(), token, &req)
 	if err != nil {
+		// Mesmo conflito genérico do cadastro: não devolver a mensagem interna
+		// do serviço/provedor, que poderia confirmar a existência da conta.
+		if isDuplicateRegistrationError(err) {
+			response.Error(c, http.StatusConflict, registrationConflictMessage)
+			return
+		}
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -3,9 +3,13 @@ package supabase
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/oginoino/toca-auth/internal/domain/auth"
 )
 
 // O admin generate_link do GoTrue lê `redirect_to` no TOPO do payload; dentro de
@@ -114,5 +118,151 @@ func TestGetUserRejectsEmptyToken(t *testing.T) {
 	client := &AuthClient{baseURL: "http://127.0.0.1:1", anonKey: "anon"}
 	if _, err := client.GetUser(context.Background(), "   "); err == nil {
 		t.Fatal("token vazio deveria falhar sem chamar o provedor")
+	}
+}
+
+// O Admin API cria o usuário antes do grant de senha. Se o grant falhar (por
+// exemplo, provider de e-mail desligado), o usuário precisa ser removido para
+// não ficar órfão e bloquear um novo cadastro com "email_exists".
+func TestSignUpDeletesCreatedUserWhenSignInFails(t *testing.T) {
+	var created, deleted bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/admin/users":
+			created = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"user-orphan","email":"pessoa@example.com"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/token":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"code":422,"error_code":"email_provider_disabled","msg":"Email logins are disabled"}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/auth/v1/admin/users/user-orphan":
+			deleted = true
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("requisição inesperada: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer server.Close()
+
+	client := &AuthClient{baseURL: server.URL, anonKey: "anon", serviceRoleKey: "service", httpClient: server.Client()}
+	_, err := client.SignUp(context.Background(), "pessoa@example.com", "Test1234!")
+	if !errors.Is(err, auth.ErrSignUpFailed) {
+		t.Fatalf("erro = %v, want ErrSignUpFailed", err)
+	}
+	if !created || !deleted {
+		t.Fatalf("created=%v deleted=%v; o usuário criado precisa ser removido", created, deleted)
+	}
+	for _, secret := range []string{"user-orphan", "email_provider_disabled", "Email logins"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("erro expõe detalhe interno %q: %v", secret, err)
+		}
+	}
+}
+
+// O admin create devolve email_exists (e "already been registered"); o matcher
+// antigo só conhecia user_already_exists/"already registered" e deixava o erro
+// bruto subir como 500.
+func TestSignUpMapsExistingEmailToConflictSentinel(t *testing.T) {
+	var deleted bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/admin/users":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"code":422,"error_code":"email_exists","msg":"A user with this email address has already been registered"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/token":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+		case r.Method == http.MethodDelete:
+			deleted = true
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("requisição inesperada: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer server.Close()
+
+	client := &AuthClient{baseURL: server.URL, anonKey: "anon", serviceRoleKey: "service", httpClient: server.Client()}
+	_, err := client.SignUp(context.Background(), "pessoa@example.com", "Test1234!")
+	if !errors.Is(err, auth.ErrEmailAlreadyExists) {
+		t.Fatalf("erro = %v, want ErrEmailAlreadyExists", err)
+	}
+	if deleted {
+		t.Fatal("não houve criação nesta chamada; DELETE não deveria ser executado")
+	}
+	if strings.Contains(err.Error(), "pessoa@example.com") {
+		t.Fatalf("erro expõe o e-mail: %v", err)
+	}
+}
+
+func TestSignUpReturnsSessionWhenSignInSucceeds(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/admin/users":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"user-1","email":"pessoa@example.com"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/token":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"access","refresh_token":"refresh","user":{"id":"user-1","email":"pessoa@example.com"}}`))
+		default:
+			t.Errorf("requisição inesperada: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer server.Close()
+
+	client := &AuthClient{baseURL: server.URL, anonKey: "anon", serviceRoleKey: "service", httpClient: server.Client()}
+	sess, err := client.SignUp(context.Background(), "pessoa@example.com", "Test1234!")
+	if err != nil {
+		t.Fatalf("SignUp: %v", err)
+	}
+	if sess == nil || sess.UserID != "user-1" || sess.AccessToken != "access" {
+		t.Fatalf("sessão inesperada: %+v", sess)
+	}
+}
+
+func TestSignUpRollbackFailureStillReturnsGenericError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/admin/users":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"user-orphan","email":"pessoa@example.com"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/token":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"error_code":"email_provider_disabled"}`))
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"msg":"cannot delete user-orphan"}`))
+		default:
+			t.Errorf("requisição inesperada: %s %s", r.Method, r.URL.String())
+		}
+	}))
+	defer server.Close()
+
+	client := &AuthClient{baseURL: server.URL, anonKey: "anon", serviceRoleKey: "service", httpClient: server.Client()}
+	_, err := client.SignUp(context.Background(), "pessoa@example.com", "Test1234!")
+	if !errors.Is(err, auth.ErrSignUpFailed) {
+		t.Fatalf("erro = %v, want ErrSignUpFailed", err)
+	}
+	if strings.Contains(err.Error(), "user-orphan") || strings.Contains(err.Error(), "cannot delete") {
+		t.Fatalf("erro de rollback vazou detalhe: %v", err)
+	}
+}
+
+func TestIsDuplicateUserError(t *testing.T) {
+	duplicates := []string{
+		`supabase request failed: status 422: {"error_code":"email_exists"}`,
+		`supabase request failed: status 422: {"error_code":"user_already_exists"}`,
+		`supabase request failed: status 422: {"msg":"User already registered"}`,
+		`supabase request failed: status 422: {"msg":"A user with this email address has already been registered"}`,
+	}
+	for _, msg := range duplicates {
+		if !isDuplicateUserError(errors.New(msg)) {
+			t.Fatalf("deveria reconhecer duplicidade: %s", msg)
+		}
+	}
+	if isDuplicateUserError(errors.New(`supabase request failed: status 422: {"error_code":"email_provider_disabled"}`)) {
+		t.Fatal("provider desligado não é duplicidade")
 	}
 }

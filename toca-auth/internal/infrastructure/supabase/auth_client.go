@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca/pkg/config"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 type AuthClient struct {
@@ -79,18 +81,60 @@ func (c *AuthClient) SignUp(ctx context.Context, email, password string) (*Sessi
 		Email string `json:"email"`
 	}
 	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/users", payload, &adminResp); err != nil {
-		msg := err.Error()
-		if strings.Contains(msg, "user_already_exists") || strings.Contains(strings.ToLower(msg), "already registered") {
+		if isDuplicateUserError(err) {
+			// O e-mail já existe no provedor. Se a senha conferir, devolvemos a
+			// sessão do usuário existente (retry após um cadastro interrompido);
+			// caso contrário, o conflito é genérico e não confirma a conta.
 			sess, signInErr := c.SignInWithPassword(ctx, email, password)
 			if signInErr == nil && sess != nil {
 				return sess, nil
 			}
-			return nil, fmt.Errorf("email already exists")
+			return nil, auth.ErrEmailAlreadyExists
 		}
 		return nil, err
 	}
 
-	return c.SignInWithPassword(ctx, email, password)
+	sess, err := c.SignInWithPassword(ctx, email, password)
+	if err != nil || sess == nil {
+		// O usuário já foi criado no GoTrue. Sem sessão ele ficaria órfão e
+		// bloquearia um novo cadastro. A limpeza usa contexto próprio para não
+		// depender do cancelamento da requisição do cliente e é best-effort: o
+		// erro devolvido não carrega detalhe do provedor nem da conta.
+		if adminResp.ID != "" {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			deleteErr := c.DeleteUser(cleanupCtx, adminResp.ID)
+			cancel()
+			if deleteErr != nil {
+				logger.FromContext(ctx).WarnContext(ctx,
+					"supabase user rollback failed after sign-in error",
+					"user_id", adminResp.ID, "error", deleteErr)
+			}
+		}
+		logger.FromContext(ctx).WarnContext(ctx,
+			"supabase sign-in failed after user creation",
+			"user_id", adminResp.ID, "error", err)
+		return nil, auth.ErrSignUpFailed
+	}
+
+	return sess, nil
+}
+
+// isDuplicateUserError reconhece as variações que o GoTrue devolve no Admin
+// API quando o e-mail já existe. Inclui `email_exists` e "already been
+// registered", que a checagem antiga deixava escapar para a borda como 500.
+func isDuplicateUserError(err error) bool {
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"email_exists",
+		"user_already_exists",
+		"already registered",
+		"already been registered",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *AuthClient) SignInWithPassword(ctx context.Context, email, password string) (*Session, error) {
