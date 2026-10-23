@@ -166,6 +166,16 @@ make supabase-local-start
 make supabase-local-status
 ```
 
+### Roles de runtime no banco local
+
+`supabase/roles.sql` cria `toca_app` e `toca_service` (sem login) antes das
+migrations em `supabase start`. Em beta/produção essas roles continuam sendo
+criadas à mão, com senha (o gate de deploy não usa `--include-roles`); no banco
+local elas existem só para que migrations que fazem `REVOKE` nelas não falhem
+com `role "toca_app" does not exist`. Se o seu banco local foi criado antes
+desse arquivo, recrie-o (`supabase stop --no-backup && supabase start`) ou crie
+as duas roles manualmente antes de aplicar as migrations pendentes.
+
 O perfil `local-db` de `docker-compose.yml` é um bootstrap de compatibilidade e
 monta somente:
 
