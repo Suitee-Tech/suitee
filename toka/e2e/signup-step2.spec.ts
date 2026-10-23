@@ -1,25 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 
-async function mockAvailability(page: Page) {
-  await page.route(/\/api\/v1\/auth\/check-email\b.*/, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ success: true, message: 'ok', statusCode: 200, data: { available: true } }),
-    });
-  });
-  await page.route(/\/api\/v1\/auth\/check-phone\b.*/, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ success: true, message: 'ok', statusCode: 200, data: { available: true } }),
-    });
-  });
-}
-
-// Avança do Passo 1 ao Passo 2 com dados válidos e disponíveis.
+// Avança do Passo 1 ao Passo 2 com dados válidos.
 async function gotoStep2(page: Page) {
-  await mockAvailability(page);
   await page.goto('/login');
   await page.getByRole('button', { name: 'Cadastre-se' }).click();
   await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill(`step2-${Date.now()}@example.com`);

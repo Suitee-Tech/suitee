@@ -14,15 +14,21 @@ A spec descreve o **Passo 1** do wizard de cadastro (4 passos no total). O compo
 
 Várias afirmações da spec divergem do código atual. Listamos abaixo cada divergência para decisão de produto/QA. Os testes E2E que entregamos (`toka/e2e/signup-step1.spec.ts`) refletem o **código real**; os cenários da spec que não são cobríveis hoje ficam marcados como `test.skip` apontando para esta tabela.
 
+> **Atualização 2026-10-23 — anti-enumeração:** o check inline de disponibilidade
+> e os endpoints públicos `GET /auth/check-email` e `/auth/check-phone` foram
+> **removidos**. O Passo 1 valida apenas formato; um conflito de cadastro só
+> aparece no submit, como **409 genérico**, sem confirmar qual identificador
+> existe. As linhas #3/#4/#5 abaixo ficam como histórico da decisão anterior.
+
 ---
 
 ## Divergências (resolvidas)
 
 | # | Spec | Resolução |
 |---|------|-----------|
-| 3 | `@email_ja_existente` — mensagem inline `"E-mail já está sendo utilizado"` | ✅ **Implementado**: novo endpoint público `GET /auth/check-email`. Frontend valida em tempo real (debounced 400ms) e mostra a mensagem no campo. **Trade-off**: introduz superfície para user enumeration (era mensagem genérica antes). Aceito para atender a spec. |
-| 4 | `@telefone_ja_existente` — mensagem `"Telefone já está sendo utilizado"` | ✅ **Implementado**: novo endpoint `GET /auth/check-phone` consulta `account.GetByIndividualPhone` (já existente). Mesma estratégia de debounce. |
-| 5 | `@habilitar-botao` / `@desabilitar-botao` | ✅ **Implementado**: botão "Continuar" do Passo 1 agora consulta `step1Schema.safeParse` + `emailStatus`/`phoneStatus` via `useMemo`. Fica `disabled` quando inválido, em checagem, ou taken. |
+| 3 | `@email_ja_existente` — mensagem inline `"E-mail já está sendo utilizado"` | ❌ **Revertido em 2026-10-23**: o endpoint público `GET /auth/check-email` e o check inline foram removidos por exporem user enumeration. Conflito de e-mail agora só é sinalizado no submit, com 409 e mensagem genérica. |
+| 4 | `@telefone_ja_existente` — mensagem `"Telefone já está sendo utilizado"` | ❌ **Revertido em 2026-10-23**: idem; `GET /auth/check-phone` e o check inline foram removidos. |
+| 5 | `@habilitar-botao` / `@desabilitar-botao` | ✅ **Implementado (revisado)**: o botão "Continuar" do Passo 1 valida apenas formato via `step1Schema.safeParse`; não consulta mais disponibilidade. |
 
 ## Divergências críticas remanescentes
 
@@ -65,20 +71,17 @@ Arquivo: [`toka/e2e/signup-step1.spec.ts`](../../../toka/e2e/signup-step1.spec.t
 | `@telefone_vazio` | ✅ Coberto via `onBlur` (mensagem real — diverge da spec, ver #7) |
 | `@telefone-masked` | ✅ Coberto (formato `(XX) XXXXX-XXXX`) |
 | `@email-masked` | ⚠️ Parcial (campo email não tem máscara; assert apenas que o valor é preservado) |
-| `@email_ja_existente` | ✅ Coberto (novo endpoint `/auth/check-email` + debounce) |
-| `@telefone_ja_existente` | ✅ Coberto (novo endpoint `/auth/check-phone` + debounce) |
-| `@habilitar-botao` | ✅ Coberto (botão fica habilitado com formato válido + email/telefone disponíveis) |
-| `@desabilitar-botao` | ✅ Coberto (formato inválido, taken, ou checando → disabled) |
+| `@email_ja_existente` | 🚫 Não se aplica (anti-enumeração: sem check inline; conflito só no submit com 409 genérico) |
+| `@telefone_ja_existente` | 🚫 Não se aplica (idem) |
+| `@habilitar-botao` | ✅ Coberto (botão fica habilitado com formato válido; sem consulta de disponibilidade) |
+| `@desabilitar-botao` | ✅ Coberto (formato inválido → disabled) |
 | `@senha_invalida` | ⏭️ Não aplicável ao Passo 1 (senha fica no Passo 3 — ver #1 e #2) |
 
 ---
 
 ## Decisões pendentes para o time
 
-1. **Anti-enumeration vs UX**: o registro principal mantém mensagem genérica anti-enumeration. Os novos endpoints `/auth/check-email` e `/auth/check-phone`, porém, revelam diretamente se um identificador existe. Avaliar se devemos:
-   - Adicionar rate limiting/CAPTCHA específicos para esses endpoints (mitigação parcial);
-   - Limitar resposta a "ok"/"erro" agnóstico (mas isso quebra a spec);
-   - Manter como está (atende a spec, abre superfície moderada — combina com o fato de o `register` já tentar criar no Supabase imediatamente).
+1. **Anti-enumeration vs UX — resolvido em 2026-10-23**: o check inline e os endpoints `/auth/check-email` e `/auth/check-phone` foram removidos. O Passo 1 valida apenas formato; conflito de cadastro vira 409 genérico no submit, sem confirmar qual identificador existe. O trade-off aceito é UX menos específica em troca de não expor existência de conta.
 2. **Reescrever a spec** para refletir o desenho atual em 4 passos (recomendado), ou mudar o código para colocar todos os campos no Passo 1.
 3. **Senha**: definir política oficial (mínimo 6 vs 8+complexidade) — alinhar Zod, backend e spec.
 4. **Mensagens vazias**: spec espera "Por favor, insira seu e-mail/telefone". Hoje mostra a mensagem de formato Zod. Decidir se vamos personalizar mensagens distintas para "vazio" vs "inválido".

@@ -35,12 +35,12 @@ Dado que preencho o campo de email sem digitar nada
 Então o campo de email não é validado
 E vejo a mensagem de erro "Por favor, insira seu e-mail"
 
-@input @validar @email_ja_existente
-Cenário: Validar o campo de email já existente
+@input @validar @email_ja_existente @security
+Cenário: Não revelar se o e-mail já está cadastrado no Passo 1
 Dado que preencho o campo de email com "email@exemplo.com"
-Então o email já está sendo utilizado
-E o campo de email não é validado
-E vejo a mensagem de erro "E-mail já está sendo utilizado"
+Então o campo de email é validado apenas pelo formato
+E não vejo a mensagem "E-mail já está sendo utilizado"
+E o cadastro segue para o próximo passo
 
 @input @mask @email-masked
 Cenário: Validar o campo de email com mascara
@@ -71,12 +71,12 @@ Dado que preencho o campo de telefone sem digitar nada
 Então o campo de telefone não é validado
 E vejo a mensagem de erro "Por favor, insira seu telefone"
 
-@input @validar @telefone_ja_existente
-Cenário: Validar o campo de telefone já existente
+@input @validar @telefone_ja_existente @security
+Cenário: Não revelar se o telefone já está cadastrado no Passo 1
 Dado que preencho o campo de telefone com "11999999999"
-Então o telefone já está sendo utilizado
-E o campo de telefone não é validado
-E vejo a mensagem de erro "Telefone já está sendo utilizado"
+Então o campo de telefone é validado apenas pelo formato
+E não vejo a mensagem "Telefone já está sendo utilizado"
+E o cadastro segue para o próximo passo
 
 @input @mask @telefone-masked
 Cenário: Validar o campo de telefone com mascara
