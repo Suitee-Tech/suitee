@@ -222,6 +222,7 @@ test_login.go
 supabase/*
 !supabase/README.md
 !supabase/config.toml
+!supabase/roles.sql
 !supabase/seed.sql
 !supabase/migrations/
 !supabase/migrations/*.sql
