@@ -507,6 +507,9 @@ synthetic_value() {
       ;;
     OCR_CPU_LIMIT) printf '%s' '1.0' ;;
     OCR_MEMORY_LIMIT) printf '%s' '1g' ;;
+    # Limite de memória do clamd (container): o Compose valida o formato do
+    # valor, então o placeholder sintético também precisa ser um tamanho.
+    CLAMAV_MEMORY_LIMIT) printf '%s' '1g' ;;
     *URL|*_URL|*URI|*_URI)
       printf '%s' 'https://service.example.test'
       ;;
