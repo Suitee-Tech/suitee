@@ -400,7 +400,7 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
         body: JSON.stringify({ success: false, statusCode: 404, error: 'envelope não encontrado' }),
       });
     }
-    if (path === '/settings/preferences') return respond({ last_company_id: null, consent: { terms_version: '1.0' } });
+    if (path === '/settings/preferences') return respond({ last_company_id: null, consent: { terms_version: '2.0' } });
     if (path === '/company-settings/appearance') return respond({ primary_color: '#7C3AED', logo_url: '', theme: 'light' });
 
     if (path === '/leads/stats') return respond({ total: 128, conversion_rate: 32 });
@@ -810,7 +810,7 @@ async function seedPortal(page: Page) {
     if (path === '/auth/me') data = PORTAL_USER;
     if (path === '/auth/companies') data = [];
     if (path === '/me/permissions') data = { functional_role: 'cliente', profile: 'cliente', permissions: [] };
-    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
+    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '2.0' } };
     if (path === '/client-portal/deals') data = [PORTAL_DEAL];
     if (path === `/client-portal/deals/${PORTAL_DEAL.id}`) data = PORTAL_DEAL;
     if (path === `/client-portal/deals/${PORTAL_DEAL.id}/property`) data = PORTAL_PROPERTY;

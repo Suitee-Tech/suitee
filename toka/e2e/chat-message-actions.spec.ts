@@ -24,7 +24,7 @@ for (const width of [360, 1440]) {
       if (method !== 'GET') { await route.fallback(); return; }
       let data: unknown = [];
       if (path === '/auth/me') data = { id: 'client-qa', firstname: 'Cliente', lastname: 'QA', email: 'cliente@example.test', role: surface === 'portal' ? 'client' : 'user', functional_role: 'admin', permission: 'owner', account_type: 'individual', current_company_id: 'company-1' };
-      if (path === '/settings/preferences') data = { consent: { terms_version: '1.0' } };
+      if (path === '/settings/preferences') data = { consent: { terms_version: '2.0' } };
       if (path === '/auth/companies') data = [{ id: 'company-1', type: 'company', company: { id: 'company-1', name: 'Imobiliária QA', type: 'imobiliaria', is_active: true, owner_id: 'client-qa', members: [{ account_id: 'client-qa', profile: 'owner' }] } }];
       if (path === '/me/permissions') data = { functional_role: 'admin', profile: 'owner', permissions: ['module:crm', 'messages:read'] };
       if (path === '/channels/mine' || path === '/channels') data = [channel];
