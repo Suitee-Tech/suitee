@@ -188,10 +188,17 @@ Então vejo 2 cards:
   | IPTU        | "R$/ano"                       |
 
 @aba @financeiro @comissao
-Cenário: Distribuição de comissão (6%)
+Cenário: Comissão reflete a configuração da imobiliária
 Dado que estou na aba "Financeiro & Avaliação"
-Então vejo "Comissão (6% total)"
-E vejo a distribuição "40% imobiliária / 60% corretor"
+Então o card "Comissão" mostra o percentual padrão do tenant para a finalidade do imóvel
+  | disponível para | listing_type | finalidade usada                  | rótulo                            |
+  | locação         | sale         | locação (available_for manda)     | "Comissão ({pct}% do 1º aluguel)" |
+  | venda           | rent         | venda (available_for manda)       | "Comissão ({pct}% total)"         |
+  | venda + locação | rent         | listing_type (finalidade principal) | conforme a principal           |
+  | vazio           | rent         | listing_type                      | "Comissão ({pct}% do 1º aluguel)" |
+E mostra o rateio das regras por papel (ex.: 30% imobiliária + 70% corretor)
+E quando a configuração não tem nenhuma regra por papel, explico "Sem distribuição por papel" em vez de exibir 0% / 0%
+E quando a leitura falha, mostro "Não foi possível carregar" com opção de tentar novamente — nunca um percentual fixo de tela
 
 @aba @financeiro @avaliacao
 Cenário: Avaliação de mercado mostra preço sugerido
