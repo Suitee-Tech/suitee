@@ -205,7 +205,6 @@ export function Subscription() {
   const subscriptionStatus = snapshot?.access?.access_control_enabled ? snapshot.access.status : state?.status ?? "NONE";
   const isTrialing = snapshot?.access?.access_control_enabled ? snapshot.access.status === "TRIALING" : state?.status === "TRIALING";
   const paidPeriod = !!state?.paid_through && new Date(state.paid_through).getTime() > Date.now();
-  const checkoutURL = safeSubscriptionURL(state?.checkout?.url);
   const planosRef = useRef<HTMLElement | null>(null);
   const plans = useMemo(() => (snapshot?.plans ?? []).filter(p => p.cycle === cycle || p.contact_only), [snapshot?.plans, cycle]);
   const monthlyOf = useCallback((tier: string) => snapshot?.plans.find(p => p.tier === tier && p.cycle === "MONTHLY"), [snapshot?.plans]);
@@ -414,9 +413,9 @@ export function Subscription() {
                   {" "}Para escolher outro plano, clique nele abaixo: o checkout atual é substituído e nada é cobrado duas vezes.
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
-                  {checkoutURL && canManage
-                    ? <Button onClick={() => window.location.assign(checkoutURL)}>Continuar pagamento<ExternalLink className="h-4 w-4" /></Button>
-                    : <p className="text-sm">Checkout em processamento. Clique em Atualizar para consultar a confirmação.</p>}
+                  {canManage
+                    ? <Button disabled={busy} onClick={() => { const checkout = state.checkout; if (checkout) void select(checkout.plan).catch(() => undefined); }}>Continuar pagamento<ExternalLink className="h-4 w-4" /></Button>
+                    : <p className="text-sm">Checkout em processamento. Peça a um administrador para continuar o pagamento.</p>}
                   {canManage && <Button variant="outline" onClick={() => planosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>Trocar de plano</Button>}
                 </div>
               </div>

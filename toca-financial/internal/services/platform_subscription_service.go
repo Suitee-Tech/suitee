@@ -270,16 +270,31 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		}
 		if x.Checkout != nil {
 			if x.Checkout.Plan.Tier == tier && x.Checkout.Plan.Cycle == cycle {
-				// Mesmo plano: a tela reusa o checkout que já existe.
-				return nil
-			}
-			// Trocar de plano com um checkout em aberto era um beco sem saída: a
-			// tela mandava "encerre o checkout pendente" e o cliente ficava preso
-			// (em trial, o clique seguinte devolvia 409 sem dizer o motivo). Quem
-			// muda de ideia quer o outro plano: o checkout antigo é substituído,
-			// nunca cobrado duas vezes.
-			if err := s.discardCheckout(txCtx, *x.Checkout); err != nil {
-				return err
+				// Mesmo plano: reusa o checkout apenas se o provedor ainda
+				// aceita o link. Um checkout expirado/cancelado ou removido do
+				// provedor não pode voltar para a tela: "Continuar pagamento"
+				// abriria uma página morta e o cliente ficaria sem saída. Ao
+				// tratar o checkout como ausente, o caminho normal abaixo
+				// recalcula o período de teste/pago restante com
+				// nextCheckoutPlan — recriar com o plano antigo poderia
+				// conceder de novo os dias grátis.
+				usable, err := s.checkoutUsable(txCtx, x.Checkout)
+				if err != nil {
+					return err
+				}
+				if usable {
+					return nil
+				}
+				x.Checkout = nil
+			} else {
+				// Trocar de plano com um checkout em aberto era um beco sem saída: a
+				// tela mandava "encerre o checkout pendente" e o cliente ficava preso
+				// (em trial, o clique seguinte devolvia 409 sem dizer o motivo). Quem
+				// muda de ideia quer o outro plano: o checkout antigo é substituído,
+				// nunca cobrado duas vezes.
+				if err := s.discardCheckout(txCtx, *x.Checkout); err != nil {
+					return err
+				}
 			}
 		}
 		// Decide the free period before clearing anything: what the customer
@@ -401,6 +416,71 @@ func (s *PlatformSubscriptionService) createCheckout(txCtx context.Context, x *p
 	return nil
 }
 
+// checkoutPaid reports a checkout that already produced a payment. It must not
+// be replaced while the webhook that confirms the subscription is in flight.
+func checkoutPaid(status string) bool {
+	return status == "PAID" || status == "COMPLETED"
+}
+
+// checkoutGone reports a checkout the customer can no longer pay. Unknown
+// statuses stay reusable: deleting a live checkout by accident is worse than
+// revisiting a link the provider may still accept.
+func checkoutGone(status string) bool {
+	switch status {
+	case "EXPIRED", "CANCELLED", "CANCELED", "FAILED", "DECLINED":
+		return true
+	default:
+		return false
+	}
+}
+
+// checkoutUsable validates a checkout before the screen reuses its URL. The
+// local checkout is only an intent; the provider is the authority on whether
+// the link still exists. A false result with nil error means the checkout is
+// stale and must be rebuilt from the current state — including the remaining
+// trial/paid days — instead of being handed back to the customer.
+func (s *PlatformSubscriptionService) checkoutUsable(ctx context.Context, c *ps.Checkout) (bool, error) {
+	if c == nil || c.ID == "" {
+		// createCheckout recovers a checkout whose create response was lost by
+		// externalId; it already has the age guard for that case.
+		return true, nil
+	}
+	remote, err := s.Provider.FindCheckout(ctx, c.ExternalID)
+	if errors.Is(err, ps.ErrNotFound) {
+		if time.Since(c.CreatedAt) <= time.Minute {
+			// The create may still be in flight. Rebuilding now could charge twice.
+			return false, ps.ErrUnavailable
+		}
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if remote == nil {
+		return false, ps.ErrConflict
+	}
+	if checkoutPaid(remote.Status) {
+		return false, fmt.Errorf("%w: o pagamento do checkout do plano %s já foi aprovado; atualize para confirmar a assinatura", ps.ErrConflict, c.Plan.Name)
+	}
+	if checkoutGone(remote.Status) {
+		if time.Since(c.CreatedAt) <= time.Minute {
+			return false, ps.ErrUnavailable
+		}
+		return false, nil
+	}
+	if remote.ID == "" || remote.ExternalID != c.ExternalID || remote.DevMode != s.DevMode ||
+		remote.Amount != c.Plan.AmountCents || !providers.SafeAbacateURL(remote.URL) ||
+		len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
+		return false, ps.ErrConflict
+	}
+	c.ID = remote.ID
+	c.URL = remote.URL
+	if remote.Items[0].ID != "" {
+		c.ProductID = remote.Items[0].ID
+	}
+	return true, nil
+}
+
 // CancellationReasons are the reasons an administrator can record. The
 // provider cancels immediately; the reason exists so retention can be measured.
 // discardCheckout remove no provedor o checkout que será substituído por outro
@@ -416,11 +496,15 @@ func (s *PlatformSubscriptionService) discardCheckout(ctx context.Context, atual
 	if err != nil {
 		return err
 	}
+	if checkoutGone(remote.Status) {
+		// Link expirado/cancelado: não há cobrança para remover.
+		return nil
+	}
 	id := remote.ID
 	if id == "" {
 		id = atual.ID
 	}
-	if remote.Status == "PAID" || remote.Status == "COMPLETED" {
+	if checkoutPaid(remote.Status) {
 		return fmt.Errorf("%w: o checkout do plano %s já foi pago; aguarde a confirmação para trocar de plano", ps.ErrConflict, atual.Plan.Name)
 	}
 	if id == "" {
@@ -562,24 +646,43 @@ func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason
 		}
 		if x.Checkout != nil {
 			// Recover the id after a lost create response before deleting remotely.
-			id := x.Checkout.ID
-			{
-				remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
-				if errors.Is(err, ps.ErrNotFound) && x.Checkout.ID == "" && time.Since(x.Checkout.CreatedAt) > time.Minute {
-					x.Checkout = nil
-					x.Status = "NONE"
-					return nil
+			remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
+			if errors.Is(err, ps.ErrNotFound) {
+				if time.Since(x.Checkout.CreatedAt) <= time.Minute {
+					// The create may still be in flight; do not discard it yet.
+					return ps.ErrUnavailable
 				}
-				if err != nil {
+				// The provider no longer knows this checkout. Keeping the local
+				// reference used to return 409 forever when the link expired
+				// (typically a trial checkout opened days earlier), leaving the
+				// customer unable to leave the pending-payment panel. There is
+				// nothing to delete remotely: just clear the local intent.
+				x.Checkout = nil
+				x.Status = "NONE"
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if checkoutPaid(remote.Status) {
+				return fmt.Errorf("%w: o checkout do plano %s já foi pago; aguarde a confirmação para encerrar o checkout", ps.ErrConflict, x.Checkout.Plan.Name)
+			}
+			if checkoutGone(remote.Status) {
+				if time.Since(x.Checkout.CreatedAt) <= time.Minute {
+					return ps.ErrUnavailable
+				}
+				x.Checkout = nil
+				x.Status = "NONE"
+				return nil
+			}
+			id := remote.ID
+			if id == "" {
+				id = x.Checkout.ID
+			}
+			if id != "" {
+				if err := s.Provider.DeleteCheckout(txCtx, id); err != nil {
 					return err
 				}
-				if remote.Status == "PAID" {
-					return ps.ErrConflict
-				}
-				id = remote.ID
-			}
-			if err := s.Provider.DeleteCheckout(txCtx, id); err != nil {
-				return err
 			}
 			x.Checkout = nil
 			x.Status = "NONE"
