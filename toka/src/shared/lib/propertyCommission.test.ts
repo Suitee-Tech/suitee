@@ -58,6 +58,43 @@ describe("property commission summary", () => {
     expect(commissionBasisForListing("rent")).toBe("rent");
   });
 
+  it("uses 'Disponível para' when only rent is offered, even if listing_type says sale", () => {
+    // Regressão: imóvel marcado só como locação exibia "Padrão ... para venda".
+    const summary = resolvePropertyCommissionSummary({
+      listingType: "sale",
+      availableFor: ["rent"],
+      settings,
+      rules: rules({ captador: 30, visitador: 20, fechamento: 50 }),
+    });
+
+    expect(summary.basis).toBe("rent");
+    expect(summary.totalPercentage).toBe(100);
+  });
+
+  it("uses 'Disponível para' when only sale is offered, even if listing_type says rent", () => {
+    expect(
+      resolvePropertyCommissionSummary({
+        listingType: "rent",
+        availableFor: ["sale"],
+        settings,
+      }).basis,
+    ).toBe("sale");
+  });
+
+  it("lets the main listing type decide when both sale and rent are offered", () => {
+    expect(
+      commissionBasisForListing("rent", ["sale", "rent", "exchange"]),
+    ).toBe("rent");
+    expect(commissionBasisForListing("sale", ["sale", "rent"])).toBe("sale");
+    expect(commissionBasisForListing(undefined, ["sale", "rent"])).toBe("sale");
+  });
+
+  it("falls back to listing_type when 'Disponível para' is empty", () => {
+    expect(commissionBasisForListing("rent", [])).toBe("rent");
+    expect(commissionBasisForListing("rent", undefined)).toBe("rent");
+    expect(commissionBasisForListing("sale", [])).toBe("sale");
+  });
+
   it("has no distribution when the agency kept every role at zero", () => {
     const summary = resolvePropertyCommissionSummary({
       listingType: "sale",

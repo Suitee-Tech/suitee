@@ -51,14 +51,17 @@ const rule = (role: string, default_percentage: number) => ({
   default_percentage,
 });
 
-function renderCard(listingType?: "sale" | "rent" | "exchange") {
+function renderCard(
+  listingType?: "sale" | "rent" | "exchange",
+  availableFor?: ("sale" | "rent" | "exchange")[],
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <PropertyCommissionCard listingType={listingType} />
+      <PropertyCommissionCard listingType={listingType} availableFor={availableFor} />
     </QueryClientProvider>,
   );
 }
@@ -98,6 +101,19 @@ describe("PropertyCommissionCard", () => {
     expect(await screen.findByText("Comissão (100% do 1º aluguel)")).toBeInTheDocument();
     expect(screen.getByText("100% corretor")).toBeInTheDocument();
     expect(screen.getByText("Padrão da imobiliária para locação.")).toBeInTheDocument();
+  });
+
+  it("labels the card for rent when the property is offered only for rent", async () => {
+    // Regressão: listing_type "sale" (default do mapeamento) fazia um imóvel
+    // só de locação exibir "Padrão da imobiliária para venda".
+    api.getSettings.mockResolvedValue(settings);
+    api.getRules.mockResolvedValue([rule("captador", 100)]);
+
+    renderCard("sale", ["rent"]);
+
+    expect(await screen.findByText("Comissão (100% do 1º aluguel)")).toBeInTheDocument();
+    expect(screen.getByText("Padrão da imobiliária para locação.")).toBeInTheDocument();
+    expect(screen.queryByText(/para venda/)).not.toBeInTheDocument();
   });
 
   it("explains an unconfigured distribution instead of showing 0% / 0%", async () => {
