@@ -45,3 +45,9 @@ curl -F file=@rg.jpg http://localhost:5001/ocr/parse
 
 > A primeira conversão baixa os modelos (docling + easyocr). No Docker eles são pré-baixados no build
 > e persistidos no volume `docling_models` montado em `/root/.cache`.
+>
+> O download no build fica em `scripts/fetch_models.sh` e repete cada passo com
+> espera crescente: o Hugging Face responde `429` para downloads anônimos
+> repetidos e, sem retry, um único 429 derrubava o build. Para buildar sem baixar
+> nada (só quando o volume já está populado): `SKIP_MODEL_DOWNLOAD=1 docker
+> compose build toca-ocr`.
