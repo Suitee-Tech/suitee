@@ -119,6 +119,41 @@ docker compose --env-file .env -f docker-compose.yml --profile frontend pull --i
 make up ENV=local SUPABASE_LOCAL=0
 ```
 
+**Macs Apple Silicon (arm64).** `toca-ocr` e `clamav` usam imagens `linux/amd64`
+(base do OCR pinada por digest), então o Docker imprime
+`requested image's platform (linux/amd64) does not match the detected host
+platform` e roda por emulação (Rosetta). O aviso é esperado e não impede o
+boot — não declare `platform:` nesses serviços: com o image store do containerd
+o `up --no-build` passa a tentar baixar a imagem do registry e falha.
+
+Se o `make up` parar em `container toca-clamav-1 is unhealthy`, o `clamd` foi
+morto por falta de memória — normalmente durante um build pesado (a imagem do
+OCR chega a 14 GB) em Docker Desktop com ~6 GB de VM. O banco de assinaturas
+agora vive no volume `clamav_db`, então basta reiniciar o serviço e repetir:
+
+```bash
+docker compose restart clamav
+make up ENV=local
+```
+
+Em hosts apertados, `WAIT_TIMEOUT=600 make up ENV=local` dá mais folga ao gate
+de health; `CLAMAV_MEMORY_LIMIT` (padrão `1g`) e `OCR_MEMORY_LIMIT` (padrão
+`4g`) ajustam os tetos de memória desses dois containers.
+
+**Build do OCR falhando com `429 Too Many Requests` do Hugging Face.** O build
+do `toca-ocr` baixa os modelos do Docling (layout, tableformer, RapidOCR) e o
+HF limita downloads anônimos repetidos. O script de download já tenta de novo
+com espera crescente (até ~8 tentativas), mas se o limite persistir dá para
+buildar sem baixar nada e usar os modelos que já estão no volume
+`docling_models`:
+
+```bash
+SKIP_MODEL_DOWNLOAD=1 make up ENV=local
+```
+
+Isso só é seguro quando o volume já foi populado por um build anterior (ele
+tem ~2 GB). Num ambiente novo, rode o build normal quando o rate limit passar.
+
 ## 🧠 Serviços de IA e documentos
 
 O Compose principal inclui `toca-mcp`, `toca-ai` e `toca-ocr`. O OCR é interno à rede Docker, é acessado sob demanda pelo serviço de IA e integra a cadeia de build/deploy de produção. Esses serviços exigem as variáveis descritas em `.env.example`.
