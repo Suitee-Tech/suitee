@@ -402,6 +402,17 @@ services:
     volumes:
       # P1-13: baixa apenas o main.cvd (host ~4 GB de RAM) — ver o arquivo.
       - ./deploy/clamav/freshclam.conf:/etc/clamav/freshclam.conf:ro
+      # Banco de assinaturas persistido: sem isso, toda recriação do container
+      # (inclusive a de um `make up`) baixa o main.cvd de novo (~85 MB) e o
+      # boot frio passa dos 300 s do `--wait`. É o mesmo volume usado em prod.
+      - clamav_db:/var/lib/clamav
+    # Teto explícito de memória (produção usa 512m; aqui há folga de 1g para o
+    # host de dev). O clamd com só o main.cvd fica em ~400-500 MB de RSS. Em
+    # hosts de 8 GB (Docker Desktop com ~6 GB de VM), deixar o container sem
+    # limite o torna a primeira vítima do OOM killer durante builds pesados
+    # (ex.: a imagem do toca-ocr), e o clamd morre sem que o container saia —
+    # ficando "Up (unhealthy)" para sempre.
+    mem_limit: ${CLAMAV_MEMORY_LIMIT:-1g}
     environment:
       - CLAMD_STARTUP_TIMEOUT=600
     healthcheck:
@@ -833,6 +844,16 @@ services:
     build:
       context: ./toca-ocr
       dockerfile: Dockerfile
+      args:
+        # 1 = imagem sem os modelos do Docling (dev local com o volume
+        # docling_models já populado). O build normal baixa e embute os modelos.
+        SKIP_MODEL_DOWNLOAD: ${SKIP_MODEL_DOWNLOAD:-0}
+    # A base do Dockerfile é pinada por digest em linux/amd64 (ver comentário no
+    # toca-ocr/Dockerfile), então em Apple Silicon esta imagem roda por
+    # emulação e o Docker emite o aviso "requested image's platform ... does not
+    # match the host platform". O aviso é esperado e não impede o boot — não
+    # declare `platform:` aqui: no Docker Desktop com image store do containerd
+    # isso faz o `up --no-build` tentar baixar a imagem do registry e falhar.
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
@@ -929,6 +950,7 @@ volumes:
   grafana_data:
   loki_data:
   docling_models:
+  clamav_db:
 
 networks:
   toca-network:
