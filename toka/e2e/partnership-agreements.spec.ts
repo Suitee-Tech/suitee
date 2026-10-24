@@ -158,7 +158,7 @@ async function seed(
     if (path === "/me/permissions")
       data = { functional_role: "admin", profile: "owner", permissions: [] };
     if (path === "/settings/preferences")
-      data = { consent: { terms_version: "1.0" } };
+      data = { consent: { terms_version: "2.0" } };
     if (path === "/partnerships") data = [partnership];
     await route.fulfill({
       json: {
