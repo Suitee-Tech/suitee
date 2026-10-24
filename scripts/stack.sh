@@ -428,7 +428,7 @@ doctor() {
   fi
   if command -v node >/dev/null 2>&1; then
     actual_version="$(node --version)"
-    report_version node "$actual_version" "v24.18.0"
+    report_version node "$actual_version" "v24.22.1"
   fi
   if command -v pnpm >/dev/null 2>&1; then
     actual_version="$(pnpm --version)"
