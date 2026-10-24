@@ -15,8 +15,10 @@ const HINT_CLASS = "text-xs text-muted-foreground mt-1";
 const CARD_CLASS = "rounded-2xl border border-border bg-card p-5";
 
 interface PropertyCommissionCardProps {
-  /** Finalidade do imóvel: define se o padrão exibido é venda ou locação. */
+  /** Finalidade principal do imóvel (fallback quando `availableFor` é ambíguo). */
   listingType?: Property["listingType"];
+  /** "Disponível para": venda/locação/permuta — decide o padrão do card. */
+  availableFor?: Property["availableFor"];
 }
 
 /**
@@ -28,7 +30,7 @@ interface PropertyCommissionCardProps {
  * mostrar um padrão inventado. Perfis sem leitura financeira não disparam a
  * requisição (o servidor responderia 403) e veem a explicação de acesso.
  */
-export function PropertyCommissionCard({ listingType }: PropertyCommissionCardProps) {
+export function PropertyCommissionCard({ listingType, availableFor }: PropertyCommissionCardProps) {
   const { can, isLoading: isLoadingPermissions } = usePermissionsContext();
   const canReadCommission = can("finance:read") || can("commissions:write");
 
@@ -89,7 +91,12 @@ export function PropertyCommissionCard({ listingType }: PropertyCommissionCardPr
     );
   }
 
-  const summary = resolvePropertyCommissionSummary({ listingType, settings, rules });
+  const summary = resolvePropertyCommissionSummary({
+    listingType,
+    availableFor,
+    settings,
+    rules,
+  });
   const split = formatCommissionSplit(summary);
   const baseLabel = summary.basis === "rent" ? "do 1º aluguel" : "total";
   const sourceLabel = summary.basis === "rent" ? "locação" : "venda";

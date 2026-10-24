@@ -31,9 +31,26 @@ type CommissionSettingsSlice = Pick<
   "default_commission_pct_sale" | "default_commission_pct_rent"
 >;
 
+/**
+ * Descobre a finalidade que define o padrão de comissão.
+ *
+ * `availableFor` ("Disponível para" no cadastro) é a fonte mais específica:
+ * um imóvel marcado só como locação não pode exibir o padrão de venda apenas
+ * porque `listing_type` ficou "sale" (default do mapeamento/legado). Quando o
+ * imóvel aceita venda e locação, a finalidade principal (`listingType`) decide.
+ */
 export function commissionBasisForListing(
   listingType?: string | null,
+  availableFor?: readonly string[] | null,
 ): CommissionBasis {
+  const purposes = new Set(
+    (availableFor ?? [])
+      .map((value) => String(value).toLowerCase())
+      .filter((value) => value === "sale" || value === "rent"),
+  );
+  if (purposes.size === 1) {
+    return purposes.has("rent") ? "rent" : "sale";
+  }
   return listingType === "rent" ? "rent" : "sale";
 }
 
@@ -47,10 +64,11 @@ export function commissionBasisForListing(
  */
 export function resolvePropertyCommissionSummary(input: {
   listingType?: string | null;
+  availableFor?: readonly string[] | null;
   settings?: CommissionSettingsSlice | null;
   rules?: CommissionRule[] | null;
 }): PropertyCommissionSummary {
-  const basis = commissionBasisForListing(input.listingType);
+  const basis = commissionBasisForListing(input.listingType, input.availableFor);
   const configuredTotal =
     basis === "rent"
       ? input.settings?.default_commission_pct_rent
