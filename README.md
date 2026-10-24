@@ -76,7 +76,7 @@ python3 -m venv .venv
 ### Pré-requisitos
 - [Docker](https://www.docker.com/) e Docker Compose
 - [Go 1.25.2](https://golang.org/) (para desenvolvimento backend local)
-- [Node.js 24.18.0](https://nodejs.org/) e [pnpm 10.15.0](https://pnpm.io/) (para desenvolvimento frontend local)
+- [Node.js 24.22.1](https://nodejs.org/) e [pnpm 10.15.0](https://pnpm.io/) (para desenvolvimento frontend local)
 - [Supabase CLI 2.107.0](https://supabase.com/docs/guides/local-development/cli/getting-started) (Auth, Storage e Postgres locais)
 - `make` (opcional, recomendado)
 
