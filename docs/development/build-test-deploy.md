@@ -6,7 +6,7 @@ entrega. Os mesmos comandos aceitam `ENV=local`, `ENV=test`, `ENV=beta` ou
 
 ## Preparação
 
-As versões de referência são Go 1.25.2, Node 24.18.0, pnpm 10.15.0 e Supabase
+As versões de referência são Go 1.25.2, Node 24.22.1, pnpm 10.15.0 e Supabase
 CLI 2.110.0. Docker e Docker Compose continuam sendo necessários para os fluxos
 de stack e release. O `golangci-lint` é instalado automaticamente, na versão
 pinada pelo projeto, em `.tools/bin`.

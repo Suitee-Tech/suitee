@@ -20,7 +20,7 @@ O projeto frontend utiliza as seguintes tecnologias:
 ## 🛠️ Como Iniciar (Ambiente Local)
 
 ### Pré-requisitos
-- Node.js 24.18.0
+- Node.js 24.22.1
 - pnpm 10.15.0 (versão fixada em `package.json`)
 - O backend rodando localmente (`make up ENV=local`)
 
