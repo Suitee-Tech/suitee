@@ -227,17 +227,17 @@ test.describe('Leads (CRM)', () => {
     });
 
     // @empty @sem_leads
-    test('base vazia exibe estado vazio com CTA Adicionar Novo Lead', async ({ page }) => {
+    test('base vazia exibe estado vazio com CTA Novo Lead', async ({ page }) => {
       await expect(page.getByRole('heading', { name: 'Sua base de leads está vazia' })).toBeVisible();
       await expect(
-        page.getByText('Comece a construir sua carteira de clientes adicionando seu primeiro lead para acompanhar no funil de vendas.')
+        page.getByText('Use o botão Novo Lead no topo da página para adicionar seu primeiro lead e acompanhá-lo no funil de vendas.')
       ).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Adicionar Novo Lead' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Novo Lead', exact: true })).toBeVisible();
     });
 
     // @novo_lead @empty_state
-    test('clicar "Adicionar Novo Lead" no empty state abre o painel', async ({ page }) => {
-      await page.getByRole('button', { name: 'Adicionar Novo Lead' }).click();
+    test('clicar "Novo Lead" com a base vazia abre o painel', async ({ page }) => {
+      await page.getByRole('main').getByRole('button', { name: 'Novo Lead', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Novo Lead' })).toBeVisible();
       await expect(page.getByText('Selecione o tipo de lead ou preencha os dados')).toBeVisible();
     });

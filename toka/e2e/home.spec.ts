@@ -89,7 +89,7 @@ async function mockAuthBoot(page: Page, options?: { companies?: any[] }) {
       body: JSON.stringify({
         success: true,
         statusCode: 200,
-        data: { last_company_id: null, consent: { terms_version: '1.0' } },
+        data: { last_company_id: null, consent: { terms_version: '2.0' } },
       }),
     });
   });
