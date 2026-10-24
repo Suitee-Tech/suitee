@@ -46,7 +46,7 @@ async function seedPortal(page: Page, options: { currentDeal: ReturnType<typeof 
     if (path === '/auth/me') data = user;
     if (path === '/auth/companies') data = [];
     if (path === '/me/permissions') data = { functional_role: 'cliente', profile: 'cliente', permissions: [] };
-    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
+    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '2.0' } };
     if (path === '/client-portal/deals') data = [options.currentDeal];
     if (path === `/client-portal/deals/${options.currentDeal.id}`) data = options.currentDeal;
     if (path === `/client-portal/deals/${options.currentDeal.id}/property`) data = PROPERTY;

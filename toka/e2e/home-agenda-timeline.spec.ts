@@ -56,7 +56,7 @@ async function seedHome(page: Page) {
     if (path === '/auth/me') data = TEST_USER;
     if (path === '/auth/companies') data = [TEST_COMPANY];
     if (path === '/me/permissions') data = { functional_role: 'admin', profile: 'owner', permissions: [] };
-    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
+    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '2.0' } };
     if (path === '/appointments') data = appointmentsFixture();
     if (path === '/leads/stats') data = { total: 0, conversion_rate: 0 };
     if (path === '/deals/stats') data = { monthly_sales: 0 };
