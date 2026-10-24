@@ -59,7 +59,7 @@ async function seed(page: Page, theme?: Record<string, unknown>, visitDate = VIS
     if (path === '/auth/me') data = user;
     if (path === '/auth/companies') data = [company];
     if (path === '/me/permissions') data = { functional_role: 'admin', profile: 'owner', permissions: [] };
-    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
+    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '2.0' } };
     if (path === '/client-portal/overview') data = [lead];
     if (path === '/client-errors') { await route.fulfill({ status: 204 }); return; }
     if (route.request().method() !== 'GET' && !/^\/auth\/(refresh|portal\/refresh|switch-)/.test(path)) {

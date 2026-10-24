@@ -283,8 +283,11 @@ describe("ChargeDetailDrawer", () => {
     await user.click(await screen.findByRole("button", { name: /Reparar alocações/i }));
 
     const confirm = await screen.findByRole("button", { name: /^Reparar alocações$/i });
-    // Curto demais: bloqueado (mínimo de 10 caracteres).
+    // Curto demais: bloqueado (mínimo de 10 caracteres) depois que o campo é
+    // tocado — o botão só desabilita com `touched`, para não abrir o diálogo
+    // com um CTA desabilitado sem explicação.
     await user.type(screen.getByLabelText(/Motivo/i), "curto");
+    await user.tab();
     expect(confirm).toBeDisabled();
 
     await user.clear(screen.getByLabelText(/Motivo/i));

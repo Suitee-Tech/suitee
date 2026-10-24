@@ -66,7 +66,7 @@ async function seed(page: Page) {
     if (path === '/auth/me') data = user;
     if (path === '/auth/companies') data = [company];
     if (path === '/me/permissions') data = { functional_role: 'admin', profile: 'owner', permissions: [] };
-    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
+    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '2.0' } };
     if (path === '/appointments') data = [appointment];
     if (path === '/properties') data = [longProperty];
     if (path === '/deals') data = [longDeal];

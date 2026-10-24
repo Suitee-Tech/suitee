@@ -42,7 +42,7 @@ async function seed(page: Page) {
     if (path === '/auth/me') data = user;
     if (path === '/auth/companies') data = [{ id: 'company-1', type: 'company', company: { id: 'company-1', name: 'Imobiliária QA', type: 'imobiliaria', is_active: true, owner_id: user.id, members: [{ account_id: user.id, profile: 'owner' }] } }];
     if (path === '/me/permissions') data = { functional_role: 'admin', profile: 'owner', permissions: [] };
-    if (path === '/settings/preferences') data = { consent: { terms_version: '1.0' } };
+    if (path === '/settings/preferences') data = { consent: { terms_version: '2.0' } };
     if (path === '/contracts') data = [contract];
     if (path === '/contracts/contract-qa') data = contract;
     if (path === '/suppliers') data = suppliers;

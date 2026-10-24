@@ -313,6 +313,8 @@ describe('Gestão de relatórios fiscais', () => {
       headers: {},
     } as never);
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:informe');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
     renderPage();
     await waitFor(() => expect(screen.getByText('Fábio Ramos')).toBeInTheDocument());
@@ -320,6 +322,8 @@ describe('Gestão de relatórios fiscais', () => {
 
     await user.click(screen.getByRole('button', { name: /abrir informe de Fábio Ramos/i }));
     await waitFor(() => expect(fiscalService.downloadInformePDF).toHaveBeenCalledWith('i1'));
-    expect(openSpy).toHaveBeenCalled();
+    // A abertura acontece depois do await do download; esperar evita corrida.
+    await waitFor(() => expect(openSpy).toHaveBeenCalled());
+    expect(createObjectURL).toHaveBeenCalled();
   });
 });
