@@ -642,7 +642,10 @@ export function PropertyDetails() {
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">IPTU</p>
                   <p className="text-xl font-bold text-foreground">{formatCurrencyBRL0(property.propertyTax || 0)}/ano</p>
                 </div>
-                <PropertyCommissionCard listingType={property.listingType} />
+                <PropertyCommissionCard
+                  listingType={property.listingType}
+                  availableFor={property.availableFor}
+                />
               </div>
             </TabsContent>
 
