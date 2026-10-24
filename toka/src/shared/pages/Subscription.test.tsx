@@ -534,4 +534,25 @@ describe("trial e checkout pendente", () => {
     expect(texto).toContain(trialEnds.toLocaleDateString("pt-BR"));
     expect(texto).toMatch(/continuam valendo|continua valendo/);
   });
+
+  it("consulta o backend ao continuar um checkout pendente em vez de reabrir a URL salva", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: {
+        status: "PENDING", plan: null,
+        checkout: { id: "bill_old", url: "https://app.abacatepay.com/pay/bill_old", plan: starter },
+        dev_mode: true,
+      },
+    }));
+    mocks.select.mockResolvedValue({
+      status: "PENDING", plan: null,
+      checkout: { id: "bill_new", url: "https://app.abacatepay.com/pay/bill_new", plan: starter },
+      dev_mode: true,
+    });
+    render(<Subscription />);
+    const heading = await screen.findByRole("heading", { name: /Falta concluir o pagamento/i });
+    const panel = heading.closest("div");
+    expect(panel).not.toBeNull();
+    fireEvent.click(within(panel as HTMLElement).getByRole("button", { name: /Continuar pagamento/i }));
+    await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("starter", "MONTHLY"));
+  });
 });
