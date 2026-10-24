@@ -36,6 +36,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { LoadError } from "../ui/load-error";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { PropertyModal } from "../components/PropertyModal";
+import { PropertyCommissionCard } from "../components/PropertyCommissionCard";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import {
@@ -641,13 +642,7 @@ export function PropertyDetails() {
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">IPTU</p>
                   <p className="text-xl font-bold text-foreground">{formatCurrencyBRL0(property.propertyTax || 0)}/ano</p>
                 </div>
-                <div className="rounded-2xl border border-border bg-card p-5">
-                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
-                    Comissão (6% total)
-                  </p>
-                  <div className="text-sm font-bold text-foreground">40% imobiliária / 60% corretor</div>
-                  <p className="text-xs text-muted-foreground mt-1">Configuração padrão de referência.</p>
-                </div>
+                <PropertyCommissionCard listingType={property.listingType} />
               </div>
             </TabsContent>
 
