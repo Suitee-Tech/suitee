@@ -932,3 +932,84 @@ func TestPlatformSubscriptionConfirmedDowngradeKeepsBenefitsUntilRenewal(t *test
 	require.Contains(t, access.Features, FeatureClientPortal)
 	require.Equal(t, 1000, access.Plan.Limits.Leads)
 }
+
+func TestPlatformSubscriptionRebuildsStaleSamePlanCheckoutWithRemainingTrial(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	plan, ok := FindPlatformPlanCycle("starter", "MONTHLY")
+	require.True(t, ok)
+	plan.TrialDays = 15
+	granted := time.Now().UTC().Add(-10 * 24 * time.Hour)
+	trialEnd := time.Now().UTC().Add(5*24*time.Hour + 2*time.Hour)
+	r.states["tenant-a"] = &ps.State{
+		Status:         "EXPIRED",
+		TrialGrantedAt: &granted,
+		TrialEndsAt:    &trialEnd,
+		DevMode:        true,
+		Checkout: &ps.Checkout{
+			ExternalID: "suitee-stale",
+			ID:         "bill_stale",
+			URL:        "https://app.abacatepay.com/pay/bill_stale",
+			Plan:       plan,
+			ProductID:  "prod_starterMONTHLY_t15",
+			CreatedAt:  time.Now().UTC().Add(-2 * time.Hour),
+		},
+	}
+
+	// The provider no longer has this checkout (the link expired/was removed).
+	state, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", state.Status)
+	require.NotNil(t, state.Checkout)
+	require.NotEqual(t, "suitee-stale", state.Checkout.ExternalID)
+	require.NotEqual(t, "bill_stale", state.Checkout.ID)
+	require.Equal(t, 5, state.Checkout.Plan.TrialDays, "a recriação precisa preservar só os dias de teste restantes")
+	require.Equal(t, "prod_starterMONTHLY_t5", state.Checkout.ProductID)
+	require.Equal(t, 1, p.creates)
+}
+
+func TestPlatformSubscriptionCancelClearsCheckoutTheProviderLost(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	state, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	delete(p.checkouts, state.Checkout.ExternalID)
+
+	// A create response can still be in flight; the recent intent is preserved.
+	_, err = s.Cancel(ctx, "tenant-a", "other")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	preserved, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.NotNil(t, preserved.Checkout)
+
+	// Once it ages out, a 404 from the provider must clear the local reference
+	// instead of returning 409 forever.
+	preserved.Checkout.CreatedAt = time.Now().UTC().Add(-2 * time.Minute)
+	r.states["tenant-a"] = preserved
+	_, err = s.Cancel(ctx, "tenant-a", "other")
+	require.NoError(t, err)
+	after, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Nil(t, after.Checkout)
+	require.Equal(t, "NONE", after.Status)
+}
+
+func TestPlatformSubscriptionSamePlanPaidCheckoutIsNotReplaced(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	state, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	remote := p.checkouts[state.Checkout.ExternalID]
+	require.NotNil(t, remote)
+	remote.Status = "PAID"
+
+	_, err = s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrConflict)
+	require.Contains(t, err.Error(), "já foi aprovado")
+	require.Equal(t, 1, p.creates)
+
+	after, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.NotNil(t, after.Checkout)
+	require.Equal(t, state.Checkout.ExternalID, after.Checkout.ExternalID)
+}
