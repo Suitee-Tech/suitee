@@ -9,6 +9,18 @@ Contexto: Acessar negociações no portal
 Dado que estou autenticado no Portal
 E acesso "/portal/deals/{id}" (detalhe) ou "/portal/leads" (interesses)
 
+@multitenant @parties
+Cenário: Negócio de outra imobiliária aparece com isolamento
+Dado que sou parte em um negócio da imobiliária A
+E também sou parte em um negócio da imobiliária B
+E tenho um lead de locação na imobiliária C
+Quando o portal carrega meus negócios
+Então vejo os negócios de A e B, mesmo que ainda não exista signatário
+E cada negócio mantém tenant_id, imobiliária, imóvel e papel corretos
+E um negócio em que não sou parte não aparece
+E os dados de imóvel, financeiro e agenda são lidos no tenant do negócio, sem misturar imobiliárias
+E a lista é ordenada do negócio mais recente para o mais antigo
+
 # ════════════════════════════════════════════════════════════════════════════
 # PARTE 1 — /portal/deals/:id (PortalDealDetail.tsx)
 # ════════════════════════════════════════════════════════════════════════════

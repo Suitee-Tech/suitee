@@ -89,6 +89,9 @@ export function PortalBuscar() {
   const dealListingType: "rent" | "sale" | null =
     activeDeal?.type === "RENT" ? "rent" : activeDeal?.type === "SALE" ? "sale" : null;
   const [query, setQuery] = useState("");
+  const [propertyType, setPropertyType] = useState("");
+  const [cityFilter, setCityFilter] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [selectedProperty, setSelectedProperty] = useState<SearchPropertyEntry | null>(null);
@@ -162,6 +165,18 @@ export function PortalBuscar() {
     return normalizedQuery ? filterLeadProperties(merged, query) : merged;
   }, [dealId, leadOverviewQuery.data, normalizedQuery, query, searchQuery.data]);
 
+  const filteredResults = useMemo(() => {
+    const city = cityFilter.trim().toLocaleLowerCase("pt-BR");
+    const ceiling = Number(maxPrice);
+    return results.filter(({ property }) => {
+      if (propertyType && property.propertyType !== propertyType) return false;
+      if (city && ![property.city, property.neighborhood, property.address].filter(Boolean).some((value) => value!.toLocaleLowerCase("pt-BR").includes(city))) return false;
+      if (Number.isFinite(ceiling) && ceiling > 0 && property.price > ceiling) return false;
+      return true;
+    });
+  }, [cityFilter, maxPrice, propertyType, results]);
+  const hasLocalFilters = Boolean(propertyType || cityFilter.trim() || maxPrice);
+  const clearLocalFilters = () => { setPropertyType(""); setCityFilter(""); setMaxPrice(""); };
   const isResultsLoading = dealId
     ? searchQuery.isPending
     : searchQuery.isPending || leadOverviewQuery.isPending;
@@ -298,6 +313,44 @@ export function PortalBuscar() {
           </div>
         </div>
 
+        <div className="mt-3 flex max-w-3xl flex-wrap items-end gap-2">
+          <label className="sr-only" htmlFor="portal-filter-type">Tipo de imóvel</label>
+          <select
+            id="portal-filter-type"
+            value={propertyType}
+            onChange={(event) => setPropertyType(event.target.value)}
+            className="h-10 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+          >
+            <option value="">Todos os tipos</option>
+            <option value="apartment">Apartamento</option>
+            <option value="house">Casa</option>
+            <option value="land">Terreno</option>
+            <option value="commercial">Comercial</option>
+          </select>
+          <label className="sr-only" htmlFor="portal-filter-city">Cidade ou bairro</label>
+          <input
+            id="portal-filter-city"
+            value={cityFilter}
+            onChange={(event) => setCityFilter(event.target.value)}
+            placeholder="Cidade ou bairro"
+            className="h-10 min-w-[150px] rounded-xl border border-border bg-card px-3 text-xs text-foreground shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+          />
+          <label className="sr-only" htmlFor="portal-filter-max">Preço máximo</label>
+          <input
+            id="portal-filter-max"
+            value={maxPrice}
+            onChange={(event) => setMaxPrice(event.target.value.replace(/[^\d]/g, ""))}
+            inputMode="numeric"
+            placeholder="Preço máximo"
+            className="h-10 w-32 rounded-xl border border-border bg-card px-3 text-xs text-foreground shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+          />
+          {hasLocalFilters ? (
+            <button type="button" onClick={clearLocalFilters} className="h-10 rounded-xl px-3 text-xs font-semibold text-muted-foreground underline underline-offset-4 hover:text-foreground">
+              Limpar filtros
+            </button>
+          ) : null}
+        </div>
+
         {dealId && (
           <div className="mt-4 inline-flex rounded-full border border-border bg-card p-1 shadow-sm" role="group" aria-label="Finalidade do imóvel">
             {([{"value":"rent","label":"Para alugar"},{"value":"sale","label":"Para comprar"}] as const).map((option) => (
@@ -323,7 +376,7 @@ export function PortalBuscar() {
       <section className="px-5 pt-6 sm:px-6" aria-labelledby="property-results-heading" aria-busy={isResultsLoading || isResultsFetching}>
         <div className="mb-4 flex min-h-6 items-center justify-between gap-3">
           <h2 id="property-results-heading" className="text-sm font-bold text-foreground">
-            {isResultsLoading ? "Buscando imóveis…" : `${results.length} ${results.length === 1 ? "imóvel encontrado" : "imóveis encontrados"}`}
+            {isResultsLoading ? "Buscando imóveis…" : `${filteredResults.length} ${filteredResults.length === 1 ? "imóvel encontrado" : "imóveis encontrados"}`}
           </h2>
           {isResultsFetching && !isResultsLoading && <span className="text-xs text-muted-foreground" role="status">Atualizando…</span>}
         </div>
@@ -352,9 +405,9 @@ export function PortalBuscar() {
           />
         )}
 
-        {!isResultsLoading && !isResultsError && results.length > 0 && (
+        {!isResultsLoading && !isResultsError && filteredResults.length > 0 && (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {results.map((entry) => {
+            {filteredResults.map((entry) => {
               const { property } = entry;
               const isFavorite = favoriteIds.has(property.id);
               const detailState = { property, leadId: entry.leadId, dealId };
@@ -469,18 +522,18 @@ export function PortalBuscar() {
           </div>
         )}
 
-        {!isResultsLoading && !isResultsError && results.length === 0 && (
+        {!isResultsLoading && !isResultsError && filteredResults.length === 0 && (
           <div className="rounded-3xl border border-dashed border-border bg-card px-5 py-10">
             <EmptyState
               icon={query ? SearchIcon : Sparkles}
-              title={query ? "Nenhum imóvel para esta busca" : dealId ? "Nenhum imóvel disponível agora" : "Novas sugestões a caminho"}
-              message={query
-                ? "Tente outro nome ou limpe a busca para ver todas as opções."
+              title={query || hasLocalFilters ? "Nenhum imóvel para esta busca" : dealId ? "Nenhum imóvel disponível agora" : "Novas sugestões a caminho"}
+              message={query || hasLocalFilters
+                ? "Tente outro nome ou limpe os filtros para ver todas as opções."
                 : dealId
                   ? "A imobiliária ainda não publicou opções para este perfil. Tente novamente mais tarde."
                   : "Seu corretor ainda está preparando uma seleção com base nas suas preferências."}
-              action={query ? (
-                <Button type="button" variant="outline" onClick={() => setQuery("")}>
+              action={query || hasLocalFilters ? (
+                <Button type="button" variant="outline" onClick={() => { setQuery(""); clearLocalFilters(); }}>
                   Limpar busca
                 </Button>
               ) : undefined}

@@ -15,6 +15,7 @@ export type PortalPropertyView = {
   images: Array<{ url: string }>;
   price: number;
   listingType?: "rent" | "sale";
+  propertyType?: string;
   bedrooms?: number;
   bathrooms?: number;
   parkingSpaces?: number;
@@ -54,6 +55,7 @@ export function summaryToPropertyView(property: PortalPropertySummary): PortalPr
     listingType: property.listing_type === "rent" || property.listing_type === "sale"
       ? property.listing_type
       : undefined,
+    propertyType: property.property_type,
     bedrooms: positiveNumber(property.bedrooms),
     bathrooms: positiveNumber(property.bathrooms),
     parkingSpaces: positiveNumber(property.parking_spaces),
@@ -86,6 +88,7 @@ export function matchedToPropertyView(
     images,
     price,
     listingType,
+    propertyType: property.property_type,
     matchScore: positiveNumber(score) ?? positiveNumber(property.score),
   };
 }

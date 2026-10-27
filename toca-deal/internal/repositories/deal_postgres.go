@@ -385,33 +385,64 @@ func (r *dealPostgresRepository) FindBySignerEmail(ctx context.Context, email st
 	return out, nil
 }
 
-func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, document, email string) ([]*deal.Deal, error) {
+// portalIdentityMatchClauses monta o predicado de identidade do cliente sem
+// conhecer o tenant: a conta do portal é local ao cliente, e o negócio pode
+// estar em qualquer imobiliária. A parte pode existir antes do signatário, por
+// isso as duas coleções são consultadas. O e-mail é case-insensitive.
+func portalIdentityMatchClauses(document, email string) ([]string, []any) {
 	if document == "" && email == "" {
+		return nil, nil
+	}
+
+	args := make([]any, 0, 2)
+	documentArg := 0
+	emailArg := 0
+	if document != "" {
+		args = append(args, document)
+		documentArg = len(args)
+	}
+	if email != "" {
+		args = append(args, email)
+		emailArg = len(args)
+	}
+
+	match := func(collection string) string {
+		parts := make([]string, 0, 2)
+		if document != "" {
+			parts = append(parts, fmt.Sprintf(
+				"COALESCE(value->>'account_id', '') = $%d", documentArg,
+			))
+		}
+		if email != "" {
+			parts = append(parts, fmt.Sprintf(
+				"lower(COALESCE(value->>'email', '')) = lower($%d)", emailArg,
+			))
+		}
+		return fmt.Sprintf(
+			"EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(metadata->'%s', '[]'::jsonb)) AS item(value) WHERE %s)",
+			collection,
+			strings.Join(parts, " OR "),
+		)
+	}
+
+	return []string{match("parties"), match("signers")}, args
+}
+
+func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, document, email string) ([]*deal.Deal, error) {
+	clauses, args := portalIdentityMatchClauses(document, email)
+	if len(clauses) == 0 {
 		return []*deal.Deal{}, nil
 	}
 
-	conds := make([]string, 0, 2)
-	args := make([]any, 0, 2)
-	argN := 1
+	query := "SELECT metadata FROM deal.deals WHERE deleted_at IS NULL AND (" + strings.Join(clauses, " OR ") + ") ORDER BY created_at DESC, id"
 
-	if document != "" {
-		conds = append(conds, fmt.Sprintf("(metadata->'signers') @> jsonb_build_array(jsonb_build_object('account_id', $%d::text))", argN))
-		args = append(args, document)
-		argN++
-	}
-	if email != "" {
-		conds = append(conds, fmt.Sprintf("(metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $%d::text))", argN))
-		args = append(args, email)
-	}
-
-	query := "SELECT metadata FROM deal.deals WHERE deleted_at IS NULL AND (" + strings.Join(conds, " OR ") + ")"
 	// POOL DE SERVIÇO (BYPASSRLS) explícito: o portal do cliente é cross-tenant
 	// por definição (o tenant do token é a conta local do cliente, o negócio é
 	// da imobiliária) e a RLS de `deal.deals` filtra por tenant — sob o pool de
 	// aplicação a lista voltava vazia e o cliente perdia o acompanhamento do
-	// negócio. A autorização é a própria identidade do signatário aqui (account
-	// ou e-mail do token), então nada é exposto além do negócio do próprio
-	// cliente. É o mesmo arranjo do toca-crm para as leituras do portal.
+	// negócio. A autorização é a própria identidade da parte/signatário aqui
+	// (account ou e-mail do token), então nada é exposto além do negócio do
+	// próprio cliente. É o mesmo arranjo do toca-crm para as leituras do portal.
 	rows, err := r.db.QueryServiceRows(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -434,7 +465,7 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 		return nil, err
 	}
 	if len(out) == 0 {
-		logger.Warn("deal portal signer lookup returned no deals",
+		logger.Warn("deal portal identity lookup returned no deals",
 			"has_account", document != "", "has_email", email != "",
 			"service_tx", database.ServiceTxFromCtx(ctx),
 			"row_security_bypass", r.db.ServicePool != nil)
