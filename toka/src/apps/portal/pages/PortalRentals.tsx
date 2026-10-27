@@ -8,6 +8,7 @@ import { portalService, type PortalRentalDTO } from "../services/portal.service"
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { AgencyIdentity } from "../components/AgencyIdentity";
 
 export function PortalRentals() {
   const navigate = useNavigate();
@@ -107,6 +108,7 @@ function RentalSection({
               <div className="min-w-0 flex-1">
                 <p className="text-base font-bold text-foreground truncate">Locação #{r.id.slice(0, 8)}</p>
                 <p className="text-[11px] text-muted-foreground uppercase tracking-wide font-bold mt-0.5">{roleLabel}</p>
+                <div className="mt-2"><AgencyIdentity tenantId={r.tenant_id} compact /></div>
               </div>
               <span
                 className={clsx(

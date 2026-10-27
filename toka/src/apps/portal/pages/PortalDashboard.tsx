@@ -35,7 +35,8 @@ import {
 import { toast } from "sonner";
 import { NotificationCenter } from "../components/NotificationCenter";
 import { SystemNotificationPermissionPrompt } from "../../../shared/components/SystemNotificationPermissionPrompt";
-import { DealSwitcher } from "../components/DealSwitcher";
+import { RelationshipSwitcher } from "../components/RelationshipSwitcher";
+import { AgencyIdentity } from "../components/AgencyIdentity";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { DealStageStepper } from "../components/DealStageStepper";
@@ -46,6 +47,17 @@ import { usePortalDealFavorites, usePortalDealProperty, usePortalDealChecklist, 
 import { useToggleDealFavorite } from "../hooks/useDealMutations";
 import { getStageMeta } from "../../../shared/deals/dealStages";
 import { usePortalPersona } from "../hooks/usePortalPersona";
+import {
+  dealForLead,
+  effectiveLeadStatus,
+  leadJourney,
+  leadPropertyLabel,
+  leadRelationDate,
+  leadStatusLabel,
+  nextLeadAction,
+  relationshipDateLabel,
+  roleLabelForLead,
+} from "../lib/portalRelationship";
 import { format } from "date-fns";
 import { PortalPage } from "../shell/PortalPage";
 import type { PortalQuickAction } from "../lib/portalPersona";
@@ -128,7 +140,7 @@ export function PortalDashboard() {
   const propertyError = propertyQuery.isError && !propertyQuery.data;
   const recommendationsError = recommendationsQuery.isError && !recommendationsQuery.data;
   const queryClient = useQueryClient();
-  const overviewQuery = usePortalOverview(!isLoading && !activeDeal);
+  const overviewQuery = usePortalOverview(!isLoading);
   const overview = overviewQuery.data ?? [];
   const overviewLoading = overviewQuery.isPending;
   const overviewError = overviewQuery.isError;
@@ -136,10 +148,27 @@ export function PortalDashboard() {
     queryClient.setQueryData<PortalOverviewLead[]>(portalKeys.overview(), (current) => update(current ?? []));
   const [visitOpen, setVisitOpen] = useState(false);
   const [visitLeadId, setVisitLeadId] = useState<string | null>(null);
-  const [activeOverviewLeadId, setActiveOverviewLeadId] = useState<string | null>(null);
+  const [activeOverviewLeadId, setActiveOverviewLeadId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return window.localStorage.getItem("portal_active_lead_id");
+    } catch {
+      return null;
+    }
+  });
   const activeOverviewLead = useMemo(
     () => overview.find((lead) => lead.id === activeOverviewLeadId) ?? overview[0] ?? null,
     [activeOverviewLeadId, overview],
+  );
+  const selectOverviewLead = (leadId: string) => {
+    setActiveOverviewLeadId(leadId);
+    try {
+      window.localStorage.setItem("portal_active_lead_id", leadId);
+    } catch {}
+  };
+  const standaloneLeads = useMemo(
+    () => overview.filter((lead) => !dealForLead(lead, deals)),
+    [deals, overview],
   );
   const visitLead = useMemo(
     () => overview.find((lead) => lead.id === visitLeadId) ?? activeOverviewLead,
@@ -271,6 +300,44 @@ export function PortalDashboard() {
           <p className="mt-2 text-sm leading-6 text-muted-foreground">{copy.journeyBody}</p>
         </header>
         <div className="mt-6 space-y-4">
+          {activeOverviewLead ? (
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <AgencyIdentity tenantId={activeOverviewLead.tenant_id} showSiteLink />
+                <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-[11px] font-bold text-muted-foreground">
+                  {leadStatusLabel(effectiveLeadStatus(activeOverviewLead))}
+                </span>
+              </div>
+              <p className="mt-3 text-sm font-semibold text-foreground">
+                Próxima ação: {nextLeadAction(activeOverviewLead).title}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {nextLeadAction(activeOverviewLead).description}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                <span>{roleLabelForLead(activeOverviewLead)}</span>
+                {leadRelationDate(activeOverviewLead) ? <span>· Atualizado em {relationshipDateLabel(leadRelationDate(activeOverviewLead))}</span> : null}
+                {activeOverviewLead.broker_name ? <span>· Corretor {activeOverviewLead.broker_name}</span> : null}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                {leadJourney(effectiveLeadStatus(activeOverviewLead)).map((step) => (
+                  <span key={step.key} className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
+                    step.state === "done" ? "text-status-ok" : step.state === "current" ? "text-primary-700" : "text-muted-foreground"
+                  }`}>
+                    <span className={`size-1.5 rounded-full ${step.state === "todo" ? "bg-border" : step.state === "current" ? "bg-primary" : "bg-status-ok"}`} />
+                    {step.label}
+                  </span>
+                ))}
+              </div>
+              <Link
+                to={`/portal/atendimentos/${activeOverviewLead.id}`}
+                className="mt-3 inline-flex min-h-9 items-center gap-1 text-xs font-bold text-primary-700 underline underline-offset-4"
+              >
+                Ver atendimento completo
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          ) : null}
           <div className="rounded-2xl border border-border bg-card p-5">
             <h2 className="text-base font-bold text-foreground flex items-center gap-2">
               <Home className="w-4 h-4 text-primary-600" /> Bem-vindo(a) à sua jornada
@@ -298,24 +365,15 @@ export function PortalDashboard() {
               </Link>
             </div>
           </div>
-          {overview.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Selecionar busca acompanhada">
-              {overview.map((lead, index) => (
-                <button
-                  key={lead.id}
-                  type="button"
-                  onClick={() => setActiveOverviewLeadId(lead.id)}
-                  aria-pressed={activeOverviewLead?.id === lead.id}
-                  className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    activeOverviewLead?.id === lead.id
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-card text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Busca {index + 1}
-                </button>
-              ))}
-            </div>
+          {overview.length > 0 && (
+            <RelationshipSwitcher
+              deals={deals}
+              leads={overview}
+              activeLeadId={activeOverviewLead?.id}
+              onSelectDeal={setActiveDealId}
+              onSelectLead={selectOverviewLead}
+              title="Meus atendimentos"
+            />
           )}
           {overviewLoading && <PortalLoading rows={2} header={false} className="px-0 pb-0 pt-0" />}
           {overviewError && !overviewLoading && (
@@ -578,6 +636,9 @@ export function PortalDashboard() {
             {greeting}
           </h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">{copy.stageHeadline[activeDeal.status] ?? "Acompanhe aqui as etapas do seu negócio."}</p>
+          <div className="mt-3">
+            <AgencyIdentity tenantId={activeDeal.tenant_id} showSiteLink />
+          </div>
         </div>
         <div className="relative mt-1">
           <NotificationCenter />
@@ -585,11 +646,17 @@ export function PortalDashboard() {
         </div>
       </header>
 
-      {deals.length > 1 && (
-        <div className="-mt-2 mb-4 px-5 sm:px-8">
-          <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} />
-        </div>
-      )}
+      <div className="mb-4 px-5 sm:px-8">
+        <RelationshipSwitcher
+          deals={deals}
+          leads={overview}
+          activeDealId={activeDealId}
+          activeLeadId={null}
+          onSelectDeal={setActiveDealId}
+          onSelectLead={(leadId) => navigate(`/portal/atendimentos/${leadId}`)}
+          title="Minhas relações"
+        />
+      </div>
 
       {(propertyQuery.isError || recommendationsQuery.isError || checklistQuery.isError) && (
         <div role="status" className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning/25 bg-status-warning-soft/60 p-4 sm:mx-8">
@@ -745,6 +812,36 @@ export function PortalDashboard() {
           })}
         </div>
       </section>
+
+      {standaloneLeads.length > 0 && (
+        <section className="mt-10 px-5 sm:px-8">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-title-lg font-bold text-foreground">Seus outros atendimentos</h2>
+              <p className="mt-1 text-xs text-muted-foreground">Conversas que ainda não viraram negócio.</p>
+            </div>
+            <Button asChild variant="link" className="h-auto p-0 text-sm font-medium text-status-ok">
+              <Link to="/portal/leads">Ver todos</Link>
+            </Button>
+          </div>
+          <div className="space-y-2">
+            {standaloneLeads.slice(0, 3).map((lead) => (
+              <Link
+                key={lead.id}
+                to={`/portal/atendimentos/${lead.id}`}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors hover:bg-muted/50"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-foreground">{leadPropertyLabel(lead)}</p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{leadStatusLabel(lead.status)}</p>
+                  <div className="mt-2"><AgencyIdentity tenantId={lead.tenant_id} compact /></div>
+                </div>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {copy.recommendationsTitle && (isRecommendationsLoading || recommendationsError || recommendations.length > 0) && (
         <section className="mt-10 px-5 sm:px-8">

@@ -10,7 +10,7 @@ Dado que estou autenticado no Portal (PortalAuthContext + PortalDealsContext)
 E acesso "https://app.suitee.com.br/portal"
 Então o layout é mobile-first com max-width de 512px e fundo `#fafafa`
 E vejo o header sticky com saudação + `NotificationCenter` (ícone sino)
-E vejo o `DealSwitcher` se tenho múltiplos negócios
+E vejo o `RelationshipSwitcher` com meus negócios e atendimentos
 
 # ────────────────────────────────────────────────────────────────────────────
 # SAUDAÇÃO E IDENTIDADE
@@ -45,12 +45,40 @@ E vejo a localização "Bairro, Cidade, Estado"
 E vejo o badge de papel (Inquilino/Comprador/Proprietário/Fiador)
 E vejo a progress bar com "Etapa 3 de 5 — 60% concluído"
 
-@deal @switcher
-Cenário: DealSwitcher só aparece com múltiplos deals
-Dado que tenho 2 deals ativos
-Então vejo o dropdown `DealSwitcher` no topo
-Dado que tenho apenas 1 deal
-Então o dropdown fica oculto
+@deal @switcher @multi-tenant
+Cenário: Seletor de relações mostra imobiliária, imóvel e etapa
+Dado que tenho negócios ou atendimentos
+Então o seletor mostra a imobiliária, o imóvel, o papel e a etapa
+E consigo alternar entre negócios e atendimentos
+E cada item mantém o vínculo com o tenant correto
+
+@lead @contexto
+Cenário: Atendimento lead-only tem identidade e próxima ação
+Dado que não tenho negócio ativo
+Então vejo a imobiliária, o corretor e o status do atendimento
+E vejo a próxima ação e a jornada (contato, atendimento, visita, proposta, negócio)
+E uma visita confirmada aparece como etapa "Visita", mesmo que o status do CRM ainda seja CONTACTED
+
+@deal @lead @outros
+Cenário: Negócio ativo não esconde outros atendimentos
+Dado que tenho um negócio e um lead sem negócio
+Então a home mostra "Seus outros atendimentos"
+E consigo abrir o atendimento sem trocar o negócio ativo
+
+@lead @lista
+Cenário: Meus atendimentos reúne leads com contexto
+Quando acesso /portal/leads
+Então cada card mostra imóvel, imobiliária, corretor, status e data
+E "Abrir atendimento" leva a /portal/atendimentos/:id
+E uma lista vazia oferece "Explorar imóveis"
+
+@lead @detalhe
+Cenário: Detalhe do atendimento mantém todos os fluxos
+Quando abro /portal/atendimentos/:id
+Então vejo agência, jornada, recomendação, site e imóveis do atendimento
+E posso falar com o corretor, agendar/alterar/cancelar visita e abrir o negócio quando existir
+E existe apenas um botão "Voltar", no header padrão do portal
+E o título da página é "Atendimento", sem repetir o título do imóvel no header e no card
 
 # ────────────────────────────────────────────────────────────────────────────
 # LEMBRETES
@@ -126,10 +154,10 @@ E em caso de erro, faz rollback
 # ────────────────────────────────────────────────────────────────────────────
 
 @vazio @sem-deal
-Cenário: Sem deal ativo exibe empty state
-Dado que `usePortalDeals().deals` está vazio
-Então vejo o título "Nenhum negócio ativo"
-E vejo a mensagem "Quando um corretor abrir um negócio para você, ele aparecerá aqui."
+Cenário: Sem negócio ativo exibe a jornada de atendimento
+Dado que não tenho negócio nem lead
+Então vejo a jornada de boas-vindas
+E posso explorar imóveis ou falar com a imobiliária
 
 @loading
 Cenário: Skeleton com 4 rows aparece durante carregamento

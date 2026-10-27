@@ -21,6 +21,7 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
 const PortalLoginPage = withSuspense(lazy(() => import("./pages/PortalLogin").then((m) => ({ default: m.PortalLogin }))));
 const PortalDashboardPage = withSuspense(lazy(() => import("./pages/PortalDashboard").then((m) => ({ default: m.PortalDashboard }))));
 const PortalDealDetailPage = withSuspense(lazy(() => import("./pages/PortalDealDetail").then((m) => ({ default: m.PortalDealDetail }))));
+const PortalLeadDetailPage = withSuspense(lazy(() => import("./pages/PortalLeadDetail").then((m) => ({ default: m.PortalLeadDetail }))));
 const PortalMenuPage = withSuspense(lazy(() => import("./pages/PortalMenu").then((m) => ({ default: m.PortalMenu }))));
 const PortalFinancePage = withSuspense(lazy(() => import("./pages/PortalFinance").then((m) => ({ default: m.PortalFinance }))));
 const PortalBuscarPage = withSuspense(lazy(() => import("./pages/PortalBuscar").then((m) => ({ default: m.PortalBuscar }))));
@@ -57,6 +58,7 @@ export function getPortalRouteObjects(): RouteObject[] {
               children: [
                 { path: "/portal", Component: PortalDashboardPage },
                 { path: "/portal/deals/:id", Component: PortalDealDetailPage },
+                { path: "/portal/atendimentos/:id", Component: PortalLeadDetailPage },
                 { path: "/portal/menu", Component: PortalMenuPage },
                 { path: "/portal/finance", Component: PortalFinancePage },
                 { path: "/portal/informe-rendimentos", Component: PortalInformeRendimentosPage },

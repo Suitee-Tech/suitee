@@ -130,11 +130,11 @@ services:
     depends_on:
       - minio
     healthcheck:
-      test: [ "CMD", "imgproxy", "-h" ]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
+      test: [ "CMD", "imgproxy", "health" ]
+      interval: 20s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
     networks:
       - toca-network

@@ -13,6 +13,8 @@ import { collectLeadProperties } from "./portalPropertyPresentation";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { usePortalPersona } from "../hooks/usePortalPersona";
+import { AgencyIdentity } from "../components/AgencyIdentity";
+import { leadStatusLabel } from "../lib/portalRelationship";
 
 export function PortalImoveis() {
   const navigate = useNavigate();
@@ -28,6 +30,7 @@ export function PortalImoveis() {
   const [reloadKey, setReloadKey] = useState(0);
 
   const [overviewProps, setOverviewProps] = useState<any[]>([]);
+  const [overviewLeads, setOverviewLeads] = useState<import("../services/portal.service").PortalOverviewLead[]>([]);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -35,6 +38,7 @@ export function PortalImoveis() {
     setRentalsError(null);
     setItems([]);
     setOverviewProps([]);
+    setOverviewLeads([]);
 
     const load = async () => {
       try {
@@ -43,6 +47,7 @@ export function PortalImoveis() {
         // falha do financeiro não pode esconder o imóvel que gerou o lead.
         const ov = await portalService.getOverview();
         if (cancelled) return;
+        setOverviewLeads(ov ?? []);
         const props = collectLeadProperties(ov ?? []).map((entry) => ({
           property: {
             id: entry.property.id,
@@ -59,6 +64,7 @@ export function PortalImoveis() {
             image_url: entry.property.imageUrl,
           },
           score: entry.property.matchScore,
+          leadId: entry.leadId,
           tenantId: entry.tenantId,
           recommended: entry.recommended,
         }));
@@ -103,6 +109,20 @@ export function PortalImoveis() {
     };
   }, [activeDeal?.id, activeDeal?.my_role, reloadKey]);
 
+  const hasSuggestedProperties = copy.recommendationsTitle !== null && overviewProps.length > 0;
+  const relationGroups = (() => {
+    const byLead = new Map<string, typeof overviewProps>();
+    for (const entry of overviewProps) {
+      const key = entry.leadId || "sem-atendimento";
+      byLead.set(key, [...(byLead.get(key) ?? []), entry]);
+    }
+    return Array.from(byLead.entries()).map(([leadId, entries]) => ({
+      leadId,
+      lead: overviewLeads.find((lead) => lead.id === leadId) ?? null,
+      entries,
+    }));
+  })();
+
   return (
     <PortalPage className="overflow-x-hidden">
       <PortalPageHeader title={copy.propertiesTitle} />
@@ -123,63 +143,89 @@ export function PortalImoveis() {
           </div>
         )}
 
-        {!loading && !error && items.length === 0 && overviewProps.length === 0 && !rentalsLoading && !rentalsError && (
+        {!loading && !error && !hasSuggestedProperties && items.length === 0 && !rentalsLoading && !rentalsError && (
           <PortalEmpty
             icon={Building2}
             title={copy.propertiesEmptyTitle}
             description={copy.propertiesEmptyBody}
+            action={
+              <Button asChild>
+                <Link to="/portal/buscar">Explorar imóveis</Link>
+              </Button>
+            }
           />
         )}
 
-        {!loading && !error && copy.recommendationsTitle !== null && overviewProps.length > 0 && (
-          <div className="space-y-4">
-            {overviewProps.map(({ property: p, score, recommended, tenantId }, i) => {
-              const valor = describeListingPrice(
-                (p as any).listing_type === "rent" ? (p as any).rent_price : (p as any).sale_price,
-                (p as any).listing_type,
-              );
-              return (
-                <div key={(p as any).id || i} className="space-y-1">
-                  <Link
-                    to={`/portal/imoveis/${(p as any).id}`}
-                    state={{ property: p, tenantId }}
-                    className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-20 h-16 sm:w-24 sm:h-20 rounded-xl overflow-hidden shrink-0 bg-muted flex items-center justify-center text-muted-foreground">
-                        {(p as any).media_images?.length > 0 ? (
-                          <img src={(p as any).media_images[0]} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
-                        ) : (p as any).thumbnail_url ? (
-                          <img src={(p as any).thumbnail_url} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
-                        ) : (
-                          <Building2 className="w-5 h-5" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                          <p className="min-w-0 text-sm font-bold leading-snug text-foreground line-clamp-2">{(p as any).title || "Imóvel"}</p>
-                          {recommended && <span className="shrink-0 whitespace-nowrap rounded-full bg-primary-500/10 px-2 py-0.5 text-caption font-bold text-primary-600">Sugestão do corretor</span>}
-                        </div>
-                        {((p as any).neighborhood || (p as any).city) && (
-                          <p className="text-xs text-muted-foreground mt-0.5 truncate">{[ (p as any).neighborhood, (p as any).city ].filter(Boolean).join(", ")}</p>
-                        )}
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="text-sm font-bold text-foreground tabular-nums">
-                            {valor.label && <span className="mr-1 text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
-                            {valor.amount}
-                            {valor.period && <span className="text-caption font-normal text-muted-foreground">{valor.period}</span>}
-                          </span>
-                          {typeof score === "number" && <span className="text-caption font-bold text-status-ok">{(score).toFixed(0)}% compatível</span>}
-                        </div>
-                      </div>
-                    </div>
-                  </Link>
-                  {tenantId ? (
-                    <PortalSiteListingLink propertyId={(p as any).id} tenantId={tenantId} />
-                  ) : null}
+        {!loading && !error && hasSuggestedProperties && (
+          <div className="space-y-6">
+            {relationGroups.map(({ leadId, lead, entries }) => (
+              <section key={leadId} className="space-y-3">
+                <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <AgencyIdentity tenantId={lead?.tenant_id} showSiteLink />
+                    {lead ? (
+                      <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-[11px] font-bold text-muted-foreground">
+                        {leadStatusLabel(lead.status)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span className="font-semibold text-foreground">
+                      {lead?.broker_name ? `Atendimento com ${lead.broker_name}` : "Atendimento imobiliário"}
+                    </span>
+                    <span>· {entries.length} {entries.length === 1 ? "imóvel" : "imóveis"}</span>
+                    {lead?.role ? <span>· {lead.role === "owner" ? "Proprietário" : lead.role === "tenant" ? "Locatário" : lead.role === "buyer" ? "Comprador" : "Cliente"}</span> : null}
+                  </div>
                 </div>
-              );
-            })}
+                {entries.map(({ property: p, score, recommended, tenantId }, i) => {
+                  const valor = describeListingPrice(
+                    (p as any).listing_type === "rent" ? (p as any).rent_price : (p as any).sale_price,
+                    (p as any).listing_type,
+                  );
+                  return (
+                    <div key={(p as any).id || i} className="space-y-1">
+                      <Link
+                        to={`/portal/imoveis/${(p as any).id}`}
+                        state={{ property: p, tenantId, leadId }}
+                        className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="w-20 h-16 sm:w-24 sm:h-20 rounded-xl overflow-hidden shrink-0 bg-muted flex items-center justify-center text-muted-foreground">
+                            {(p as any).media_images?.length > 0 ? (
+                              <img src={(p as any).media_images[0]} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
+                            ) : (p as any).thumbnail_url ? (
+                              <img src={(p as any).thumbnail_url} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
+                            ) : (
+                              <Building2 className="w-5 h-5" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                              <p className="min-w-0 text-sm font-bold leading-snug text-foreground line-clamp-2">{(p as any).title || "Imóvel"}</p>
+                              {recommended && <span className="shrink-0 whitespace-nowrap rounded-full bg-primary-500/10 px-2 py-0.5 text-caption font-bold text-primary-600">Sugestão do corretor</span>}
+                            </div>
+                            {((p as any).neighborhood || (p as any).city) && (
+                              <p className="text-xs text-muted-foreground mt-0.5 truncate">{[ (p as any).neighborhood, (p as any).city ].filter(Boolean).join(", ")}</p>
+                            )}
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="text-sm font-bold text-foreground tabular-nums">
+                                {valor.label && <span className="mr-1 text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
+                                {valor.amount}
+                                {valor.period && <span className="text-caption font-normal text-muted-foreground">{valor.period}</span>}
+                              </span>
+                              {typeof score === "number" && <span className="text-caption font-bold text-status-ok">{(score).toFixed(0)}% compatível</span>}
+                            </div>
+                          </div>
+                        </div>
+                      </Link>
+                      {tenantId ? (
+                        <PortalSiteListingLink propertyId={(p as any).id} tenantId={tenantId} />
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </section>
+            ))}
           </div>
         )}
 

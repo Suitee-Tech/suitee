@@ -123,6 +123,7 @@ export interface PortalPropertySummary {
   parking_spaces?: number;
   total_area_m2?: number;
   listing_type?: string;
+  property_type?: string;
   /** Detalhes que qualificam a decisão (nunca identificação exata: rua/número
    *  saem mascarados das leituras de vitrine e só aparecem no imóvel do
    *  negócio, onde o cliente já é parte). */
@@ -451,7 +452,12 @@ export interface PortalMatchedProperty {
 
 export interface PortalOverviewLead {
   id: string;
+  display_id?: string;
   tenant_id?: string;
+  status?: string;
+  created_at?: string;
+  updated_at?: string;
+  last_interaction?: string;
   name: string;
   email?: string;
   phone?: string;
