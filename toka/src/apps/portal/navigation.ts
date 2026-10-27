@@ -10,7 +10,7 @@ export interface PortalNavigationItem {
 }
 
 export const PORTAL_BOTTOM_NAV_ITEMS: PortalNavigationItem[] = [
-  { path: "/portal", label: "Início", icon: Home, activePrefixes: ["/portal/deals/"] },
+  { path: "/portal", label: "Início", icon: Home, activePrefixes: ["/portal/deals/", "/portal/atendimentos/"] },
   {
     path: "/portal/buscar",
     label: "Imóveis",

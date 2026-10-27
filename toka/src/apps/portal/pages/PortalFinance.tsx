@@ -8,7 +8,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { usePortalPersona } from "../hooks/usePortalPersona";
-import { DealSwitcher } from "../components/DealSwitcher";
+import { RelationshipSwitcher } from "../components/RelationshipSwitcher";
 import { usePortalDealCharges } from "../hooks/useDealResources";
 import { Button } from "../../../shared/ui/button";
 import { PortalRepassesView } from "../components/PortalRepassesView";
@@ -133,7 +133,14 @@ export function PortalFinance() {
 
       {deals.length > 1 && (
         <div className="px-5 mt-2">
-          <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} title="Selecionar transação (financeiro)" />
+          <RelationshipSwitcher
+            deals={deals}
+            leads={[]}
+            activeDealId={activeDealId}
+            onSelectDeal={setActiveDealId}
+            onSelectLead={() => undefined}
+            title="Selecionar transação (financeiro)"
+          />
         </div>
       )}
 

@@ -17,6 +17,7 @@ import {
   MessageSquare,
   Phone,
   HelpCircle,
+  Heart,
   Star,
   LogOut,
   ChevronRight,
@@ -105,6 +106,7 @@ export function PortalMenu() {
       title: "MINHA CONTA",
       items: [
         { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
+        { label: "Meus atendimentos", icon: Heart, onClick: () => navigate("/portal/leads") },
         ...(isSeeker
           ? [{ label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") }]
           : []),

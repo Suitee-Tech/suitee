@@ -11,7 +11,7 @@ layout mobile-first e fluxos restritos ao que faz sentido para o usuário extern
 | `/portal/login` | [portal-login.feature](./portal-login.feature) |
 | `/portal` | [portal-dashboard.feature](./portal-dashboard.feature) |
 | `/portal/imoveis`, `/portal/buscar` | [portal-imoveis.feature](./portal-imoveis.feature) |
-| `/portal/deals/:id`, `/portal/leads` | [portal-deals.feature](./portal-deals.feature) |
+| `/portal/deals/:id`, `/portal/leads`, `/portal/atendimentos/:id` | [portal-deals.feature](./portal-deals.feature) |
 | `/portal/locacao`, `/portal/locacao/:id` | [portal-locacao.feature](./portal-locacao.feature) |
 | `/portal/chamados`, `/portal/suporte` | [portal-chamados.feature](./portal-chamados.feature) |
 | `/portal/mensagens`, `/portal/notificacoes` | [portal-mensagens.feature](./portal-mensagens.feature) |
@@ -35,6 +35,7 @@ layout mobile-first e fluxos restritos ao que faz sentido para o usuário extern
 ## Integrações relevantes
 
 - **PortalAuthContext** isolado do `AuthContext` admin.
+- **Identidade cross-tenant** — o cliente pode ter leads/negócios em várias imobiliárias. A lista do portal é resolvida por `account_id` ou e-mail em `parties` **e** `signers`, no pool de serviço (BYPASSRLS), e cada leitura posterior usa o `tenant_id` do negócio. A identidade é sempre provada pelo token do portal; nunca vem do corpo da requisição.
 - **WebSocket** dedicado a chamados e mensagens.
 - **Conta de portal do cliente** — o login por código (OTP) só envia e-mail para contato que **já tem conta**: sem conta o `toca-auth` responde sucesso genérico (não confirma existência) e descarta o pedido. Por isso o `toca-deal` provisiona a conta (`POST /api/v1/auth/internal/accounts/ensure-client`) de **toda parte e signatário com e-mail** — comprador, locatário, vendedor/locador, fiador, testemunha, cônjuge, procurador — na criação do negócio e em cada mutação que introduz contato (nova parte, novo signatário, edição de nome/e-mail). Negócios anteriores a essa regra são reparados por `toca-deal/cmd/repair-portal-accounts` (`-apply`; roda em modo leitura por padrão). Convite manual pelo painel (`POST /deals/:id/signers/:signerId/invite`) continua disponível para completar o cadastro depois. Descartar pedido de contato desconhecido agora deixa trilha (`auth.otp_skipped_unknown_contact` no log e no `audit.events`).
 - **Clicksign** — assinatura de contratos a partir do portal.

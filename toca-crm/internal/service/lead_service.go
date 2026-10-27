@@ -1156,12 +1156,17 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 // Para um cliente convidado (account_id), devolve o(s) lead(s) ligado(s) e,
 // quando houver preferências de busca, os imóveis recomendados (match #415).
 type ClientPortalOverviewLead struct {
-	ID       string             `json:"id"`
-	TenantID string             `json:"tenant_id"`
-	Name     string             `json:"name"`
-	Email    string             `json:"email"`
-	Phone    string             `json:"phone"`
-	Interest *lead.LeadProperty `json:"interest,omitempty"`
+	ID              string             `json:"id"`
+	DisplayID       string             `json:"display_id,omitempty"`
+	TenantID        string             `json:"tenant_id"`
+	Name            string             `json:"name"`
+	Email           string             `json:"email"`
+	Phone           string             `json:"phone"`
+	Status          string             `json:"status,omitempty"`
+	CreatedAt       time.Time          `json:"created_at,omitempty"`
+	UpdatedAt       time.Time          `json:"updated_at,omitempty"`
+	LastInteraction *time.Time         `json:"last_interaction,omitempty"`
+	Interest        *lead.LeadProperty `json:"interest,omitempty"`
 	// Role é o papel do cliente no atendimento (buyer/tenant/owner): é o que
 	// permite abrir a busca na finalidade certa para quem não tem negócio
 	// aberto (comprador → venda, locatário → locação).
@@ -1323,7 +1328,11 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 			}
 		}
 		item := ClientPortalOverviewLead{
-			ID: l.ID, TenantID: l.TenantID, Name: l.Name, Email: l.Email, Phone: l.Phone,
+			ID: l.ID, DisplayID: l.DisplayID, TenantID: l.TenantID, Name: l.Name, Email: l.Email, Phone: l.Phone,
+			Status:                string(l.Status),
+			CreatedAt:             l.CreatedAt,
+			UpdatedAt:             l.UpdatedAt,
+			LastInteraction:       l.LastInteraction,
 			Interest:              l.PropertyInterest,
 			Role:                  string(l.Role),
 			RecommendedPropertyID: l.RecommendedPropertyID,
