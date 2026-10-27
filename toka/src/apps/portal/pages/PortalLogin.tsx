@@ -52,7 +52,15 @@ export function PortalLogin() {
     try {
       await requestOtp(contact, method);
       const via = method === "email" ? "e-mail" : "SMS/WhatsApp";
-      toast.success(`Código de verificação enviado via ${via} para ${contact}`);
+      const localMail = typeof window !== "undefined"
+        && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+      toast.success(`Código de verificação enviado via ${via} para ${contact}`, localMail ? {
+        description: "No ambiente local, o código fica no Mailpit (não vai para a caixa real).",
+        action: {
+          label: "Abrir Mailpit",
+          onClick: () => window.open("http://localhost:54324", "_blank", "noopener,noreferrer"),
+        },
+      } : undefined);
       setStep("verify");
       setCode("");
       setResendCooldown(RESEND_COOLDOWN_SECONDS);

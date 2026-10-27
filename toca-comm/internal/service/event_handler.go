@@ -199,6 +199,79 @@ func (h *CommEventHandler) HandleBrokerChanged(_ context.Context, event events.E
 }
 
 // HandlePortalLeadReceived broadcasts a real-time notification when a lead is received from a portal
+// HandleSiteLeadReceived broadcasts a real-time notification when a lead is
+// captured by the public storefront (ADR 0006). The event is published by
+// toca-sites after the local lead is persisted and the CRM lead is created.
+func (h *CommEventHandler) HandleSiteLeadReceived(ctx context.Context, event events.Event) error {
+	payload, ok := event.Payload().(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("invalid payload format for SiteLeadReceived event")
+	}
+
+	tenantID, _ := payload["tenant_id"].(string)
+	if tenantID == "" {
+		return fmt.Errorf("missing tenant_id in SiteLeadReceived event")
+	}
+
+	broadcastPayload := map[string]interface{}{
+		"lead_id":     payload["lead_id"],
+		"crm_lead_id": payload["crm_lead_id"],
+		"site_id":     payload["site_id"],
+		"listing_id":  payload["listing_id"],
+		"property_id": payload["property_id"],
+		"name":        payload["name"],
+		"email":       payload["email"],
+		"phone":       payload["phone"],
+		"origin_host": payload["origin_host"],
+	}
+
+	h.broadcastTenantEvent(tenantID, "site_lead_received", broadcastPayload)
+	log.Printf("Broadcasted site_lead_received event for tenant %s", tenantID)
+	return nil
+}
+
+// HandleSiteListingEvent broadcasts listing published/unpublished transitions
+// so the panel can refresh the "Performance Web" card without polling.
+func (h *CommEventHandler) HandleSiteListingEvent(ctx context.Context, event events.Event) error {
+	payload, ok := event.Payload().(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("invalid payload format for SiteListing event")
+	}
+
+	tenantID, _ := payload["tenant_id"].(string)
+	if tenantID == "" {
+		return fmt.Errorf("missing tenant_id in SiteListing event")
+	}
+
+	eventType := "site_listing_published"
+	if event.Name() == "site.listing.unpublished" {
+		eventType = "site_listing_unpublished"
+	}
+	broadcastPayload := map[string]interface{}{
+		"site_id":     payload["site_id"],
+		"listing_id":  payload["listing_id"],
+		"property_id": payload["property_id"],
+		"seo_slug":    payload["seo_slug"],
+		"public_url":  payload["public_url"],
+		"reason":      payload["reason"],
+	}
+	h.broadcastTenantEvent(tenantID, eventType, broadcastPayload)
+	log.Printf("Broadcasted %s event for tenant %s", eventType, tenantID)
+	return nil
+}
+
+func (h *CommEventHandler) broadcastTenantEvent(tenantID, eventType string, payload map[string]interface{}) {
+	if h.msgService == nil || h.msgService.Hub() == nil {
+		return
+	}
+	hub := h.msgService.Hub()
+	connectedUsers := hub.GetTenantUserIDs(tenantID)
+	if len(connectedUsers) == 0 {
+		return
+	}
+	hub.BroadcastEvent(tenantID, connectedUsers, eventType, payload)
+}
+
 func (h *CommEventHandler) HandlePortalLeadReceived(ctx context.Context, event events.Event) error {
 	payload, ok := event.Payload().(map[string]interface{})
 	if !ok {

@@ -39,12 +39,19 @@ Fonte: `toca-comm/internal/api/v1/routes/routes.go`.
 
 - Consome:
   - Eventos de deal/contract/proposal (esteira), lead/broker (CRM), property/partnership (Core), tickets/appointments/maintenance/inspection (Ops/Calendar), financeiro (invoice/rental/charge), além de eventos de Auth/Portal.
+  - Vitrine (ADR 0006): `site.lead.received` (broadcast WS `site_lead_received`) e `site.listing.published`/`unpublished` (broadcast `site_listing_*`). Sem essas filas o exchange não tem rota e o outbox do `toca-sites` fica em `NO_ROUTE`.
   - Lista completa e roteamento de handlers: `toca-comm/internal/service/event_consumer.go`.
 - Publica (quando aplicável):
   - Eventos internos de coordenação/escalação (ex.: supervisor required) originados do consumer.
 
 ## Integrações externas
 
+- E-mail transacional:
+  - Em produção, Resend.
+  - Em local, quando `SMTP_HOST` está definido, o `toca-comm` envia pelo
+    Mailpit do Supabase (`host.docker.internal:54325`); a caixa fica em
+    http://localhost:54324. Isso cobre convite do portal e OTP sem depender de
+    domínio verificado no Resend.
 - Resend (e-mail):
   - Envio de e-mails transacionais e templates.
   - Env: `RESEND_API_KEY` e `RESEND_FROM_ADDRESS`.

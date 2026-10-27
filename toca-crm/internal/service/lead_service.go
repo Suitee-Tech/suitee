@@ -1157,6 +1157,7 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 // quando houver preferências de busca, os imóveis recomendados (match #415).
 type ClientPortalOverviewLead struct {
 	ID       string             `json:"id"`
+	TenantID string             `json:"tenant_id"`
 	Name     string             `json:"name"`
 	Email    string             `json:"email"`
 	Phone    string             `json:"phone"`
@@ -1322,7 +1323,7 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 			}
 		}
 		item := ClientPortalOverviewLead{
-			ID: l.ID, Name: l.Name, Email: l.Email, Phone: l.Phone,
+			ID: l.ID, TenantID: l.TenantID, Name: l.Name, Email: l.Email, Phone: l.Phone,
 			Interest:              l.PropertyInterest,
 			Role:                  string(l.Role),
 			RecommendedPropertyID: l.RecommendedPropertyID,

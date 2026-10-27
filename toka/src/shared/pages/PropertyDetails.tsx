@@ -35,8 +35,10 @@ import { Dialog, DialogContent } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { LoadError } from "../ui/load-error";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { Switch } from "../ui/switch";
 import { PropertyModal } from "../components/PropertyModal";
 import { PropertyCommissionCard } from "../components/PropertyCommissionCard";
+import { PropertySiteLink, PropertyWebPerformanceCard } from "../components/PropertyWebPerformanceCard";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import {
@@ -190,7 +192,7 @@ export function PropertyDetails() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { properties, updatePropertyStatus } = usePropertiesContext();
+  const { properties, updateProperty, updatePropertyStatus } = usePropertiesContext();
   const { user } = useAuth();
   const tenantId = user?.current_company_id;
   const { can } = usePermissionsContext();
@@ -249,6 +251,7 @@ export function PropertyDetails() {
   const [editOpen, setEditOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [statusSaving, setStatusSaving] = useState<PropertyStatus | null>(null);
+  const [publicationSaving, setPublicationSaving] = useState(false);
   const [photosOpen, setPhotosOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [activeTab, setActiveTab] = useState("details");
@@ -411,7 +414,11 @@ export function PropertyDetails() {
                             const updated = await updatePropertyStatus(property.id, s);
                             if (!updated) return;
                             setStatusOpen(false);
-                            toast.success("Status atualizado");
+                            toast.success(
+                              s === "Anunciado"
+                                ? "Status atualizado e imóvel publicado no site"
+                                : "Status atualizado",
+                            );
                           } finally {
                             setStatusSaving(null);
                           }
@@ -432,6 +439,41 @@ export function PropertyDetails() {
                       </button>
                     ))}
                   </div>
+                  <div className="mt-2 border-t border-border pt-2">
+                    <div className="flex items-center justify-between gap-3 px-1 py-1">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-foreground">Publicar no site</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {property.status === "Anunciado"
+                            ? "Visível na vitrine quando o site está ativo."
+                            : "Mude o status para Anunciado para liberar."}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={property.publicationStatus === "published"}
+                        disabled={
+                          !canWrite ||
+                          property.status !== "Anunciado" ||
+                          publicationSaving
+                        }
+                        aria-label="Publicar imóvel no site"
+                        onCheckedChange={async (checked) => {
+                          setPublicationSaving(true);
+                          try {
+                            const updated = await updateProperty(property.id, {
+                              publicationStatus: checked ? "published" : "draft",
+                            });
+                            if (!updated) return;
+                            toast.success(
+                              checked ? "Imóvel publicado no site" : "Imóvel removido do site",
+                            );
+                          } finally {
+                            setPublicationSaving(false);
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
                 </PopoverContent>
               </Popover>
             ) : (
@@ -449,6 +491,7 @@ export function PropertyDetails() {
                 <Pencil className="w-4 h-4" /> Editar
               </Button>
             ) : null}
+            <PropertySiteLink propertyId={property.id} />
             <Button
               variant="ghost"
               size="icon"
@@ -589,6 +632,8 @@ export function PropertyDetails() {
               </div>
             </div>
           </div>
+
+          <PropertyWebPerformanceCard propertyId={property.id} />
 
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="grid grid-cols-2 lg:grid-cols-4 w-full">

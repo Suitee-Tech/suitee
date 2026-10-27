@@ -451,6 +451,7 @@ export interface PortalMatchedProperty {
 
 export interface PortalOverviewLead {
   id: string;
+  tenant_id?: string;
   name: string;
   email?: string;
   phone?: string;
@@ -531,6 +532,31 @@ export const portalService = {
 
   getDealById: async (id: string, options?: { signal?: AbortSignal }) => {
     const response = await portalApi.get(`/client-portal/deals/${id}`, { signal: options?.signal });
+    return unwrapPortalData(response);
+  },
+
+  /**
+   * URL pública do anúncio na vitrine da imobiliária do deal (ADR 0006).
+   * O JWT do cliente carrega o tenant da própria conta, então o tenant da
+   * imobiliária vem do negócio. O backend só responde URL de anúncio já
+   * publicado.
+   */
+  getSite: async (
+    tenantId?: string,
+  ): Promise<import('../../../shared/services/site.service').PortalSiteInfo> => {
+    const response = await portalApi.get('/sites/portal/site', {
+      params: tenantId ? { tenant_id: tenantId } : undefined,
+    });
+    return unwrapPortalData(response);
+  },
+
+  getSiteListingUrl: async (
+    propertyId: string,
+    tenantId?: string,
+  ): Promise<import('../../../shared/services/site.service').ListingSiteUrl> => {
+    const response = await portalApi.get('/sites/portal/listing-url', {
+      params: { property_id: propertyId, ...(tenantId ? { tenant_id: tenantId } : {}) },
+    });
     return unwrapPortalData(response);
   },
 

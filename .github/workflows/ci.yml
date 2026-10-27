@@ -108,6 +108,7 @@ jobs:
           - toca-ops
           - toca-calendar
           - toca-portal
+          - toca-sites
           - toca-mcp
           - toca-ai
           - toca-signature
@@ -231,6 +232,39 @@ jobs:
             -v "$PWD/docs/observability/prometheus:/etc/prometheus:ro" \
             prom/prometheus:v2.55.0 \
             test rules /etc/prometheus/alerts.test.yml
+
+
+  toca-web:
+    # Payload 3 + Next: build sem banco (config é avaliada, mas nenhuma
+    # conexão é feita). Migrations versionadas ficam em toca-web/src/migrations
+    # e rodam no deploy, não no CI.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: toca-web/pnpm-lock.yaml
+
+      - name: Install, typecheck and build
+        working-directory: toca-web
+        env:
+          DATABASE_URI: postgresql://build:build@127.0.0.1:5432/build
+          PAYLOAD_SECRET: ci-only-secret-ci-only-secret-1234
+          PAYLOAD_PUBLIC_SERVER_URL: http://localhost:3000
+          PUBLIC_SITE_HOST_SUFFIX: imoveis.localhost
+          NEXT_PUBLIC_SITE_HOST_SUFFIX: imoveis.localhost
+          PAYLOAD_DB_PUSH: "false"
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
 
   frontend:
     runs-on: ubuntu-latest

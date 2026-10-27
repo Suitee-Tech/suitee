@@ -31,6 +31,8 @@ O backend é orquestrado via Docker Compose, dividido por domínios de negócio:
 | **MCP Service** | `:8090` | Ferramentas e contexto para automações/IA. |
 | **AI Service** | `:8092` | Chat, prompts, tool calls e extração de documentos. |
 | **Signature Service** | `:8093` | Clicksign, envelopes e geração de PDFs. |
+| **Sites Service** | `:8094` | Vitrine pública das imobiliárias (projeção, views, leads e métricas). |
+| **Site Web** | `:3000` | Payload 3 + Next SSR/SEO do site público (`{marca}.imoveis…`). |
 | **OCR Service** | `:5001` interno | FastAPI/Docling para extração de PDF e imagem. |
 | **Frontend (Toka)** | `:5173` | Aplicação web SPA em React. |
 
@@ -110,6 +112,20 @@ make down ENV=local
 Se o banco já está configurado e você não quer iniciar o Supabase CLI, use
 `make up ENV=local SUPABASE_LOCAL=0`.
 
+Para a vitrine das imobiliárias (`/site`, Payload + Next, host
+`{marca}.imoveis.localhost`), use os atalhos com preflight e smoke:
+
+```bash
+make sites-check   # .env, Docker, portas (Toka 3000 / Payload 3002) e host local
+make sites-up      # Toka + gateway + toca-sites + toca-web (stack completa)
+make sites-smoke   # health do Go/Next, host público e Payload Admin
+make sites-url
+make sites-mail    # caixa local (Mailpit) para convite e OTP do portal
+```
+
+`make sites-public-up` sobe só o site público. Detalhes, primeiro acesso e
+`/etc/hosts` em [docs/development/run-local.md](./docs/development/run-local.md).
+
 O MinIO local usa a imagem oficial no Quay com versão e digest fixos. Se um
 download falhar e o Compose também listar `No such image` para outros serviços,
 baixe novamente as imagens externas antes de repetir o `make up`:
@@ -156,7 +172,7 @@ tem ~2 GB). Num ambiente novo, rode o build normal quando o rate limit passar.
 
 ## 🧠 Serviços de IA e documentos
 
-O Compose principal inclui `toca-mcp`, `toca-ai` e `toca-ocr`. O OCR é interno à rede Docker, é acessado sob demanda pelo serviço de IA e integra a cadeia de build/deploy de produção. Esses serviços exigem as variáveis descritas em `.env.example`.
+O Compose principal inclui `toca-mcp`, `toca-ai`, `toca-ocr`, `toca-sites` e `toca-web`. O OCR é interno à rede Docker, é acessado sob demanda pelo serviço de IA e integra a cadeia de build/deploy de produção. Esses serviços exigem as variáveis descritas em `.env.example`.
 
 O caminho operacional de publicação é o pipeline direto da Hostinger. Ele
 sincroniza um snapshot Git write-once, constrói as imagens na VPS e só promove

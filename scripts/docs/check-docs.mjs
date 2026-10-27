@@ -12,9 +12,15 @@ const linkBaselinePath = resolve(docsRoot, ".linkcheck-baseline.json");
 const writeMode = process.argv.includes("--write");
 const writeLinkBaseline = process.argv.includes("--write-link-baseline");
 
+// Diretórios que nunca contêm o que este script indexa (Go/Markdown) e que
+// podem estar em estados estranhos no checkout de quem desenvolve — um symlink
+// quebrado dentro de node_modules derrubava o walk com ENOENT.
+const SKIP_DIRS = new Set(["node_modules", ".next", ".git", "dist", "test-results", "playwright-report"]);
+
 function walk(root, predicate = () => true) {
   const output = [];
   for (const name of readdirSync(root)) {
+    if (SKIP_DIRS.has(name)) continue;
     const path = resolve(root, name);
     const stat = statSync(path);
     if (stat.isDirectory()) output.push(...walk(path, predicate));

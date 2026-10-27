@@ -55,6 +55,8 @@ Mapeamento de capacidades por perfil funcional, derivada de
 | Imóveis — editar | W | W | W | W | — | W | — | W | — |
 | Imóveis — excluir | W | W | — | W | — | — | — | — | — |
 | Imóveis — publicar | W | W | W | W | — | W | — | W | — |
+| **Site de imóveis** — ver | R | R | — | R | — | R | — | — | — |
+| Site de imóveis — configurar | W | W | — | — | — | W | — | — | — |
 | **Esteira (deals)** — ver | R | R | R | R | R | — | R | — | — |
 | Deals — editar | W | W | W | W | — | — | — | — | — |
 | Deals — excluir | W | W | — | W | — | — | — | — | — |

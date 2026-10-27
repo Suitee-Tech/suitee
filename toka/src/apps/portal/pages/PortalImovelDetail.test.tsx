@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   requestLeadVisit: vi.fn(),
   updateLeadVisit: vi.fn(),
   openDirectChannel: vi.fn(),
+  getSiteListingUrl: vi.fn().mockResolvedValue({ published: false }),
   activeDeal: { id: "deal-1" } as { id: string } | null,
 }));
 
@@ -166,6 +167,51 @@ describe("detalhe do imóvel no portal", () => {
     expect(await screen.findByText("Não foi possível carregar este imóvel.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /tentar novamente/i })).toBeInTheDocument();
     expect(screen.queryByText("Imóvel não encontrado.")).not.toBeInTheDocument();
+  });
+
+  it("exibe a foto quando o dashboard entrega a recomendação crua no state", async () => {
+    mocks.activeDeal = null;
+    render(page({
+      property: {
+        id: "property-1",
+        title: "Casa do dashboard",
+        thumbnail_url: "https://files.example/capa.jpg",
+        media_images: ["https://files.example/capa.jpg"],
+        listing_type: "sale",
+      },
+      leadId: "lead-site",
+    }));
+
+    expect(await screen.findByText("Casa do dashboard")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Casa do dashboard" })).toBeInTheDocument();
+    expect(screen.queryByText("Fotos em preparação")).not.toBeInTheDocument();
+  });
+
+  it("exibe a foto do imóvel recomendado mesmo sem estado de navegação", async () => {
+    mocks.activeDeal = null;
+    mocks.getOverview.mockReturnValue([{
+      id: "lead-site",
+      tenant_id: "tenant-1",
+      name: "Cliente do site",
+      has_preferences: true,
+      role: "buyer",
+      recommended_property_id: "property-1",
+      recommended_property: {
+        id: "property-1",
+        title: "Casa do site",
+        thumbnail_url: "https://files.example/capa.jpg",
+        media_images: ["https://files.example/capa.jpg"],
+        listing_type: "sale",
+        sale_price: 4200000,
+      },
+      matched_properties: [],
+    }]);
+
+    render(page());
+
+    expect(await screen.findByText("Casa do site")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Casa do site" })).toBeInTheDocument();
+    expect(screen.queryByText("Fotos em preparação")).not.toBeInTheDocument();
   });
 
   it("apresenta galeria, características, comodidades e descrição do cadastro", async () => {

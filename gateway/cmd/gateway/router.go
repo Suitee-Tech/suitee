@@ -44,7 +44,7 @@ const defaultMetricsPort = "9091"
 // compara esta lista com os headers que o frontend envia.
 var gatewayCORSAllowedHeaders = []string{
 	"Origin", "Content-Length", "Content-Type", "Authorization",
-	"X-Auth-Version", "X-Tenant-Id", "Idempotency-Key", "X-Idempotency-Key", "X-Request-ID",
+	"X-Auth-Version", "X-Tenant-Id", "Idempotency-Key", "X-Idempotency-Key", "X-Request-ID", "X-Site-Host",
 }
 
 // buildPublicEngine monta a engine que a borda expõe (porta 8080). Nenhuma
@@ -84,6 +84,12 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 	if err != nil {
 		log.Fatalf("%s", err.Error())
 	}
+	// Zona pública multi-tenant: `{marca}.imoveis.suitee.com.br`. A origem muda
+	// por imobiliária, então a allowlist aceita o padrão com wildcard (o
+	// matcher do pkg/middleware só aceita subdomínios do sufixo).
+	if pattern := strings.TrimSpace(cfg.PublicSiteCORSOrigin); pattern != "" {
+		origins = append(origins, pattern)
+	}
 
 	r.Use(pkgmw.SetupCORS(pkgconfig.CORSConfig{
 		AllowedOrigins:   origins,
@@ -116,6 +122,7 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 	handlers.RegisterPortal(r, cfg, pxy)
 	handlers.RegisterAI(r, cfg, pxy)
 	handlers.RegisterSignature(r, cfg, pxy)
+	handlers.RegisterSites(r, cfg, pxy)
 	handlers.RegisterCore(r, cfg, pxy)
 
 	return r

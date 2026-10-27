@@ -83,15 +83,20 @@ func NewLeadHandler(service *service.LeadService, rouletteService *service.LeadR
 }
 
 type CreateLeadRequest struct {
-	Name             string                 `json:"name" binding:"required"`
-	Email            string                 `json:"email" binding:"required,email"`
-	Phone            string                 `json:"phone" binding:"required"`
-	Avatar           string                 `json:"avatar"`
-	Source           lead.LeadSource        `json:"source" binding:"required"`
-	Status           lead.LeadStatus        `json:"status"`
-	PropertyInterest *lead.LeadProperty     `json:"property_interest"`
-	AssignedBrokerID string                 `json:"assigned_broker_id"`
-	Qualification    map[string]interface{} `json:"qualification,omitempty"`
+	Name             string             `json:"name" binding:"required"`
+	Email            string             `json:"email" binding:"required,email"`
+	Phone            string             `json:"phone" binding:"required"`
+	Avatar           string             `json:"avatar"`
+	Source           lead.LeadSource    `json:"source" binding:"required"`
+	Status           lead.LeadStatus    `json:"status"`
+	PropertyInterest *lead.LeadProperty `json:"property_interest"`
+	// Recomendação vinda da vitrine: o lead já nasce apontando para o imóvel
+	// que o comprador abriu. O snapshot evita uma leitura cross-tenant no
+	// portal do cliente.
+	RecommendedPropertyID       string                            `json:"recommended_property_id,omitempty"`
+	RecommendedPropertySnapshot *lead.RecommendedPropertySnapshot `json:"recommended_property_snapshot,omitempty"`
+	AssignedBrokerID            string                            `json:"assigned_broker_id"`
+	Qualification               map[string]interface{}            `json:"qualification,omitempty"`
 	// Client segmentation
 	Role     lead.ClientRole `json:"role,omitempty"`
 	IsClient bool            `json:"is_client,omitempty"`
@@ -145,6 +150,13 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	// Apply captação and client segmentation fields
 	l.Role = req.Role
 	l.IsClient = req.IsClient
+	l.RecommendedPropertyID = strings.TrimSpace(req.RecommendedPropertyID)
+	if req.RecommendedPropertySnapshot != nil {
+		l.RecommendedPropertySnapshot = req.RecommendedPropertySnapshot
+		if l.RecommendedPropertyID != "" && l.RecommendedPropertySnapshot.ID == "" {
+			l.RecommendedPropertySnapshot.ID = l.RecommendedPropertyID
+		}
+	}
 	l.CaptacaoPropertyID = req.CaptacaoPropertyID
 	l.OwnerLeadID = req.OwnerLeadID
 	l.PartnershipShared = req.PartnershipShared
