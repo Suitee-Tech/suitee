@@ -104,10 +104,11 @@ O ambiente ativo mantém frontend, API gateway, microsserviços, Redis e RabbitM
 ## 1. Arquitetura da Infraestrutura
 
 ### Componentes Principais
-- **Proxy Reverso (Traefik):** recebe HTTP/HTTPS, roteia para os containers com base no subdomínio (`app.` ou `api.`) e gerencia emissão/renovação automática de certificados SSL via Let's Encrypt.
+- **Proxy Reverso (Traefik):** recebe HTTP/HTTPS, roteia para os containers com base no subdomínio (`app.`, `api.` ou `{marca}.imoveis.*`) e gerencia emissão/renovação automática de certificados SSL via Let's Encrypt.
 - **Frontend (React/Vite):** container Nginx, servido no subdomínio `app.*`.
 - **API Gateway (Go):** recebe requisições de `api.*` e roteia internamente para microsserviços.
-- **Microsserviços:** 12 serviços Go (`toca-auth` até `toca-signature`) e o serviço Python `toca-ocr`, comunicando-se apenas pela rede interna Docker, sem exposição pública direta.
+- **Microsserviços:** 13 serviços Go (`toca-auth` até `toca-sites`), o serviço Python `toca-ocr` e o `toca-web` (Payload 3 + Next SSR), comunicando-se apenas pela rede interna Docker. A única exceção de exposição pública é a zona `*.imoveis.suitee.com.br`, roteada ao `toca-web` por `HostRegexp`.
+- **Migrations do Payload:** o serviço one-shot `toca-web-migrate` (imagem `toca-web-migrator`) roda `payload migrate` antes do `toca-web` em cada deploy.
 - **Bancos e Storage (externos):** Supabase Auth, Supabase Postgres e Supabase Storage.
 - **Cache e Filas (no VPS):** Redis e RabbitMQ em containers na rede interna.
 

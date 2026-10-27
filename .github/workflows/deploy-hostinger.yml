@@ -100,6 +100,8 @@ jobs:
           - toca-ai
           - toca-ocr
           - toca-signature
+          - toca-sites
+          - toca-web
           - frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,7 +124,7 @@ jobs:
       # outcome. Buildx cacheia as layers, então o "rebuild" no retry é só re-push.
       - name: Build and Push (Backend Services)
         id: backend_push
-        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr'
+        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && matrix.service != 'toca-web'
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
@@ -133,11 +135,11 @@ jobs:
         continue-on-error: true
 
       - name: Wait before backend retry
-        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && steps.backend_push.outcome == 'failure'
+        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && matrix.service != 'toca-web' && steps.backend_push.outcome == 'failure'
         run: sleep 30
 
       - name: Retry Build and Push (Backend Services)
-        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && steps.backend_push.outcome == 'failure'
+        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && matrix.service != 'toca-web' && steps.backend_push.outcome == 'failure'
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
@@ -173,6 +175,72 @@ jobs:
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:${{ github.sha }}
+
+
+      # Payload + Next: contexto isolado em toca-web (não usa o pkg Go).
+      - name: Build and Push (toca-web)
+        id: web_push
+        if: matrix.service == 'toca-web'
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: ./toca-web
+          file: ./toca-web/Dockerfile
+          # Middleware do Next compila o sufixo no bundle; produção precisa
+          # deste valor correto (o runtime também o define, para o servidor).
+          build-args: |
+            PUBLIC_SITE_HOST_SUFFIX=imoveis.suitee.com.br
+            NEXT_PUBLIC_SITE_HOST_SUFFIX=imoveis.suitee.com.br
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-web:${{ github.sha }}
+        continue-on-error: true
+
+      - name: Wait before toca-web retry
+        if: matrix.service == 'toca-web' && steps.web_push.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry Build and Push (toca-web)
+        if: matrix.service == 'toca-web' && steps.web_push.outcome == 'failure'
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: ./toca-web
+          file: ./toca-web/Dockerfile
+          build-args: |
+            PUBLIC_SITE_HOST_SUFFIX=imoveis.suitee.com.br
+            NEXT_PUBLIC_SITE_HOST_SUFFIX=imoveis.suitee.com.br
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-web:${{ github.sha }}
+
+      # Imagem one-shot de migrations do Payload (schema `payload`). O deploy
+      # sobe `toca-web-migrate` com ela antes do toca-web.
+      - name: Build and Push (toca-web migrator)
+        id: web_migrator_push
+        if: matrix.service == 'toca-web'
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: ./toca-web
+          file: ./toca-web/Dockerfile
+          target: migrator
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-web-migrator:${{ github.sha }}
+        continue-on-error: true
+
+      - name: Wait before toca-web migrator retry
+        if: matrix.service == 'toca-web' && steps.web_migrator_push.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry Build and Push (toca-web migrator)
+        if: matrix.service == 'toca-web' && steps.web_migrator_push.outcome == 'failure'
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: ./toca-web
+          file: ./toca-web/Dockerfile
+          target: migrator
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-web-migrator:${{ github.sha }}
 
       - name: Build and Push (Frontend)
         id: frontend_push

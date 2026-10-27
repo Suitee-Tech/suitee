@@ -39,6 +39,7 @@ func main() {
 	log.Printf("Portal Service: %s", cfg.PortalServiceURL)
 	log.Printf("AI Service: %s", cfg.AIServiceURL)
 	log.Printf("Signature Service: %s", cfg.SignatureServiceURL)
+	log.Printf("Sites Service: %s", cfg.SitesServiceURL)
 
 	if err := public.Run(":" + cfg.Port); err != nil {
 		panic(err)

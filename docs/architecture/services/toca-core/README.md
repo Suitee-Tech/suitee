@@ -34,6 +34,18 @@ Fonte: `toca-core/internal/handlers/router.go`.
   - `GET/POST/DELETE /api/v1/company-settings/webhooks`
   - `GET/POST/DELETE /api/v1/company-settings/api-keys`
 
+## Rotas internas (serviço-a-serviço, `X-Internal-Key`)
+
+Não passam pelo gateway (`RejectInternalPaths`). O tenant é resolvido pela
+credencial + `tenant_id` explícito.
+
+- `GET /api/v1/core/internal/properties/:id?tenant_id=` — leitura do agregado
+  (usada por toca-financial/DIMOB e toca-sites).
+- `GET /api/v1/core/internal/properties?tenant_id=&limit=&offset=` — listagem
+  paginada do estoque; usada pelo toca-sites para o backfill da vitrine no
+  primeiro enable.
+- `GET /api/v1/core/internal/tenant-settings` — fuso do tenant.
+
 ## Eventos (RabbitMQ)
 
 - Publica:

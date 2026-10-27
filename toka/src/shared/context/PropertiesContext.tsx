@@ -229,7 +229,9 @@ export function PropertiesProvider({
             property_type: backendType as any,
             listing_type: "sale",
             condition: "used",
-            publication_status: "draft",
+            publication_status:
+              property.publicationStatus ??
+              (property.status === "Anunciado" ? "published" : "draft"),
             address: {
               street: property.address.street,
               number: property.address.number,
@@ -413,11 +415,20 @@ export function PropertiesProvider({
                   }))
                 : undefined;
 
+          const nextStatus = updates.status !== undefined ? updates.status : oldProp.status;
+          const statusChangedToAnnounced =
+            updates.status === "Anunciado" && oldProp.status !== "Anunciado";
+          const nextPublicationStatus =
+            updates.publicationStatus !== undefined
+              ? updates.publicationStatus
+              : statusChangedToAnnounced
+                ? "published"
+                : oldProp.publicationStatus || "draft";
           const dto: UpdatePropertyDTO = {
             title: updates.title !== undefined ? updates.title : oldProp.title,
             description: updates.description !== undefined ? updates.description : oldProp.description || oldProp.title,
-            status: propertyStatusToBackend[updates.status !== undefined ? updates.status : oldProp.status] || "prospecting",
-            publication_status: updates.publicationStatus !== undefined ? updates.publicationStatus : oldProp.publicationStatus || "draft",
+            status: propertyStatusToBackend[nextStatus] || "prospecting",
+            publication_status: nextPublicationStatus,
             property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || "apartment") as any,
             listing_type: updates.listingType !== undefined ? updates.listingType : oldProp.listingType || "sale",
             condition: updates.condition !== undefined ? updates.condition : oldProp.condition || "used",
@@ -548,7 +559,13 @@ export function PropertiesProvider({
 
   const updatePropertyStatus = useCallback(
     async (id: string, status: Property["status"]) => {
-      return Boolean(await updateProperty(id, { status }));
+      // "Anunciado" é a transição de publicação comercial. Sem uma segunda
+      // ação, o imóvel ficaria com status published e publication_status=draft
+      // e nunca entraria na vitrine. O toggle "Publicar no site" permite
+      // desfazer essa publicação sem voltar o status do imóvel.
+      const updates: Partial<Property> = { status };
+      if (status === "Anunciado") updates.publicationStatus = "published";
+      return Boolean(await updateProperty(id, updates));
     },
     [updateProperty],
   );

@@ -55,6 +55,7 @@ import { fetchPortalContent, toPortalOwnedFileUrl } from "../services/portal-con
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
+import { PortalAgencySiteCard } from "../components/PortalAgencySiteCard";
 import { PortalEmpty, PortalError, PortalLoading, PortalSection } from "../components/PortalState";
 import { DealPartiesSection, DealSignersList } from "../components/DealPartiesSection";
 import { DealStageStepper } from "../components/DealStageStepper";
@@ -638,6 +639,8 @@ export function PortalDealDetail() {
                 </Button>
               )}
             </div>
+
+            <PortalAgencySiteCard tenantId={deal.tenant_id} />
 
             <PortalSection title="Acesso rápido" subtitle="Resolva tudo sem sair da sua jornada">
               <div className="grid gap-2">

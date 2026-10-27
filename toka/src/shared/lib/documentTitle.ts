@@ -16,6 +16,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/mensagens": "Mensagens",
   "/agenda": "Agenda",
   "/imoveis": "Imóveis",
+  "/site": "Site de imóveis",
   "/captacoes": "Captações",
   "/contratos": "Contratos",
   "/modelos-contrato": "Modelos de Contrato",

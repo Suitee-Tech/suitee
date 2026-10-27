@@ -11,6 +11,7 @@ import {
   FileCheck,
   FileSignature,
   FileText,
+  Globe,
   HandCoins,
   Handshake,
   HelpCircle,
@@ -69,6 +70,7 @@ export const adminNavGroups: AdminNavGroup[] = [
     permission: "module:portfolio",
     items: [
       { icon: Building2, label: "Imóveis", to: "/imoveis", permission: "properties:read" },
+      { icon: Globe, label: "Site de imóveis", to: "/site", permission: "sites:read" },
       { icon: FileCheck, label: "Esteira Digital", to: "/esteira", permission: "deals:read" },
       { icon: FileSignature, label: "Contratos", to: "/contratos", permission: "contracts:read" },
       { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato", permission: "templates:read" },

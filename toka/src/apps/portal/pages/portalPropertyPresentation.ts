@@ -26,6 +26,7 @@ export type PortalPropertyView = {
 export type LeadPropertyEntry = {
   property: PortalPropertyView;
   leadId: string;
+  tenantId?: string;
   recommended: boolean;
 };
 
@@ -97,6 +98,7 @@ export function collectLeadProperties(overview: PortalOverviewLead[]): LeadPrope
       entries.set(lead.recommended_property.id, {
         property: matchedToPropertyView(lead.recommended_property, lead.recommended_property.score ?? 100),
         leadId: lead.id,
+        tenantId: lead.tenant_id,
         recommended: true,
       });
     }
@@ -109,6 +111,7 @@ export function collectLeadProperties(overview: PortalOverviewLead[]): LeadPrope
         entries.set(match.property.id, {
           property: matchedToPropertyView(match.property, match.score),
           leadId: lead.id,
+          tenantId: lead.tenant_id,
           recommended: existing?.recommended ?? false,
         });
       }

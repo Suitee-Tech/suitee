@@ -24,6 +24,7 @@ const LeadsPage = withSuspense(lazy(() => import("./Leads").then((m) => ({ defau
 const LeadDetailsPage = withSuspense(lazy(() => import("./LeadDetails").then((m) => ({ default: m.LeadDetails }))));
 const LeadRoulettePage = withSuspense(lazy(() => import("./pages/LeadRoulette").then((m) => ({ default: m.LeadRoulette }))));
 const PropertiesPage = withSuspense(lazy(() => import("./pages/Properties").then((m) => ({ default: m.Properties }))));
+const SitePage = withSuspense(lazy(() => import("./pages/Site").then((m) => ({ default: m.Site }))));
 const PropertyDetailsPage = withSuspense(lazy(() => import("./pages/PropertyDetails").then((m) => ({ default: m.PropertyDetails }))));
 const ContractsPage = withSuspense(lazy(() => import("./pages/Contracts").then((m) => ({ default: m.Contracts }))));
 const ContractDetailsPage = withSuspense(lazy(() => import("./pages/ContractDetails").then((m) => ({ default: m.ContractDetails }))));
@@ -86,6 +87,9 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "imoveis", Component: PropertiesPage, permissions: ["module:portfolio", "properties:read"] },
   { path: "captacoes", Component: CaptacoesPage, permissions: ["module:portfolio", "properties:capture"] },
   { path: "imoveis/:id", Component: PropertyDetailsPage, permissions: ["module:portfolio", "properties:read"] },
+  // ADR 0006: configuração da vitrine (host, branding, páginas). Não confundir
+  // com publicar imóvel — isso continua em /imoveis/:id (properties:write).
+  { path: "site", Component: SitePage, permissions: ["module:portfolio", "sites:read"] },
   { path: "contratos", Component: ContractsPage, permissions: ["module:portfolio", "contracts:read"] },
   { path: "contratos/:id", Component: ContractDetailsPage, permissions: ["module:portfolio", "contracts:read"] },
   { path: "modelos-contrato", Component: ContractTemplatesPage, permissions: ["module:portfolio", "templates:read"] },

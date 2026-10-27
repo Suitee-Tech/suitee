@@ -114,6 +114,8 @@ services:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - DATABASE_NAME=toca_comm_test
       - APP_ENV=test
+      - SMTP_HOST=
+      - SMTP_PORT=
     depends_on:
       postgres:
         condition: service_healthy

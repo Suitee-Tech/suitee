@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getDeal: vi.fn(), fetchDeal: vi.fn(), updateDeal: vi.fn(), invalidateDeal: vi.fn(),
   updateDealAppointment: vi.fn(), cancelDealAppointment: vi.fn(), createDealAppointment: vi.fn(),
   getDealAppointments: vi.fn(), getDealProperty: vi.fn(), getDealChecklist: vi.fn(), getDealSignature: vi.fn(),
+  getSite: vi.fn(),
   downloadDealAppointmentCalendar: vi.fn(),
   openDirectChannel: vi.fn(), openDealChannel: vi.fn(),
   listeners: new Set<(type: string, payload: Record<string, unknown>) => void>(),
@@ -48,11 +49,26 @@ beforeEach(() => {
   Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:compromisso"), configurable: true });
   Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
   mocks.getDealProperty.mockResolvedValue({ id: "property", title: "Imóvel da negociação" });
+  mocks.getSite.mockResolvedValue({
+    name: "Imobiliária Cariri",
+    slug: "cariri",
+    public_url: "https://cariri.imoveis.suitee.com.br",
+    branding: { primary_color: "#1C905B" },
+  });
   mocks.getDealSignature.mockResolvedValue(null);
   mocks.onMessage.mockImplementation((listener) => { mocks.listeners.add(listener); return () => mocks.listeners.delete(listener); });
   Element.prototype.scrollIntoView = vi.fn();
 });
 describe("agendamentos durante a jornada", () => {
+  it("mostra o site da imobiliária do deal", async () => {
+    render(page());
+    expect(await screen.findByText("Site da imobiliária")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Visitar site/i })).toHaveAttribute(
+      "href",
+      "https://cariri.imoveis.suitee.com.br",
+    );
+  });
+
   it("abre os agendamentos pelo acesso rápido após avançar à proposta", async () => {
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));

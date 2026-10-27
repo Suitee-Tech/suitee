@@ -25,8 +25,8 @@ As variáveis são inseridas em **Modelos de Contrato**, no editor DOCX. O mesmo
 catálogo aparece no painel **Variáveis** e é aplicado ao gerar o contrato na
 esteira.
 
-Veja também [Contratos e Documentos](./07-contratos.md) e
-[Esteira Digital](./06-esteira.md).
+Veja também `docs/features/contratos/` (Contratos e Documentos) e
+`docs/features/esteira/` (Esteira Digital).
 
 ## Sintaxe
 
