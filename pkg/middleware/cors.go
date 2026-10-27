@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -31,7 +33,82 @@ func SetupCORS(cfg config.CORSConfig) gin.HandlerFunc {
 	if len(cfg.AllowedOrigins) == 1 && cfg.AllowedOrigins[0] == "*" {
 		c.AllowAllOrigins = true
 		c.AllowOrigins = nil
+	} else if HasWildcardOrigin(cfg.AllowedOrigins) {
+		// Zona pública multi-tenant (ex.: https://*.imoveis.suitee.com.br):
+		// a origem muda por imobiliária, então a comparação exata do
+		// gin-contrib/cors não serve. AllowOriginFunc é a única forma de
+		// aceitar um padrão sem abrir mão de credentials (aqui desligadas).
+		allowed := append([]string(nil), cfg.AllowedOrigins...)
+		c.AllowOriginFunc = func(origin string) bool { return OriginAllowed(origin, allowed) }
+		c.AllowOrigins = nil
 	}
 
 	return cors.New(c)
+}
+
+// HasWildcardOrigin informa se a lista tem um padrão de subdomínio (`*`).
+func HasWildcardOrigin(origins []string) bool {
+	for _, o := range origins {
+		if strings.Contains(o, "*") {
+			return true
+		}
+	}
+	return false
+}
+
+// OriginAllowed compara a origem do browser com uma allowlist que pode conter
+// exatos e padrões de subdomínio (`https://*.imoveis.suitee.com.br`).
+//
+// O padrão é ancorado no scheme E no domínio: `*.imoveis.suitee.com.br` aceita
+// `a.imoveis.suitee.com.br` e `a.b.imoveis.suitee.com.br`, mas NÃO aceita
+// `imoveis.suitee.com.br` (sem subdomínio), `evil-imoveis.suitee.com.br` nem
+// `a.imoveis.suitee.com.br.evil.com`.
+func OriginAllowed(origin string, allowed []string) bool {
+	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+	if origin == "" {
+		return false
+	}
+	for _, pattern := range allowed {
+		pattern = strings.TrimRight(strings.TrimSpace(pattern), "/")
+		if pattern == "" {
+			continue
+		}
+		if pattern == "*" || pattern == origin {
+			return true
+		}
+		if !strings.Contains(pattern, "*") {
+			continue
+		}
+		if wildcardOriginMatch(origin, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+func wildcardOriginMatch(origin, pattern string) bool {
+	ou, err := url.Parse(origin)
+	if err != nil || ou.Scheme == "" || ou.Host == "" {
+		return false
+	}
+	pu, err := url.Parse(pattern)
+	if err != nil || pu.Scheme == "" || pu.Host == "" {
+		return false
+	}
+	if !strings.EqualFold(ou.Scheme, pu.Scheme) {
+		return false
+	}
+	host := strings.ToLower(ou.Hostname())
+	phost := strings.ToLower(pu.Hostname())
+	parts := strings.SplitN(phost, "*", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	prefix, suffix := parts[0], parts[1]
+	if !strings.HasPrefix(host, prefix) || !strings.HasSuffix(host, suffix) {
+		return false
+	}
+	// O `*` precisa casar pelo menos um caractere: o apex do domínio não é
+	// uma vitrine válida.
+	return len(host) > len(prefix)+len(suffix)
 }

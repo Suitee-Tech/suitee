@@ -20,11 +20,17 @@ type Config struct {
 	PortalServiceURL    string
 	AIServiceURL        string
 	SignatureServiceURL string
+	SitesServiceURL     string
 	RedisURI            string
 	AppEnv              string
 	AppMode             string
 	PlanAccessEnabled   bool
 	CORSAllowedOrigins  string
+	// PublicSiteCORSOrigin é o padrão de origem da zona pública das
+	// imobiliárias (ex.: `https://*.imoveis.suitee.com.br`). Vai para a
+	// allowlist de CORS SEM virar wildcard global: o matcher aceita apenas
+	// subdomínios do sufixo configurado.
+	PublicSiteCORSOrigin string
 }
 
 func Load() Config {
@@ -91,6 +97,11 @@ func Load() Config {
 		aiServiceURL = "http://toca-ai:8092"
 	}
 
+	sitesServiceURL := os.Getenv("SITES_SERVICE_URL")
+	if sitesServiceURL == "" {
+		sitesServiceURL = "http://toca-sites:8094"
+	}
+
 	signatureServiceURL := os.Getenv("SIGNATURE_SERVICE_URL")
 	if signatureServiceURL == "" {
 		signatureServiceURL = "http://toca-signature:8093"
@@ -111,24 +122,26 @@ func Load() Config {
 	}
 
 	return Config{
-		Port:                port,
-		FrontendURL:         frontendURL,
-		FrontendCORSURL:     frontendCORSURL,
-		AuthServiceURL:      authServiceURL,
-		CoreServiceURL:      coreServiceURL,
-		FinancialServiceURL: financialServiceURL,
-		CRMServiceURL:       crmServiceURL,
-		DealServiceURL:      dealServiceURL,
-		CommServiceURL:      commServiceURL,
-		OpsServiceURL:       opsServiceURL,
-		CalendarServiceURL:  calendarServiceURL,
-		PortalServiceURL:    portalServiceURL,
-		AIServiceURL:        aiServiceURL,
-		SignatureServiceURL: signatureServiceURL,
-		RedisURI:            redisURI,
-		AppEnv:              appEnv,
-		AppMode:             appMode,
-		PlanAccessEnabled:   planAccessEnabled,
-		CORSAllowedOrigins:  allowedOrigins,
+		Port:                 port,
+		FrontendURL:          frontendURL,
+		FrontendCORSURL:      frontendCORSURL,
+		AuthServiceURL:       authServiceURL,
+		CoreServiceURL:       coreServiceURL,
+		FinancialServiceURL:  financialServiceURL,
+		CRMServiceURL:        crmServiceURL,
+		DealServiceURL:       dealServiceURL,
+		CommServiceURL:       commServiceURL,
+		OpsServiceURL:        opsServiceURL,
+		CalendarServiceURL:   calendarServiceURL,
+		PortalServiceURL:     portalServiceURL,
+		AIServiceURL:         aiServiceURL,
+		SignatureServiceURL:  signatureServiceURL,
+		SitesServiceURL:      sitesServiceURL,
+		PublicSiteCORSOrigin: os.Getenv("PUBLIC_SITE_CORS_ORIGIN"),
+		RedisURI:             redisURI,
+		AppEnv:               appEnv,
+		AppMode:              appMode,
+		PlanAccessEnabled:    planAccessEnabled,
+		CORSAllowedOrigins:   allowedOrigins,
 	}
 }

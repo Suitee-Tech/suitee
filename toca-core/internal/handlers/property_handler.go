@@ -132,6 +132,39 @@ func (h *PropertyHandler) GetByIDInternal(c *gin.Context) {
 	response.Success(c, "Property retrieved successfully", p)
 }
 
+// ListInternal é a listagem serviço-a-serviço usada pelo toca-sites para o
+// backfill da vitrine quando o site é ligado (o evento só cobre mudanças
+// futuras; o estoque existente precisa ser projetado uma vez).
+//
+// O tenant vem da credencial interna (nunca de JWT de usuário) e o retorno é
+// paginado. Uso interno: o payload tem os mesmos campos do agregado.
+func (h *PropertyHandler) ListInternal(c *gin.Context) {
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
+
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "100"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	ctx := pkgctx.WithTenantID(c.Request.Context(), tenantID)
+	properties, total, err := h.service.GetAll(ctx, property.PropertyFilter{Limit: limit, Offset: offset})
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+
+	page := int(offset/limit) + 1
+	response.Paginated(c, "Properties retrieved successfully", properties, page, int(limit), total)
+}
+
 // GetAll godoc
 // @Summary      Get all properties
 // @Description  Get all properties with pagination and filters

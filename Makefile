@@ -27,6 +27,10 @@ FOLLOW ?= 1
 CONFIRM ?=
 MODULE ?=
 SUPABASE_LOCAL ?= 1
+# Sites das imobiliárias (ADR 0006). SITES_PANEL=0 sobe só o site público.
+SITES_SLUG ?= cariri
+SITES_PANEL ?= 1
+SITES_HOSTS_APPLY ?= 0
 
 STACK = ENVIRONMENT="$(ENVIRONMENT)" \
 	SERVICE="$(SERVICE)" \
@@ -41,7 +45,7 @@ STACK = ENVIRONMENT="$(ENVIRONMENT)" \
 
 SUPABASE_HOME ?= $(CURDIR)/.supabase-home
 SUPABASE = HOME=$(SUPABASE_HOME) SUPABASE_DISABLE_TELEMETRY=1 supabase
-GO_MODULES := pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-mcp toca-ai gateway
+GO_MODULES := pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-sites toca-mcp toca-ai gateway
 COVERAGE_BASELINES ?= scripts/coverage-baselines.tsv
 TOOLS_BIN ?= $(CURDIR)/.tools/bin
 GOLANGCI_LINT_VERSION ?= v2.12.2
@@ -59,7 +63,9 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 	build-beta build-prod deploy-beta deploy-prod hostinger-build hostinger-deploy \
 	run stop dev-up dev-down local-run local-stop local-logs restart-service run-frontend \
 	build-experimental run-experimental \
-	supabase-local-start supabase-local-stop supabase-local-status \
+	supabase-local-start supabase-local-stop supabase-local-status supabase-migration-up \
+	sites-check sites-up sites-public-up sites-down sites-status sites-logs \
+	sites-smoke sites-url sites-hosts sites-migrate sites-reset sites-mail \
 	swagger-all test-coverage test-coverage-gate
 
 ## Discoverability -----------------------------------------------------------
@@ -82,6 +88,12 @@ help:
 	@printf '  make logs SERVICE=toca-financial FOLLOW=0\n'
 	@printf '  make build ENV=test SERVICE=gateway\n'
 	@printf '  make up SUPABASE_LOCAL=0  # usa banco já configurado, sem Supabase CLI\n'
+	@printf '  make sites-up            # Toka + toca-sites + toca-web local\n'
+	@printf '  make sites-public-up     # só site público (sem painel Toka)\n'
+	@printf '  make sites-check         # .env, Docker, portas e host local\n'
+	@printf '  make sites-smoke         # health do Go/Next + host público\n'
+	@printf '  supabase-migration-up    # aplica migrations pendentes no banco local\n'
+	@printf '  sites-mail               # abre o Mailpit (convites/OTP local)\n'
 	@printf '  make deploy ENV=beta IMAGE_TAG=<sha-completa>\n'
 	@printf '  make reset CONFIRM=reset\n'
 
@@ -340,6 +352,62 @@ hostinger-build:
 hostinger-deploy:
 	./scripts/deployment/deploy-environment.sh $(ENVIRONMENT) $(IMAGE_TAG)
 
+## Sites local stack (ADR 0006) ---------------------------------------------
+
+# Interface única para a vitrine local. Lê WEB_PORT/SITES_PORT/
+# PUBLIC_SITE_HOST_SUFFIX do .env; o padrão do toca-web é 3002 para não colidir
+# com o Toka (3000) nem com o Grafana (3001).
+SITES_STACK = SITES_SLUG="$(SITES_SLUG)" \
+	SITES_PANEL="$(SITES_PANEL)" \
+	SITES_HOSTS_APPLY="$(SITES_HOSTS_APPLY)" \
+	ENV_FILE="$(ENV_FILE)" \
+	SUPABASE_LOCAL="$(SUPABASE_LOCAL)" \
+	bash scripts/local/sites.sh
+
+sites-check:
+	@$(SITES_STACK) check
+
+# Stack completa (Toka + gateway + toca-sites + toca-web). Use SITES_PANEL=0
+# para subir apenas o site público e a cadeia core/crm/rabbit.
+sites-up:
+	@$(SITES_STACK) up
+
+sites-public-up:
+	@$(MAKE) --no-print-directory sites-up SITES_PANEL=0
+
+sites-down:
+	@$(SITES_STACK) down
+
+sites-status:
+	@$(SITES_STACK) status
+
+sites-logs:
+	@$(SITES_STACK) logs
+
+sites-smoke:
+	@$(SITES_STACK) smoke
+
+sites-url:
+	@$(SITES_STACK) urls
+
+sites-hosts:
+	@$(SITES_STACK) hosts
+
+sites-migrate:
+	@$(SITES_STACK) migrate
+
+sites-mail:
+	@printf 'Mailpit local (convites/OTP): http://localhost:54324\n'
+	@(command -v open >/dev/null 2>&1 && open http://localhost:54324) || \
+		(command -v xdg-open >/dev/null 2>&1 && xdg-open http://localhost:54324) || true
+
+sites-reset:
+	@[[ "$(CONFIRM)" == "reset" ]] || { \
+		printf 'sites-reset remove containers e volumes da stack local. Reexecute com CONFIRM=reset.\n' >&2; \
+		exit 2; \
+	}
+	@$(MAKE) --no-print-directory reset ENVIRONMENT=local CONFIRM=reset
+
 ## Backward-compatible local aliases ----------------------------------------
 
 run:
@@ -392,6 +460,13 @@ supabase-local-status:
 	@printf 'Supabase local status:\n'
 	@mkdir -p "$(SUPABASE_HOME)"
 	$(SUPABASE) status
+
+# Aplica as migrations pendentes de supabase/migrations no banco local já
+# iniciado (o `supabase start` só aplica na primeira inicialização do volume).
+supabase-migration-up:
+	@printf 'Aplicando migrations locais do Supabase...\n'
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) migration up
 
 ## Documentation and coverage ------------------------------------------------
 

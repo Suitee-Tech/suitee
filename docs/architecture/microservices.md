@@ -38,6 +38,8 @@ Fonte: mapeamento de handlers do gateway em `gateway/internal/handlers/*.go`.
 | `toca-mcp` | 8090 | exposto via Gateway conforme necessidade de IA |
 | `toca-ai` | 8092 | `/api/v1/ai/chat`, `/api/v1/ai/conversations` |
 | `toca-signature` | 8093 | `/api/v1/signature` |
+| `toca-sites` | 8094 | `/api/v1/sites`, `/api/v1/sites/public/*` |
+| `toca-web` | 3000 | fora do gateway: `{marca}.imoveis.suitee.com.br` (Traefik → Next) |
 
 ## Papéis e relacionamentos (por serviço)
 
@@ -131,6 +133,35 @@ Fonte: mapeamento de handlers do gateway em `gateway/internal/handlers/*.go`.
   - **Eventos (consome)**: `signature.requested` disparado pelo `toca-deal`.
   - **Eventos (publica)**: eventos de evolução da assinatura (signer viewed/signed, envelope finished/refused/expired).
   - **PDF**: geração/transformação de HTML → PDF via Gotenberg (infra interna).
+
+### `toca-sites` (Site de imóveis / vitrine)
+
+- **Papel**: registro da vitrine por tenant, projeção do imóvel no Payload,
+  ingestão de pageviews/leads do site público e métricas do painel.
+- **Relacionamentos**:
+  - **HTTP (interno)**: lê `GET /api/v1/core/internal/properties/:id` no
+    `toca-core`; cria lead em `POST /api/v1/leads` do `toca-crm`; escreve
+    listings/páginas e revalida o ISR no `toca-web`.
+  - **Eventos (consome)**: `property.updated`, `property.captured` (filas
+    `toca-sites.*`).
+  - **Eventos (publica)**: `site.listing.published`,
+    `site.listing.unpublished`, `site.lead.received` (outbox).
+  - **Banco**: schema `sites.*` com RLS por `tenant_id`.
+  - **Host público**: resolve tenant só pelo Host (`{marca}.imoveis...`).
+  - **Docs**: [toca-sites/README.md](./services/toca-sites/README.md).
+
+### `toca-web` (Payload CMS + Next SSR)
+
+- **Papel**: renderizar o site público multi-tenant com SEO/ISR. Payload é
+  **projeção** (ADR 0006), nunca source of truth de imóvel/lead.
+- **Relacionamentos**:
+  - **Go**: recebe listings/páginas via API interna (`X-Internal-Key` +
+    `X-Tenant-Id`) e `POST /api/revalidate` do `toca-sites`.
+  - **Postgres**: schema `payload` (mesmo banco da plataforma).
+  - **Browser**: beacon de view e formulário de lead chamam o `toca-sites`
+    (rotas públicas), não o Payload.
+  - **Acesso**: admin do Payload restrito a super-admin/rede interna; a
+    imobiliária opera em `/site` no Toka.
 
 ### `toca-ai` (IA)
 

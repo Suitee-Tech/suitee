@@ -519,7 +519,15 @@ export function LeadDetails() {
     setIsInvitingClient(true);
     try {
       await leadService.inviteClient(id);
-      toast.success("Convite enviado com sucesso para o portal do cliente!");
+      const localMail = typeof window !== "undefined"
+        && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+      toast.success("Convite enviado com sucesso para o portal do cliente!", localMail ? {
+        description: "No ambiente local, o e-mail fica no Mailpit (não vai para a caixa real).",
+        action: {
+          label: "Abrir Mailpit",
+          onClick: () => window.open("http://localhost:54324", "_blank", "noopener,noreferrer"),
+        },
+      } : undefined);
     } catch (error: any) {
       const message =
         error.response?.data?.message ||

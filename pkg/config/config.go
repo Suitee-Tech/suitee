@@ -31,6 +31,14 @@ type EmailConfig struct {
 	FrontendURL  string
 	PortalURL    string
 
+	// SMTP local (Inbucket do Supabase) tem precedência sobre o Resend quando
+	// SMTP_HOST está definido. Em produção fica vazio: o provider é o Resend.
+	SMTPHost     string
+	SMTPPort     string
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string
+
 	// Notificações transacionais por e-mail (beta — docs/features/comunicacao/
 	// notificacoes-email-beta.md). COMM_EMAIL_ENABLED é o kill-switch global:
 	// desligado por padrão para que deploys existentes não mudem de
@@ -186,6 +194,11 @@ func LoadBaseConfig() BaseConfig {
 			FromAddress:  GetEnv("RESEND_FROM_ADDRESS", GetEnv("EMAIL_FROM", GetEnv("ACME_EMAIL", "update@suitee.com.br"))),
 			FrontendURL:  GetEnv("FRONTEND_URL", ""),
 			PortalURL:    GetEnv("PORTAL_URL", ""),
+			SMTPHost:     GetEnv("SMTP_HOST", ""),
+			SMTPPort:     GetEnv("SMTP_PORT", "587"),
+			SMTPUsername: GetEnv("SMTP_USERNAME", ""),
+			SMTPPassword: GetEnv("SMTP_PASSWORD", ""),
+			SMTPFrom:     GetEnv("SMTP_FROM", ""),
 
 			TransactionalEmailEnabled:     GetEnvBool("COMM_EMAIL_ENABLED", false),
 			EmailLeadAssigned:             GetEnvBool("COMM_EMAIL_LEAD_ASSIGNED", true),

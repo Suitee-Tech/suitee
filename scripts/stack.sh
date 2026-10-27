@@ -585,7 +585,7 @@ check_shell_syntax() {
   printf '[stack] sintaxe válida em %d script(s) shell\n' "$script_count"
 }
 
-go_modules="pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-mcp toca-ai gateway"
+go_modules="pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-sites toca-mcp toca-ai gateway"
 
 validate_go_module() {
   local requested="$1"

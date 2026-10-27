@@ -174,6 +174,12 @@ func main() {
 			// antigo CommEventHandler.HandleLeadAssigned ficou redundante e
 			// causava double-notification. Issue #408 — Sprint 1.
 			_ = eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
+			// Vitrine (ADR 0006): lead do site e transições da projeção.
+			// Sem estas filas o exchange não tem rota e o outbox do toca-sites
+			// fica em NO_ROUTE/PENDING para sempre.
+			_ = eventBus.SubscribeWithQueue("toca-comm.site.lead_received", "site.lead.received", commEventHandler.HandleSiteLeadReceived)
+			_ = eventBus.SubscribeWithQueue("toca-comm.site.listing_published", "site.listing.published", commEventHandler.HandleSiteListingEvent)
+			_ = eventBus.SubscribeWithQueue("toca-comm.site.listing_unpublished", "site.listing.unpublished", commEventHandler.HandleSiteListingEvent)
 			// broker.updated → broadcast WS "broker_changed" para clientes refazerem fetch.
 			_ = eventBus.SubscribeWithQueue("toca-comm.broker.updated", "broker.updated", commEventHandler.HandleBrokerChanged)
 			// roulette.config_updated → broadcast WS "roulette_config_updated"

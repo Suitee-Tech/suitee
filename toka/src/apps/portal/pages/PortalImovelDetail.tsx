@@ -15,8 +15,13 @@ import { usePortalPersona } from "../hooks/usePortalPersona";
 import { useQuery } from "@tanstack/react-query";
 import { portalKeys } from "../hooks/queryKeys";
 import { isVisitClosed, visitPickerDefaults, visitStatusLabel } from "./portalVisitPresentation";
+import {
+  matchedToPropertyView,
+  summaryToPropertyView,
+} from "./portalPropertyPresentation";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { PortalSiteListingLink } from "../components/PortalSiteListingLink";
 import { notifyApiError } from "../../../shared/services/errorToast";
 
 function formatBRDate(iso?: string): string {
@@ -88,6 +93,7 @@ type PortalImovelDetailState = {
   property?: { id?: string } & Record<string, any>;
   leadId?: string;
   dealId?: string;
+  tenantId?: string;
 } | null;
 
 export function PortalImovelDetail() {
@@ -112,11 +118,32 @@ export function PortalImovelDetail() {
   const navigationProperty = (() => {
     const state = location.state as PortalImovelDetailState;
     const property = state?.property;
-    if (property && (!property.id || property.id === id)) return property;
-    return null;
+    if (!property || (property.id && property.id !== id)) return null;
+    // Dashboard/Buscar entregam o objeto cru (recomendação com thumbnail_url /
+    // media_images). O detalhe precisa do mesmo formato da galeria para não
+    // cair em "Fotos em preparação" depois de clicar no card.
+    if (property.images?.length || property.image_url) return property;
+    if (property.media?.images?.length) {
+      return summaryToPropertyView(property as Parameters<typeof summaryToPropertyView>[0]);
+    }
+    if (property.media_images?.length || property.thumbnail_url) {
+      return matchedToPropertyView(property as Parameters<typeof matchedToPropertyView>[0], property.score);
+    }
+    return property;
   })();
   const dealId = (location.state as PortalImovelDetailState)?.dealId || activeDeal?.id || null;
   const stateLeadId = (location.state as PortalImovelDetailState)?.leadId;
+  const stateTenantId = (location.state as PortalImovelDetailState)?.tenantId;
+  // Sem negócio, o tenant da imobiliária vem do lead do site no overview —
+  // necessário para o CTA "Ver anúncio no site" no detalhe do imóvel.
+  const overviewTenantId = overviewQuery.data?.find((lead) => {
+    if (lead.recommended_property?.id === id) return true;
+    return (lead.matched_properties ?? []).some((match) => match.property?.id === id);
+  })?.tenant_id;
+  const siteTenantId =
+    (activeDeal as { tenant_id?: string } | null)?.tenant_id ||
+    stateTenantId ||
+    overviewTenantId;
 
   const dealPropertyQuery = useQuery({
     queryKey: portalKeys.detailProperty(id ?? ""),
@@ -150,7 +177,18 @@ export function PortalImovelDetail() {
   // (vendedor/locador) não veem os mesmos CTAs.
   const { copy } = usePortalPersona({ leadRole: lead?.role ?? null });
   const recMatch = useMemo(() => (lead?.matched_properties || []).find((m) => m.property.id === id), [lead, id]);
-  const rec = navigationProperty || dealPropertyQuery.data || (lead?.recommended_property_id === id ? lead?.recommended_property : undefined) || recMatch?.property;
+  // Normaliza todas as origens para o mesmo formato de galeria. O overview
+  // entrega `thumbnail_url`/`media_images`; a tela espera `image_url`/`images`.
+  // Sem isso o card do lead exibia a foto, mas o detalhe caía em "Fotos em
+  // preparação".
+  const recommendedView = lead?.recommended_property_id === id && lead?.recommended_property
+    ? matchedToPropertyView(lead.recommended_property, lead.recommended_property.score ?? 100)
+    : undefined;
+  const matchedView = recMatch?.property
+    ? matchedToPropertyView(recMatch.property, recMatch.score)
+    : undefined;
+  const dealView = dealPropertyQuery.data ?? undefined;
+  const rec = navigationProperty || dealView || recommendedView || matchedView;
   const property = rec as PortalPropertyView | undefined;
   // A tela NÃO anuncia valor de venda/aluguel: a negociação é conduzida pelo
   // corretor e o valor que vale é o do negócio (tela de acompanhamento), não o
@@ -332,6 +370,8 @@ export function PortalImovelDetail() {
               </button>
             )}
           </div>
+
+          <PortalSiteListingLink propertyId={property?.id} tenantId={siteTenantId} />
         </div>
       </div>
 

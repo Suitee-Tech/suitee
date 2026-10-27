@@ -57,6 +57,14 @@ var PermissionCatalog = []PermissionDef{
 	// brokers/managers should captar.
 	{ID: "properties:capture", Label: "Captar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true}},
 
+	// ADR 0006 — vitrine pública da imobiliária (`{marca}.imoveis.suitee.com.br`).
+	// `sites:write` governa ligar/desligar o site, escolher a marca do host,
+	// branding e as três páginas institucionais. Publicar IMÓVEL continua sendo
+	// `properties:write` (o site reage ao evento property.updated); por isso não
+	// existe uma permissão de "publicar no site" separada.
+	{ID: "sites:read", Label: "Ver Site de Imóveis", Module: "Site de Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "marketing": true}},
+	{ID: "sites:write", Label: "Configurar Site de Imóveis", Module: "Site de Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "marketing": true}},
+
 	// P1/A8: `financeiro` e `auditor` entram por alinhamento à matriz
 	// (docs/features/ROLES-MATRIX.md, "Esteira (deals) — ver": admin, gestor,
 	// corretor, operacoes, financeiro, auditor). Foi necessário antes de aplicar o

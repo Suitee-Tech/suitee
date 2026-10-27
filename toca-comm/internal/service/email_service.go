@@ -1,11 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
+	"net"
 	"net/http"
+	"net/mail"
+	"net/smtp"
 	"net/url"
 	"os"
 	"strings"
@@ -59,6 +64,93 @@ type resendEmailRequest struct {
 	Subject  string          `json:"subject,omitempty"`
 	HTML     string          `json:"html,omitempty"`
 	Template *resendTemplate `json:"template,omitempty"`
+}
+
+// sendEmail escolhe o transporte. SMTP_HOST é usado no local (Inbucket do
+// Supabase); sem ele, o provider de produção é o Resend. Templates do Resend
+// não têm representação em SMTP, então continuam pelo provider.
+func (s *EmailService) sendEmail(ctx context.Context, payload resendEmailRequest) error {
+	if strings.TrimSpace(s.cfg.SMTPHost) != "" && payload.Template == nil {
+		return s.sendSMTPEmail(ctx, payload)
+	}
+	return s.sendResendEmail(ctx, payload)
+}
+
+func (s *EmailService) sendSMTPEmail(ctx context.Context, payload resendEmailRequest) error {
+	port := strings.TrimSpace(s.cfg.SMTPPort)
+	if port == "" {
+		port = "587"
+	}
+	host := strings.TrimSpace(s.cfg.SMTPHost)
+	addr := net.JoinHostPort(host, port)
+
+	from := strings.TrimSpace(s.cfg.SMTPFrom)
+	if from == "" {
+		from = s.cfg.FromAddress
+	}
+	fromAddress, err := mail.ParseAddress(from)
+	if err != nil {
+		return fmt.Errorf("invalid SMTP from address %q: %w", from, err)
+	}
+
+	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	if err != nil {
+		return fmt.Errorf("connect SMTP %s: %w", addr, err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return fmt.Errorf("SMTP handshake: %w", err)
+	}
+	defer client.Close()
+
+	if user := strings.TrimSpace(s.cfg.SMTPUsername); user != "" {
+		auth := smtp.PlainAuth("", user, s.cfg.SMTPPassword, host)
+		if err := client.Auth(auth); err != nil {
+			return fmt.Errorf("SMTP auth: %w", err)
+		}
+	}
+	if err := client.Mail(fromAddress.Address); err != nil {
+		return fmt.Errorf("SMTP MAIL FROM: %w", err)
+	}
+	for _, to := range payload.To {
+		if err := client.Rcpt(to); err != nil {
+			return fmt.Errorf("SMTP RCPT TO %s: %w", to, err)
+		}
+	}
+
+	data, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("SMTP DATA: %w", err)
+	}
+
+	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(payload.Subject)
+	body := strings.ReplaceAll(payload.HTML, "\n", "\r\n")
+	var msg bytes.Buffer
+	fmt.Fprintf(&msg, "From: %s\r\n", fromAddress.String())
+	fmt.Fprintf(&msg, "To: %s\r\n", strings.Join(payload.To, ", "))
+	if subject != "" {
+		fmt.Fprintf(&msg, "Subject: %s\r\n", mime.QEncoding.Encode("UTF-8", subject))
+	}
+	msg.WriteString("MIME-Version: 1.0\r\n")
+	msg.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
+	msg.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
+	msg.WriteString(body)
+
+	if _, err := data.Write(msg.Bytes()); err != nil {
+		return fmt.Errorf("SMTP write: %w", err)
+	}
+	if err := data.Close(); err != nil {
+		return fmt.Errorf("SMTP close data: %w", err)
+	}
+	if err := client.Quit(); err != nil {
+		return fmt.Errorf("SMTP quit: %w", err)
+	}
+
+	logger.Info("Email sent via SMTP", "to", payload.To, "subject", payload.Subject)
+	return nil
 }
 
 func (s *EmailService) sendResendEmail(ctx context.Context, payload resendEmailRequest) error {
@@ -156,7 +248,7 @@ func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name s
 		"Se você desconhece este convite, por favor, ignore esta mensagem. Para suporte, entre em contato com a imobiliária responsável.",
 	)
 
-	err := s.sendResendEmail(ctx, resendEmailRequest{
+	err := s.sendEmail(ctx, resendEmailRequest{
 		From:    s.cfg.FromAddress,
 		To:      []string{to},
 		Subject: "Você foi convidado para o Portal do Cliente",
@@ -217,7 +309,7 @@ func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string)
 		"Este código é válido por 10 minutos. Se você não solicitou este acesso, por favor, ignore esta mensagem.",
 	)
 
-	err := s.sendResendEmail(ctx, resendEmailRequest{
+	err := s.sendEmail(ctx, resendEmailRequest{
 		From:    s.cfg.FromAddress,
 		To:      []string{to},
 		Subject: "Seu código de acesso",
@@ -232,7 +324,7 @@ func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string)
 }
 
 func (s *EmailService) SendRawEmail(ctx context.Context, to string, subject string, html string) error {
-	err := s.sendResendEmail(ctx, resendEmailRequest{
+	err := s.sendEmail(ctx, resendEmailRequest{
 		From:    s.cfg.FromAddress,
 		To:      []string{to},
 		Subject: subject,

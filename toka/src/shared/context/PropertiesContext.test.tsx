@@ -164,6 +164,50 @@ describe("PropertiesProvider update reconciliation", () => {
     ).toBe(4_000_002);
   });
 
+  it("publica no site ao mudar o status para Anunciado", async () => {
+    const published = { ...propertyDto(4_000_000), status: "published", publication_status: "published" };
+    mocks.update.mockResolvedValueOnce({ data: { data: published } });
+
+    const { result } = renderHook(() => usePropertiesContext(), { wrapper });
+    await waitFor(() => expect(result.current.properties).toHaveLength(1));
+
+    let updated = false;
+    await act(async () => {
+      updated = await result.current.updatePropertyStatus("property-1", "Anunciado");
+    });
+
+    expect(updated).toBe(true);
+    expect(mocks.update).toHaveBeenCalledWith(
+      "property-1",
+      expect.objectContaining({ status: "published", publication_status: "published" }),
+    );
+    expect(result.current.properties[0].publicationStatus).toBe("published");
+  });
+
+  it("não republica no site ao editar um imóvel Anunciado que estava despublicado", async () => {
+    const advertisedDraft = {
+      ...propertyDto(4_000_000),
+      status: "published",
+      publication_status: "draft",
+    };
+    mocks.getAll.mockResolvedValueOnce({ data: { data: [advertisedDraft] } });
+    mocks.update.mockResolvedValueOnce({
+      data: { data: { ...advertisedDraft, title: "Casa atualizada" } },
+    });
+
+    const { result } = renderHook(() => usePropertiesContext(), { wrapper });
+    await waitFor(() => expect(result.current.properties).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.updateProperty("property-1", { title: "Casa atualizada" });
+    });
+
+    expect(mocks.update).toHaveBeenCalledWith(
+      "property-1",
+      expect.objectContaining({ publication_status: "draft" }),
+    );
+  });
+
   it("upserts a property that exists only in the hydrated fallback cache", async () => {
     mocks.getAll.mockResolvedValueOnce({ data: { data: [] } });
     const fallbackProperty = mapPropertyDtoToProperty(propertyDto(4_000_000));
