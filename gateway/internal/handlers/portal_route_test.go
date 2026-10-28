@@ -16,6 +16,8 @@ func TestClientPortalServiceRouting(t *testing.T) {
 		{"/properties?listing_type=sale", clientPortalCRM},
 		{"/overview", clientPortalCRM},
 		{"/leads/lead-1/visit-request", clientPortalCRM},
+		{"/leads/lead-1/visit", clientPortalCRM},
+		{"/leads/lead-1/visit/calendar.ics", clientPortalCRM},
 		{"/leads/lead-1/channel", clientPortalCRM},
 		// Financeiro do cliente.
 		{"/charges", clientPortalFinancial},
