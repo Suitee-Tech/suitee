@@ -262,6 +262,30 @@ describe("ContractTab regeneration", () => {
     await waitFor(() => expect(mocks.send).toHaveBeenCalledWith(draft.id, {}));
   });
 
+  it("permite regerar depois de cancelar o envelope antes da assinatura", async () => {
+    mocks.envelope.mockResolvedValue({ ...failed, status: "CANCELED", external_envelope_id: "cs-old" });
+    mocks.regenerate.mockResolvedValue({
+      ...draft,
+      status: ContractStatus.DRAFT,
+      signature_locked_at: undefined,
+      external_envelope_id: "",
+      updated_at: "2026-09-09T02:00:00Z",
+    });
+    const user = userEvent.setup();
+    mount();
+
+    await user.click(await screen.findByRole("button", { name: "Regerar contrato" }));
+    await user.click(screen.getByRole("button", { name: "Pré-visualizar Contrato" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar dados" }));
+    await user.click(screen.getByRole("button", { name: "Salvar nova minuta" }));
+
+    await waitFor(() => expect(mocks.regenerate).toHaveBeenCalledWith(
+      draft.id,
+      expect.objectContaining({ expected_updated_at: draft.updated_at }),
+    ));
+    expect(await screen.findByRole("button", { name: "Enviar para Assinatura" })).toBeInTheDocument();
+  });
+
   it("cancel keeps the original document without writes", async () => {
     const user = userEvent.setup(); mount();
     await prepare(user);

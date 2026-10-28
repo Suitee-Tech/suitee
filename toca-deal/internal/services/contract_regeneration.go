@@ -34,7 +34,7 @@ func (s *ContractService) RegenerateContract(ctx context.Context, tenantID, id s
 	if !req.ExpectedUpdatedAt.Equal(c.UpdatedAt) {
 		return nil, contract.ErrConcurrentModification
 	}
-	if (c.Status != contract.StatusDraft && c.Status != contract.StatusPending) || c.ExternalEnvelopeID != "" || c.SignedDocumentURL != "" {
+	if (c.Status != contract.StatusDraft && c.Status != contract.StatusPending) || c.SignedDocumentURL != "" {
 		return nil, ErrContractCannotRegenerate
 	}
 	for _, sig := range c.Signatories {
@@ -50,13 +50,19 @@ func (s *ContractService) RegenerateContract(ctx context.Context, tenantID, id s
 		return nil, err
 	}
 	if env == nil {
-		if c.Status != contract.StatusDraft || c.SignatureLockedAt != nil || c.SentForSignatureAt != nil {
+		if c.Status != contract.StatusDraft || c.SignatureLockedAt != nil || c.SentForSignatureAt != nil || c.ExternalEnvelopeID != "" {
 			return nil, ErrContractCannotRegenerate
 		}
 	} else {
-		// ERROR with no external ID is definitive evidence that provider
-		// creation failed. A timeout, DRAFT, or local-only cancellation is not.
-		if env.Status != "ERROR" || env.ExternalEnvelopeID != "" || env.FinishedAt != "" {
+		// ERROR sem external é falha antes de criar o envelope; CANCELED (e os
+		// demais terminais sem assinatura) é uma tentativa encerrada que pode
+		// ser corrigida. Em ambos os casos, o novo envio cria outro envelope.
+		terminalWithoutSignature := env.Status == "CANCELED" || env.Status == "EXPIRED" || env.Status == "REFUSED"
+		failedBeforeEnvelope := env.Status == "ERROR" && env.ExternalEnvelopeID == ""
+		if !terminalWithoutSignature && !failedBeforeEnvelope {
+			return nil, ErrContractCannotRegenerate
+		}
+		if env.FinishedAt != "" {
 			return nil, ErrContractCannotRegenerate
 		}
 		for _, sig := range env.Signers {
