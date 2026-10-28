@@ -12,6 +12,15 @@ Funcionalidade: Vitrine pública da imobiliária
     E a marca do site dela é "imobiliaria-cariri"
     E o site de imóveis está ativo
 
+  @tls @automatico
+  Cenário: Novo site ganha router TLS sem lista manual
+    Dado que crio uma imobiliária e habilito o site pelo painel
+    Quando o sincronizador do toca-sites roda
+    Então o file provider do Traefik recebe um router com Host literal do slug
+    E o Traefik emite o certificado do host automaticamente
+    E ao desabilitar/remover o site o router é removido no próximo ciclo
+    E nenhum comando de deploy é necessário por imobiliária
+
   @beta @seo @noindex
   Cenário: Beta não é indexado
     Dado que o ambiente é beta com SITE_NOINDEX=true
