@@ -125,6 +125,24 @@ make deploy ENV=prod
 MIGRATION_APPROVAL_SHA="$(git rev-parse HEAD)" make deploy ENV=prod
 ```
 
+### TLS automático das vitrines
+
+O `toca-sites` consulta os sites habilitados e escreve
+`/var/lib/toca/tls/sites.yml` a cada 30 s. O Traefik lê esse arquivo pelo file
+provider e cria um router TLS literal para cada host, emitindo o certificado
+via ACME/TLS-ALPN. Criar, renomear ou desabilitar uma imobiliária no painel não
+exige comando nem deploy: o router é atualizado automaticamente.
+
+Pré-requisitos:
+
+- volume `site_tls_dynamic` montado no `toca-sites` e no Traefik;
+- DNS curinga `*.imoveis.suitee.com.br` apontando para o Traefik;
+- `PUBLIC_SITE_HOST_SUFFIX` correto no ambiente.
+
+Para muitas imobiliárias, o certificado curinga via DNS-01 reduz o número de
+emissões e evita limites de rate do ACME; o fluxo por host continua sendo o
+fallback automático.
+
 ### Indexação da vitrine
 
 Beta **não** indexa os sites das imobiliárias. O override
