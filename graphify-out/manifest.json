@@ -10710,8 +10710,8 @@
     "semantic_hash": ""
   },
   "docs/development/build-test-deploy.md": {
-    "mtime": 1793194169.2994955,
-    "ast_hash": "96a8a06be959da3df21384ec4caf917f",
+    "mtime": 1793198881.2127864,
+    "ast_hash": "dd5b8c50fca4ba83b0c29a4d1c237738",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260802_000000_roulette_state_management_race_conditions.md": {
@@ -18860,8 +18860,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/imoveis/[seoSlug]/page.tsx": {
-    "mtime": 1793139450.2843127,
-    "ast_hash": "f09a70a005d6972238537d2466358a35",
+    "mtime": 1793200704.8629944,
+    "ast_hash": "42525ef4e5ebf2d45fa265494974a42f",
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/imoveis/page.tsx": {
@@ -19432,6 +19432,11 @@
   "docs/development/production-sites.md": {
     "mtime": 1793194169.2518828,
     "ast_hash": "c4589051d264a2ebd5cfedc5c3d9db25",
+    "semantic_hash": ""
+  },
+  "docs/development/resend-email.md": {
+    "mtime": 1793198889.6119003,
+    "ast_hash": "f919cb3cc894dc46c742052c2df32fc6",
     "semantic_hash": ""
   }
 }
