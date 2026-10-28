@@ -80,6 +80,41 @@ func TestRegenerateContract_RecoversFailedSendWithoutDuplicatingContract(t *test
 	}
 }
 
+func TestRegenerateContract_RecoversCanceledEnvelopeBeforeSignature(t *testing.T) {
+	c := sampleSignedContract()
+	c.UpdatedAt = time.Now()
+	c.Content = "original-docx"
+	c.Status = contract.StatusPending
+	c.ExternalEnvelopeID = "cs-canceled"
+	c.SignatureLockedAt = &c.UpdatedAt
+	c.SentForSignatureAt = &c.UpdatedAt
+	repo := &mockContractRepo{c: c}
+	sig := &regenerationSignature{env: &clients.SignatureEnvelopeDTO{
+		ID: "canceled-attempt", Status: "CANCELED", ExternalEnvelopeID: "cs-canceled",
+	}}
+	svc := service.NewContractService(repo, &mockDealRepo{}, nil, nil, sig)
+	req := service.RegenerateContractRequest{
+		Content: "corrected-docx", ExpectedUpdatedAt: c.UpdatedAt,
+		Signatories: []contract.Signatory{{ID: "sig-1", Name: "Nome Revisado", Email: "inq@x.com", Role: contract.RoleInquilino}},
+	}
+	out, err := svc.RegenerateContract(context.Background(), c.TenantID, c.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ID != c.ID || out.Status != contract.StatusDraft || out.ExternalEnvelopeID != "" {
+		t.Fatalf("contrato não voltou a rascunho: %+v", out)
+	}
+	if out.SignatureLockedAt != nil || out.SentForSignatureAt != nil {
+		t.Fatal("lock de assinatura deveria ser limpo")
+	}
+	if len(out.DraftRevisions) != 1 || out.DraftRevisions[0].Content != "original-docx" {
+		t.Fatalf("versão anterior não preservada: %+v", out.DraftRevisions)
+	}
+	if sig.calls != 0 {
+		t.Fatal("regeneração não pode enviar assinatura")
+	}
+}
+
 func TestRegenerateContract_BlocksUnsafeOrUnknownState(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -93,7 +128,6 @@ func TestRegenerateContract_BlocksUnsafeOrUnknownState(t *testing.T) {
 		{name: "signature evidence", status: contract.StatusDraft, signed: true},
 		{name: "running", status: contract.StatusPending, env: &clients.SignatureEnvelopeDTO{Status: "RUNNING", ExternalEnvelopeID: "external"}},
 		{name: "failed after creation", status: contract.StatusDraft, env: &clients.SignatureEnvelopeDTO{Status: "ERROR", ExternalEnvelopeID: "external"}},
-		{name: "local cancellation", status: contract.StatusDraft, env: &clients.SignatureEnvelopeDTO{Status: "CANCELED", ExternalEnvelopeID: "external"}},
 		{name: "pending without envelope", status: contract.StatusPending},
 		{name: "lookup failed", status: contract.StatusDraft, lookupErr: errors.New("unavailable")},
 		{name: "envelope signed", status: contract.StatusDraft, env: &clients.SignatureEnvelopeDTO{Status: "ERROR", Signers: []clients.SignatureEnvelopeSignerDTO{{Status: "SIGNED"}}}},

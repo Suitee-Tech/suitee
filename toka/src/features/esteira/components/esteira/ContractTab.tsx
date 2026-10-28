@@ -534,15 +534,23 @@ export function ContractTab({
   });
   const { envelope, envelopeLoading, envelopeLoadFailed } = signatureEnvelope;
   const failedBeforeEnvelope = envelope?.status === "ERROR" && !envelope.external_envelope_id;
+  // Envelope cancelado/expirado/recusado antes de qualquer assinatura é uma
+  // tentativa encerrada, não um contrato assinado. O operador pode corrigir o
+  // e-mail/minuta e regerar; o vínculo antigo é limpo pelo backend.
+  const terminalEnvelopeWithoutSignature =
+    envelope?.status === "CANCELED" ||
+    envelope?.status === "EXPIRED" ||
+    envelope?.status === "REFUSED";
   const canRegenerate = Boolean(contract)
     && !envelopeLoading && !envelopeLoadFailed
-    && !contract?.external_envelope_id && !contract?.signed_document_url
+    && !contract?.signed_document_url
     && !contract?.signatories.some((signer) => signer.signed_at || signer.signature)
     && (contract?.status === "DRAFT" || contract?.status === "PENDING_SIGNATURE")
-    && (failedBeforeEnvelope || (!envelope && contract?.status === "DRAFT" && !contract.signature_locked_at && !contract.sent_for_signature_at));
+    && (failedBeforeEnvelope || terminalEnvelopeWithoutSignature ||
+      (!contract?.external_envelope_id && !envelope && contract?.status === "DRAFT" && !contract.signature_locked_at && !contract.sent_for_signature_at));
   const canSend = contract?.status === "DRAFT" && !contract.signature_locked_at
     && !envelopeLoading && !envelopeLoadFailed
-    && (!envelope || failedBeforeEnvelope);
+    && (!envelope || failedBeforeEnvelope || terminalEnvelopeWithoutSignature);
 
   const beginRegeneration = async () => {
     if (!contract || !canRegenerate || preparingRegeneration) return;
