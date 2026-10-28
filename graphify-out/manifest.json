@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1793191415.1727512,
-    "ast_hash": "83347b3542ce83ab054a71254e4f13a4",
+    "mtime": 1793194124.3269596,
+    "ast_hash": "23012cb99132e6887a42cd04eedc81f5",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -10710,8 +10710,8 @@
     "semantic_hash": ""
   },
   "docs/development/build-test-deploy.md": {
-    "mtime": 1793191977.3271458,
-    "ast_hash": "be1983a939a92059990e4e5c59ec7aff",
+    "mtime": 1793194169.2994955,
+    "ast_hash": "96a8a06be959da3df21384ec4caf917f",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260802_000000_roulette_state_management_race_conditions.md": {
@@ -19427,6 +19427,11 @@
   "toca-sites/internal/tlsconfig/writer_test.go": {
     "mtime": 1793191387.3925478,
     "ast_hash": "521c45a2a157a526750af117a9c66d6e",
+    "semantic_hash": ""
+  },
+  "docs/development/production-sites.md": {
+    "mtime": 1793194169.2518828,
+    "ast_hash": "c4589051d264a2ebd5cfedc5c3d9db25",
     "semantic_hash": ""
   }
 }
