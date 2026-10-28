@@ -76,6 +76,12 @@ export default buildConfig({
   db: postgresAdapter({
     pool: {
       connectionString: getDatabaseUri(),
+      // O pooler do Supabase em beta apresenta certificado self-signed. A
+      // variável é ligada apenas no overlay de beta; produção mantém a
+      // verificação padrão do Node/pg.
+      ...(process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false'
+        ? { ssl: { rejectUnauthorized: false } }
+        : {}),
     },
     schemaName: 'payload',
     push:
