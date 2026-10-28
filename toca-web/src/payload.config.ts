@@ -20,6 +20,26 @@ import {
 } from './lib/env'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
+
+/**
+ * `pg` dá precedência ao sslmode da connection string e transforma
+ * `sslmode=require` em verificação full; o objeto `ssl` do Pool não vence.
+ * Em beta o pooler do Supabase usa certificado self-signed, então trocamos o
+ * modo para `no-verify` apenas quando o compose de beta habilita a exceção.
+ * Produção mantém a URI e a verificação originais.
+ */
+function databaseConnectionString(): string {
+  const uri = getDatabaseUri()
+  if (process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false') return uri
+  try {
+    const parsed = new URL(uri)
+    parsed.searchParams.set('sslmode', 'no-verify')
+    return parsed.toString()
+  } catch {
+    return uri
+  }
+}
+
 const serverURL = getPayloadPublicServerUrl()
 const payloadSecret = getPayloadSecret()
 
@@ -75,13 +95,7 @@ export default buildConfig({
   },
   db: postgresAdapter({
     pool: {
-      connectionString: getDatabaseUri(),
-      // O pooler do Supabase em beta apresenta certificado self-signed. A
-      // variável é ligada apenas no overlay de beta; produção mantém a
-      // verificação padrão do Node/pg.
-      ...(process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false'
-        ? { ssl: { rejectUnauthorized: false } }
-        : {}),
+      connectionString: databaseConnectionString(),
     },
     schemaName: 'payload',
     push:
