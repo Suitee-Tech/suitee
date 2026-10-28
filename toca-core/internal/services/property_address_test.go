@@ -38,6 +38,10 @@ func (r *propertyRepoStub) Update(context.Context, *property.Property) error {
 	return nil
 }
 
+func (*propertyRepoStub) AppendImage(context.Context, string, string, property.Image) (*property.Property, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (*propertyRepoStub) Delete(context.Context, string, string) error {
 	return errors.New("not implemented")
 }

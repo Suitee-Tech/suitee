@@ -13,6 +13,9 @@ type PropertyRepository interface {
 	GetByIDs(ctx context.Context, ids []string, tenantID string) ([]*property.Property, error)
 	GetAll(ctx context.Context, filter property.PropertyFilter) ([]*property.Property, int64, error)
 	Update(ctx context.Context, p *property.Property) error
+	// AppendImage appende uma imagem ao JSONB de forma atômica. Uploads
+	// simultâneos não podem fazer read-modify-write do array inteiro.
+	AppendImage(ctx context.Context, id, tenantID string, image property.Image) (*property.Property, error)
 	Delete(ctx context.Context, id, tenantID string) error
 
 	// ListSharedForPartner lists the properties owned by ownerTenantID that
