@@ -1,4 +1,5 @@
 import { getCollectionSummaries, getSitemapListings } from '@/lib/data'
+import { siteIndexingDisabled } from '@/lib/indexing'
 import { listingPath } from '@/lib/site-host'
 import { getSiteContext, tenantParamMatches } from '@/lib/site'
 
@@ -31,6 +32,11 @@ export async function GET(_request: Request, { params }: RouteContext): Promise<
   const { tenant } = await params
 
   if (!context || !tenantParamMatches(context, tenant)) {
+    return new Response('Not Found', { status: 404 })
+  }
+
+  // Beta não publica sitemap: o robots.txt já bloqueia todo o host.
+  if (siteIndexingDisabled()) {
     return new Response('Not Found', { status: 404 })
   }
 
