@@ -125,6 +125,13 @@ make deploy ENV=prod
 MIGRATION_APPROVAL_SHA="$(git rev-parse HEAD)" make deploy ENV=prod
 ```
 
+### Sites em produção
+
+O runbook de domínios, TLS automático, publicação segura e indexação está em
+[production-sites.md](production-sites.md). Produção usa
+`SITE_NOINDEX=false` e `PUBLIC_SITE_HOST_SUFFIX=imoveis.suitee.com.br`; beta
+usa um sufixo próprio (`beta.imoveis.suitee.com.br`) e mantém noindex.
+
 ### TLS automático das vitrines
 
 O `toca-sites` consulta os sites habilitados e escreve
