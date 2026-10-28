@@ -69,6 +69,18 @@ Funcionalidade: Configuração da vitrine e leitura dos resultados no painel
     E uma frase de destaque acima de 160 caracteres também é recusada
     E cores omitidas preservam as cores já publicadas
 
+  @site @tls @publicacao
+  Cenário: Painel só libera o site depois de TLS e publicação
+    Dado que acabei de criar ou atualizar um site
+    Quando abro a página do site no painel
+    Então vejo "Publicando seu site com segurança"
+    E os botões "Abrir site" e "Copiar link" ficam bloqueados
+    E o painel consulta o certificado e a primeira resposta HTTP do host
+    Quando o certificado está válido e a home responde 200
+    Então vejo "Site publicado com HTTPS válido"
+    E os botões de abrir/copiar são liberados automaticamente
+    E não preciso recarregar a página
+
   @site @branding @logo
   Cenário: Logo da empresa é aplicado automaticamente quando a vitrine não tem logo
     Dado que a empresa tem logo em Configurações e a vitrine ainda não tem logo
@@ -76,6 +88,18 @@ Funcionalidade: Configuração da vitrine e leitura dos resultados no painel
     Então o logo da empresa é aplicado e persistido na vitrine
     E se a empresa não tiver logo, o site público usa a logo da Suitee
     E não há nome, contato, cor ou logo mockado da Cariri no código
+
+  @site @tls @publicacao
+  Cenário: Painel só libera o site depois de TLS e publicação
+    Dado que acabei de criar ou atualizar um site
+    Quando abro a página do site no painel
+    Então vejo "Publicando seu site com segurança"
+    E os botões "Abrir site" e "Copiar link" ficam bloqueados
+    E o painel consulta o certificado e a primeira resposta HTTP do host
+    Quando o certificado está válido e a home responde 200
+    Então vejo "Site publicado com HTTPS válido"
+    E os botões de abrir/copiar são liberados automaticamente
+    E não preciso recarregar a página
 
   @site @branding @logo
   Cenário: Logo da empresa preenche a identidade do site
