@@ -590,7 +590,7 @@ activate_release_context() {
 bootstrap_current_local_image_manifest() {
   local tag="$1"
   local stable_env_file="$2"
-  local manifest manifest_tmp service image cid running health image_id extra duplicate count
+  local manifest manifest_tmp service image cid running health image_id extra duplicate count exit_code
 
   manifest="$(release_local_image_manifest "$tag")"
   [[ ! -e "$manifest" ]] || die "manifesto local legado invalido para $tag: $manifest"
@@ -605,13 +605,22 @@ bootstrap_current_local_image_manifest() {
       [[ "$image" == *":${ACTIVE_IMAGE_TAG}" ]] || \
         die "imagem legada de $service nao pode ser isolada como ${ACTIVE_IMAGE_TAG}"
     fi
-    cid="$(compose ps -q "$service" 2>/dev/null || true)"
-    [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
-      die "bootstrap legado exige exatamente um container para $service"
-    running="$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || true)"
-    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || true)"
-    [[ "$running" == true && ( "$health" == healthy || "$health" == none ) ]] || \
-      die "bootstrap legado exige $service running/healthy"
+    if [[ "$service" == "toca-web-migrate" ]]; then
+      cid="$(compose ps -a -q "$service" 2>/dev/null || true)"
+      [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
+        die "bootstrap legado exige exatamente um container para $service"
+      exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$cid" 2>/dev/null || true)"
+      [[ "$exit_code" == "0" ]] || \
+        die "bootstrap legado exige $service concluido com exit 0 (veio ${exit_code:-desconhecido})"
+    else
+      cid="$(compose ps -q "$service" 2>/dev/null || true)"
+      [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
+        die "bootstrap legado exige exatamente um container para $service"
+      running="$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || true)"
+      health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || true)"
+      [[ "$running" == true && ( "$health" == healthy || "$health" == none ) ]] || \
+        die "bootstrap legado exige $service running/healthy"
+    fi
     image_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
     [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || \
       die "container legado de $service nao possui image ID valido"
@@ -711,15 +720,24 @@ prepare_local_release_images() {
 }
 
 verify_running_release_images() {
-  local manifest service image image_id extra cid running_image_id
+  local manifest service image image_id extra cid running_image_id exit_code
 
   [[ "$DEPLOY_IMAGE_MODE" == local ]] || return 0
   manifest="$(release_local_image_manifest "$ACTIVE_TAG")"
   while IFS=$'\t' read -r service image image_id extra; do
     [[ -z "${extra:-}" ]] || die "linha invalida no manifesto local durante verificacao da stack"
-    cid="$(compose ps -q "$service" 2>/dev/null || true)"
-    [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
-      die "stack ativa nao possui exatamente um container para $service"
+    if [[ "$service" == "toca-web-migrate" ]]; then
+      cid="$(compose ps -a -q "$service" 2>/dev/null || true)"
+      [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
+        die "stack ativa nao possui exatamente um container para $service"
+      exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$cid" 2>/dev/null || true)"
+      [[ "$exit_code" == "0" ]] || \
+        die "migrator ativo nao concluiu com exit 0 (veio ${exit_code:-desconhecido})"
+    else
+      cid="$(compose ps -q "$service" 2>/dev/null || true)"
+      [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
+        die "stack ativa nao possui exatamente um container para $service"
+    fi
     running_image_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
     [[ "$running_image_id" == "$image_id" ]] || \
       die "container ativo de $service usa $running_image_id, esperado $image_id"
