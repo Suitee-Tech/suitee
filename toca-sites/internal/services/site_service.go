@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -130,6 +133,82 @@ func (s *SiteService) GetOverview(ctx context.Context, tenantID string) (*SiteOv
 		Site: siteRec, Pages: pages, Stats: stats,
 		HostSuffix: s.hostSuffix, PublicScheme: s.scheme, PublicPort: s.publicPort,
 	}, nil
+}
+
+// SiteReadiness é o estado exibido no painel antes de liberar o link público.
+// `ready` só é true quando o host responde 200 com certificado TLS validado
+// pelo cliente HTTP do servidor; enquanto isso o painel não abre a vitrine.
+type SiteReadiness struct {
+	Ready     bool      `json:"ready"`
+	Status    string    `json:"status"`
+	PublicURL string    `json:"public_url,omitempty"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+// Readiness consulta o próprio host público. Não usa um segredo nem dados do
+// tenant: a URL é a canônica persistida e a validação é feita pelo cliente HTTP
+// padrão (cadeia TLS, hostname e status). Erros de rede/certificado mantêm o
+// painel em "publicando", em vez de expor um link que o Chrome bloquearia.
+func (s *SiteService) Readiness(ctx context.Context, tenantID string) (*SiteReadiness, error) {
+	out := &SiteReadiness{CheckedAt: time.Now().UTC()}
+	siteRec, err := s.sites.GetByTenant(ctx, tenantID)
+	if err != nil {
+		if errors.Is(err, site.ErrNotFound) {
+			out.Status = "not_configured"
+			return out, nil
+		}
+		return nil, err
+	}
+	out.PublicURL = siteRec.PublicBaseURL
+	if !siteRec.Enabled {
+		out.Status = "disabled"
+		return out, nil
+	}
+	if out.PublicURL == "" {
+		out.Status = "not_configured"
+		return out, nil
+	}
+
+	parsed, err := url.Parse(out.PublicURL)
+	if err != nil || parsed.Hostname() == "" {
+		out.Status = "awaiting_certificate"
+		return out, nil
+	}
+	// Em desenvolvimento local a vitrine é HTTP; o link funciona sem ACME.
+	if parsed.Scheme != "https" {
+		out.Ready = true
+		out.Status = "ready"
+		return out, nil
+	}
+	if suffix := strings.Trim(strings.ToLower(s.hostSuffix), "."); suffix != "" {
+		host := strings.ToLower(parsed.Hostname())
+		if host != suffix && !strings.HasSuffix(host, "."+suffix) {
+			out.Status = "awaiting_certificate"
+			return out, nil
+		}
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, out.PublicURL, nil)
+	if err != nil {
+		out.Status = "awaiting_publication"
+		return out, nil
+	}
+	resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req)
+	if err != nil {
+		out.Status = "awaiting_certificate"
+		return out, nil
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+	if resp.StatusCode == http.StatusOK {
+		out.Ready = true
+		out.Status = "ready"
+		return out, nil
+	}
+	out.Status = "awaiting_publication"
+	return out, nil
 }
 
 // Save cria/atualiza a vitrine e — quando ligada — provisiona o tenant no

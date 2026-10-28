@@ -426,3 +426,26 @@ func TestReconcileRunsBackfill(t *testing.T) {
 		t.Fatalf("tenant=%q", reconciler.tenantID)
 	}
 }
+
+func TestSiteReadinessStates(t *testing.T) {
+	sites := newFakeSites()
+	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "imoveis.suitee.com.br", "https")
+
+	out, err := svc.Readiness(context.Background(), testTenant)
+	if err != nil || out.Status != "not_configured" || out.Ready {
+		t.Fatalf("sem site: %+v err=%v", out, err)
+	}
+
+	sites.byTenant[testTenant] = &site.Site{ID: "site-1", TenantID: testTenant, Slug: "cariri", Enabled: false}
+	out, err = svc.Readiness(context.Background(), testTenant)
+	if err != nil || out.Status != "disabled" || out.Ready {
+		t.Fatalf("site desligado: %+v err=%v", out, err)
+	}
+
+	// No local a URL é HTTP e não há ACME; o link é considerado pronto.
+	sites.byTenant[testTenant] = &site.Site{ID: "site-1", TenantID: testTenant, Slug: "cariri", Enabled: true, PublicBaseURL: "http://cariri.imoveis.localhost:3002"}
+	out, err = svc.Readiness(context.Background(), testTenant)
+	if err != nil || !out.Ready || out.Status != "ready" {
+		t.Fatalf("site local: %+v err=%v", out, err)
+	}
+}

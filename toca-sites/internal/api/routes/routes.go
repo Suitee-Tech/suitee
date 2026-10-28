@@ -102,6 +102,7 @@ func SetupRouter(deps Deps) *gin.Engine {
 	requirePropertiesRead := auth.RequirePermission(permissionProvider, "properties:read")
 	{
 		manage.GET("/me", requireRead, deps.SiteHandler.GetMe)
+		manage.GET("/me/readiness", requireRead, deps.SiteHandler.Readiness)
 		manage.PUT("/me", requireWrite, deps.SiteHandler.SaveMe)
 		manage.POST("/me/reconcile", requireWrite, deps.SiteHandler.ReconcileMe)
 		manage.GET("/pages", requireRead, deps.SiteHandler.ListPages)

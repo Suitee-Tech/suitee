@@ -48,6 +48,24 @@ func (h *SiteHandler) GetMe(c *gin.Context) {
 	response.Success(c, "Site carregado", overview)
 }
 
+// Readiness godoc
+// @Summary      Public site readiness (TLS + first successful response)
+// @Tags         sites
+// @Router       /sites/me/readiness [get]
+func (h *SiteHandler) Readiness(c *gin.Context) {
+	tenantID := tenantOf(c)
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant is required")
+		return
+	}
+	out, err := h.sites.Readiness(c.Request.Context(), tenantID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	response.Success(c, "Prontidão do site", out)
+}
+
 // SaveMe godoc
 // @Summary      Create/update the tenant site
 // @Tags         sites
