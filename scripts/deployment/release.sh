@@ -828,6 +828,35 @@ wait_for_stack() {
     while IFS= read -r service; do
       [[ -n "$service" ]] || continue
       cid="$(compose ps -q "$service" 2>/dev/null || true)"
+
+      # Migrations do Payload são one-shot (restart: "no"), não serviços
+      # long-running. O Compose só sobe o toca-web depois do
+      # service_completed_successfully; aqui o gate precisa aceitar o exit 0
+      # em vez de esperar um container "running" que nunca existirá.
+      if [[ "$service" == "toca-web-migrate" ]]; then
+        if [[ -z "$cid" ]]; then
+          exited_cid="$(compose ps -a -q "$service" 2>/dev/null || true)"
+          if [[ -z "$exited_cid" ]]; then
+            # Container removido após conclusão: não há o que health-checkar.
+            continue
+          fi
+          cid="$exited_cid"
+        fi
+        running="$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || true)"
+        if [[ "$running" == "true" ]]; then
+          log "$service ainda esta executando migrations"
+          all_ready=false
+          continue
+        fi
+        exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$cid" 2>/dev/null || true)"
+        if [[ "$exit_code" == "0" ]]; then
+          continue
+        fi
+        log "$service encerrou com codigo ${exit_code:-desconhecido}"
+        all_ready=false
+        continue
+      fi
+
       if [[ -z "$cid" ]]; then
         log "$service ainda nao possui container"
         all_ready=false
