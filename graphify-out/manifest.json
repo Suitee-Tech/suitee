@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1793152255.0975056,
-    "ast_hash": "76f45e0c6671ac146d6d71e878ca5fe3",
+    "mtime": 1793191415.1727512,
+    "ast_hash": "83347b3542ce83ab054a71254e4f13a4",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -10220,7 +10220,7 @@
     "semantic_hash": ""
   },
   "docker-compose.beta.yml": {
-    "mtime": 1793151125.8111846,
+    "mtime": 1793191415.1733887,
     "ast_hash": "70029d2e8b8733f204163df4e69d52bb",
     "semantic_hash": ""
   },
@@ -10710,8 +10710,8 @@
     "semantic_hash": ""
   },
   "docs/development/build-test-deploy.md": {
-    "mtime": 1793146215.8691194,
-    "ast_hash": "58431e2710b54ac4ef91ae923e1e7af2",
+    "mtime": 1793191977.3271458,
+    "ast_hash": "be1983a939a92059990e4e5c59ec7aff",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260802_000000_roulette_state_management_race_conditions.md": {
@@ -18600,8 +18600,8 @@
     "semantic_hash": ""
   },
   "toca-sites/cmd/server/main.go": {
-    "mtime": 1793034628.614276,
-    "ast_hash": "a55baed4024df34321607650cd2e4be1",
+    "mtime": 1793191397.5383272,
+    "ast_hash": "d632ad63aba97c7286747197e64a341e",
     "semantic_hash": ""
   },
   "toca-sites/go.mod": {
@@ -18710,8 +18710,8 @@
     "semantic_hash": ""
   },
   "toca-sites/internal/repository/postgres/postgres.go": {
-    "mtime": 1793061609.1898468,
-    "ast_hash": "396d4ef8fd46c9b70adc3349e77eaf7f",
+    "mtime": 1793191373.3366742,
+    "ast_hash": "89310e9d5ac991983a2ae018722ef367",
     "semantic_hash": ""
   },
   "toca-sites/internal/repository/postgres/tenant_scope_test.go": {
@@ -19417,6 +19417,16 @@
   "toca-web/src/migrations/20261027_120000_grant_payload_runtime.ts": {
     "mtime": 1793152255.1075513,
     "ast_hash": "60765c840d85279dab77121df2fe4c8e",
+    "semantic_hash": ""
+  },
+  "toca-sites/internal/tlsconfig/writer.go": {
+    "mtime": 1793191424.4985685,
+    "ast_hash": "184b9851235d773ce769b6636b574c28",
+    "semantic_hash": ""
+  },
+  "toca-sites/internal/tlsconfig/writer_test.go": {
+    "mtime": 1793191387.3925478,
+    "ast_hash": "521c45a2a157a526750af117a9c66d6e",
     "semantic_hash": ""
   }
 }
