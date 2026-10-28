@@ -12,6 +12,8 @@ import {
   RefreshCw,
   Save,
   Settings2,
+  ShieldCheck,
+  ShieldAlert,
   Users,
 } from "lucide-react";
 import { Link } from "react-router";
@@ -196,6 +198,18 @@ export function Site() {
   const effectiveSlug = slug || suggestSiteSlug(name);
   const previewUrl = previewSiteUrl(scheme, effectiveSlug, suffix, overview.data?.public_port);
   const savedUrl = overview.data?.site?.public_base_url ?? "";
+  const persistedEnabled = Boolean(overview.data?.site?.enabled);
+  const readiness = useQuery({
+    queryKey: ["site", "readiness", currentCompanyId, savedUrl],
+    queryFn: () => siteService.readiness(),
+    enabled: Boolean(currentCompanyId && siteExists && persistedEnabled && savedUrl),
+    // Enquanto o ACME/publicação não termina, o painel acompanha o status sem
+    // oferecer um link que o Chrome abriria com certificado inválido.
+    refetchInterval: (query) => (query.state.data?.ready ? false : 4000),
+    retry: 1,
+    staleTime: 0,
+  });
+  const siteReady = readiness.data?.ready === true;
   const slugError = (slug ? validateSiteSlug(slug) : null) ?? slugServerError;
   const brandingFieldError = (() => {
     const color = (value?: string) =>
@@ -227,6 +241,7 @@ export function Site() {
       setSlugServerError(null);
       setBrandingServerError(null);
       queryClient.setQueryData(["site", "me", currentCompanyId], data);
+      void queryClient.invalidateQueries({ queryKey: ["site", "readiness", currentCompanyId] });
       hydrate(data);
       toast.success(enabled ? "Site de imóveis atualizado." : "Site de imóveis desligado.");
     },
@@ -306,6 +321,10 @@ export function Site() {
 
   const copyPublicUrl = async () => {
     if (!savedUrl) return;
+    if (!siteReady) {
+      toast.info("O site ainda está em validação. O link será liberado automaticamente.");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(savedUrl);
       toast.success("Link do site copiado.");
@@ -366,7 +385,12 @@ export function Site() {
       >
         {savedUrl && enabled ? (
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => void copyPublicUrl()}>
+            <Button
+              variant="outline"
+              onClick={() => void copyPublicUrl()}
+              disabled={!siteReady}
+              title={siteReady ? "Copiar link do site" : "Aguarde a validação do certificado"}
+            >
               <Copy className="size-4" aria-hidden="true" />
               Copiar link
             </Button>
@@ -383,15 +407,75 @@ export function Site() {
                 Sincronizar
               </Button>
             ) : null}
-            <Button variant="outline" asChild>
-              <a href={savedUrl} target="_blank" rel="noreferrer">
-                <ExternalLink className="size-4" aria-hidden="true" />
-                Abrir site
-              </a>
-            </Button>
+            {siteReady ? (
+              <Button variant="outline" asChild>
+                <a href={savedUrl} target="_blank" rel="noreferrer">
+                  <ExternalLink className="size-4" aria-hidden="true" />
+                  Abrir site
+                </a>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                disabled
+                title="O link será liberado quando o certificado HTTPS estiver válido"
+              >
+                {readiness.isLoading ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ShieldAlert className="size-4" aria-hidden="true" />
+                )}
+                {readiness.data?.status === "awaiting_publication"
+                  ? "Publicando conteúdo…"
+                  : "Validando certificado…"}
+              </Button>
+            )}
           </div>
         ) : null}
       </PageHeader>
+
+      {siteExists && persistedEnabled ? (
+        <div
+          className={`flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${
+            siteReady
+              ? "border-emerald-200 bg-emerald-50/70"
+              : "border-amber-200 bg-amber-50/70"
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-start gap-3">
+            <span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full ${siteReady ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+              {siteReady ? (
+                <ShieldCheck className="size-5" aria-hidden="true" />
+              ) : (
+                <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+              )}
+            </span>
+            <div>
+              <p className="text-sm font-bold text-foreground">
+                {siteReady
+                  ? "Site publicado com HTTPS válido"
+                  : "Publicando seu site com segurança"}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {siteReady
+                  ? "O certificado de segurança foi validado. Você já pode abrir e compartilhar o site."
+                  : readiness.isError
+                    ? "Não foi possível confirmar o certificado agora. Estamos tentando novamente."
+                    : readiness.data?.status === "awaiting_publication"
+                      ? "O certificado já foi emitido. Estamos finalizando a publicação do conteúdo."
+                      : "Estamos emitindo o certificado de segurança do seu domínio. O botão Abrir site será liberado automaticamente."}
+              </p>
+            </div>
+          </div>
+          {!siteReady && readiness.isError ? (
+            <Button variant="outline" size="sm" onClick={() => void readiness.refetch()}>
+              Verificar novamente
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {stats ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

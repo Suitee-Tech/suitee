@@ -8,6 +8,7 @@ import { Site } from "./Site";
 
 const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
+  readiness: vi.fn(),
   save: vi.fn(),
   savePage: vi.fn(),
   leads: vi.fn(),
@@ -112,6 +113,12 @@ describe("Site (painel)", () => {
   beforeEach(() => {
     mocks.save.mockReset();
     mocks.save.mockResolvedValue(overviewWithCompanyLogo);
+    mocks.readiness.mockReset();
+    mocks.readiness.mockResolvedValue({
+      ready: true,
+      status: "ready",
+      public_url: "https://cariri.imoveis.suitee.com.br",
+    });
   });
 
   it("mostra o host comercial e as métricas da vitrine", async () => {
@@ -134,6 +141,35 @@ describe("Site (painel)", () => {
           branding: expect.objectContaining({ logo_url: "https://files.example/logo.png" }),
         }),
       ),
+    );
+  });
+
+  it("não libera abrir/copiar o site enquanto o certificado valida", async () => {
+    mocks.getOverview.mockResolvedValue(overview);
+    mocks.leads.mockResolvedValue({ leads: [], total: 0 });
+    mocks.readiness.mockResolvedValue({
+      ready: false,
+      status: "awaiting_certificate",
+      public_url: "https://cariri.imoveis.suitee.com.br",
+    });
+    renderPage();
+
+    expect(await screen.findByText(/publicando seu site com segurança/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /abrir site/i })).not.toBeInTheDocument();
+    const validating = screen.getByRole("button", { name: /validando certificado/i });
+    expect(validating).toBeDisabled();
+    expect(screen.getByRole("button", { name: /copiar link/i })).toBeDisabled();
+  });
+
+  it("libera o link somente quando o certificado está pronto", async () => {
+    mocks.getOverview.mockResolvedValue(overview);
+    mocks.leads.mockResolvedValue({ leads: [], total: 0 });
+    renderPage();
+
+    expect(await screen.findByText(/site publicado com https válido/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /abrir site/i })).toHaveAttribute(
+      "href",
+      "https://cariri.imoveis.suitee.com.br",
     );
   });
 

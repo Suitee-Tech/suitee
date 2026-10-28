@@ -76,6 +76,20 @@ export interface SiteOverview {
   public_port?: string;
 }
 
+export type SiteReadinessStatus =
+  | 'not_configured'
+  | 'disabled'
+  | 'awaiting_certificate'
+  | 'awaiting_publication'
+  | 'ready';
+
+export interface SiteReadiness {
+  ready: boolean;
+  status: SiteReadinessStatus;
+  public_url?: string;
+  checked_at?: string;
+}
+
 export interface SaveSiteInput {
   name: string;
   slug: string;
@@ -138,6 +152,11 @@ class SiteService {
   async save(input: SaveSiteInput): Promise<SiteOverview> {
     const response = await api.put(this.baseUrl + '/me', input);
     return unwrapApiData<SiteOverview>(response);
+  }
+
+  async readiness(): Promise<SiteReadiness> {
+    const response = await api.get(this.baseUrl + '/me/readiness');
+    return unwrapApiData<SiteReadiness>(response);
   }
 
   async reconcile(): Promise<void> {
