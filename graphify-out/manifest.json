@@ -115,8 +115,8 @@
     "semantic_hash": "1a233d357e5f27e15c2e0fece437b5c8"
   },
   "gateway/internal/services/proxy/service.go": {
-    "mtime": 1791669661.2099462,
-    "ast_hash": "383bfc5c91b83990f725beb854a288f0",
+    "mtime": 1793155606.3419306,
+    "ast_hash": "16be4780de92a1b6e67ee924a065ac8c",
     "semantic_hash": ""
   },
   "patch_routes.py": {
@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1793146148.2474458,
-    "ast_hash": "709695e150c4c6bd0bf5b34d966f3900",
+    "mtime": 1793152255.0975056,
+    "ast_hash": "76f45e0c6671ac146d6d71e878ca5fe3",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -9795,8 +9795,8 @@
     "semantic_hash": ""
   },
   "scripts/deployment/release.sh": {
-    "mtime": 1791669661.347885,
-    "ast_hash": "7e2466699fb03b7fa2135a6f7ea23c64",
+    "mtime": 1793154173.8602002,
+    "ast_hash": "c7ea02c00eeb7587890e1d06b82c9e09",
     "semantic_hash": ""
   },
   "scripts/deployment/release_test.sh": {
@@ -10220,13 +10220,13 @@
     "semantic_hash": ""
   },
   "docker-compose.beta.yml": {
-    "mtime": 1793146188.8285193,
-    "ast_hash": "1a036e11b14844777ed19d58494b9135",
+    "mtime": 1793151125.8111846,
+    "ast_hash": "70029d2e8b8733f204163df4e69d52bb",
     "semantic_hash": ""
   },
   "docker-compose.hostinger-build.yml": {
-    "mtime": 1791669661.1236053,
-    "ast_hash": "fa68a3870483a4bade6a512193cf8562",
+    "mtime": 1793150132.97336,
+    "ast_hash": "3d303700d5acca62eee209ebee1389a5",
     "semantic_hash": ""
   },
   "docs/architecture/external-integration-contracts.md": {
@@ -10415,8 +10415,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/services/proxy/service_test.go": {
-    "mtime": 1791669661.2100902,
-    "ast_hash": "5bd6c1913fdec31110e264fb7f43666a",
+    "mtime": 1793155614.1067793,
+    "ast_hash": "45e52687b5dca19a324fe3a3253220b8",
     "semantic_hash": ""
   },
   "pkg/middleware/timeout_test.go": {
@@ -10630,8 +10630,8 @@
     "semantic_hash": ""
   },
   "scripts/stack.sh": {
-    "mtime": 1793029501.662768,
-    "ast_hash": "f7c7787712a79d219d02661afbd036fc",
+    "mtime": 1793149907.6867778,
+    "ast_hash": "c9af041f489437804c007db6f7ee04d1",
     "semantic_hash": ""
   },
   "scripts/test-stack.sh": {
@@ -19075,8 +19075,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/migrations/index.ts": {
-    "mtime": 1793038253.1891596,
-    "ast_hash": "0cdfc917c61b90a1bc23cfd0a746deb7",
+    "mtime": 1793152255.1371055,
+    "ast_hash": "c72fb2fe6b57546768227fc524146fce",
     "semantic_hash": ""
   },
   "toca-web/src/payload-types.ts": {
@@ -19085,8 +19085,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/payload.config.ts": {
-    "mtime": 1793029588.8619568,
-    "ast_hash": "77441776cc41270c067f12d1e55abf0c",
+    "mtime": 1793151703.9213195,
+    "ast_hash": "6305b54a0b96b848c807c632994e69a4",
     "semantic_hash": ""
   },
   "toca-web/tsconfig.json": {
@@ -19407,6 +19407,16 @@
   "toca-web/src/lib/indexing.ts": {
     "mtime": 1793146137.6254754,
     "ast_hash": "9870dac9de537570cad43359a557ef3b",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261027120000_grant_sites_runtime.sql": {
+    "mtime": 1793155633.5395255,
+    "ast_hash": "e26840a45b0a175dc9c2c9c47a6b2f25",
+    "semantic_hash": ""
+  },
+  "toca-web/src/migrations/20261027_120000_grant_payload_runtime.ts": {
+    "mtime": 1793152255.1075513,
+    "ast_hash": "60765c840d85279dab77121df2fe4c8e",
     "semantic_hash": ""
   }
 }
