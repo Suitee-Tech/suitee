@@ -54,6 +54,53 @@ func TestSaveSiteDerivesSemanticSlugFromNumericName(t *testing.T) {
 	}
 }
 
+func TestSaveSiteValidatesBrandingBeforePayload(t *testing.T) {
+	sites := newFakeSites()
+	sites.byTenant[testTenant] = &site.Site{
+		ID: "site-1", TenantID: testTenant, Slug: "cariri", Name: "Cariri",
+		Enabled: true,
+		Branding: site.Branding{
+			PrimaryColor: "#1C905B", AccentColor: "#10b981", Theme: "light",
+		},
+	}
+	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "imoveis.suitee.com.br", "https")
+
+	_, err := svc.Save(context.Background(), testTenant, SaveSiteInput{
+		Name: "Cariri", Branding: site.Branding{PrimaryColor: "#xyz"},
+	})
+	var ve ValidationError
+	if !errors.As(err, &ve) || ve.Field != "branding.primary_color" {
+		t.Fatalf("cor inválida deveria ser 400 de branding, veio %v", err)
+	}
+
+	out, err := svc.Save(context.Background(), testTenant, SaveSiteInput{
+		Name: "Cariri", Branding: site.Branding{Tagline: "Nova frase"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Site.Branding.PrimaryColor != "#1c905b" || out.Site.Branding.AccentColor != "#10b981" {
+		t.Fatalf("cores existentes devem ser preservadas quando omitidas: %+v", out.Site.Branding)
+	}
+	if out.Site.Branding.Tagline != "Nova frase" {
+		t.Fatalf("tagline não aplicada: %+v", out.Site.Branding)
+	}
+}
+
+func TestSaveSiteRejectsLongBrandingTagline(t *testing.T) {
+	sites := newFakeSites()
+	sites.byTenant[testTenant] = &site.Site{ID: "site-1", TenantID: testTenant, Slug: "cariri", Name: "Cariri", Enabled: true}
+	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "imoveis.suitee.com.br", "https")
+
+	_, err := svc.Save(context.Background(), testTenant, SaveSiteInput{
+		Name: "Cariri", Branding: site.Branding{Tagline: strings.Repeat("a", 161)},
+	})
+	var ve ValidationError
+	if !errors.As(err, &ve) || ve.Field != "branding.tagline" {
+		t.Fatalf("tagline longa deveria ser 400, veio %v", err)
+	}
+}
+
 func TestSaveSiteRejectsReservedSlug(t *testing.T) {
 	sites := newFakeSites()
 	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "imoveis.suitee.com.br", "https")

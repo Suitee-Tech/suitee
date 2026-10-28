@@ -59,6 +59,16 @@ Funcionalidade: Configuração da vitrine e leitura dos resultados no painel
     E um slug já usado por outra imobiliária retorna 409 e aparece no campo
     E um slug derivado em conflito recebe sufixo numérico
 
+  @site @branding @erro
+  Cenário: Erro de identidade é validado antes do Payload
+    Dado que informo uma cor primária fora do formato #RRGGBB
+    Quando tento salvar a identidade
+    Então vejo o erro no próprio painel
+    E o botão de salvar fica desabilitado
+    E o servidor responde 400 com o campo branding.primary_color, nunca 500
+    E uma frase de destaque acima de 160 caracteres também é recusada
+    E cores omitidas preservam as cores já publicadas
+
   @site @branding @logo
   Cenário: Logo da empresa é aplicado automaticamente quando a vitrine não tem logo
     Dado que a empresa tem logo em Configurações e a vitrine ainda não tem logo

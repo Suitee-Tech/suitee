@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -187,6 +189,12 @@ func (s *SiteService) Save(ctx context.Context, tenantID string, in SaveSiteInpu
 			record.Contact = existing.Contact
 		}
 	}
+	branding, err := normalizeBranding(record.Branding, existing)
+	if err != nil {
+		return nil, err
+	}
+	record.Branding = branding
+
 	record.PublicBaseURL = site.BuildPublicBaseURLWithPort(s.scheme, s.hostSuffix, slug, s.publicPort)
 
 	// Provisiona o Payload ANTES de persistir o enable: se o CMS estiver
@@ -371,6 +379,49 @@ func (s *SiteService) savePages(ctx context.Context, tenantID, siteID string, pa
 		clean = append(clean, p)
 	}
 	return s.sites.UpsertPages(ctx, tenantID, siteID, clean)
+}
+
+var hexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func normalizeBranding(in site.Branding, existing *site.Site) (site.Branding, error) {
+	out := in
+	out.LogoURL = strings.TrimSpace(out.LogoURL)
+	out.CoverURL = strings.TrimSpace(out.CoverURL)
+	out.Tagline = strings.TrimSpace(out.Tagline)
+	out.PrimaryColor = strings.ToLower(strings.TrimSpace(out.PrimaryColor))
+	out.AccentColor = strings.ToLower(strings.TrimSpace(out.AccentColor))
+	out.Theme = strings.ToLower(strings.TrimSpace(out.Theme))
+
+	if out.PrimaryColor == "" {
+		if existing != nil && existing.Branding.PrimaryColor != "" {
+			out.PrimaryColor = strings.ToLower(strings.TrimSpace(existing.Branding.PrimaryColor))
+		} else {
+			out.PrimaryColor = "#0f172a"
+		}
+	}
+	if out.AccentColor == "" {
+		if existing != nil && existing.Branding.AccentColor != "" {
+			out.AccentColor = strings.ToLower(strings.TrimSpace(existing.Branding.AccentColor))
+		} else {
+			out.AccentColor = "#f59e0b"
+		}
+	}
+	if !hexColorPattern.MatchString(out.PrimaryColor) {
+		return out, ValidationError{Field: "branding.primary_color", Message: "cor primária inválida; use #RRGGBB"}
+	}
+	if !hexColorPattern.MatchString(out.AccentColor) {
+		return out, ValidationError{Field: "branding.accent_color", Message: "cor de destaque inválida; use #RRGGBB"}
+	}
+	if out.Theme == "" {
+		out.Theme = "light"
+	}
+	if out.Theme != "light" && out.Theme != "dark" {
+		return out, ValidationError{Field: "branding.theme", Message: "tema deve ser light ou dark"}
+	}
+	if utf8.RuneCountInString(out.Tagline) > 160 {
+		return out, ValidationError{Field: "branding.tagline", Message: "frase de destaque não pode passar de 160 caracteres"}
+	}
+	return out, nil
 }
 
 func (s *SiteService) resolveSlug(ctx context.Context, tenantID, name, requested string, existing *site.Site) (string, error) {

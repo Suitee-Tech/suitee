@@ -18660,13 +18660,13 @@
     "semantic_hash": ""
   },
   "toca-sites/internal/client/payload/client.go": {
-    "mtime": 1793038225.8801277,
-    "ast_hash": "273330261909e0a350db7ffcdd3a39e2",
+    "mtime": 1793114415.7850416,
+    "ast_hash": "da8592b4b4781bee56d9644d8cf4963e",
     "semantic_hash": ""
   },
   "toca-sites/internal/client/payload/client_test.go": {
-    "mtime": 1793030166.8365753,
-    "ast_hash": "c939d7928b39570b9d1102ace0abc293",
+    "mtime": 1793114415.7885404,
+    "ast_hash": "30b4f5730508234953746328e78b0a0d",
     "semantic_hash": ""
   },
   "toca-sites/internal/domain/site/engagement.go": {
@@ -18720,13 +18720,13 @@
     "semantic_hash": ""
   },
   "toca-sites/internal/services/engagement_service.go": {
-    "mtime": 1793043815.8147864,
-    "ast_hash": "bbdf1c315c299ea3e1ee4d7771f26a95",
+    "mtime": 1793144973.6553936,
+    "ast_hash": "bf0d5be5bffd93a79cc1e712603b46af",
     "semantic_hash": ""
   },
   "toca-sites/internal/services/engagement_service_test.go": {
-    "mtime": 1793030373.9708884,
-    "ast_hash": "2fd81e0756afc49b43df35e1ee21de11",
+    "mtime": 1793144996.4839995,
+    "ast_hash": "567fb858c954f655d8f738ab5204c0d8",
     "semantic_hash": ""
   },
   "toca-sites/internal/services/errors.go": {
@@ -18755,13 +18755,13 @@
     "semantic_hash": ""
   },
   "toca-sites/internal/services/site_service.go": {
-    "mtime": 1793061212.566219,
-    "ast_hash": "fc70f0597858666ed6e865f8409c39a2",
+    "mtime": 1793116994.0783265,
+    "ast_hash": "82d0a67f68513a0952889a036a0a9252",
     "semantic_hash": ""
   },
   "toca-sites/internal/services/site_service_test.go": {
-    "mtime": 1793061332.38822,
-    "ast_hash": "84b91a4713f300f6b75d958dc0d48e9c",
+    "mtime": 1793116986.1284916,
+    "ast_hash": "35325f741108a575522a615041589fda",
     "semantic_hash": ""
   },
   "toca-sites/internal/services/sync_service.go": {
@@ -18860,8 +18860,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/imoveis/[seoSlug]/page.tsx": {
-    "mtime": 1793062803.5009408,
-    "ast_hash": "df024e368e36a4d5f1149ce4225de4e5",
+    "mtime": 1793139450.2843127,
+    "ast_hash": "f09a70a005d6972238537d2466358a35",
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/imoveis/page.tsx": {
@@ -18870,13 +18870,13 @@
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/layout.tsx": {
-    "mtime": 1793038393.5318847,
-    "ast_hash": "3bfb5c49a59b470cf02098bf854000b7",
+    "mtime": 1793111975.486046,
+    "ast_hash": "7d3d1307484d6b36494fa83e6d818b1b",
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/page.tsx": {
-    "mtime": 1793067395.289774,
-    "ast_hash": "d290f99749890993e876ed77a40c4154",
+    "mtime": 1793116630.4817982,
+    "ast_hash": "4ac2737b48913cb2ce0bc1b6bfb81821",
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/robots.txt/route.ts": {
@@ -18885,8 +18885,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/sitemap.xml/route.ts": {
-    "mtime": 1793067416.3424213,
-    "ast_hash": "d6d6f428d69cd731d29aff9aaabc8131",
+    "mtime": 1793113997.8649828,
+    "ast_hash": "40a1ef6fafa9983389442ede1765fd3e",
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/sobre/page.tsx": {
@@ -18940,8 +18940,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/components/site/LeadForm.tsx": {
-    "mtime": 1793029685.3176644,
-    "ast_hash": "ce5d378c269d4c6e14ed17bf63c9b2b1",
+    "mtime": 1793145007.8145585,
+    "ast_hash": "a1a50bf61818c9b716b48d21060588d6",
     "semantic_hash": ""
   },
   "toca-web/src/components/site/ListingCard.tsx": {
@@ -19040,8 +19040,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/lib/seo.ts": {
-    "mtime": 1793063221.1411688,
-    "ast_hash": "baeba55c1278e34b3956bb1201bcf5b4",
+    "mtime": 1793112824.5474694,
+    "ast_hash": "a5809418cde90bf2c892d4a19074addb",
     "semantic_hash": ""
   },
   "toca-web/src/lib/site-host.ts": {
@@ -19140,13 +19140,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Site.test.tsx": {
-    "mtime": 1793063729.0719573,
-    "ast_hash": "4ed7eb226aa1307e435341e00179b13e",
+    "mtime": 1793112787.4321911,
+    "ast_hash": "e82000c96fbf68d247135092e69dab61",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Site.tsx": {
-    "mtime": 1793063532.947772,
-    "ast_hash": "ecc7112094071ef632ad895ff66a5eea",
+    "mtime": 1793117012.8713217,
+    "ast_hash": "6dfb231f93db2d12f5d38ff8ad7bcaaa",
     "semantic_hash": ""
   },
   "toka/src/shared/services/site.service.test.ts": {
@@ -19170,8 +19170,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/services/toca-sites/README.md": {
-    "mtime": 1793063191.650813,
-    "ast_hash": "5b6bc9f7d7c9764ee97a4faa76b1fd3d",
+    "mtime": 1793117310.1605432,
+    "ast_hash": "6de3a4622ac4be1fd4fe0e800231bb85",
     "semantic_hash": ""
   },
   "toca-sites/README.md": {
@@ -19295,8 +19295,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/[collection]/page.tsx": {
-    "mtime": 1793067383.3799036,
-    "ast_hash": "aa7519a7c4a597071fc63d5b93d2d756",
+    "mtime": 1793113997.81998,
+    "ast_hash": "8a65feb86aa26eb2595a5fd74b97170a",
     "semantic_hash": ""
   },
   "toca-web/src/components/site/CollectionNav.tsx": {
@@ -19397,6 +19397,11 @@
   "toca-deal/internal/repositories/portal_identity_test.go": {
     "mtime": 1793108045.9862857,
     "ast_hash": "ce2f99619ebf9e2e68626f334929d71a",
+    "semantic_hash": ""
+  },
+  "docs/ux/site/seo-audit.md": {
+    "mtime": 1793115107.4285562,
+    "ast_hash": "3bf05cc3c5067cb8c008064fddbaa1b4",
     "semantic_hash": ""
   }
 }
