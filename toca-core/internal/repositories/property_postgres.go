@@ -329,6 +329,43 @@ func (r *propertyPostgresRepository) Update(ctx context.Context, p *property.Pro
 	return nil
 }
 
+// AppendImage usa um único UPDATE com JSONB para que uploads concorrentes não
+// sobrescrevam uns aos outros. O order é calculado na própria linha, já sob o
+// row lock do PostgreSQL.
+func (r *propertyPostgresRepository) AppendImage(ctx context.Context, id, tenantID string, image property.Image) (*property.Property, error) {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(tenantID) == "" {
+		return nil, fmt.Errorf("property id and tenant_id required")
+	}
+	query := `
+		UPDATE core.properties
+		SET metadata = jsonb_set(
+			metadata,
+			'{media,images}',
+			COALESCE(metadata->'media'->'images', '[]'::jsonb) ||
+			jsonb_build_array(jsonb_build_object(
+				'url', $1::text,
+				'description', $2::text,
+				'order', jsonb_array_length(COALESCE(metadata->'media'->'images', '[]'::jsonb))
+			)),
+			true
+		), updated_at = NOW()
+		WHERE id = $3 AND tenant_id = $4 AND deleted_at IS NULL
+		RETURNING metadata
+	`
+	var metadata []byte
+	if err := r.db.QueryRowContext(ctx, query, image.URL, image.Description, id, tenantID).Scan(&metadata); err != nil {
+		return nil, fmt.Errorf("append property image: %w", err)
+	}
+	var p property.Property
+	if err := json.Unmarshal(metadata, &p); err != nil {
+		return nil, fmt.Errorf("decode property after append: %w", err)
+	}
+	if p.ID == "" {
+		p.ID = id
+	}
+	return &p, nil
+}
+
 // ListSharedForPartner returns every property owned by ownerTenantID that is
 // flagged for the partnership portfolio and whose capture is not exclusive.
 //
