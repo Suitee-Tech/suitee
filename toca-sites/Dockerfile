@@ -33,6 +33,10 @@ RUN addgroup -S app && adduser -S -G app app
 
 COPY --from=builder /server ./server
 
+# Diretório compartilhado com o Traefik. O Docker inicializa um volume nomeado
+# vazio com o owner/mode deste diretório, permitindo que o usuário app escreva.
+RUN mkdir -p /var/lib/toca/tls && chown -R app:app /var/lib/toca/tls
+
 USER app
 EXPOSE 8094
 
