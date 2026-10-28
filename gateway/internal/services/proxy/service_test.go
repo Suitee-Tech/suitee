@@ -286,3 +286,24 @@ func TestReverseProxyForwardsTrustedProxyClientIP(t *testing.T) {
 func proxyRecorder() *closeNotifyRecorder {
 	return &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder(), closed: make(chan bool)}
 }
+
+func TestReverseProxyStripsUpstreamCORSHeaders(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Access-Control-Allow-Origin", "https://app-beta.suitee.com.br")
+		w.Header().Add("Access-Control-Allow-Origin", "https://app-beta.suitee.com.br")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	engine := gin.New()
+	engine.Any("/api/v1/sites/me", New().ReverseProxy(upstream.URL))
+	w := proxyRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/sites/me", nil))
+	if got := w.Header().Values("Access-Control-Allow-Origin"); len(got) != 0 {
+		t.Fatalf("gateway deve ser a única fonte de CORS, veio %#v", got)
+	}
+	if got := w.Header().Get("Access-Control-Expose-Headers"); got != "" {
+		t.Fatalf("CORS do upstream não deve vazar, veio %q", got)
+	}
+}

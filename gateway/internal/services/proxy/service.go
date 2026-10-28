@@ -9,6 +9,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -37,6 +38,7 @@ func (s *Service) ReverseProxy(target string) gin.HandlerFunc {
 		TLSHandshakeTimeout:   10 * time.Second,
 	}
 	proxy.ErrorHandler = reverseProxyErrorHandler(targetURL)
+	proxy.ModifyResponse = stripUpstreamCORS
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
@@ -69,6 +71,7 @@ func (s *Service) StreamingReverseProxy(target string) gin.HandlerFunc {
 	}
 	proxy.FlushInterval = -1
 	proxy.ErrorHandler = reverseProxyErrorHandler(targetURL)
+	proxy.ModifyResponse = stripUpstreamCORS
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
@@ -103,6 +106,20 @@ func sanitizeForwardedChain(c *gin.Context) {
 	if clientIP != "" {
 		c.Request.Header.Set("X-Forwarded-For", clientIP)
 	}
+}
+
+// stripUpstreamCORS remove os headers CORS que o serviço interno também
+// adiciona. O gateway é a única borda CORS: repassar os dois conjuntos faz o
+// browser rejeitar `Access-Control-Allow-Origin` com valores duplicados.
+// O middleware CORS do gateway, executado antes do proxy, recoloca os headers
+// corretos na resposta final.
+func stripUpstreamCORS(resp *http.Response) error {
+	for key := range resp.Header {
+		if strings.HasPrefix(http.CanonicalHeaderKey(key), "Access-Control-") {
+			resp.Header.Del(key)
+		}
+	}
+	return nil
 }
 
 func reverseProxyErrorHandler(targetURL *url.URL) func(http.ResponseWriter, *http.Request, error) {
