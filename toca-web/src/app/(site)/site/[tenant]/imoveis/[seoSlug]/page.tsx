@@ -195,22 +195,33 @@ export default async function ListingDetailPage({ params }: DetailParams) {
                 <span className="listing-detail__price">{listingPrimaryPrice(listing)}</span>
                 {secondaryPrice ? <span className="listing-detail__subprice">{secondaryPrice}</span> : null}
               </div>
-              {whatsapp ? (
-                <a
-                  className="button button--accent"
-                  href={whatsapp}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <WhatsAppIcon width={18} height={18} />
-                  Falar no WhatsApp
-                </a>
-              ) : (
-                <a className="button button--primary" href="#interesse">
-                  Tenho interesse
-                  <ArrowIcon width={18} height={18} />
-                </a>
-              )}
+              <div className="listing-detail__actions">
+                {whatsapp ? (
+                  <a
+                    className="button button--accent"
+                    href={whatsapp}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <WhatsAppIcon width={18} height={18} />
+                    Falar no WhatsApp
+                  </a>
+                ) : (
+                  <a className="button button--primary" href="#interesse">
+                    Tenho interesse
+                    <ArrowIcon width={18} height={18} />
+                  </a>
+                )}
+                {whatsapp ? (
+                  <a
+                    className="button button--primary listing-detail__contact-cta"
+                    href="#interesse"
+                  >
+                    <MailIcon width={18} height={18} />
+                    Falar com a imobiliária
+                  </a>
+                ) : null}
+              </div>
             </div>
 
             {facts.length > 0 ? (
