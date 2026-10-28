@@ -55,8 +55,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/handlers/deal.go": {
-    "mtime": 1791669661.2064571,
-    "ast_hash": "96cfd015fbd3c0361735d00e234db07a",
+    "mtime": 1793226422.4870927,
+    "ast_hash": "4e10e33c7e493aea4b1d3e3269b32d53",
     "semantic_hash": ""
   },
   "gateway/internal/handlers/financial.go": {
@@ -14485,8 +14485,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/handlers/portal_route_test.go": {
-    "mtime": 1791669661.207456,
-    "ast_hash": "370d742d3f9e05e152e661e8e5569238",
+    "mtime": 1793226422.487438,
+    "ast_hash": "8f108d683dbd6bde9c7d2903182ec817",
     "semantic_hash": ""
   },
   "pkg/auth/reauditoria_2026_09_20_test.go": {
