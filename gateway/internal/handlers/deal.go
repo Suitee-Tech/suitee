@@ -101,6 +101,7 @@ func clientPortalService(path string) clientPortalServiceName {
 	case strings.HasPrefix(path, "/leads/") &&
 		(strings.HasSuffix(path, "/visit-request") ||
 			strings.HasSuffix(path, "/visit") ||
+			strings.HasSuffix(path, "/visit/calendar.ics") ||
 			strings.HasSuffix(path, "/channel")):
 		return clientPortalCRM
 	}
