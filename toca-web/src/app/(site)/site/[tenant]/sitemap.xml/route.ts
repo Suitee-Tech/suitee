@@ -1,4 +1,4 @@
-import { getSitemapListings } from '@/lib/data'
+import { getCollectionSummaries, getSitemapListings } from '@/lib/data'
 import { listingPath } from '@/lib/site-host'
 import { getSiteContext, tenantParamMatches } from '@/lib/site'
 
@@ -34,21 +34,17 @@ export async function GET(_request: Request, { params }: RouteContext): Promise<
     return new Response('Not Found', { status: 404 })
   }
 
-  const listings = await getSitemapListings(context)
-  const staticPaths = [
-    '/',
-    '/imoveis',
-    '/venda',
-    '/aluguel',
-    '/apartamentos',
-    '/casas',
-    '/terrenos',
-    '/comerciais',
-    '/sobre',
-    '/contato',
-  ] as const
+  const [listings, collections] = await Promise.all([
+    getSitemapListings(context),
+    getCollectionSummaries(context),
+  ])
+  const staticPaths = ['/', '/imoveis', '/sobre', '/contato'] as const
+  const collectionPaths = collections
+    .filter((summary) => summary.totalDocs > 0)
+    .map((summary) => `/${summary.collection.slug}`)
   const entries = [
     ...staticPaths.map((path) => urlEntry(`${context.origin}${path}`)),
+    ...collectionPaths.map((path) => urlEntry(`${context.origin}${path}`)),
     ...listings.map((listing) =>
       urlEntry(`${context.origin}${listingPath(listing.seoSlug)}`, listing.updatedAt),
     ),

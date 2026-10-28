@@ -39,13 +39,18 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const resolved = await resolveCollectionPage(params)
   if (!resolved) return { robots: { index: false, follow: false } }
   const { context, collection } = resolved
-  return buildPageMetadata({
+  const summaries = await getCollectionSummaries(context)
+  const total = summaries.find((summary) => summary.collection.slug === collection.slug)?.totalDocs ?? 0
+  const metadata = buildPageMetadata({
     context,
     page: null,
     pathname: `/${collection.slug}`,
     fallbackTitle: collection.title,
     fallbackDescription: `${collection.description} Atendimento com ${tenantDisplayName(context.tenant)}.`,
   })
+  // Coleção sem estoque é uma página de aterrissagem vazia: mantém a navegação,
+  // mas não a entrega ao índice como conteúdo fino.
+  return total > 0 ? metadata : { ...metadata, robots: { index: false, follow: true } }
 }
 
 export default async function CollectionPage({ params, searchParams }: PageProps) {

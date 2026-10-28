@@ -24,6 +24,7 @@
   --ink: #17201c;
   --muted: #5f6a63;
   --line: #e4ded4;
+  --status-critical: #b42318;
   --line-strong: #d1c8ba;
   --header-bg: rgba(247, 244, 238, 0.88);
   --shadow-sm: 0 10px 28px rgba(23, 32, 28, 0.06);
@@ -531,9 +532,11 @@ h3 {
   display: flex;
   align-items: center;
   padding: 84px 0 76px;
+  /* Gradiente tonal derivado da primária: nada de preto fixo no fim. */
   background:
     radial-gradient(circle at 82% 12%, var(--brand-accent-soft), transparent 34%),
-    linear-gradient(135deg, var(--brand-primary-deep) 0%, #0b1511 92%);
+    radial-gradient(circle at 14% 78%, color-mix(in srgb, var(--brand-primary) 34%, transparent), transparent 46%),
+    linear-gradient(135deg, var(--brand-primary-deep), var(--brand-primary-deep));
   color: #ffffff;
 }
 
@@ -904,9 +907,11 @@ h3 {
   margin: 0 0 clamp(56px, 7vw, 88px);
   padding: clamp(34px, 5vw, 58px);
   border-radius: var(--radius-lg);
+  /* CTA usa a mesma família tonal da marca, sem deriva para preto. */
   background:
     radial-gradient(circle at 92% 10%, var(--brand-accent-soft), transparent 30%),
-    linear-gradient(120deg, var(--brand-primary-deep), #0a1310);
+    radial-gradient(circle at 12% 82%, color-mix(in srgb, var(--brand-primary) 30%, transparent), transparent 44%),
+    linear-gradient(120deg, var(--brand-primary-deep), var(--brand-primary-deep));
   color: #ffffff;
 }
 
@@ -2053,6 +2058,25 @@ a.contact-card:hover {
   flex: 0 0 auto;
   margin-top: 2px;
   accent-color: var(--brand-primary);
+}
+
+.field__error {
+  margin: 5px 0 0;
+  color: var(--status-critical, #b42318);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lead-form input[aria-invalid='true'],
+.lead-form textarea[aria-invalid='true'] {
+  border-color: var(--status-critical, #b42318);
+  background: color-mix(in srgb, var(--status-critical, #b42318) 5%, var(--surface-raised));
+}
+
+.lead-form .consent input[aria-invalid='true'] {
+  outline: 2px solid var(--status-critical, #b42318);
+  outline-offset: 2px;
 }
 
 .form-error {

@@ -48,8 +48,16 @@ export function buildTenantMetadata(context: SiteContext): Metadata {
       url: origin,
       ...(cover || logo ? { images: [{ url: cover || logo, alt: name }] } : {}),
     },
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: { index: true, follow: true },
+    },
     twitter: {
       card: 'summary_large_image',
+      title: `${name} | Imóveis`,
+      description,
+      ...(cover || logo ? { images: [cover || logo] } : {}),
     },
     icons: logo
       ? [
@@ -78,7 +86,8 @@ export function buildPageMetadata({
   fallbackTitle,
   fallbackDescription,
 }: PageMetadataArgs): Metadata {
-  const title = page?.seo?.metaTitle?.trim() || page?.title?.trim() || fallbackTitle
+  const customTitle = page?.seo?.metaTitle?.trim()
+  const title = customTitle || page?.title?.trim() || fallbackTitle
   const description = truncateMeta(
     page?.seo?.metaDescription?.trim() ||
       page?.subtitle?.trim() ||
@@ -94,7 +103,9 @@ export function buildPageMetadata({
   const openGraphTitle = fullPageTitle(context, title)
 
   return {
-    title,
+    // Um meta title explícito no CMS é o título final: não concatenamos a marca
+    // de novo, senão 70 caracteres + nome da imobiliária estouram a SERP.
+    title: customTitle ? { absolute: customTitle } : title,
     description,
     alternates: {
       canonical,
@@ -220,7 +231,6 @@ export function buildListingJsonLd(
             ...(address.showExactAddress && address.street
               ? { streetAddress: [address.street, address.number].filter(Boolean).join(', ') }
               : {}),
-            ...(address.neighborhood ? { addressNeighborhood: address.neighborhood } : {}),
             ...(addressLocality ? { addressLocality } : {}),
             ...(addressRegion ? { addressRegion } : {}),
             ...(address.postalCode ? { postalCode: address.postalCode } : {}),
@@ -263,7 +273,87 @@ export function buildListingJsonLd(
     }
   }
 
+  if (listing.updatedAt) {
+    jsonLd.dateModified = listing.updatedAt
+  }
+
   return jsonLd
+}
+
+/** Dados estruturados globais da vitrine: agência + website + busca. */
+export function buildSiteJsonLd(context: SiteContext): Record<string, unknown> {
+  const { tenant, origin } = context
+  const name = tenantDisplayName(tenant)
+  const logo = tenantLogoUrl(tenant, origin)
+  const cover = tenantCoverUrl(tenant, origin)
+  const organizationId = `${origin}/#organization`
+  const websiteId = `${origin}/#website`
+  const contact = tenant.contact
+
+  const organization: Record<string, unknown> = {
+    '@type': 'RealEstateAgent',
+    '@id': organizationId,
+    name,
+    url: origin,
+    ...(logo ? { logo } : {}),
+    ...(cover ? { image: cover } : {}),
+    description: defaultDescription(tenant),
+    ...(contact?.phone ? { telephone: contact.phone } : {}),
+    ...(contact?.email ? { email: contact.email } : {}),
+    ...(contact?.creci ? { identifier: { '@type': 'PropertyValue', name: 'CRECI', value: contact.creci } } : {}),
+    ...(contact?.addressLine || contact?.city || contact?.state
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            addressCountry: 'BR',
+            ...(contact?.addressLine ? { streetAddress: contact.addressLine } : {}),
+            ...(contact?.city ? { addressLocality: contact.city } : {}),
+            ...(contact?.state ? { addressRegion: contact.state } : {}),
+          },
+        }
+      : {}),
+  }
+
+  const website: Record<string, unknown> = {
+    '@type': 'WebSite',
+    '@id': websiteId,
+    url: origin,
+    name,
+    inLanguage: 'pt-BR',
+    publisher: { '@id': organizationId },
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate: `${origin}/imoveis?q={search_term_string}`,
+      },
+      'query-input': 'required name=search_term_string',
+    },
+  }
+
+  return { '@context': 'https://schema.org', '@graph': [organization, website] }
+}
+
+/** BreadcrumbList do anúncio: Início > Imóveis > título. */
+export function buildListingBreadcrumbJsonLd(
+  context: SiteContext,
+  listing: Listing,
+): Record<string, unknown> {
+  const { origin } = context
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Início', item: `${origin}/` },
+      { '@type': 'ListItem', position: 2, name: 'Imóveis', item: `${origin}/imoveis` },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: listing.title,
+        item: `${origin}${listingPath(listing.seoSlug)}`,
+      },
+    ],
+  }
 }
 
 export function serializeJsonLd(value: Record<string, unknown>): string {

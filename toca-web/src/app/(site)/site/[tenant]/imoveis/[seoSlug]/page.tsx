@@ -36,7 +36,12 @@ import {
   sortedImages,
   whatsappHref,
 } from '@/lib/format'
-import { buildListingJsonLd, buildListingMetadata, serializeJsonLd } from '@/lib/seo'
+import {
+  buildListingBreadcrumbJsonLd,
+  buildListingJsonLd,
+  buildListingMetadata,
+  serializeJsonLd,
+} from '@/lib/seo'
 import { getSiteContext, tenantParamMatches } from '@/lib/site'
 
 export const dynamic = 'force-dynamic'
@@ -110,12 +115,17 @@ export default async function ListingDetailPage({ params }: DetailParams) {
   const totalArea = formatArea(listing.features?.areaTotal)
   const builtArea = formatArea(listing.features?.areaBuilt)
   const jsonLd = buildListingJsonLd(context, listing)
+  const breadcrumbJsonLd = buildListingBreadcrumbJsonLd(context, listing)
 
   return (
     <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       <ViewBeacon propertyId={listing.propertyId} siteSlug={context.slug} />
 
@@ -313,6 +323,14 @@ export default async function ListingDetailPage({ params }: DetailParams) {
           </div>
 
           <aside className="listing-detail__aside" id="interesse">
+            <div className="lead-form-card">
+              <LeadForm
+                propertyId={listing.propertyId}
+                siteSlug={context.slug}
+                propertyTitle={listing.title}
+              />
+            </div>
+
             <div className="agent-card">
               <p className="eyebrow">Anunciado por</p>
               {agencyLogoUrl ? (
@@ -346,13 +364,7 @@ export default async function ListingDetailPage({ params }: DetailParams) {
               </div>
             </div>
 
-            <div className="lead-form-card">
-              <LeadForm
-                propertyId={listing.propertyId}
-                siteSlug={context.slug}
-                propertyTitle={listing.title}
-              />
-            </div>
+
 
             <p className="listing-detail__disclaimer">
               Os dados do imóvel são fornecidos pela imobiliária. Confirme valores e disponibilidade

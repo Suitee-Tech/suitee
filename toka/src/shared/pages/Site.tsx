@@ -95,6 +95,7 @@ export function Site() {
   const [contact, setContact] = useState<SiteContact>(EMPTY_CONTACT);
   const [pages, setPages] = useState<SitePage[]>([]);
   const [slugServerError, setSlugServerError] = useState<string | null>(null);
+  const [brandingServerError, setBrandingServerError] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<SitePageKey>("home");
   // A hidratação é por empresa. Sem isso, trocar de imobiliária mantém o
   // formulário/slug/leads da empresa anterior no cache da mesma chave.
@@ -196,6 +197,16 @@ export function Site() {
   const previewUrl = previewSiteUrl(scheme, effectiveSlug, suffix, overview.data?.public_port);
   const savedUrl = overview.data?.site?.public_base_url ?? "";
   const slugError = (slug ? validateSiteSlug(slug) : null) ?? slugServerError;
+  const brandingFieldError = (() => {
+    const color = (value?: string) =>
+      value && !/^#[0-9a-fA-F]{6}$/.test(value.trim()) ? "Use uma cor no formato #RRGGBB." : null;
+    return (
+      color(branding.primary_color) ||
+      color(branding.accent_color) ||
+      ((branding.tagline ?? "").length > 160 ? "A frase de destaque não pode passar de 160 caracteres." : null) ||
+      brandingServerError
+    );
+  })();
   const canPublishPage = canWrite && siteExists;
 
   const currentPage = useMemo(
@@ -214,6 +225,7 @@ export function Site() {
       }),
     onSuccess: (data) => {
       setSlugServerError(null);
+      setBrandingServerError(null);
       queryClient.setQueryData(["site", "me", currentCompanyId], data);
       hydrate(data);
       toast.success(enabled ? "Site de imóveis atualizado." : "Site de imóveis desligado.");
@@ -229,9 +241,10 @@ export function Site() {
       if (status === 409) {
         setSlugServerError("Essa marca já está em uso por outra imobiliária. Escolha outra.");
       } else if (status === 400) {
-        const fieldMessage = response?.data?.data?.fields?.find(
-          (field) => field.field === "slug",
-        )?.message;
+        const fields = response?.data?.data?.fields;
+        const brandingField = fields?.find((field) => field.field?.startsWith("branding."));
+        if (brandingField?.message) setBrandingServerError(brandingField.message);
+        const fieldMessage = fields?.find((field) => field.field === "slug")?.message;
         const message =
           fieldMessage ||
           (typeof response?.data?.message === "string"
@@ -481,7 +494,7 @@ export function Site() {
             <div className="flex justify-end">
               <Button
                 onClick={() => saveSite.mutate()}
-                disabled={saveSite.isPending || Boolean(slugError) || !name.trim()}
+                disabled={saveSite.isPending || Boolean(slugError) || Boolean(brandingFieldError) || !name.trim()}
               >
                 {saveSite.isPending ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -507,6 +520,11 @@ export function Site() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
+          {brandingFieldError ? (
+            <p className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-semibold text-destructive" role="alert">
+              {brandingFieldError}
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-end gap-6">
             <div className="flex items-center gap-3">
               <ColorInput
@@ -520,9 +538,12 @@ export function Site() {
                   id="site-primary"
                   value={branding.primary_color ?? ""}
                   disabled={!canWrite}
-                  onChange={(event) =>
-                    setBranding((prev) => ({ ...prev, primary_color: event.target.value }))
-                  }
+                  maxLength={7}
+                  aria-invalid={Boolean(brandingFieldError)}
+                  onChange={(event) => {
+                    setBrandingServerError(null);
+                    setBranding((prev) => ({ ...prev, primary_color: event.target.value }));
+                  }}
                 />
               </div>
             </div>
@@ -538,9 +559,12 @@ export function Site() {
                   id="site-accent"
                   value={branding.accent_color ?? ""}
                   disabled={!canWrite}
-                  onChange={(event) =>
-                    setBranding((prev) => ({ ...prev, accent_color: event.target.value }))
-                  }
+                  maxLength={7}
+                  aria-invalid={Boolean(brandingFieldError)}
+                  onChange={(event) => {
+                    setBrandingServerError(null);
+                    setBranding((prev) => ({ ...prev, accent_color: event.target.value }));
+                  }}
                 />
               </div>
             </div>
@@ -572,9 +596,29 @@ export function Site() {
                 id="site-tagline"
                 value={branding.tagline ?? ""}
                 disabled={!canWrite}
+                maxLength={160}
                 placeholder="Encontre o imóvel certo para a sua próxima etapa"
-                onChange={(event) => setBranding((prev) => ({ ...prev, tagline: event.target.value }))}
+                onChange={(event) => {
+                  setBrandingServerError(null);
+                  setBranding((prev) => ({ ...prev, tagline: event.target.value }));
+                }}
               />
+              <p className="text-xs text-muted-foreground">
+                {(branding.tagline ?? "").length}/160
+              </p>
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <Label htmlFor="site-cover">URL da imagem de capa</Label>
+              <Input
+                id="site-cover"
+                value={branding.cover_url ?? ""}
+                disabled={!canWrite}
+                placeholder="https://…"
+                onChange={(event) => setBranding((prev) => ({ ...prev, cover_url: event.target.value }))}
+              />
+              <p className="text-xs text-muted-foreground">
+                Usada no hero da home e como imagem de compartilhamento quando não houver uma imagem específica.
+              </p>
             </div>
           </div>
 
@@ -583,7 +627,10 @@ export function Site() {
               <Button variant="outline" onClick={applyPanelIdentity}>
                 Usar identidade do painel
               </Button>
-              <Button onClick={() => saveSite.mutate()} disabled={saveSite.isPending}>
+              <Button
+                onClick={() => saveSite.mutate()}
+                disabled={saveSite.isPending || Boolean(brandingFieldError)}
+              >
                 {saveSite.isPending ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 ) : (
@@ -834,6 +881,37 @@ export function Site() {
                 disabled={!canWrite}
                 onChange={(event) => updatePage({ subtitle: event.target.value })}
               />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="page-seo-title">Título de SEO</Label>
+                <Input
+                  id="page-seo-title"
+                  value={currentPage.seo_title ?? ""}
+                  disabled={!canWrite}
+                  maxLength={70}
+                  placeholder={currentPage.title || "Título para buscadores"}
+                  onChange={(event) => updatePage({ seo_title: event.target.value })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {(currentPage.seo_title ?? "").length}/70 · se vazio, usamos o título da página.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="page-seo-description">Descrição de SEO</Label>
+                <Textarea
+                  id="page-seo-description"
+                  rows={2}
+                  value={currentPage.seo_description ?? ""}
+                  disabled={!canWrite}
+                  maxLength={180}
+                  placeholder={currentPage.subtitle || "Resumo para Google e compartilhamento"}
+                  onChange={(event) => updatePage({ seo_description: event.target.value })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {(currentPage.seo_description ?? "").length}/180 · se vazio, usamos o subtítulo.
+                </p>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="page-body">Conteúdo</Label>

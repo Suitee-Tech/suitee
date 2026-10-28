@@ -63,6 +63,12 @@ no Payload e pode ser sincronizada por "Usar dados da empresa".
 Erros de slug inválido retornam 400; slug já usado retorna 409 com mensagem
 acionável no painel.
 
+A identidade visual também é validada antes da projeção: cores precisam ser
+`#RRGGBB`, o tema é `light|dark` e a tagline tem até 160 caracteres. Campos de
+cor omitidos preservam o valor publicado; um branding inválido retorna 400 com
+`branding.primary_color`/`branding.accent_color`, em vez de propagar o 400 do
+Payload como 500.
+
 - Único, estável, derivado do nome comercial (não do UUID).
 - `a-z0-9` + hífen; 3–48 caracteres; sem hífen nas pontas ou duplicado.
 - Reservados: `www`, `app`, `api`, `admin`, `portal`, `sites`, `mail`, `cdn`,

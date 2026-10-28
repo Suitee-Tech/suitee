@@ -12,6 +12,24 @@ Funcionalidade: Vitrine pública da imobiliária
     E a marca do site dela é "imobiliaria-cariri"
     E o site de imóveis está ativo
 
+  @seo @dados-estruturados
+  Cenário: Metadados e dados estruturados da vitrine
+    Dado que estou no site de uma imobiliária ativa
+    Quando um buscador abre a home, uma coleção ou um anúncio
+    Então vejo title e meta description únicos
+    E canonical absoluto no host da imobiliária
+    E Open Graph e Twitter Card com imagem e alt
+    E JSON-LD de RealEstateAgent + WebSite com busca
+    E o anúncio tem RealEstateListing + BreadcrumbList
+    E sitemap.xml e robots.txt apontam para o host correto
+
+  @seo @painel
+  Cenário: Painel controla o SEO das páginas institucionais
+    Quando edito "Título de SEO" e "Descrição de SEO" de uma página
+    Então os limites de 70/180 caracteres são respeitados
+    E o site público usa esses valores no title e na meta description
+    E se estiverem vazios, usa título e subtítulo da página
+
   @slug @imovel
   Cenário: Slug do imóvel é único e estável
     Dado que dois imóveis têm o mesmo título
@@ -57,6 +75,22 @@ Funcionalidade: Vitrine pública da imobiliária
     Quando abro o detalhe de um imóvel de venda
     Então não vejo "Simule o financiamento"
     E o componente permanece isolado para a futura integração bancária
+
+  @detalhe @formulario
+  Cenário: Formulário de interesse fica antes do card da imobiliária
+    Quando abro o detalhe do imóvel
+    Então o formulário "Tenho interesse neste imóvel" aparece primeiro
+    E o card "Anunciado por" aparece depois, com contato e CRECI
+
+  @detalhe @formulario @validacao
+  Cenário: Formulário de interesse valida campos e aplica máscara
+    Quando tento enviar sem nome, e-mail, telefone e consentimento
+    Então vejo erros em cada campo e o foco vai para o primeiro inválido
+    E o telefone é formatado como (00) 00000-0000 enquanto digito
+    E e-mail inválido e telefone sem 10/11 dígitos são recusados
+    E nome sem sobrenome é recusado no campo nome
+    E o backend também recusa monônimo antes de gravar ou chamar o CRM
+    E ao corrigir os dados o envio é permitido
 
   @detalhe @whatsapp
   Cenário: WhatsApp contextual do imóvel

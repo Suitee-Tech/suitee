@@ -321,13 +321,12 @@ func (c *Client) UpsertPage(ctx context.Context, s *site.Site, p site.Page) erro
 		"body":     p.BodyText(),
 		"status":   "published",
 	}
-	if p.SEOTitle != "" || p.SEODescription != "" {
-		// A collection usa o grupo `seo`; campos soltos seriam ignorados e o
-		// painel acharia que salvou o SEO.
-		body["seo"] = map[string]string{
-			"metaTitle":       truncateRunes(p.SEOTitle, 70),
-			"metaDescription": truncateRunes(p.SEODescription, 180),
-		}
+	// A collection usa o grupo `seo`. Enviar o grupo mesmo vazio é obrigatório
+	// para LIMPAR um SEO já publicado no Payload; antes, apagar os campos no
+	// painel mantinha o metaTitle antigo no ar.
+	body["seo"] = map[string]string{
+		"metaTitle":       truncateRunes(p.SEOTitle, 70),
+		"metaDescription": truncateRunes(p.SEODescription, 180),
 	}
 
 	existingID, err := c.findPageID(ctx, s, p.Key)
