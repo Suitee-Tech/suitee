@@ -234,5 +234,10 @@ describe("AnalysisTab async state", () => {
     expect(await screen.findByText("Evidências de Score: 1")).toBeInTheDocument();
     expect(screen.getByText("politica-geral.pdf")).toBeInTheDocument();
     expect(screen.queryByText("score-fernando.pdf")).not.toBeInTheDocument();
+    const documentsHeading = screen.getByRole("heading", { name: /Documentos de apoio/i });
+    const partyHeading = screen.getByRole("heading", { name: /Inquilino/i });
+    expect(
+      partyHeading.compareDocumentPosition(documentsHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });
