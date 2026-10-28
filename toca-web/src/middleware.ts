@@ -12,12 +12,19 @@ import { getSiteSlugFromHost, isInternalSitePath } from '@/lib/site-host'
  * Payload Admin, the Payload API, Next internals and uploads are excluded by
  * the matcher. They are not part of the tenant rewrite.
  */
+function withNoindex(response: NextResponse): NextResponse {
+  if (String(process.env.SITE_NOINDEX ?? '').trim().toLowerCase() === 'true') {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive')
+  }
+  return response
+}
+
 export function middleware(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl
 
   // Never expose the internal route shape as a public duplicate URL.
   if (isInternalSitePath(pathname)) {
-    return new NextResponse('Not Found', { status: 404 })
+    return withNoindex(new NextResponse('Not Found', { status: 404 }))
   }
 
   let slug: string | null = null
@@ -26,19 +33,19 @@ export function middleware(request: NextRequest): NextResponse {
   } catch {
     // A missing/invalid PUBLIC_SITE_HOST_SUFFIX is a deployment error. Do not
     // fall back to another domain or to a query parameter.
-    return new NextResponse('Site unavailable', { status: 404 })
+    return withNoindex(new NextResponse('Site unavailable', { status: 404 }))
   }
 
   // Apex/marketing hosts (and any non-tenant host) fall through to the root
   // catch-all, which renders a 404. This includes direct `localhost:3000`.
   if (!slug) {
-    return NextResponse.next()
+    return withNoindex(NextResponse.next())
   }
 
   const url = request.nextUrl.clone()
   url.pathname = pathname === '/' ? `/site/${slug}` : `/site/${slug}${pathname}`
 
-  return NextResponse.rewrite(url)
+  return withNoindex(NextResponse.rewrite(url))
 }
 
 export const config = {

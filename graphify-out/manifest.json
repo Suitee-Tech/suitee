@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1793044254.1064982,
-    "ast_hash": "76b6f5216a4f45489ff3dee9b71ca67a",
+    "mtime": 1793146148.2474458,
+    "ast_hash": "709695e150c4c6bd0bf5b34d966f3900",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -8930,8 +8930,8 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1793072195.5551207,
-    "ast_hash": "8239336d029b28d022fc179562f78679",
+    "mtime": 1793146188.8282344,
+    "ast_hash": "2ed0bedc2f444501e89c44c345174822",
     "semantic_hash": ""
   },
   "docs/ANALISE_DIAGNOSTICO.md": {
@@ -10220,8 +10220,8 @@
     "semantic_hash": ""
   },
   "docker-compose.beta.yml": {
-    "mtime": 1793044254.107282,
-    "ast_hash": "c6f4e388fb5edabb70cc12516597d33d",
+    "mtime": 1793146188.8285193,
+    "ast_hash": "1a036e11b14844777ed19d58494b9135",
     "semantic_hash": ""
   },
   "docker-compose.hostinger-build.yml": {
@@ -10710,8 +10710,8 @@
     "semantic_hash": ""
   },
   "docs/development/build-test-deploy.md": {
-    "mtime": 1792801608.1861193,
-    "ast_hash": "4f241747bd4bc6e17b4ffbb6174304ea",
+    "mtime": 1793146215.8691194,
+    "ast_hash": "58431e2710b54ac4ef91ae923e1e7af2",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260802_000000_roulette_state_management_race_conditions.md": {
@@ -18780,7 +18780,7 @@
     "semantic_hash": ""
   },
   "toca-web/next.config.ts": {
-    "mtime": 1793029221.2175412,
+    "mtime": 1793146195.5819745,
     "ast_hash": "106c3a7b8b200eb1755f13266eace876",
     "semantic_hash": ""
   },
@@ -18880,13 +18880,13 @@
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/robots.txt/route.ts": {
-    "mtime": 1793029790.1440825,
-    "ast_hash": "3295a07c4ce53994c605eef952ce273f",
+    "mtime": 1793146137.727459,
+    "ast_hash": "0f7cc314cb269f929851d55250348a96",
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/sitemap.xml/route.ts": {
-    "mtime": 1793113997.8649828,
-    "ast_hash": "40a1ef6fafa9983389442ede1765fd3e",
+    "mtime": 1793146137.7551954,
+    "ast_hash": "1dbf8bdf16f69891e574bb4224928821",
     "semantic_hash": ""
   },
   "toca-web/src/app/(site)/site/[tenant]/sobre/page.tsx": {
@@ -19040,8 +19040,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/lib/seo.ts": {
-    "mtime": 1793112824.5474694,
-    "ast_hash": "a5809418cde90bf2c892d4a19074addb",
+    "mtime": 1793146137.6929984,
+    "ast_hash": "17dc214f98183cd7d442c10c2d63338f",
     "semantic_hash": ""
   },
   "toca-web/src/lib/site-host.ts": {
@@ -19060,8 +19060,8 @@
     "semantic_hash": ""
   },
   "toca-web/src/middleware.ts": {
-    "mtime": 1793029431.567104,
-    "ast_hash": "8dffdfcde129bf514f5eab4f96d4fc32",
+    "mtime": 1793146735.1118407,
+    "ast_hash": "ce1991113ecb616d355a9f9a28ce4729",
     "semantic_hash": ""
   },
   "toca-web/src/migrations/20261026_155217_initial.json": {
@@ -19402,6 +19402,11 @@
   "docs/ux/site/seo-audit.md": {
     "mtime": 1793115107.4285562,
     "ast_hash": "3bf05cc3c5067cb8c008064fddbaa1b4",
+    "semantic_hash": ""
+  },
+  "toca-web/src/lib/indexing.ts": {
+    "mtime": 1793146137.6254754,
+    "ast_hash": "9870dac9de537570cad43359a557ef3b",
     "semantic_hash": ""
   }
 }

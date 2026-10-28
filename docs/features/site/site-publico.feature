@@ -12,6 +12,16 @@ Funcionalidade: Vitrine pública da imobiliária
     E a marca do site dela é "imobiliaria-cariri"
     E o site de imóveis está ativo
 
+  @beta @seo @noindex
+  Cenário: Beta não é indexado
+    Dado que o ambiente é beta com SITE_NOINDEX=true
+    Quando um buscador abre qualquer página da vitrine
+    Então recebe X-Robots-Tag: noindex, nofollow, noarchive
+    E o HTML tem meta robots noindex
+    E robots.txt responde Disallow: /
+    E sitemap.xml responde 404
+    E em produção (SITE_NOINDEX=false) a indexação permanece liberada
+
   @seo @dados-estruturados
   Cenário: Metadados e dados estruturados da vitrine
     Dado que estou no site de uma imobiliária ativa

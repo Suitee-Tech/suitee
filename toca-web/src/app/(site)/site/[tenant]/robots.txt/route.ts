@@ -1,3 +1,4 @@
+import { siteIndexingDisabled } from '@/lib/indexing'
 import { getSiteContext, tenantParamMatches } from '@/lib/site'
 
 export const dynamic = 'force-dynamic'
@@ -14,16 +15,18 @@ export async function GET(_request: Request, { params }: RouteContext): Promise<
     return new Response('Not Found', { status: 404 })
   }
 
-  const body = [
-    'User-agent: *',
-    'Allow: /',
-    'Disallow: /admin',
-    'Disallow: /api/',
-    'Disallow: /site/',
-    '',
-    `Sitemap: ${context.origin}/sitemap.xml`,
-    '',
-  ].join('\n')
+  const body = siteIndexingDisabled()
+    ? ['User-agent: *', 'Disallow: /', ''].join('\n')
+    : [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /admin',
+        'Disallow: /api/',
+        'Disallow: /site/',
+        '',
+        `Sitemap: ${context.origin}/sitemap.xml`,
+        '',
+      ].join('\n')
 
   return new Response(body, {
     status: 200,

@@ -125,6 +125,30 @@ make deploy ENV=prod
 MIGRATION_APPROVAL_SHA="$(git rev-parse HEAD)" make deploy ENV=prod
 ```
 
+### Indexação da vitrine
+
+Beta **não** indexa os sites das imobiliárias. O override
+`docker-compose.beta.yml` define `SITE_NOINDEX=true` no `toca-web`; produção
+mantém `SITE_NOINDEX=false` por padrão. A mesma imagem pode ser promovida, pois
+a decisão é lida em runtime.
+
+Com o beta no ar, valide antes de liberar:
+
+```bash
+# Deve retornar noindex, nofollow, noarchive.
+curl -sI https://<site-beta>/ | grep -i x-robots-tag
+curl -s https://<site-beta>/ | grep -o '<meta name="robots"[^>]*>'
+
+# Deve bloquear tudo e não anunciar sitemap.
+curl -s https://<site-beta>/robots.txt
+
+# Deve retornar 404.
+curl -s -o /dev/null -w '%{http_code}\n' https://<site-beta>/sitemap.xml
+```
+
+Em produção, a checagem inversa precisa passar: `robots.txt` com `Allow: /`,
+sitemap 200, metadata indexável e **sem** `X-Robots-Tag: noindex`.
+
 O deploy exige uma árvore limpa e usa a SHA completa do `HEAD`. Beta e produção
 devem apontar para hosts distintos. Não execute `release.sh promote`, o gate de
 migration ou `docker compose up` diretamente como substitutos de `make deploy`.

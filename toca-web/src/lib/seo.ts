@@ -13,6 +13,7 @@ import {
   truncateMeta,
 } from './format'
 import { listingPath } from './site-host'
+import { SITE_NOINDEX_ROBOTS, siteIndexingDisabled } from './indexing'
 import type { SiteContext } from './site'
 
 function fullPageTitle(context: SiteContext, rawTitle: string): string {
@@ -48,11 +49,13 @@ export function buildTenantMetadata(context: SiteContext): Metadata {
       url: origin,
       ...(cover || logo ? { images: [{ url: cover || logo, alt: name }] } : {}),
     },
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: { index: true, follow: true },
-    },
+    robots: siteIndexingDisabled()
+      ? SITE_NOINDEX_ROBOTS
+      : {
+          index: true,
+          follow: true,
+          googleBot: { index: true, follow: true },
+        },
     twitter: {
       card: 'summary_large_image',
       title: `${name} | Imóveis`,
@@ -99,7 +102,7 @@ export function buildPageMetadata({
   const image =
     pageOgImageUrl(page, context.tenant, context.origin) ??
     tenantLogoUrl(context.tenant, context.origin)
-  const noindex = page?.seo?.noindex === true
+  const noindex = siteIndexingDisabled() || page?.seo?.noindex === true
   const openGraphTitle = fullPageTitle(context, title)
 
   return {
@@ -151,11 +154,13 @@ export function buildListingMetadata(context: SiteContext, listing: Listing): Me
     alternates: {
       canonical,
     },
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: { index: true, follow: true },
-    },
+    robots: siteIndexingDisabled()
+      ? SITE_NOINDEX_ROBOTS
+      : {
+          index: true,
+          follow: true,
+          googleBot: { index: true, follow: true },
+        },
     openGraph: {
       type: 'article',
       locale: 'pt_BR',
