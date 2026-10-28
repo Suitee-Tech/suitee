@@ -27,10 +27,12 @@ export async function generateMetadata(): Promise<Metadata> {
     fallbackTitle: 'Imóveis',
     fallbackDescription: `Encontre casas, apartamentos e terrenos com ${tenantDisplayName(context.tenant)}.`,
   })
-  const pageTitle = page?.seo?.metaTitle?.trim() || page?.title?.trim() || 'Imóveis'
-  const absoluteTitle =
-    pageTitle === context.tenant.name
-      ? pageTitle
+  const customTitle = page?.seo?.metaTitle?.trim()
+  const pageTitle = customTitle || page?.title?.trim() || 'Imóveis'
+  const absoluteTitle = customTitle
+    ? customTitle
+    : pageTitle === context.tenant.name
+      ? `${pageTitle} | Imóveis`
       : `${pageTitle} | ${context.tenant.name}`
 
   // The home page shares the layout segment, so Next does not apply the
@@ -54,7 +56,12 @@ export default async function HomePage() {
   const availableCollections = summaries.filter((summary) => summary.totalDocs > 0)
   const cover = tenantCoverUrl(context.tenant, context.origin)
   const name = tenantDisplayName(context.tenant)
-  const title = page?.title?.trim() || 'Encontre o imóvel certo para você'
+  const homePageTitle = page?.title?.trim()
+  // Alguns tenants antigos salvaram o nome da imobiliária como título da home;
+  // isso transforma o hero em uma repetição do header. Nesse caso voltamos ao
+  // headline editorial padrão.
+  const title =
+    homePageTitle && homePageTitle !== name ? homePageTitle : 'Encontre o imóvel certo para você'
   const subtitle =
     page?.subtitle?.trim() ||
     `${name} reúne imóveis selecionados para comprar ou alugar com atendimento próximo do primeiro contato à assinatura.`

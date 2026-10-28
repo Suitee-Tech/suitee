@@ -211,6 +211,10 @@ func TestUpsertPageUsesPlainTextBody(t *testing.T) {
 	if body["pageKey"] != "about" || body["body"] != "texto simples" {
 		t.Fatalf("body: %+v", body)
 	}
+	seo, ok := body["seo"].(map[string]interface{})
+	if !ok || seo["metaTitle"] != "" || seo["metaDescription"] != "" {
+		t.Fatalf("SEO vazio precisa ser enviado para limpar o Payload: %+v", body["seo"])
+	}
 }
 
 func TestNoopDoesNothing(t *testing.T) {

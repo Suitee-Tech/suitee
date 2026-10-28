@@ -65,7 +65,14 @@ const overview = {
     contact: { email: "contato@cariri.com.br", creci: "CRECI-SP 12345-J" },
   },
   pages: [
-    { key: "home", title: "Encontre seu imóvel", subtitle: "", body: "" },
+    {
+      key: "home",
+      title: "Encontre seu imóvel",
+      subtitle: "",
+      body: "",
+      seo_title: "Imóveis em Atibaia",
+      seo_description: "Casas e apartamentos selecionados em Atibaia.",
+    },
     { key: "about", title: "Sobre nós", subtitle: "", body: "" },
     { key: "contact", title: "Fale conosco", subtitle: "", body: "" },
   ],
@@ -119,6 +126,8 @@ describe("Site (painel)", () => {
     expect(screen.getByText("Leads (7d)")).toBeInTheDocument();
     expect(screen.getByText("3")).toBeInTheDocument();
     expect(await screen.findByDisplayValue("https://files.example/logo.png")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Imóveis em Atibaia")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Casas e apartamentos selecionados em Atibaia.")).toBeInTheDocument();
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith(
         expect.objectContaining({

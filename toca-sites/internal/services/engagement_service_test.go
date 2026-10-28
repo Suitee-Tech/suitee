@@ -107,7 +107,7 @@ func TestCreateLeadSurvivesCRMOutage(t *testing.T) {
 	svc, _, _, repo, crm, bus := newEngagementFixture()
 	crm.err = errors.New("crm down")
 	lead, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{
-		Name: "Ana", Email: "ana@example.com", AcceptedContact: true,
+		Name: "Ana Souza", Email: "ana@example.com", AcceptedContact: true,
 	}, RequestMeta{})
 	if err != nil {
 		t.Fatalf("queda do CRM não pode derrubar o formulário: %v", err)
@@ -138,26 +138,40 @@ func TestCreateLeadDropsHoneypot(t *testing.T) {
 
 func TestCreateLeadRequiresConsentAndContact(t *testing.T) {
 	svc, _, _, _, _, _ := newEngagementFixture()
-	_, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{Name: "Ana", Email: "ana@example.com"}, RequestMeta{})
+	_, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{Name: "Ana Souza", Email: "ana@example.com"}, RequestMeta{})
 	var ve ValidationError
 	if !errors.As(err, &ve) || ve.Field != "accepted_contact" {
 		t.Fatalf("consentimento obrigatório: %v", err)
 	}
-	_, err = svc.CreateLead(context.Background(), testHost, site.LeadInput{Name: "Ana", AcceptedContact: true}, RequestMeta{})
+	_, err = svc.CreateLead(context.Background(), testHost, site.LeadInput{Name: "Ana Souza", AcceptedContact: true}, RequestMeta{})
 	if !errors.As(err, &ve) || ve.Field != "email" {
 		t.Fatalf("e-mail/telefone obrigatório: %v", err)
 	}
-	_, err = svc.CreateLead(context.Background(), testHost, site.LeadInput{Name: "Ana", Email: "nao-e-email", AcceptedContact: true}, RequestMeta{})
+	_, err = svc.CreateLead(context.Background(), testHost, site.LeadInput{Name: "Ana Souza", Email: "nao-e-email", AcceptedContact: true}, RequestMeta{})
 	if !errors.As(err, &ve) || ve.Field != "email" {
 		t.Fatalf("e-mail inválido: %v", err)
 	}
 }
 
+func TestCreateLeadRequiresSurname(t *testing.T) {
+	svc, _, _, repo, crm, _ := newEngagementFixture()
+	_, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{
+		Name: "Ana", Email: "ana@example.com", AcceptedContact: true,
+	}, RequestMeta{})
+	var ve ValidationError
+	if !errors.As(err, &ve) || ve.Field != "name" {
+		t.Fatalf("monônimo deve ser recusado no campo name, veio %v", err)
+	}
+	if len(repo.leads) != 0 || crm.calls != 0 {
+		t.Fatal("lead sem sobrenome não pode ser gravado nem chegar ao CRM")
+	}
+}
+
 func TestCreateLeadDeduplicatesWithinWindow(t *testing.T) {
 	svc, _, _, repo, crm, _ := newEngagementFixture()
-	repo.dup = &site.Lead{ID: "existing", TenantID: testTenant, Name: "Ana", Status: site.LeadProcessed}
+	repo.dup = &site.Lead{ID: "existing", TenantID: testTenant, Name: "Ana Souza", Status: site.LeadProcessed}
 	lead, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{
-		Name: "Ana", Email: "ana@example.com", AcceptedContact: true,
+		Name: "Ana Souza", Email: "ana@example.com", AcceptedContact: true,
 	}, RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +188,7 @@ func TestCreateLeadRejectsPropertyFromAnotherSite(t *testing.T) {
 	svc, _, _, repo, _, _ := newEngagementFixture()
 	foreign := "44444444-4444-4444-8444-444444444444"
 	_, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{
-		Name: "Ana", Email: "ana@example.com", PropertyID: foreign, AcceptedContact: true,
+		Name: "Ana Souza", Email: "ana@example.com", PropertyID: foreign, AcceptedContact: true,
 	}, RequestMeta{})
 	if !errors.Is(err, site.ErrNotFound) {
 		t.Fatalf("imóvel de outro tenant deve ser 404, veio %v", err)
@@ -187,7 +201,7 @@ func TestCreateLeadRejectsPropertyFromAnotherSite(t *testing.T) {
 func TestCreateLeadOnContactPageWithoutProperty(t *testing.T) {
 	svc, _, _, _, crm, _ := newEngagementFixture()
 	lead, err := svc.CreateLead(context.Background(), testHost, site.LeadInput{
-		Name: "Ana", Email: "ana@example.com", AcceptedContact: true,
+		Name: "Ana Souza", Email: "ana@example.com", AcceptedContact: true,
 	}, RequestMeta{})
 	if err != nil {
 		t.Fatalf("contato sem imóvel deve funcionar: %v", err)

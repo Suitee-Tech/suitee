@@ -5,7 +5,7 @@ import { SiteFooter } from '@/components/site/SiteFooter'
 import { SiteHeader } from '@/components/site/SiteHeader'
 import { WhatsAppIcon } from '@/components/site/icons'
 import { brandingStyle, safeHexColor, whatsappHref } from '@/lib/format'
-import { buildTenantMetadata } from '@/lib/seo'
+import { buildSiteJsonLd, buildTenantMetadata, serializeJsonLd } from '@/lib/seo'
 import { getSiteContext, tenantParamMatches } from '@/lib/site'
 
 export const dynamic = 'force-dynamic'
@@ -62,9 +62,14 @@ export default async function TenantLayout({ children, params }: LayoutProps) {
     context.tenant.contact?.whatsapp || context.tenant.contact?.phone,
   )
   const portalUrl = (process.env.PORTAL_PUBLIC_URL ?? '').trim()
+  const siteJsonLd = serializeJsonLd(buildSiteJsonLd(context))
 
   return (
     <div className="site-shell" data-theme={dataTheme} style={style}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: siteJsonLd }}
+      />
       <a className="skip-link" href="#conteudo">
         Pular para o conteúdo
       </a>

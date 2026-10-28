@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 )
 
@@ -110,9 +111,12 @@ func (s *EngagementService) CreateLead(ctx context.Context, host string, in site
 		return nil, invalid("accepted_contact", "é preciso aceitar ser contatado pela imobiliária")
 	}
 
-	name := strings.TrimSpace(in.Name)
-	if utf8.RuneCountInString(name) < 2 {
-		return nil, invalid("name", "informe seu nome")
+	name := validation.SanitizePersonName(in.Name)
+	// O CRM usa a mesma regra do signatário (nome + sobrenome). Se o site
+	// aceitasse um monônimo, gravaria o lead local e o CRM recusaria — o
+	// comprador veria "enviado", mas o lead nunca chegaria ao painel.
+	if err := validation.ValidateFullPersonName(name, "Nome"); err != nil {
+		return nil, invalid("name", err.Error())
 	}
 	if utf8.RuneCountInString(name) > 120 {
 		name = truncate(name, 120)
