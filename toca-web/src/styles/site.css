@@ -61,10 +61,14 @@
 
 html {
   scroll-behavior: smooth;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -139,8 +143,16 @@ h3 {
   outline-offset: 3px;
 }
 
+@supports (overflow-x: clip) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+}
+
 .site-shell {
   min-height: 100vh;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   background: var(--paper);
@@ -1384,9 +1396,13 @@ a.contact-card:hover {
 @media (max-width: 720px) {
   .collection-nav {
     flex-wrap: nowrap;
-    margin-right: -18px;
-    padding-right: 18px;
+    width: 100%;
+    max-width: 100%;
+    margin-right: 0;
+    padding-right: 0;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
 
