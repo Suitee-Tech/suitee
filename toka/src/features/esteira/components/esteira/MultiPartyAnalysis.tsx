@@ -355,34 +355,6 @@ export function MultiPartyAnalysis({
         </div>
       )}
 
-      <AnalysisAttachments
-        documents={generalDocuments}
-        loading={documentsLoading}
-        error={documentsError}
-        uploading={uploadingKeys.has("general")}
-        deletingDocumentId={deletingDocumentId}
-        onUpload={(file) => uploadDocument(file)}
-        onOpen={openDocument}
-        onRemove={removeDocument}
-        onRetry={loadDocuments}
-      />
-
-      {documentsError && (
-        <div className="flex flex-col gap-3 rounded-xl border border-status-critical/20 bg-status-critical-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between" role="alert">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-critical" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-bold text-foreground">Evidências temporariamente indisponíveis</p>
-              <p className="text-caption text-muted-foreground">Os resultados continuam visíveis, mas os anexos não puderam ser carregados.</p>
-            </div>
-          </div>
-          <Button type="button" size="sm" variant="outline" onClick={() => void loadDocuments()} className="w-full gap-2 sm:w-auto">
-            <RefreshCw className="h-3.5 w-3.5" />
-            Tentar novamente
-          </Button>
-        </div>
-      )}
-
       <div className="space-y-4">
         {orderedRoles.map((role) => {
           const roleParties = partiesByRole[role] ?? [];
@@ -489,6 +461,34 @@ export function MultiPartyAnalysis({
           );
         })}
       </div>
+
+      <AnalysisAttachments
+        documents={generalDocuments}
+        loading={documentsLoading}
+        error={documentsError}
+        uploading={uploadingKeys.has("general")}
+        deletingDocumentId={deletingDocumentId}
+        onUpload={(file) => uploadDocument(file)}
+        onOpen={openDocument}
+        onRemove={removeDocument}
+        onRetry={loadDocuments}
+      />
+
+      {documentsError && (
+        <div className="flex flex-col gap-3 rounded-xl border border-status-critical/20 bg-status-critical-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between" role="alert">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-critical" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-bold text-foreground">Evidências temporariamente indisponíveis</p>
+              <p className="text-caption text-muted-foreground">Os resultados continuam visíveis, mas os anexos não puderam ser carregados.</p>
+            </div>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => void loadDocuments()} className="w-full gap-2 sm:w-auto">
+            <RefreshCw className="h-3.5 w-3.5" />
+            Tentar novamente
+          </Button>
+        </div>
+      )}
 
       {viewer && (
         <DocumentViewerDialog
