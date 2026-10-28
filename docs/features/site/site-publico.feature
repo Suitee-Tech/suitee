@@ -111,6 +111,14 @@ Funcionalidade: Vitrine pública da imobiliária
     E o backend também recusa monônimo antes de gravar ou chamar o CRM
     E ao corrigir os dados o envio é permitido
 
+  @detalhe @mobile @cta
+  Cenário: CTA mobile leva ao formulário de interesse
+    Quando abro o detalhe do imóvel em viewport mobile
+    Então vejo "Falar no WhatsApp" e "Falar com a imobiliária" agrupados
+    E o botão de contato aponta para #interesse
+    E ao clicar sou levado ao formulário "Tenho interesse neste imóvel"
+    E no desktop o CTA adicional não aparece, pois o formulário está na lateral
+
   @detalhe @whatsapp
   Cenário: WhatsApp contextual do imóvel
     Quando clico em "WhatsApp" no detalhe
