@@ -243,3 +243,5 @@ docs/.build/
 
 
 /apresentacao-comercial
+# Configuração pública do pnpm usada pelo Dockerfile da vitrine.
+!toca-web/.npmrc
