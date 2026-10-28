@@ -125,6 +125,11 @@ make deploy ENV=prod
 MIGRATION_APPROVAL_SHA="$(git rev-parse HEAD)" make deploy ENV=prod
 ```
 
+### E-mail transacional
+
+O diagnóstico e o registro DKIM pendente do domínio Resend estão em
+[resend-email.md](resend-email.md).
+
 ### Sites em produção
 
 O runbook de domínios, TLS automático, publicação segura e indexação está em
