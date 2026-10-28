@@ -28,6 +28,7 @@ import (
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 	"github.com/oginoino/toca/toca-sites/internal/repository/postgres"
 	"github.com/oginoino/toca/toca-sites/internal/services"
+	"github.com/oginoino/toca/toca-sites/internal/tlsconfig"
 )
 
 // @title           Toca Sites API
@@ -91,6 +92,17 @@ func main() {
 	}
 
 	repo := postgres.New(pgDB)
+
+	tlsCtx, tlsCancel := context.WithCancel(context.Background())
+	defer tlsCancel()
+	if tlsDir := strings.TrimSpace(os.Getenv("TRAEFIK_DYNAMIC_DIR")); tlsDir != "" {
+		upstream := strings.TrimSpace(os.Getenv("TRAEFIK_SITE_UPSTREAM"))
+		if upstream == "" {
+			upstream = "http://toca-web:3000"
+		}
+		go tlsconfig.NewWriter(repo, tlsDir, hostSuffix, upstream).Run(tlsCtx)
+		log.Printf("TLS dinâmico da vitrine ativo em %s", tlsDir)
+	}
 
 	var projection site.Projection = payload.Noop{}
 	if payloadURL != "" {
