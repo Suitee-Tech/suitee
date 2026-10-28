@@ -136,6 +136,34 @@ configure_environment() {
 
 configure_environment
 
+# O dotenv de beta/prod contém segredos. O Compose o lê diretamente; para o
+# destino SSH não expomos o arquivo inteiro no shell. Carregamos somente as
+# variáveis HOSTINGER_* necessárias ao pipeline, e apenas se ainda não vieram
+# do ambiente (precedência para CI/operador).
+load_hostinger_env() {
+  [[ -f "$env_file" && -r "$env_file" ]] || return 0
+  local line key value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    line="${line#export[[:space:]]}"
+    key="${line%%=*}"
+    [[ "$key" == "$line" ]] && continue
+    case "$key" in
+      HOSTINGER_BETA_HOST|HOSTINGER_BETA_USER|HOSTINGER_BETA_DIR|HOSTINGER_PROD_HOST|HOSTINGER_PROD_USER|HOSTINGER_PROD_DIR) ;;
+      *) continue ;;
+    esac
+    [[ -n "${!key:-}" ]] && continue
+    value="${line#*=}"
+    value="${value%$'\r'}"
+    value="${value#\"}"; value="${value%\"}"
+    value="${value#\'}"; value="${value%\'}"
+    export "$key=$value"
+  done < "$env_file"
+}
+
+load_hostinger_env
+
 require_command() {
   command -v "$1" >/dev/null 2>&1 || die "comando obrigatório ausente: $1"
 }
