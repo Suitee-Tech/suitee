@@ -176,6 +176,27 @@ func (r *Repository) GetByTenant(ctx context.Context, tenantID string) (*site.Si
 	return r.scanSite(r.db.QueryRowContext(ctx, siteByTenantQuery, tenantID))
 }
 
+// ListEnabledSlugs é a leitura cross-tenant usada pelo sincronizador de TLS.
+// Devolve apenas hosts que podem receber tráfego público e usa o pool de
+// serviço; a lista não contém dados de contato nem branding.
+func (r *Repository) ListEnabledSlugs(ctx context.Context) ([]string, error) {
+	rows, err := r.db.QueryServiceRows(ctx, `SELECT slug FROM sites.sites WHERE enabled ORDER BY slug`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	slugs := make([]string, 0)
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		slugs = append(slugs, slug)
+	}
+	return slugs, rows.Err()
+}
+
 // FindBySlug é a resolução pública por Host. Devolve ErrSiteDisabled para site
 // desligado para que o handler responda 404 — o comprador não deve enxergar
 // que existe uma vitrine desligada naquele endereço.
