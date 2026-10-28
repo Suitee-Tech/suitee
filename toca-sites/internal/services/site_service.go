@@ -97,6 +97,16 @@ type SiteOverview struct {
 	PublicPort string `json:"public_port,omitempty"`
 }
 
+// canonicalPublicURL é a URL montada com o sufixo ATUAL do ambiente. O valor
+// persistido pode ter sido gravado antes de uma troca de domínio (beta →
+// produção); o painel e a readiness nunca devem usar um host antigo.
+func (s *SiteService) canonicalPublicURL(siteRec *site.Site) string {
+	if siteRec == nil || strings.TrimSpace(siteRec.Slug) == "" {
+		return ""
+	}
+	return site.BuildPublicBaseURLWithPort(s.scheme, s.hostSuffix, siteRec.Slug, s.publicPort)
+}
+
 // GetOverview devolve o estado atual da vitrine. Tenant sem site recebe um
 // registro desligado (200, não 404): o painel precisa renderizar o formulário
 // de ativação.
@@ -110,6 +120,15 @@ func (s *SiteService) GetOverview(ctx context.Context, tenantID string) (*SiteOv
 			return nil, err
 		}
 		siteRec = &site.Site{TenantID: tenantID}
+	}
+
+	if canonical := s.canonicalPublicURL(siteRec); canonical != "" && siteRec.PublicBaseURL != canonical {
+		siteRec.PublicBaseURL = canonical
+		if siteRec.ID != "" {
+			if err := s.sites.Update(ctx, siteRec); err != nil {
+				log.Printf("[toca-sites] falha ao atualizar URL pública do site %s: %v", siteRec.ID, err)
+			}
+		}
 	}
 
 	pages := defaultPages(siteRec.Name)
@@ -159,7 +178,11 @@ func (s *SiteService) Readiness(ctx context.Context, tenantID string) (*SiteRead
 		}
 		return nil, err
 	}
-	out.PublicURL = siteRec.PublicBaseURL
+	if canonical := s.canonicalPublicURL(siteRec); canonical != "" {
+		out.PublicURL = canonical
+	} else {
+		out.PublicURL = siteRec.PublicBaseURL
+	}
 	if !siteRec.Enabled {
 		out.Status = "disabled"
 		return out, nil
@@ -386,9 +409,9 @@ func (s *SiteService) PortalSite(ctx context.Context, tenantID string) (*PortalS
 	if !siteRec.Enabled || siteRec.Slug == "" {
 		return nil, site.ErrNotFound
 	}
-	base := siteRec.PublicBaseURL
+	base := s.canonicalPublicURL(siteRec)
 	if base == "" {
-		base = site.BuildPublicBaseURLWithPort(s.scheme, s.hostSuffix, siteRec.Slug, s.publicPort)
+		base = siteRec.PublicBaseURL
 	}
 	return &PortalSite{
 		Name:         siteRec.Name,
@@ -606,9 +629,9 @@ func (s *SiteService) ListingURL(ctx context.Context, tenantID, propertyID strin
 		return nil, err
 	}
 	published := siteRec.Enabled && listing.Status == site.ListingPublished
-	base := siteRec.PublicBaseURL
+	base := s.canonicalPublicURL(siteRec)
 	if base == "" {
-		base = site.BuildPublicBaseURLWithPort(s.scheme, s.hostSuffix, siteRec.Slug, s.publicPort)
+		base = siteRec.PublicBaseURL
 	}
 	out := &ListingURL{
 		Published: published,

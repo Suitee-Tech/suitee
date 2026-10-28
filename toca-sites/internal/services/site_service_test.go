@@ -427,6 +427,23 @@ func TestReconcileRunsBackfill(t *testing.T) {
 	}
 }
 
+func TestGetOverviewRefreshesStalePublicBaseURL(t *testing.T) {
+	sites := newFakeSites()
+	sites.byTenant[testTenant] = &site.Site{
+		ID: "site-1", TenantID: testTenant, Slug: "cariri-imoveis", Name: "Cariri",
+		Enabled: true, PublicBaseURL: "https://cariri-imoveis.imoveis.suitee.com.br",
+	}
+	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "beta.imoveis.suitee.com.br", "https")
+	out, err := svc.GetOverview(context.Background(), testTenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "https://cariri-imoveis.beta.imoveis.suitee.com.br"
+	if out.Site.PublicBaseURL != want || sites.byTenant[testTenant].PublicBaseURL != want {
+		t.Fatalf("URL canônica não foi atualizada: out=%q persisted=%q", out.Site.PublicBaseURL, sites.byTenant[testTenant].PublicBaseURL)
+	}
+}
+
 func TestSiteReadinessStates(t *testing.T) {
 	sites := newFakeSites()
 	svc := NewSiteService(sites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "imoveis.suitee.com.br", "https")
@@ -443,8 +460,10 @@ func TestSiteReadinessStates(t *testing.T) {
 	}
 
 	// No local a URL é HTTP e não há ACME; o link é considerado pronto.
-	sites.byTenant[testTenant] = &site.Site{ID: "site-1", TenantID: testTenant, Slug: "cariri", Enabled: true, PublicBaseURL: "http://cariri.imoveis.localhost:3002"}
-	out, err = svc.Readiness(context.Background(), testTenant)
+	localSites := newFakeSites()
+	localSites.byTenant[testTenant] = &site.Site{ID: "site-1", TenantID: testTenant, Slug: "cariri", Enabled: true}
+	localSvc := NewSiteService(localSites, newFakeListings(), &fakeEngagement{}, &fakeProjection{}, "imoveis.localhost", "http")
+	out, err = localSvc.Readiness(context.Background(), testTenant)
 	if err != nil || !out.Ready || out.Status != "ready" {
 		t.Fatalf("site local: %+v err=%v", out, err)
 	}
