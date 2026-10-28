@@ -400,22 +400,14 @@ func (h *PropertyHandler) appendImageToProperty(ctx context.Context, propertyID,
 	if h.service == nil {
 		return nil, fmt.Errorf("property service not configured")
 	}
-	p, err := h.service.GetByID(ctx, propertyID)
-	if err != nil || p == nil {
-		return nil, fmt.Errorf("get property: %w", err)
-	}
-	for _, img := range p.Media.Images {
-		if img.URL == url {
-			return p, nil // idempotent — already there
-		}
-	}
-	p.Media.Images = append(p.Media.Images, property.Image{
+	// Append atômico no JSONB: uploads simultâneos do mesmo formulário não
+	// podem fazer read-modify-write e perder as imagens anteriores.
+	p, err := h.service.AppendImage(ctx, propertyID, property.Image{
 		URL:         url,
 		Description: originalName,
-		Order:       len(p.Media.Images),
 	})
-	if err := h.service.Update(ctx, p); err != nil {
-		return nil, fmt.Errorf("update property: %w", err)
+	if err != nil {
+		return nil, fmt.Errorf("append property image: %w", err)
 	}
 	return p, nil
 }

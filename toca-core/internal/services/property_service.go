@@ -71,6 +71,8 @@ type PropertyService interface {
 	GetByIDForTenant(ctx context.Context, tenantID, id string) (*property.Property, error)
 	GetAll(ctx context.Context, filter property.PropertyFilter) ([]*property.Property, int64, error)
 	Update(ctx context.Context, p *property.Property) error
+	// AppendImage persiste uma imagem sem perder uploads concorrentes.
+	AppendImage(ctx context.Context, id string, image property.Image) (*property.Property, error)
 	Delete(ctx context.Context, id string) error
 	UpdateStatus(ctx context.Context, id string, status property.PropertyStatus) error
 
@@ -280,25 +282,29 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 	// to enqueue is logged but does not block — the canonical state in
 	// toca-core is already persisted and consumers can also reconcile via
 	// scheduled jobs.
-	if s.eventBus != nil {
-		evt := contracts.PropertyUpdatedEvent{
-			Data: contracts.PropertyUpdatedEventPayload{
-				PropertyID:    p.ID,
-				TenantID:      p.TenantID,
-				PropertyTitle: propertyTitle(p),
-				Status:        string(p.Status),
-				ListingType:   propertyListingType(p),
-				Address:       propertyAddress(p),
-				ExpectedValue: propertyExpectedValue(p),
-				UpdatedAt:     time.Now().UTC().Format(time.RFC3339),
-			},
-		}
-		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
-			log.Printf("WARN: failed to enqueue property.updated event for property=%s: %v", p.ID, err)
-		}
-	}
-
+	s.emitPropertyUpdated(ctx, p)
 	return nil
+}
+
+func (s *propertyService) emitPropertyUpdated(ctx context.Context, p *property.Property) {
+	if s.eventBus == nil || p == nil {
+		return
+	}
+	evt := contracts.PropertyUpdatedEvent{
+		Data: contracts.PropertyUpdatedEventPayload{
+			PropertyID:    p.ID,
+			TenantID:      p.TenantID,
+			PropertyTitle: propertyTitle(p),
+			Status:        string(p.Status),
+			ListingType:   propertyListingType(p),
+			Address:       propertyAddress(p),
+			ExpectedValue: propertyExpectedValue(p),
+			UpdatedAt:     time.Now().UTC().Format(time.RFC3339),
+		},
+	}
+	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+		log.Printf("WARN: failed to enqueue property.updated event for property=%s: %v", p.ID, err)
+	}
 }
 
 // propertyTitle / propertyListingType / propertyAddress / propertyExpectedValue
@@ -365,6 +371,22 @@ func propertyExpectedValue(p *property.Property) float64 {
 		return p.Pricing.RentPrice.CurrentAmount
 	}
 	return 0
+}
+
+func (s *propertyService) AppendImage(ctx context.Context, id string, image property.Image) (*property.Property, error) {
+	tenantID, err := appCtx.GetTenantID(ctx)
+	if err != nil {
+		tenantID, err = appCtx.GetAccountID(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("tenant identification failed: %w", err)
+		}
+	}
+	p, err := s.repo.AppendImage(ctx, id, tenantID, image)
+	if err != nil {
+		return nil, err
+	}
+	s.emitPropertyUpdated(ctx, p)
+	return p, nil
 }
 
 func (s *propertyService) Delete(ctx context.Context, id string) error {
