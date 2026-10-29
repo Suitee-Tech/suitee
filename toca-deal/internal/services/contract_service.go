@@ -1104,19 +1104,46 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		return nil, ErrContractLockedForSignature
 	}
 
+	// O contrato nasce com uma cópia dos signatários do deal. Uma correção de
+	// e-mail/nome feita na esteira atualiza Deal.Signers, mas não essa cópia;
+	// sem sincronizar aqui, o Clicksign recebe o endereço antigo mesmo após o
+	// operador corrigir o lead/parte. A fonte de verdade é o deal.
+	var dealRec *deal.Deal
+	if s.dealRepo != nil {
+		dealRec, err = s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if dealRec != nil {
+		for i := range c.Signatories {
+			for _, ds := range dealRec.Signers {
+				if ds.ID != c.Signatories[i].ID {
+					continue
+				}
+				if name := strings.TrimSpace(ds.Name); name != "" {
+					c.Signatories[i].Name = name
+				}
+				if email := strings.TrimSpace(ds.Email); email != "" {
+					c.Signatories[i].Email = email
+				}
+				break
+			}
+		}
+	}
+
 	// T-01: a ÚLTIMA linha antes do efeito financeiro é o envio. Um contrato
 	// de VENDA só sai para assinatura com o plano de recebimento ativo e
 	// compatível com o valor do negócio — sem isso a assinatura não
 	// materializaria cobrança nenhuma (nunca um fallback à vista fabricado).
 	if c.Type == contract.TypeVenda {
-		d, err := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
-		if err != nil {
-			return nil, err
+		if s.dealRepo == nil {
+			return nil, errors.New("repositório de negócios indisponível")
 		}
-		if d == nil {
+		if dealRec == nil {
 			return nil, fmt.Errorf("%w: negócio %s não encontrado para validar o plano de recebimento", ErrSalePlanNotReady, c.DealID)
 		}
-		if err := s.requireSalePlanReady(ctx, tenantID, c.DealID, d.Value); err != nil {
+		if err := s.requireSalePlanReady(ctx, tenantID, c.DealID, dealRec.Value); err != nil {
 			return nil, err
 		}
 	}

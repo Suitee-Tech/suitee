@@ -121,6 +121,28 @@ func newSvc(t *testing.T, c *contract.Contract, bus events.EventBus) (*service.C
 	return service.NewContractService(repo, dealRepo, bus, nil), repo
 }
 
+func TestSendForSignature_RefreshesEmailFromDealBeforeEnvelope(t *testing.T) {
+	bus := &recordingBus{}
+	c := sampleSignedContract()
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	d.Signers = []deal.Signer{{
+		ID: "sig-1", Name: "Inquilino Corrigido", Email: "email-corrigido@example.com", Role: deal.SignatoryRole(contract.RoleInquilino),
+	}}
+	repo := &mockContractRepo{c: c}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil)
+
+	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Signatories[0].Email != "email-corrigido@example.com" || out.Signatories[0].Name != "Inquilino Corrigido" {
+		t.Fatalf("envio usou o snapshot antigo do contrato: %+v", out.Signatories[0])
+	}
+	if repo.c.Signatories[0].Email != "email-corrigido@example.com" {
+		t.Fatalf("o contrato persistido não recebeu o e-mail corrigido: %+v", repo.c.Signatories[0])
+	}
+}
+
 func TestSendForSignature_PublishesAndLocks(t *testing.T) {
 	bus := &recordingBus{}
 	svc, repo := newSvc(t, sampleSignedContract(), bus)
