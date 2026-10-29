@@ -71,6 +71,11 @@ func (s *ContractService) RegenerateContract(ctx context.Context, tenantID, id s
 			}
 		}
 	}
+	// Mesmo que o cliente envie o snapshot antigo, o deal é a fonte de
+	// verdade da identidade (nome/e-mail) corrigida na esteira.
+	if err := s.syncSignatoriesFromDeal(ctx, tenantID, c.DealID, req.Signatories); err != nil {
+		return nil, err
+	}
 	if err := contract.ValidateSignatories(c.Type, req.Signatories); err != nil {
 		return nil, err
 	}
@@ -127,4 +132,35 @@ func (s *ContractService) RegenerateContract(ctx context.Context, tenantID, id s
 		}
 	}
 	return c, nil
+}
+
+// syncSignatoriesFromDeal atualiza nome/e-mail dos signatários com os dados
+// atuais do deal. A minuta é um snapshot; uma correção feita no lead/parte não
+// pode ficar presa em um contrato/cancelamento antigo.
+func (s *ContractService) syncSignatoriesFromDeal(ctx context.Context, tenantID, dealID string, signatories []contract.Signatory) error {
+	if s.dealRepo == nil || dealID == "" || len(signatories) == 0 {
+		return nil
+	}
+	d, err := s.dealRepo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return nil
+	}
+	for i := range signatories {
+		for _, ds := range d.Signers {
+			if ds.ID != signatories[i].ID {
+				continue
+			}
+			if name := strings.TrimSpace(ds.Name); name != "" {
+				signatories[i].Name = name
+			}
+			if email := strings.TrimSpace(ds.Email); email != "" {
+				signatories[i].Email = email
+			}
+			break
+		}
+	}
+	return nil
 }
