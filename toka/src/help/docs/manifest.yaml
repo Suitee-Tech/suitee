@@ -123,6 +123,12 @@ topics:
     summary: Privacidade, exclusão e exportação de dados (LGPD).
     tags: [lgpd, privacidade, exclusão, exportação, consentimento]
     roles: [admin, gestor, operacoes, auditor]
+  - id: site
+    file: topicos/22-site.md
+    title: Site de imóveis
+    summary: Ative e configure a vitrine pública, acompanhe TLS/publicação e veja os resultados.
+    tags: [site, vitrine, domínio, tls, https, marca, branding, seo, leads do site]
+    roles: [admin, gestor, marketing]
   - id: faq
     file: topicos/20-faq.md
     title: Perguntas frequentes
