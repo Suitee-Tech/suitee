@@ -59,7 +59,7 @@ describe('ResetPassword (P1/A14)', () => {
   });
 
   it('aceita o token_hash do link próprio e o envia ao backend', async () => {
-    getRecoverySessionFromUrl.mockResolvedValue({ accessToken: '', refreshToken: '', tokenHash: 'hash-abc' });
+    getRecoverySessionFromUrl.mockResolvedValue({ accessToken: '', refreshToken: '', tokenHash: 'hash-abc', expiresAt: 1893456000, signature: 'sig-abc' });
     resetPasswordWithRecoverySession.mockResolvedValue(undefined);
 
     renderPage();
@@ -72,7 +72,7 @@ describe('ResetPassword (P1/A14)', () => {
     await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
 
     await waitFor(() =>
-      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('', '', 'NovaSenha1!', 'hash-abc', undefined, undefined),
+      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('', '', 'NovaSenha1!', 'hash-abc', 1893456000, 'sig-abc'),
     );
   });
 

@@ -78,25 +78,33 @@ func TestGenerateRecoveryLinkOmitsRedirectWhenEmpty(t *testing.T) {
 	}
 }
 
-// O link próprio carrega o token_hash e aponta direto para a tela de reset.
-// Assim o GoTrue não decide o destino pelo Site URL/allowlist do projeto.
-func TestGenerateRecoveryLinkUsesHashedTokenOnOwnResetPage(t *testing.T) {
+// O link próprio usa o hashed_token do generate_link e assina o TTL no
+// backend; este teste garante que o token é extraído corretamente.
+func TestGenerateRecoveryTokenHashExtractsHashedToken(t *testing.T) {
+	var got map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/auth/v1/admin/generate_link" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"action_link":"http://auth/verify?token=x","hashed_token":"hash with/slash","email_otp":"123"}`))
+		_, _ = w.Write([]byte(`{"action_link":"http://auth/verify?token=x","hashed_token":"hash-abc","email_otp":"123"}`))
 	}))
 	defer server.Close()
 
 	client := &AuthClient{baseURL: server.URL, anonKey: "a", serviceRoleKey: "s", httpClient: server.Client()}
-	link, err := client.GenerateRecoveryLink(context.Background(), "u@example.com", "https://app.suitee.com.br/reset-password")
+	hash, err := client.GenerateRecoveryTokenHash(context.Background(), "u@example.com")
 	if err != nil {
-		t.Fatalf("GenerateRecoveryLink: %v", err)
+		t.Fatalf("GenerateRecoveryTokenHash: %v", err)
 	}
-	if link != "https://app.suitee.com.br/reset-password#token_hash=hash+with%2Fslash&type=recovery" {
-		t.Fatalf("link = %q", link)
+	if hash != "hash-abc" {
+		t.Fatalf("hash = %q", hash)
 	}
-	if strings.Contains(link, "auth/verify") {
-		t.Fatal("link não pode depender do redirect do GoTrue")
+	if got["type"] != "recovery" || got["email"] != "u@example.com" {
+		t.Fatalf("payload = %v", got)
+	}
+	if _, exists := got["redirect_to"]; exists {
+		t.Fatalf("token hash não precisa de redirect_to: %v", got["redirect_to"])
 	}
 }
 
