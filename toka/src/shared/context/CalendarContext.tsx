@@ -95,6 +95,8 @@ export function CalendarProvider({
   const calendarMutationRef = useRef<Promise<unknown> | null>(null);
   const calendarVersionRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const fetchInFlightRef = useRef(false);
+  const lastFetchAtRef = useRef(0);
   const calendarCooldownUntilRef = useRef<number>(0);
 
   const defaultPriority: AppointmentPriority = "Media";
@@ -183,7 +185,7 @@ export function CalendarProvider({
     [agents, properties],
   );
 
-  const fetchAppointments = useCallback(async () => {
+  const fetchAppointments = useCallback(async (force = false) => {
     const isCurrent = beginScopedRequest();
 
     // Wait for any in-flight calendar mutation to settle.
@@ -193,6 +195,11 @@ export function CalendarProvider({
     }
 
     if (!isCurrent()) return;
+    // Uma montagem + um evento de dados não podem gerar duas consultas em
+    // sequência. Rajadas de refresh também não podem virar um loop de rede.
+    if (!force && (fetchInFlightRef.current || Date.now() - lastFetchAtRef.current < 2_000)) return;
+    fetchInFlightRef.current = true;
+    lastFetchAtRef.current = Date.now();
     fetchAbortRef.current?.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
@@ -218,6 +225,7 @@ export function CalendarProvider({
       if (!isCurrent() || controller.signal.aborted) return;
       setError("Não foi possível atualizar a agenda. Os compromissos podem estar desatualizados.");
     } finally {
+      fetchInFlightRef.current = false;
       if (isCurrent()) setIsLoading(false);
     }
   }, [beginScopedRequest, cacheKey, effectiveScope, normalizeAppointment]);
@@ -247,7 +255,7 @@ export function CalendarProvider({
       setAppointments([]);
       setIsLoading(true);
     }
-    fetchAppointments().catch(() => {});
+    fetchAppointments(true).catch(() => {});
     return () => { fetchAbortRef.current?.abort(); };
   }, [cacheKey, companyId, fetchAppointments, isAuthenticated, permissionsLoading]);
 

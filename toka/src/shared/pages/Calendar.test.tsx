@@ -33,6 +33,17 @@ describe("Agenda integration with portal visits", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument());
     expect(mocks.add).not.toHaveBeenCalled();
   });
+  it("não dispara atualização periódica depois do carregamento", async () => {
+    vi.useFakeTimers();
+    try {
+      render(page());
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps editing open and does not report success when saving fails", async () => {
     mocks.update.mockResolvedValue(null);
     render(page());
