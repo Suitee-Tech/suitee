@@ -71,9 +71,13 @@ indexável.
 GET  /api/v1/sites/me
 PUT  /api/v1/sites/me
 GET  /api/v1/sites/me/readiness
-PUT  /api/v1/sites/me/pages/:key
+GET  /api/v1/sites/pages
+PUT  /api/v1/sites/pages/:key
 POST /api/v1/sites/me/reconcile
-GET  /api/v1/sites/me/leads
+GET  /api/v1/sites/stats
+GET  /api/v1/sites/leads
+GET  /api/v1/sites/listings/:propertyId/url
+GET  /api/v1/sites/listings/:propertyId/stats
 ```
 
 As rotas de gestão são tenant-scoped. Papel funcional `cliente` recebe `403`
