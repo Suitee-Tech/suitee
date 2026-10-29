@@ -3,7 +3,7 @@ import { Navigate, type RouteObject } from "react-router";
 import { Layout } from "./Layout";
 import { RequirePermission } from "../../shared/components/RequirePermission";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
-import { RouteLoading } from "../../shared/components/RouteLoading";
+import { AdminRouteLoading } from "../../shared/components/AdminRouteLoading";
 import { RequirePlanFeature } from "../../shared/components/RequirePlanFeature";
 import { EsteiraRouteProviders } from "./EsteiraRouteProviders";
 
@@ -12,7 +12,7 @@ const routeError = <RouteErrorFallback />;
 const withSuspense = <P extends object>(Component: ComponentType<P>) => {
   return function SuspenseWrapper(props: P) {
     return (
-      <Suspense fallback={<RouteLoading />}>
+      <Suspense fallback={<AdminRouteLoading />}>
         <Component {...props} />
       </Suspense>
     );
