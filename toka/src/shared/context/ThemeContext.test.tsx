@@ -39,6 +39,52 @@ describe("ThemeProvider (troca de empresa)", () => {
     mocks.getCompanySettings.mockResolvedValue({ logoPreview: null });
   });
 
+  it("aplica a fonte da marca no body e o traço dos ícones no documento", async () => {
+    mocks.useOptionalAuth.mockReturnValue({ user: { id: "u1", current_company_id: "empresa-a" } });
+    mocks.getAppearance.mockResolvedValue({
+      primaryColor: "#AA0000",
+      theme: "light",
+      fontFamily: "Poppins",
+      iconStyle: "bold",
+    });
+
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => expect(document.body.style.fontFamily).toContain("Poppins"));
+    const root = document.documentElement;
+    expect(root.style.getPropertyValue("--font-sans")).toContain("Poppins");
+    expect(root.style.getPropertyValue("--default-font-family")).toContain("Poppins");
+    expect(root.style.getPropertyValue("--icon-stroke")).toBe("2.5");
+    expect(root.style.getPropertyValue("--icon-linecap")).toBe("round");
+    await waitFor(() => {
+      const link = document.getElementById("suitee-tenant-font") as HTMLLinkElement | null;
+      expect(link?.href).toContain("Poppins");
+    });
+  });
+
+  it("normaliza fonte/estilo desconhecidos para os padrões seguros", async () => {
+    mocks.useOptionalAuth.mockReturnValue({ user: { id: "u1", current_company_id: "empresa-a" } });
+    mocks.getAppearance.mockResolvedValue({
+      primaryColor: "#AA0000",
+      theme: "light",
+      fontFamily: "Comic Sans",
+      iconStyle: "neon",
+    });
+
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => expect(document.body.style.fontFamily).toContain("Inter"));
+    expect(document.documentElement.style.getPropertyValue("--icon-stroke")).toBe("2");
+  });
+
   it("atualiza a cor primária quando o usuário troca de empresa", async () => {
     mocks.useOptionalAuth.mockReturnValue({ user: { id: "u1", current_company_id: "empresa-a" } });
     mocks.getAppearance.mockResolvedValue({ primaryColor: "#AA0000", theme: "light" });

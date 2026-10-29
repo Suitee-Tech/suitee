@@ -249,9 +249,24 @@ func (s *SettingsService) appearanceAssetHosts() map[string]struct{} {
 var customDomainRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*(:\d{1,5})?$`)
 
 // validateAppearanceFields recusa o que a tela de login pública não deve carregar.
+var allowedAppearanceFonts = map[string]bool{
+	"Inter": true, "DM Sans": true, "Poppins": true,
+	"Roboto": true, "Nunito": true, "Open Sans": true,
+}
+
+var allowedAppearanceIconStyles = map[string]bool{
+	"regular": true, "light": true, "bold": true, "sharp": true,
+}
+
 func (s *SettingsService) validateAppearanceFields(req *settings.AppearanceSettings) error {
 	if domain := strings.TrimSpace(req.CustomDomain); domain != "" && !customDomainRe.MatchString(domain) {
 		return fmt.Errorf("%w: customDomain deve ser um domínio (ex.: crm.suaimobiliaria.com.br), sem esquema nem caminho", ErrInvalidAppearance)
+	}
+	if font := strings.TrimSpace(req.FontFamily); font != "" && !allowedAppearanceFonts[font] {
+		return fmt.Errorf("%w: fontFamily deve ser uma fonte suportada", ErrInvalidAppearance)
+	}
+	if style := strings.TrimSpace(req.IconStyle); style != "" && !allowedAppearanceIconStyles[style] {
+		return fmt.Errorf("%w: iconStyle deve ser regular, light, bold ou sharp", ErrInvalidAppearance)
 	}
 	// A fonte precisa ser uma das duas: valor livre viraria "nenhuma imagem"
 	// silenciosa na tela de login, porque a resolução não reconhece o valor.
@@ -354,6 +369,7 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 			SidebarStyle:    "default",
 			Theme:           "auto",
 			FontFamily:      "Inter",
+			IconStyle:       "regular",
 			ShowLogoLogin:   true,
 			DarkModeEnabled: true,
 			CustomDomain:    "",
@@ -379,8 +395,11 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 	if result.Theme == "" {
 		result.Theme = "auto"
 	}
-	if result.FontFamily == "" {
+	if result.FontFamily == "" || !allowedAppearanceFonts[result.FontFamily] {
 		result.FontFamily = "Inter"
+	}
+	if result.IconStyle == "" || !allowedAppearanceIconStyles[result.IconStyle] {
+		result.IconStyle = "regular"
 	}
 	if result.LoginTagline == "" {
 		result.LoginTagline = DefaultLoginTagline

@@ -173,6 +173,26 @@ func TestValidateAppearanceFields_StorageServiceAloneIsEnough(t *testing.T) {
 	}
 }
 
+func TestValidateAppearanceFields_FontAndIconAllowlists(t *testing.T) {
+	svc := &SettingsService{}
+	for _, font := range []string{"Inter", "DM Sans", "Poppins", "Roboto", "Nunito", "Open Sans"} {
+		if err := svc.validateAppearanceFields(&settings.AppearanceSettings{FontFamily: font}); err != nil {
+			t.Fatalf("fonte %q deveria ser aceita: %v", font, err)
+		}
+	}
+	for _, style := range []string{"regular", "light", "bold", "sharp"} {
+		if err := svc.validateAppearanceFields(&settings.AppearanceSettings{IconStyle: style}); err != nil {
+			t.Fatalf("estilo %q deveria ser aceito: %v", style, err)
+		}
+	}
+	if err := svc.validateAppearanceFields(&settings.AppearanceSettings{FontFamily: "Comic Sans"}); !errors.Is(err, ErrInvalidAppearance) {
+		t.Fatalf("fonte desconhecida deveria ser recusada, veio %v", err)
+	}
+	if err := svc.validateAppearanceFields(&settings.AppearanceSettings{IconStyle: "neon"}); !errors.Is(err, ErrInvalidAppearance) {
+		t.Fatalf("estilo desconhecido deveria ser recusado, veio %v", err)
+	}
+}
+
 // A FIACÃO também é contrato: `UpdateAppearance` precisa recusar ANTES de tocar o
 // repositório. Sem este caso, remover a chamada da validação não quebraria nenhum
 // teste — foi exatamente o que a mutação revelou.
