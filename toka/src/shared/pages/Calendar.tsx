@@ -159,10 +159,12 @@ export function Calendar() {
   );
 
   useEffect(() => {
+    // Sem polling periódico: a agenda já recebe eventos em tempo real e
+    // revalida ao voltar o foco. O intervalo antigo gerava uma atualização
+    // extra logo depois do carregamento, sem mudança real de dados.
     const refresh = () => { if (document.visibilityState !== "hidden") void refreshAppointments(); };
-    const interval = window.setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
-    return () => { window.clearInterval(interval); window.removeEventListener("focus", refresh); };
+    return () => { window.removeEventListener("focus", refresh); };
   }, [refreshAppointments]);
 
   useEffect(() => {
