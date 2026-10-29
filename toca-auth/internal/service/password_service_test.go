@@ -169,6 +169,19 @@ func TestResetPasswordWithRecoveryTokenHashRejectsExpiredSignature(t *testing.T)
 	}
 }
 
+func TestResetPasswordWithRecoveryTokenHashRejectsUnsignedLink(t *testing.T) {
+	cfg := &app.Config{PasswordResetSigningKey: "test-key", PasswordResetTTLMinutes: 60}
+	fake := &fakeSupabase{}
+	svc := NewPasswordService(nil, &AuthService{config: cfg, supabaseAuth: fake}, nil, cfg)
+
+	if err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "valid-recovery-hash", 0, "", "NovaSenha1!"); !errors.Is(err, ErrRecoverySessionInvalid) {
+		t.Fatalf("link sem assinatura deveria ser recusado, veio %v", err)
+	}
+	if len(fake.passwordUpdates) != 0 {
+		t.Fatal("link sem assinatura não pode trocar senha")
+	}
+}
+
 func TestResetPasswordWithRecoveryRejectsInvalidSession(t *testing.T) {
 	cfg := &app.Config{}
 

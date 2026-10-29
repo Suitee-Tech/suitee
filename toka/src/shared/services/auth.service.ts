@@ -226,9 +226,9 @@ export const getRecoverySessionFromUrl = async (): Promise<RecoverySession | nul
   const signature = params.get('sig') || '';
   const type = params.get('type') || '';
   if (type === 'recovery' && tokenHash) {
-    // Links novos carregam exp; links legados sem exp continuam válidos até o
-    // token de uso único do Supabase expirar.
-    if (expiresAt > 0 && expiresAt <= Math.floor(Date.now() / 1000)) return null;
+    // Sem exp/sig o link foi adulterado ou é de um formato antigo: não
+    // entregamos o formulário. O backend também rejeita.
+    if (!expiresAt || !signature || expiresAt <= Math.floor(Date.now() / 1000)) return null;
     return { accessToken: '', refreshToken: '', tokenHash, expiresAt, signature };
   }
   if (type === 'recovery' && accessToken && refreshToken) {

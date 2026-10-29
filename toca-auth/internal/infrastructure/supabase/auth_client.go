@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -333,13 +332,6 @@ func (c *AuthClient) GenerateRecoveryLink(ctx context.Context, email string, red
 	var resp map[string]interface{}
 	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/generate_link", payload, &resp); err != nil {
 		return "", err
-	}
-
-	// O link próprio evita o redirect do GoTrue e a dependência do Site
-	// URL/allowlist do projeto. O token_hash é trocado pelo backend
-	// (VerifyRecoveryTokenHash) na tela /reset-password.
-	if hashed := recoveryHashedToken(resp); hashed != "" && redirectTo != "" {
-		return redirectTo + "#token_hash=" + url.QueryEscape(hashed) + "&type=recovery", nil
 	}
 
 	if v, ok := resp["action_link"].(string); ok && v != "" {

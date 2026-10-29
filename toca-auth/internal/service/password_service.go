@@ -233,13 +233,10 @@ func recoverySignature(key, tokenHash string, expiresAt int64) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// validRecoverySignature aceita links antigos sem assinatura (o token_hash
-// ainda é de uso único e expira no Supabase), mas rejeita qualquer link novo
-// com expiração vencida ou assinatura inválida.
+// validRecoverySignature exige expiração e assinatura em TODO link com
+// token_hash. Aceitar links sem assinatura permitiria remover exp/sig do link
+// novo e contornar o TTL local.
 func (s *PasswordService) validRecoverySignature(tokenHash string, expiresAt int64, signature string) bool {
-	if expiresAt == 0 && strings.TrimSpace(signature) == "" {
-		return true
-	}
 	key := strings.TrimSpace(s.config.PasswordResetSigningKey)
 	if key == "" || expiresAt <= time.Now().Unix() || strings.TrimSpace(signature) == "" {
 		return false
