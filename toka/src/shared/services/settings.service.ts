@@ -86,6 +86,7 @@ export interface AppearanceSettings {
   sidebarStyle: string;
   theme: string;
   fontFamily: string;
+  iconStyle: string;
   showLogoLogin: boolean;
   darkModeEnabled: boolean;
   customDomain: string;

@@ -45,6 +45,7 @@ type AppearanceSettings struct {
 	SidebarStyle    string      `json:"sidebarStyle" bson:"sidebar_style"`
 	Theme           string      `json:"theme" bson:"theme"`
 	FontFamily      string      `json:"fontFamily" bson:"font_family"`
+	IconStyle       string      `json:"iconStyle" bson:"icon_style"`
 	ShowLogoLogin   bool        `json:"showLogoLogin" bson:"show_logo_login"`
 	DarkModeEnabled bool        `json:"darkModeEnabled" bson:"dark_mode_enabled"`
 	CustomDomain    string      `json:"customDomain" bson:"custom_domain"`

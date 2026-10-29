@@ -69,14 +69,7 @@ export const ACCENT_PRESETS = [
   { name: "Light Green", value: "#D1FAE5" },
 ];
 
-export const FONT_OPTIONS = [
-  { value: "DM Sans", label: "DM Sans (Padrão)" },
-  { value: "Inter", label: "Inter" },
-  { value: "Poppins", label: "Poppins" },
-  { value: "Roboto", label: "Roboto" },
-  { value: "Nunito", label: "Nunito" },
-  { value: "Open Sans", label: "Open Sans" },
-];
+export { FONT_OPTIONS, TENANT_FONTS, TENANT_ICON_STYLES } from "../../lib/tenantAppearance";
 
 export const INITIAL_NOTIFICATIONS: NotificationChannel[] = [
   { id: "n1", label: "Novo lead recebido na esteira", email: true, whatsapp: true, inApp: true, category: "Leads" },

@@ -13,6 +13,10 @@ import {
   Upload,
   ImagePlus,
   Trash2,
+  Circle,
+  Minus,
+  Square,
+  Sparkles,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -27,7 +31,8 @@ import {
   writePendingAppearance,
 } from "../../lib/pendingAppearance";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
-import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS } from "./_constants";
+import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS, TENANT_ICON_STYLES } from "./_constants";
+import { tenantFontStack, type TenantIconStyle } from "../../lib/tenantAppearance";
 import {
   LOGIN_BANNERS,
   LOGIN_BANNER_SOURCE_CUSTOM,
@@ -59,6 +64,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     loginBannerSource: themeCtx.loginBannerSource,
     emailFooter: themeCtx.emailFooter,
     fontFamily: themeCtx.fontFamily,
+    iconStyle: themeCtx.iconStyle,
   });
 
   useEffect(() => {
@@ -368,6 +374,22 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
             <div className="max-w-xs">
               <SettingsSelect id={`${fieldId}-fontFamily`} value={settings.fontFamily} onChange={(v) => update("fontFamily", v)} options={FONT_OPTIONS} />
             </div>
+            <p className="mt-2 text-caption text-muted-foreground">
+              Aplicada ao painel inteiro, à tela de login e aos componentes com tipografia própria.
+            </p>
+            <div
+              data-testid="font-preview"
+              className="mt-4 rounded-2xl border border-border bg-muted/50 px-5 py-4"
+              style={{ fontFamily: tenantFontStack(settings.fontFamily) }}
+            >
+              <div className="flex items-baseline gap-3">
+                <span className="text-3xl font-semibold tracking-tight text-foreground">Aa</span>
+                <span className="text-sm font-bold text-foreground">Acompanhe leads, contratos e resultados.</span>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {settings.fontFamily} · {settings.fontFamily === "Inter" ? "fonte padrão da Suitee" : "fonte da sua marca"} · 0123456789
+              </p>
+            </div>
           </div>
 
           <div>
@@ -399,6 +421,47 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   <span className="text-caption text-muted-foreground">{opt.desc}</span>
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1 block">
+              Traço dos ícones
+            </p>
+            <p className="mb-3 text-caption text-muted-foreground">
+              Ajusta o peso e o acabamento dos ícones em todo o painel.
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {TENANT_ICON_STYLES.map((style) => {
+                const selected = settings.iconStyle === style.value;
+                const Icon = style.value === "light" ? Minus : style.value === "sharp" ? Square : style.value === "bold" ? Sparkles : Circle;
+                return (
+                  <button
+                    key={style.value}
+                    type="button"
+                    aria-label={`Ícones ${style.label}: ${style.description}`}
+                    aria-pressed={selected}
+                    onClick={() => update("iconStyle", style.value as TenantIconStyle)}
+                    className={clsx(
+                      "flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all",
+                      selected
+                        ? "border-primary-400 bg-primary-50 ring-2 ring-primary-200"
+                        : "border-border bg-card hover:border-border",
+                    )}
+                  >
+                    <Icon
+                      className={clsx("h-4 w-4 shrink-0", selected ? "text-primary-600" : "text-muted-foreground")}
+                      strokeWidth={Number(style.strokeWidth)}
+                      strokeLinecap={style.linecap as "round" | "butt"}
+                      strokeLinejoin={style.linejoin as "round" | "miter"}
+                    />
+                    <span className="min-w-0">
+                      <span className={clsx("block text-xs font-bold", selected ? "text-primary-700" : "text-foreground")}>{style.label}</span>
+                      <span className="block text-caption text-muted-foreground">{style.description}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

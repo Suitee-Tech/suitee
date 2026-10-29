@@ -49,6 +49,7 @@ const baseAppearance = {
   loginBannerSource: "",
   emailFooter: "",
   fontFamily: "Inter",
+  iconStyle: "regular",
 };
 
 const UPLOADED = "https://cdn.exemplo.com/toca-logos/banner.webp";
@@ -63,6 +64,17 @@ async function renderTab(overrides: Record<string, unknown> = {}) {
   await waitFor(() => expect(getAppearance).toHaveBeenCalled());
   return ref;
 }
+
+describe("AppearanceTab — tipografia e ícones", () => {
+  it("mostra a prévia da fonte e a opção de traço salva", async () => {
+    await renderTab({ fontFamily: "Poppins", iconStyle: "bold" });
+
+    const preview = await screen.findByTestId("font-preview");
+    expect(preview.style.fontFamily).toContain("Poppins");
+    expect(screen.getByText(/Poppins · fonte da sua marca/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ícones Forte/i })).toHaveAttribute("aria-pressed", "true");
+  });
+});
 
 describe("AppearanceTab — prévia da imagem de login", () => {
   it("mostra a imagem enviada na prévia", async () => {
