@@ -142,6 +142,37 @@ func TestExcerptHasNoMarkdownNoise(t *testing.T) {
 	}
 }
 
+// A Central de Ajuda alimenta as tools search_help/get_help_topic do MCP: o
+// tópico de /site precisa estar carregado e encontrável pela pergunta do usuário.
+func TestRealCorpusExposesSiteTopicToMCP(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "toka", "src", "help", "docs")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skipf("corpus não encontrado em %s: %v", dir, err)
+	}
+	c, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	topic, ok := c.Topic("site")
+	if !ok {
+		t.Fatal("tópico site deveria existir no corpus do MCP")
+	}
+	if !strings.Contains(topic.Body, "/site") || !strings.Contains(topic.Body, "HTTPS") {
+		t.Fatalf("tópico site não documenta rota e publicação segura: %q", topic.Title)
+	}
+	hits := c.Search("como configurar o site de imóveis e liberar o link", 3)
+	found := false
+	for _, hit := range hits {
+		if hit.Topic.ID == "site" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("busca sobre site deveria retornar o tópico site entre os 3 primeiros, veio %+v", hits)
+	}
+}
+
 // Os links entre tópicos precisam sair como rota do app (/ajuda?t=<id>) para a
 // Suitee IA citar um caminho que funciona, e não um arquivo .md.
 func TestLoadRewritesTopicLinks(t *testing.T) {
