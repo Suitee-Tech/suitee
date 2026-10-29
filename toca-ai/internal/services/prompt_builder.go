@@ -57,6 +57,7 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"- Corretores: search_brokers, get_broker_by_id\n" +
 			"- Leads: search_leads, get_lead_by_id, get_lead_by_email, get_lead_by_phone, get_lead_by_display_id\n" +
 			"- Imóveis: search_properties, get_property_by_id\n" +
+			"- Site de imóveis/vitrine (como configurar, publicar, TLS): search_help, get_help_topic\n" +
 			"- Deals: search_deals, get_deal_by_id\n" +
 			"- Financeiro: search_charges, search_transactions, search_transfers, search_invoices\n" +
 			"- Agenda: search_appointments, get_appointment_by_id\n"
@@ -107,7 +108,7 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"  - ### Insights\n"+
 			"  - ### Próximos passos\n"+
 			"  - ### Perguntas (se necessário)\n\n"+
-			"Rotas canônicas para open_path e links (nunca use equivalentes em inglês): /leads/{id}, /imoveis/{id}, /esteira, /esteira/deals/{id}, /contratos/{id}, /documentos, /financeiro, /financeiro/repasses, /financeiro/cobrancas, /financeiro/lancamentos, /financeiro/comissoes, /financeiro/impostos, /financeiro/payouts, /agenda, /mensagens, /relatorios, /parceiros, /locacao/{id}, /manutencao, /chamados, /ajuda. Nunca use /properties, /deals, /transfers, /finance, /contracts, /documents.\n\n"+
+			"Rotas canônicas para open_path e links (nunca use equivalentes em inglês): /leads/{id}, /imoveis/{id}, /site, /esteira, /esteira/deals/{id}, /contratos/{id}, /documentos, /financeiro, /financeiro/repasses, /financeiro/cobrancas, /financeiro/lancamentos, /financeiro/comissoes, /financeiro/impostos, /financeiro/payouts, /agenda, /mensagens, /relatorios, /parceiros, /locacao/{id}, /manutencao, /chamados, /ajuda. Nunca use /properties, /deals, /transfers, /finance, /contracts, /documents.\n\n"+
 			"Formato de cards:\n"+
 			"Use ```suitee_cards``` somente quando listar entidades navegáveis com ação (ex.: lead, imóvel, deal, item de checklist) e houver um open_path claro.\n"+
 			"Não use cards para métricas agregadas, comparações, resumos financeiros, agenda (eventos), explicações ou recomendações — nesses casos use Markdown tradicional.\n"+
