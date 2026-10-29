@@ -45,14 +45,29 @@ desabilitar um site atualiza o router automaticamente.
 
 ## Painel `/site`
 
+A rota `/site` configura a vitrine da empresa ativa: ativação, marca/host,
+branding, contato, páginas institucionais, métricas e leads recentes. A rota
+exige `module:portfolio` e `sites:read`; a escrita exige `sites:write`.
+
 O endpoint autenticado `GET /api/v1/sites/me/readiness` valida:
 
 1. certificado TLS do host público;
 2. resposta HTTP 200 da home.
 
-Enquanto não estiver pronto, o painel mostra **“Publicando seu site com
-segurança”** e mantém **Abrir site** e **Copiar link** bloqueados. Quando o
-certificado e a publicação terminam, libera os botões automaticamente.
+| Status | Significado | Ação no painel |
+|---|---|---|
+| `not_configured` | empresa ainda não criou o site | formulário de ativação |
+| `disabled` | site desligado | não oferece link público |
+| `awaiting_certificate` | TLS ainda inválido | “Publicando seu site com segurança” |
+| `awaiting_publication` | TLS válido, home ainda não responde 200 | botões bloqueados |
+| `ready` | TLS válido + home 200 | “Site publicado com HTTPS válido” |
+
+O painel consulta o readiness a cada 4 segundos, sem exigir recarregar a
+página. **Abrir site** e **Copiar link** ficam bloqueados até `ready`.
+
+A URL exibida é recalculada com o sufixo do ambiente atual (`imoveis...` em
+produção, `beta.imoveis...` em beta) para não reutilizar um endereço salvo de
+outro ambiente.
 
 ## Checklist antes do deploy
 

@@ -49,6 +49,7 @@ com status de cobertura BDD.
 |---|---|---|---|---|---|
 | Listagem de imóveis | `/imoveis` | [imoveis/properties-list.feature](./imoveis/properties-list.feature) | ✅ | todos exceto cliente | Filtros por status, busca, grid/lista |
 | Detalhe do imóvel | `/imoveis/:id` | [imoveis/property-detail.feature](./imoveis/property-detail.feature) | ✅ | todos exceto cliente | Galeria, financeiro, documentação, performance |
+| Site de imóveis (vitrine) | `/site` | [site/site-painel.feature](./site/site-painel.feature) · [site/site-publico.feature](./site/site-publico.feature) | ✅ | admin, gestor, marketing | Ativação, marca, branding, contato, páginas, TLS/readiness, SEO, métricas e leads |
 | Captações (pipeline) | `/captacoes` | [imoveis/captacoes.feature](./imoveis/captacoes.feature) | ✅ | admin, gestor, corretor, operacoes, marketing, parceiro | Kanban de captação, wizard |
 
 ## 🤝 Esteira de Negócios
