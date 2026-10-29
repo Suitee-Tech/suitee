@@ -2,9 +2,15 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
@@ -56,7 +62,19 @@ func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPa
 		redirectTo = fmt.Sprintf("%s/reset-password", base)
 	}
 
-	resetURL, err := s.authService.supabaseAuth.GenerateRecoveryLink(ctx, req.Email, redirectTo)
+	resetURL := ""
+	var err error
+	if hashed, hashErr := s.authService.supabaseAuth.GenerateRecoveryTokenHash(ctx, req.Email); hashErr == nil && hashed != "" {
+		if signedURL, signErr := s.buildRecoveryURL(hashed); signErr == nil {
+			resetURL = signedURL
+		}
+	}
+	if resetURL == "" {
+		// Fallback: link gerenciado pelo GoTrue (o redirect pode cair no Site
+		// URL do projeto, mas mantém o fluxo funcionando se a assinatura local
+		// não estiver configurada).
+		resetURL, err = s.authService.supabaseAuth.GenerateRecoveryLink(ctx, req.Email, redirectTo)
+	}
 	if err != nil || resetURL == "" {
 		return nil
 	}
@@ -171,11 +189,15 @@ func (s *PasswordService) ResetPasswordWithRecovery(ctx context.Context, accessT
 // uma sessão no provedor e aplica a nova senha. Não depende do Site URL nem da
 // allowlist de redirect do GoTrue — o link do e-mail aponta direto para a
 // nossa tela /reset-password.
-func (s *PasswordService) ResetPasswordWithRecoveryTokenHash(ctx context.Context, tokenHash, newPassword string) error {
+func (s *PasswordService) ResetPasswordWithRecoveryTokenHash(ctx context.Context, tokenHash string, expiresAt int64, signature, newPassword string) error {
 	if s.authService == nil || s.authService.supabaseAuth == nil {
 		return errors.New("authentication provider is not configured")
 	}
 	if strings.TrimSpace(tokenHash) == "" {
+		return ErrRecoverySessionInvalid
+	}
+	if !s.validRecoverySignature(tokenHash, expiresAt, signature) {
+		logger.Info("auth password reset rejected", "event", "auth.password_reset_rejected", "reason", "invalid_or_expired_signature")
 		return ErrRecoverySessionInvalid
 	}
 	if err := auth.ValidatePasswordComplexity(newPassword); err != nil {
@@ -187,6 +209,43 @@ func (s *PasswordService) ResetPasswordWithRecoveryTokenHash(ctx context.Context
 		return ErrRecoverySessionInvalid
 	}
 	return s.ResetPasswordWithRecovery(ctx, session.AccessToken, session.RefreshToken, newPassword)
+}
+
+func (s *PasswordService) buildRecoveryURL(tokenHash string) (string, error) {
+	base := strings.TrimRight(s.config.FrontendURL, "/")
+	key := strings.TrimSpace(s.config.PasswordResetSigningKey)
+	if base == "" || key == "" {
+		return "", errors.New("password reset link signing is not configured")
+	}
+	ttlMinutes := s.config.PasswordResetTTLMinutes
+	if ttlMinutes <= 0 {
+		ttlMinutes = 60
+	}
+	expiresAt := time.Now().Add(time.Duration(ttlMinutes) * time.Minute).Unix()
+	signature := recoverySignature(key, tokenHash, expiresAt)
+	return fmt.Sprintf("%s/reset-password#token_hash=%s&exp=%d&sig=%s&type=recovery",
+		base, url.QueryEscape(tokenHash), expiresAt, url.QueryEscape(signature)), nil
+}
+
+func recoverySignature(key, tokenHash string, expiresAt int64) string {
+	mac := hmac.New(sha256.New, []byte(key))
+	_, _ = mac.Write([]byte(tokenHash + "|" + strconv.FormatInt(expiresAt, 10)))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// validRecoverySignature aceita links antigos sem assinatura (o token_hash
+// ainda é de uso único e expira no Supabase), mas rejeita qualquer link novo
+// com expiração vencida ou assinatura inválida.
+func (s *PasswordService) validRecoverySignature(tokenHash string, expiresAt int64, signature string) bool {
+	if expiresAt == 0 && strings.TrimSpace(signature) == "" {
+		return true
+	}
+	key := strings.TrimSpace(s.config.PasswordResetSigningKey)
+	if key == "" || expiresAt <= time.Now().Unix() || strings.TrimSpace(signature) == "" {
+		return false
+	}
+	expected := recoverySignature(key, tokenHash, expiresAt)
+	return hmac.Equal([]byte(expected), []byte(signature))
 }
 
 func (s *PasswordService) ChangePassword(ctx context.Context, accessToken, accountID, currentPwd, newPwd string) error {

@@ -54,7 +54,7 @@ describe('ResetPassword (P1/A14)', () => {
     await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
 
     await waitFor(() =>
-      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('acc-token', 'ref-token', 'NovaSenha1!', undefined),
+      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('acc-token', 'ref-token', 'NovaSenha1!', undefined, undefined, undefined),
     );
   });
 
@@ -72,7 +72,38 @@ describe('ResetPassword (P1/A14)', () => {
     await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
 
     await waitFor(() =>
-      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('', '', 'NovaSenha1!', 'hash-abc'),
+      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('', '', 'NovaSenha1!', 'hash-abc', undefined, undefined),
+    );
+  });
+
+  it('envia expiração e assinatura do link assinado ao backend', async () => {
+    getRecoverySessionFromUrl.mockResolvedValue({
+      accessToken: '',
+      refreshToken: '',
+      tokenHash: 'hash-abc',
+      expiresAt: 1893456000,
+      signature: 'sig-abc',
+    });
+    resetPasswordWithRecoverySession.mockResolvedValue(undefined);
+
+    renderPage();
+    await waitFor(() => expect(getRecoverySessionFromUrl).toHaveBeenCalled());
+
+    const password = await screen.findByPlaceholderText('Mínimo de 8 caracteres');
+    const confirm = screen.getByPlaceholderText('Repita a nova senha');
+    await userEvent.type(password, 'NovaSenha1!');
+    await userEvent.type(confirm, 'NovaSenha1!');
+    await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
+
+    await waitFor(() =>
+      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith(
+        '',
+        '',
+        'NovaSenha1!',
+        'hash-abc',
+        1893456000,
+        'sig-abc',
+      ),
     );
   });
 

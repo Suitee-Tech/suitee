@@ -3,8 +3,11 @@ package service
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
@@ -84,12 +87,46 @@ func TestResetPasswordWithRecoveryAppliesPasswordAndRevokesSessions(t *testing.T
 	}
 }
 
+func TestBuildRecoveryURLSignsTokenHashWithTTL(t *testing.T) {
+	cfg := &app.Config{FrontendURL: "https://app.suitee.com.br/", PasswordResetSigningKey: "test-key", PasswordResetTTLMinutes: 60}
+	svc := NewPasswordService(nil, nil, nil, cfg)
+
+	link, err := svc.buildRecoveryURL("hash-abc")
+	if err != nil {
+		t.Fatalf("buildRecoveryURL: %v", err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Path != "/reset-password" {
+		t.Fatalf("path = %q", u.Path)
+	}
+	params, _ := url.ParseQuery(strings.TrimPrefix(u.Fragment, ""))
+	if params.Get("token_hash") != "hash-abc" || params.Get("type") != "recovery" {
+		t.Fatalf("fragment = %q", u.Fragment)
+	}
+	exp, err := strconv.ParseInt(params.Get("exp"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	if exp < now+59*60 || exp > now+61*60 {
+		t.Fatalf("exp = %d, want ~60 minutos", exp)
+	}
+	if params.Get("sig") != recoverySignature(cfg.PasswordResetSigningKey, "hash-abc", exp) {
+		t.Fatal("assinatura do link não corresponde")
+	}
+}
+
 func TestResetPasswordWithRecoveryTokenHashAppliesPassword(t *testing.T) {
-	cfg := &app.Config{}
+	cfg := &app.Config{PasswordResetSigningKey: "test-key", PasswordResetTTLMinutes: 60}
 	fake := &fakeSupabase{}
 	svc := NewPasswordService(nil, &AuthService{config: cfg, supabaseAuth: fake}, nil, cfg)
+	exp := time.Now().Add(time.Hour).Unix()
+	sig := recoverySignature(cfg.PasswordResetSigningKey, "valid-recovery-hash", exp)
 
-	if err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "valid-recovery-hash", "NovaSenha1!"); err != nil {
+	if err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "valid-recovery-hash", exp, sig, "NovaSenha1!"); err != nil {
 		t.Fatalf("ResetPasswordWithRecoveryTokenHash: %v", err)
 	}
 	if len(fake.passwordUpdates) != 1 || fake.passwordUpdates[0].password != "NovaSenha1!" {
@@ -101,16 +138,34 @@ func TestResetPasswordWithRecoveryTokenHashAppliesPassword(t *testing.T) {
 }
 
 func TestResetPasswordWithRecoveryTokenHashRejectsInvalidHash(t *testing.T) {
-	cfg := &app.Config{}
+	cfg := &app.Config{PasswordResetSigningKey: "test-key", PasswordResetTTLMinutes: 60}
 	fake := &fakeSupabase{}
 	svc := NewPasswordService(nil, &AuthService{config: cfg, supabaseAuth: fake}, nil, cfg)
+	exp := time.Now().Add(time.Hour).Unix()
+	sig := recoverySignature(cfg.PasswordResetSigningKey, "expired-hash", exp)
 
-	err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "expired-hash", "NovaSenha1!")
+	err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "expired-hash", exp, sig, "NovaSenha1!")
 	if !errors.Is(err, ErrRecoverySessionInvalid) {
 		t.Fatalf("esperava ErrRecoverySessionInvalid, got %v", err)
 	}
 	if len(fake.passwordUpdates) != 0 {
 		t.Fatal("hash inválido não pode trocar senha")
+	}
+}
+
+func TestResetPasswordWithRecoveryTokenHashRejectsExpiredSignature(t *testing.T) {
+	cfg := &app.Config{PasswordResetSigningKey: "test-key", PasswordResetTTLMinutes: 60}
+	fake := &fakeSupabase{}
+	svc := NewPasswordService(nil, &AuthService{config: cfg, supabaseAuth: fake}, nil, cfg)
+	exp := time.Now().Add(-time.Minute).Unix()
+	sig := recoverySignature(cfg.PasswordResetSigningKey, "valid-recovery-hash", exp)
+
+	err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "valid-recovery-hash", exp, sig, "NovaSenha1!")
+	if !errors.Is(err, ErrRecoverySessionInvalid) {
+		t.Fatalf("link vencido deveria ser recusado, veio %v", err)
+	}
+	if len(fake.passwordUpdates) != 0 {
+		t.Fatal("link vencido não pode trocar senha")
 	}
 }
 
