@@ -4,6 +4,14 @@ import { settingsService } from "../services/settings.service";
 import { DEFAULT_LOGIN_BANNER_ID } from "../loginBanners";
 import { contrastRatio, generatePalette, hexToHSL, pickPrimaryTokens } from "./themeContrast";
 import { mergeServerAppearance, readPendingAppearance } from "../lib/pendingAppearance";
+import {
+  ensureTenantFont,
+  normalizeTenantFont,
+  normalizeTenantIconStyle,
+  tenantFontStack,
+  tenantIconStyle,
+  type TenantIconStyle,
+} from "../lib/tenantAppearance";
 
 // ============================================================
 // TOKEN CONTRACT
@@ -47,6 +55,8 @@ export interface ThemeSettings {
   sidebarStyle: "default" | "compact" | "minimal";
   theme: "light" | "dark" | "auto";
   fontFamily: string;
+  /** Traço global dos ícones Lucide (Aparência → Tipografia & Layout). */
+  iconStyle: TenantIconStyle;
   showLogoLogin: boolean;
   darkModeEnabled: boolean;
   customDomain: string;
@@ -87,6 +97,7 @@ export const DEFAULT_THEME: ThemeSettings = {
   sidebarStyle: "default",
   theme: "light",
   fontFamily: "Inter",
+  iconStyle: "regular",
   showLogoLogin: true,
   darkModeEnabled: true,
   customDomain: "crm.suaimobiliaria.com.br",
@@ -143,8 +154,19 @@ function applyThemeToDOM(settings: ThemeSettings, resolvedMode: "light" | "dark"
   root.style.setProperty("--primary-text", hslTriple(accentText));
   root.style.setProperty("--primary-foreground", fillForeground);
 
-  const fontStack = `"${settings.fontFamily}", ui-sans-serif, system-ui, sans-serif`;
+  // A fonte é uma preferência de marca: aplicamos tanto na variável do
+  // Tailwind quanto no body. Só mexer em `--font-sans` deixava componentes
+  // sem a classe `font-sans` presos na fonte padrão do navegador.
+  const fontStack = tenantFontStack(settings.fontFamily);
+  ensureTenantFont(settings.fontFamily);
   root.style.setProperty("--font-sans", fontStack);
+  root.style.setProperty("--default-font-family", fontStack);
+  document.body.style.fontFamily = fontStack;
+
+  const icons = tenantIconStyle(settings.iconStyle);
+  root.style.setProperty("--icon-stroke", icons.strokeWidth);
+  root.style.setProperty("--icon-linecap", icons.linecap);
+  root.style.setProperty("--icon-linejoin", icons.linejoin);
 
   if (resolvedMode === "dark") {
     root.classList.add("dark");
@@ -209,6 +231,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
               theme: (["light", "dark", "auto"].includes(String(merged.theme))
                 ? (merged.theme as ThemeSettings["theme"])
                 : prev.theme),
+              fontFamily: normalizeTenantFont(merged.fontFamily),
+              iconStyle: normalizeTenantIconStyle(merged.iconStyle),
               sidebarStyle: ((pending?.sidebarStyle ?? apiSettings.sidebarStyle) as "default" | "compact" | "minimal") || prev.sidebarStyle,
               logoUrl: companySettings?.logoPreview || prev.logoUrl,
             };
