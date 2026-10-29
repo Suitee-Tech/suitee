@@ -49,6 +49,12 @@ type CalendarContextValue = {
 
 const CalendarContext = createContext<CalendarContextValue | null>(null);
 
+// Cache em memória por tenant/escopo. O provider pode ser remontado ao navegar
+// entre áreas; sem isso a agenda nascia vazia e piscava "Carregando agenda…"
+// mesmo já tendo os dados. A cópia é revalidada em segundo plano.
+type CalendarCacheEntry = { appointments: Appointment[]; updatedAt: number };
+const calendarCache = new Map<string, CalendarCacheEntry>();
+
 export function CalendarProvider({
   children,
   isAuthenticated,
@@ -72,11 +78,16 @@ export function CalendarProvider({
   canViewTeam?: boolean;
   currentUserId?: string;
 }) {
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [scope, setScopeState] = useState<"mine" | "team">("mine");
   const effectiveScope = canViewTeam ? scope : "mine";
+  const cacheKey = `${companyId ?? ""}:${effectiveScope}:${currentUserId ?? ""}`;
+  const initialCache = calendarCache.get(cacheKey);
+  // Qual chave realmente hidratou o state. Evita gravar a agenda antiga sob
+  // a chave nova no primeiro render após trocar de empresa/escopo.
+  const activeCacheKeyRef = useRef<string | null>(initialCache ? cacheKey : null);
+  const [appointments, setAppointments] = useState<Appointment[]>(() => initialCache?.appointments ?? []);
+  const [isLoading, setIsLoading] = useState(() => !initialCache);
+  const [error, setError] = useState<string | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}:${effectiveScope}`);
   const setScope = useCallback((next: "mine" | "team") => setScopeState(canViewTeam ? next : "mine"), [canViewTeam]);
 
@@ -196,19 +207,20 @@ export function CalendarProvider({
       if (calendarVersionRef.current !== fetchVersion) return;
       if (Date.now() < calendarCooldownUntilRef.current) return;
 
-      if (Array.isArray(appointmentsData)) {
-        setAppointments(appointmentsData.map((a) => normalizeAppointment(a)));
-        setError(null);
-      } else {
-        setAppointments([]);
-      }
+      const nextAppointments = Array.isArray(appointmentsData)
+        ? appointmentsData.map((a) => normalizeAppointment(a))
+        : [];
+      setAppointments(nextAppointments);
+      activeCacheKeyRef.current = cacheKey;
+      calendarCache.set(cacheKey, { appointments: nextAppointments, updatedAt: Date.now() });
+      setError(null);
     } catch (error: any) {
       if (!isCurrent() || controller.signal.aborted) return;
       setError("Não foi possível atualizar a agenda. Os compromissos podem estar desatualizados.");
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
-  }, [beginScopedRequest, effectiveScope, normalizeAppointment]);
+  }, [beginScopedRequest, cacheKey, effectiveScope, normalizeAppointment]);
 
   useDataChangeRefresh(["calendar", "inspections"], fetchAppointments, {
     enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading,
@@ -217,16 +229,33 @@ export function CalendarProvider({
   useEffect(() => {
     fetchAbortRef.current?.abort();
     if (!isAuthenticated || !companyId || permissionsLoading) {
+      activeCacheKeyRef.current = null;
       setAppointments([]);
       setIsLoading(false);
       setError(null);
       return;
     }
-    setAppointments([]);
-    setIsLoading(true);
+    const cached = calendarCache.get(cacheKey);
+    if (cached) {
+      activeCacheKeyRef.current = cacheKey;
+      // Stale-while-revalidate: mantém a agenda na tela enquanto a nova
+      // consulta roda; nunca troca conteúdo por um estado vazio/loading.
+      setAppointments(cached.appointments);
+      setIsLoading(false);
+    } else {
+      activeCacheKeyRef.current = null;
+      setAppointments([]);
+      setIsLoading(true);
+    }
     fetchAppointments().catch(() => {});
     return () => { fetchAbortRef.current?.abort(); };
-  }, [companyId, fetchAppointments, isAuthenticated, permissionsLoading]);
+  }, [cacheKey, companyId, fetchAppointments, isAuthenticated, permissionsLoading]);
+
+  // Mantém o cache coerente com mutações otimistas e com o escopo atual.
+  useEffect(() => {
+    if (isLoading || activeCacheKeyRef.current !== cacheKey) return;
+    calendarCache.set(cacheKey, { appointments, updatedAt: Date.now() });
+  }, [appointments, cacheKey, isLoading]);
 
   useEffect(() => {
     if (appointments.length === 0 || leads.length === 0) return;

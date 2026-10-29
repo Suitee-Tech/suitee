@@ -99,6 +99,21 @@ import { formatPhoneBR } from "../utils/masks";
 type ViewMode = "mes" | "semana" | "dia" | "lista";
 
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
+const CALENDAR_DATE_STORAGE_KEY = "suitee-calendar-current-date";
+
+function readStoredCalendarDate(): Date {
+  if (typeof window === "undefined") return new Date();
+  try {
+    const stored = window.sessionStorage.getItem(CALENDAR_DATE_STORAGE_KEY);
+    if (stored) {
+      const parsed = parseISO(stored);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+  } catch {
+    // sessionStorage bloqueado: segue com o dia atual.
+  }
+  return new Date();
+}
 
 
 export function Calendar() {
@@ -109,8 +124,16 @@ export function Calendar() {
   const { deals, dealsError, refreshDeals } = useEsteiraDeals();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [currentDate, setCurrentDateState] = useState<Date>(readStoredCalendarDate);
+  const setCurrentDate = useCallback((date: Date) => {
+    setCurrentDateState(date);
+    try {
+      window.sessionStorage.setItem(CALENDAR_DATE_STORAGE_KEY, format(date, "yyyy-MM-dd"));
+    } catch {
+      // Persistência é apenas conveniência de navegação.
+    }
+  }, []);
+  const [selectedDate, setSelectedDate] = useState<Date>(currentDate);
   const [calendarView, setCalendarView] = useViewPreferences<{ viewMode: ViewMode }>("calendar", {
     viewMode: "semana",
   });
@@ -322,7 +345,7 @@ export function Calendar() {
       {error && <div role="alert" className="mx-6 mt-4 rounded-xl border border-destructive/30 bg-card p-4 flex items-center justify-between gap-4 text-sm">
         <p>{error}</p><Button variant="outline" onClick={() => void refreshAppointments()}>Tentar novamente</Button>
       </div>}
-      {isLoading && <p role="status" className="px-6 py-3 text-sm text-muted-foreground">Carregando agenda…</p>}
+      {isLoading && appointments.length === 0 && <p role="status" className="px-6 py-3 text-sm text-muted-foreground">Carregando agenda…</p>}
       {pendingVisits.length > 0 && <div className="mx-6 mt-4 rounded-xl border border-primary/20 bg-card p-4">
         <div className="flex items-center justify-between gap-3 mb-3">
           <div><h2 className="text-sm font-bold">Solicitações de visita do portal ({pendingVisits.length})</h2><p className="text-xs text-muted-foreground">Confira o imóvel e o horário antes de confirmar com o cliente.</p></div>
