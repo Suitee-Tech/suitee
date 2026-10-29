@@ -251,6 +251,12 @@ type Document struct {
 	// rehashed lazily on first download if integrity verification is ever
 	// needed.
 	FileHash string `json:"file_hash,omitempty" bson:"file_hash,omitempty"`
+	// SignedSourceHash identifica a URL/origem do PDF assinado que gerou
+	// StorageKey. Um contrato cancelado e reenviado produz um PDF novo; sem
+	// essa identidade o guard de idempotência confundia a tentativa antiga com
+	// a final e mantinha o arquivo cancelado. Vazio em linhas antigas: o
+	// próximo download/reconciliação baixa a versão atual.
+	SignedSourceHash string `json:"signed_source_hash,omitempty" bson:"signed_source_hash,omitempty"`
 	// PersistenceStatus reports whether the bytes referenced by
 	// StorageKey are actually present in the bucket. Distinct from
 	// `Status` (business lifecycle) — a document can be `assinado` but
