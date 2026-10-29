@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -42,6 +44,9 @@ type Client interface {
 	// GetUser devolve o id do dono de um access token (validação server-side da
 	// sessão de recuperação enviada pelo navegador).
 	GetUser(ctx context.Context, accessToken string) (string, error)
+	// VerifyRecoveryTokenHash troca o token_hash do link de recuperação por uma
+	// sessão. É o caminho que não depende do Site URL/allowlist do GoTrue.
+	VerifyRecoveryTokenHash(ctx context.Context, tokenHash string) (*Session, error)
 	DeleteUser(ctx context.Context, userID string) error
 }
 
@@ -171,6 +176,23 @@ func (c *AuthClient) RefreshToken(ctx context.Context, refreshToken string) (*Se
 	return nil, fmt.Errorf("supabase refresh did not return a session")
 }
 
+func (c *AuthClient) VerifyRecoveryTokenHash(ctx context.Context, tokenHash string) (*Session, error) {
+	if strings.TrimSpace(tokenHash) == "" {
+		return nil, errors.New("recovery token hash required")
+	}
+	var resp authResponse
+	if err := c.doAnonJSON(ctx, http.MethodPost, "/auth/v1/verify", map[string]interface{}{
+		"type":       "recovery",
+		"token_hash": tokenHash,
+	}, &resp); err != nil {
+		return nil, err
+	}
+	if sess := resp.toSession(); sess != nil {
+		return sess, nil
+	}
+	return nil, fmt.Errorf("supabase recovery verify did not return a session")
+}
+
 func (c *AuthClient) Logout(ctx context.Context, accessToken string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/auth/v1/logout", bytes.NewReader([]byte("{}")))
 	if err != nil {
@@ -256,6 +278,27 @@ func (c *AuthClient) GenerateEmailOTP(ctx context.Context, email string) (string
 	return "", fmt.Errorf("supabase generate_link did not return email_otp")
 }
 
+func recoveryHashedToken(resp map[string]interface{}) string {
+	if v, ok := resp["hashed_token"].(string); ok && v != "" {
+		return v
+	}
+	for _, key := range []string{"properties", "data"} {
+		nested, ok := resp[key].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if v, ok := nested["hashed_token"].(string); ok && v != "" {
+			return v
+		}
+		if props, ok := nested["properties"].(map[string]interface{}); ok {
+			if v, ok := props["hashed_token"].(string); ok && v != "" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
 func (c *AuthClient) GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error) {
 	payload := map[string]interface{}{
 		"type":  "recovery",
@@ -272,6 +315,13 @@ func (c *AuthClient) GenerateRecoveryLink(ctx context.Context, email string, red
 	var resp map[string]interface{}
 	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/generate_link", payload, &resp); err != nil {
 		return "", err
+	}
+
+	// O link próprio evita o redirect do GoTrue e a dependência do Site
+	// URL/allowlist do projeto. O token_hash é trocado pelo backend
+	// (VerifyRecoveryTokenHash) na tela /reset-password.
+	if hashed := recoveryHashedToken(resp); hashed != "" && redirectTo != "" {
+		return redirectTo + "#token_hash=" + url.QueryEscape(hashed) + "&type=recovery", nil
 	}
 
 	if v, ok := resp["action_link"].(string); ok && v != "" {

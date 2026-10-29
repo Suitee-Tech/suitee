@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { motion } from 'motion/react';
 import { Lock, AlertCircle, CheckCircle2, ChevronRight, XCircle } from 'lucide-react';
-import { getRecoverySessionFromUrl, resetPasswordWithRecoverySession } from '../services/auth.service';
+import { getRecoverySessionFromUrl, resetPasswordWithRecoverySession, type RecoverySession } from '../services/auth.service';
 import suiteeLogo from "../../assets/logo.png";
 import { Button } from '../ui/button';
 import { Spinner } from '../ui/spinner';
@@ -15,7 +15,7 @@ import { Spinner } from '../ui/spinner';
 // recuperação seria uma credencial mais fraca que a do provedor.
 export const ResetPassword = () => {
   const navigate = useNavigate();
-  const [recoverySession, setRecoverySession] = useState<{ accessToken: string; refreshToken: string } | null>(null);
+  const [recoverySession, setRecoverySession] = useState<RecoverySession | null>(null);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -53,7 +53,7 @@ export const ResetPassword = () => {
     
     try {
       if (recoverySession) {
-        await resetPasswordWithRecoverySession(recoverySession.accessToken, recoverySession.refreshToken, password);
+        await resetPasswordWithRecoverySession(recoverySession.accessToken, recoverySession.refreshToken, password, recoverySession.tokenHash);
         setSuccess(true);
       }
     } catch (err: any) {
