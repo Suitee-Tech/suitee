@@ -53,7 +53,16 @@ export const ResetPassword = () => {
     
     try {
       if (recoverySession) {
-        await resetPasswordWithRecoverySession(recoverySession.accessToken, recoverySession.refreshToken, password, recoverySession.tokenHash);
+        await resetPasswordWithRecoverySession(
+          recoverySession.accessToken,
+          recoverySession.refreshToken,
+          password,
+          recoverySession.tokenHash,
+          recoverySession.expiresAt,
+          recoverySession.signature,
+        );
+        // O token já foi consumido; remove o segredo da URL/histórico.
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
         setSuccess(true);
       }
     } catch (err: any) {

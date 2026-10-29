@@ -36,7 +36,11 @@ type ResetPasswordWithSessionRequest struct {
 	AccessToken  string `json:"access_token,omitempty"`
 	RefreshToken string `json:"refresh_token,omitempty"`
 	TokenHash    string `json:"token_hash,omitempty"`
-	NewPassword  string `json:"new_password" validate:"required,min=8"`
+	// ExpiresAt/Signature são gerados pelo nosso link (HMAC do token_hash +
+	// timestamp). Links antigos podem vir sem eles.
+	ExpiresAt   int64  `json:"exp,omitempty"`
+	Signature   string `json:"sig,omitempty"`
+	NewPassword string `json:"new_password" validate:"required,min=8"`
 }
 
 func (r *ResetPasswordWithSessionRequest) Validate() error {

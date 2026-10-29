@@ -1379,7 +1379,7 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 
 	var err error
 	if strings.TrimSpace(req.TokenHash) != "" {
-		err = h.passwordService.ResetPasswordWithRecoveryTokenHash(c.Request.Context(), req.TokenHash, req.NewPassword)
+		err = h.passwordService.ResetPasswordWithRecoveryTokenHash(c.Request.Context(), req.TokenHash, req.ExpiresAt, req.Signature, req.NewPassword)
 	} else {
 		err = h.passwordService.ResetPasswordWithRecovery(c.Request.Context(), req.AccessToken, req.RefreshToken, req.NewPassword)
 	}
