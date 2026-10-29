@@ -44,6 +44,9 @@ type Client interface {
 	// GetUser devolve o id do dono de um access token (validação server-side da
 	// sessão de recuperação enviada pelo navegador).
 	GetUser(ctx context.Context, accessToken string) (string, error)
+	// GenerateRecoveryTokenHash devolve o token_hash de recuperação para o
+	// link próprio (com validade assinada pelo backend).
+	GenerateRecoveryTokenHash(ctx context.Context, email string) (string, error)
 	// VerifyRecoveryTokenHash troca o token_hash do link de recuperação por uma
 	// sessão. É o caminho que não depende do Site URL/allowlist do GoTrue.
 	VerifyRecoveryTokenHash(ctx context.Context, tokenHash string) (*Session, error)
@@ -276,6 +279,21 @@ func (c *AuthClient) GenerateEmailOTP(ctx context.Context, email string) (string
 	}
 
 	return "", fmt.Errorf("supabase generate_link did not return email_otp")
+}
+
+func (c *AuthClient) GenerateRecoveryTokenHash(ctx context.Context, email string) (string, error) {
+	var resp map[string]interface{}
+	if err := c.doServiceJSON(ctx, http.MethodPost, "/auth/v1/admin/generate_link", map[string]interface{}{
+		"type":  "recovery",
+		"email": email,
+	}, &resp); err != nil {
+		return "", err
+	}
+	hashed := recoveryHashedToken(resp)
+	if hashed == "" {
+		return "", fmt.Errorf("supabase generate_link did not return hashed_token")
+	}
+	return hashed, nil
 }
 
 func recoveryHashedToken(resp map[string]interface{}) string {

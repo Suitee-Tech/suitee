@@ -263,6 +263,10 @@ func (f *fakeSupabase) GenerateRecoveryLink(ctx context.Context, email string, r
 	return link, nil
 }
 
+func (f *fakeSupabase) GenerateRecoveryTokenHash(ctx context.Context, email string) (string, error) {
+	return "valid-recovery-hash", nil
+}
+
 func (f *fakeSupabase) VerifyRecoveryTokenHash(ctx context.Context, tokenHash string) (*supabaseauth.Session, error) {
 	if tokenHash != "valid-recovery-hash" {
 		return nil, errors.New("invalid recovery token")
