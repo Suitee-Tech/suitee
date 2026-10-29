@@ -296,7 +296,7 @@ describe("ContractTab regeneration", () => {
     mocks.envelope.mockResolvedValue(null);
     const correctedDeal = {
       ...deal,
-      signers: [{ ...(deal.signers as Array<Record<string, unknown>>)[0], email: "corrigido@example.com" }],
+      signers: [{ ...((deal.signers ?? [])[0] as unknown as Record<string, unknown>), email: "corrigido@example.com" }],
     } as unknown as DealDTO;
     const user = userEvent.setup();
     mount(correctedDeal);
