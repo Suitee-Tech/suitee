@@ -8,6 +8,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
@@ -92,7 +93,9 @@ func TestRegenerateContract_RecoversCanceledEnvelopeBeforeSignature(t *testing.T
 	sig := &regenerationSignature{env: &clients.SignatureEnvelopeDTO{
 		ID: "canceled-attempt", Status: "CANCELED", ExternalEnvelopeID: "cs-canceled",
 	}}
-	svc := service.NewContractService(repo, &mockDealRepo{}, nil, nil, sig)
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, c.TenantID)
+	d.Signers = []deal.Signer{{ID: "sig-1", Name: "Nome Corrigido", Email: "corrigido@example.com", Role: deal.SignatoryRole(contract.RoleInquilino)}}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, nil, nil, sig)
 	req := service.RegenerateContractRequest{
 		Content: "corrected-docx", ExpectedUpdatedAt: c.UpdatedAt,
 		Signatories: []contract.Signatory{{ID: "sig-1", Name: "Nome Revisado", Email: "inq@x.com", Role: contract.RoleInquilino}},
@@ -106,6 +109,9 @@ func TestRegenerateContract_RecoversCanceledEnvelopeBeforeSignature(t *testing.T
 	}
 	if out.SignatureLockedAt != nil || out.SentForSignatureAt != nil {
 		t.Fatal("lock de assinatura deveria ser limpo")
+	}
+	if out.Signatories[0].Email != "corrigido@example.com" || out.Signatories[0].Name != "Nome Corrigido" {
+		t.Fatalf("regeneração ignorou a identidade corrigida no deal: %+v", out.Signatories[0])
 	}
 	if len(out.DraftRevisions) != 1 || out.DraftRevisions[0].Content != "original-docx" {
 		t.Fatalf("versão anterior não preservada: %+v", out.DraftRevisions)
