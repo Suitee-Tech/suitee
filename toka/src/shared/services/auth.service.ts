@@ -171,12 +171,15 @@ export const forgotPassword = async (email: string): Promise<void> => {
  * Supabase existirem em /env.js (um valor com cara de segredo visível para
  * qualquer usuário). Ver docs/deployment/hostinger.md § env.js.
  */
-export const resetPasswordWithRecoverySession = async (accessToken: string, refreshToken: string, password: string): Promise<void> => {
-  await api.post('/auth/reset-password', {
-    access_token: accessToken,
-    refresh_token: refreshToken,
-    new_password: password,
-  });
+export const resetPasswordWithRecoverySession = async (
+  accessToken: string,
+  refreshToken: string,
+  password: string,
+  tokenHash?: string,
+): Promise<void> => {
+  await api.post('/auth/reset-password', tokenHash
+    ? { token_hash: tokenHash, new_password: password }
+    : { access_token: accessToken, refresh_token: refreshToken, new_password: password });
 };
 
 /**
@@ -192,10 +195,20 @@ export const resetPasswordWithRecoverySession = async (accessToken: string, refr
 const recoveryHashSnapshot: string = (() => {
   if (typeof window === 'undefined') return '';
   const hash = window.location.hash || '';
-  return hash.includes('access_token') && hash.includes('type=recovery') ? hash : '';
+  return hash.includes('type=recovery') &&
+    (hash.includes('access_token') || hash.includes('token_hash'))
+    ? hash
+    : '';
 })();
 
-export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string; refreshToken: string } | null> => {
+export type RecoverySession = {
+  accessToken: string;
+  refreshToken: string;
+  /** Link próprio: o backend troca o hash por uma sessão no GoTrue. */
+  tokenHash?: string;
+};
+
+export const getRecoverySessionFromUrl = async (): Promise<RecoverySession | null> => {
   // Leitura pura do fragmento: o cliente Supabase saiu do navegador, então
   // ninguém mais limpa o hash antes desta leitura (era o motivo do fallback).
   // Preferência pelo instantâneo: o hash ao vivo já pode ter sido limpo.
@@ -203,7 +216,11 @@ export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const accessToken = params.get('access_token') || '';
   const refreshToken = params.get('refresh_token') || '';
+  const tokenHash = params.get('token_hash') || '';
   const type = params.get('type') || '';
+  if (type === 'recovery' && tokenHash) {
+    return { accessToken: '', refreshToken: '', tokenHash };
+  }
   if (type === 'recovery' && accessToken && refreshToken) {
     return { accessToken, refreshToken };
   }

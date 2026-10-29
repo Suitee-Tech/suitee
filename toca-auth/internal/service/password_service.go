@@ -167,6 +167,28 @@ func (s *PasswordService) ResetPasswordWithRecovery(ctx context.Context, accessT
 	return nil
 }
 
+// ResetPasswordWithRecoveryTokenHash troca o token_hash do link próprio por
+// uma sessão no provedor e aplica a nova senha. Não depende do Site URL nem da
+// allowlist de redirect do GoTrue — o link do e-mail aponta direto para a
+// nossa tela /reset-password.
+func (s *PasswordService) ResetPasswordWithRecoveryTokenHash(ctx context.Context, tokenHash, newPassword string) error {
+	if s.authService == nil || s.authService.supabaseAuth == nil {
+		return errors.New("authentication provider is not configured")
+	}
+	if strings.TrimSpace(tokenHash) == "" {
+		return ErrRecoverySessionInvalid
+	}
+	if err := auth.ValidatePasswordComplexity(newPassword); err != nil {
+		return err
+	}
+	session, err := s.authService.supabaseAuth.VerifyRecoveryTokenHash(ctx, tokenHash)
+	if err != nil || session == nil || session.AccessToken == "" || session.RefreshToken == "" {
+		logger.Info("auth password reset rejected", "event", "auth.password_reset_rejected", "reason", "token_hash_exchange_failed")
+		return ErrRecoverySessionInvalid
+	}
+	return s.ResetPasswordWithRecovery(ctx, session.AccessToken, session.RefreshToken, newPassword)
+}
+
 func (s *PasswordService) ChangePassword(ctx context.Context, accessToken, accountID, currentPwd, newPwd string) error {
 	if s.authService == nil || s.authService.supabaseAuth == nil {
 		return errors.New("authentication provider is not configured")

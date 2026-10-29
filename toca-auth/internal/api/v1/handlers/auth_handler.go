@@ -1377,7 +1377,12 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 		return
 	}
 
-	err := h.passwordService.ResetPasswordWithRecovery(c.Request.Context(), req.AccessToken, req.RefreshToken, req.NewPassword)
+	var err error
+	if strings.TrimSpace(req.TokenHash) != "" {
+		err = h.passwordService.ResetPasswordWithRecoveryTokenHash(c.Request.Context(), req.TokenHash, req.NewPassword)
+	} else {
+		err = h.passwordService.ResetPasswordWithRecovery(c.Request.Context(), req.AccessToken, req.RefreshToken, req.NewPassword)
+	}
 	if err != nil {
 		if errors.Is(err, service.ErrRecoverySessionInvalid) {
 			response.Error(c, http.StatusUnauthorized, "Link de redefinição inválido ou expirado. Solicite um novo.")

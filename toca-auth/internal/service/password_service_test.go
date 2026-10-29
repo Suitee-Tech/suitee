@@ -84,6 +84,36 @@ func TestResetPasswordWithRecoveryAppliesPasswordAndRevokesSessions(t *testing.T
 	}
 }
 
+func TestResetPasswordWithRecoveryTokenHashAppliesPassword(t *testing.T) {
+	cfg := &app.Config{}
+	fake := &fakeSupabase{}
+	svc := NewPasswordService(nil, &AuthService{config: cfg, supabaseAuth: fake}, nil, cfg)
+
+	if err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "valid-recovery-hash", "NovaSenha1!"); err != nil {
+		t.Fatalf("ResetPasswordWithRecoveryTokenHash: %v", err)
+	}
+	if len(fake.passwordUpdates) != 1 || fake.passwordUpdates[0].password != "NovaSenha1!" {
+		t.Fatalf("senha não foi atualizada via token_hash: %+v", fake.passwordUpdates)
+	}
+	if fake.refreshIn != "refresh-from-hash" {
+		t.Fatalf("refresh token da sessão do token_hash não foi usado: %q", fake.refreshIn)
+	}
+}
+
+func TestResetPasswordWithRecoveryTokenHashRejectsInvalidHash(t *testing.T) {
+	cfg := &app.Config{}
+	fake := &fakeSupabase{}
+	svc := NewPasswordService(nil, &AuthService{config: cfg, supabaseAuth: fake}, nil, cfg)
+
+	err := svc.ResetPasswordWithRecoveryTokenHash(context.Background(), "expired-hash", "NovaSenha1!")
+	if !errors.Is(err, ErrRecoverySessionInvalid) {
+		t.Fatalf("esperava ErrRecoverySessionInvalid, got %v", err)
+	}
+	if len(fake.passwordUpdates) != 0 {
+		t.Fatal("hash inválido não pode trocar senha")
+	}
+}
+
 func TestResetPasswordWithRecoveryRejectsInvalidSession(t *testing.T) {
 	cfg := &app.Config{}
 
