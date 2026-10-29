@@ -33,6 +33,15 @@ describe("Agenda integration with portal visits", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument());
     expect(mocks.add).not.toHaveBeenCalled();
   });
+  it("mostra skeleton na área da agenda em vez do estado vazio enquanto carrega", () => {
+    mocks.appointments = [];
+    mocks.isLoading = true;
+    render(<MemoryRouter><Calendar /></MemoryRouter>);
+
+    expect(screen.getByTestId("calendar-skeleton")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum compromisso")).not.toBeInTheDocument();
+  });
+
   it("não dispara atualização periódica depois do carregamento", async () => {
     vi.useFakeTimers();
     try {

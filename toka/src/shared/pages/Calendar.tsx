@@ -116,6 +116,40 @@ function readStoredCalendarDate(): Date {
 }
 
 
+function CalendarSkeleton() {
+  return (
+    <div role="status" aria-live="polite" aria-label="Carregando agenda" data-testid="calendar-skeleton" className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="h-4 w-40 animate-pulse rounded-md bg-muted" />
+        <div className="h-8 w-48 animate-pulse rounded-lg bg-muted" />
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="grid grid-cols-7 gap-px border-b border-border bg-border">
+          {Array.from({ length: 7 }, (_, index) => (
+            <div key={index} className="bg-card px-3 py-3">
+              <div className="mx-auto h-3 w-14 animate-pulse rounded bg-muted" />
+            </div>
+          ))}
+        </div>
+        {Array.from({ length: 7 }, (_, row) => (
+          <div key={row} className="grid grid-cols-7 gap-px border-b border-border bg-border last:border-b-0">
+            {Array.from({ length: 7 }, (_, column) => (
+              <div key={column} className="min-h-16 bg-card px-3 py-3">
+                <div className={clsx(
+                  "h-3 animate-pulse rounded bg-muted",
+                  column % 3 === 0 ? "w-3/4" : column % 3 === 1 ? "w-1/2" : "w-2/3",
+                )} />
+                {row % 3 === 1 && column === 2 ? <div className="mt-3 h-7 animate-pulse rounded-lg bg-primary/10" /> : null}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <span className="sr-only">Carregando agenda…</span>
+    </div>
+  );
+}
+
 export function Calendar() {
   const { appointments, isLoading, error, refreshAppointments, addAppointment, updateAppointment, deleteAppointment, scope = "mine", setScope = () => {}, canViewTeam = false, currentUserId } = useCalendarContext();
   const { agents } = useAgentsContext();
@@ -347,7 +381,6 @@ export function Calendar() {
       {error && <div role="alert" className="mx-6 mt-4 rounded-xl border border-destructive/30 bg-card p-4 flex items-center justify-between gap-4 text-sm">
         <p>{error}</p><Button variant="outline" onClick={() => void refreshAppointments()}>Tentar novamente</Button>
       </div>}
-      {isLoading && appointments.length === 0 && <p role="status" className="px-6 py-3 text-sm text-muted-foreground">Carregando agenda…</p>}
       {pendingVisits.length > 0 && <div className="mx-6 mt-4 rounded-xl border border-primary/20 bg-card p-4">
         <div className="flex items-center justify-between gap-3 mb-3">
           <div><h2 className="text-sm font-bold">Solicitações de visita do portal ({pendingVisits.length})</h2><p className="text-xs text-muted-foreground">Confira o imóvel e o horário antes de confirmar com o cliente.</p></div>
@@ -477,7 +510,9 @@ export function Calendar() {
       </div>
 
       <div className="flex-1 p-6 lg:p-8">
-        {appointments.length === 0 ? (
+        {isLoading && appointments.length === 0 ? (
+          <CalendarSkeleton />
+        ) : appointments.length === 0 ? (
           <EmptyState
             icon={CalendarIcon}
             title="Nenhum compromisso"
