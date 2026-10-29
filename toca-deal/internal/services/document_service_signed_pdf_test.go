@@ -252,14 +252,16 @@ func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	sourceSum := sha256.Sum256([]byte(srv.URL))
 	repo := &fakeDocumentRepo{
 		docs: []*document.Document{{
-			ID:         "doc-1",
-			TenantID:   "tenant-1",
-			ContractID: "contract-1",
-			Category:   document.CategoryContrato,
-			Status:     document.StatusAssinado,
-			StorageKey: "already/uploaded.pdf",
+			ID:               "doc-1",
+			TenantID:         "tenant-1",
+			ContractID:       "contract-1",
+			Category:         document.CategoryContrato,
+			Status:           document.StatusAssinado,
+			StorageKey:       "already/uploaded.pdf",
+			SignedSourceHash: hex.EncodeToString(sourceSum[:]),
 			// FileType must be the PDF mime — só pula o download quando o
 			// row já carrega o PDF assinado. StorageKey != "" sozinho era
 			// o bug que causava o DOCX rascunho a contar como "persistido".
@@ -275,6 +277,53 @@ func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 	}
 	if stor.uploadCalls != 0 {
 		t.Errorf("Upload should not be called on idempotent re-run, got %d calls", stor.uploadCalls)
+	}
+}
+
+// Regenerar/enviar novamente depois de cancelar cria um PDF novo. O guard de
+// idempotência não pode confundir a tentativa antiga com a final; a linha
+// antiga (sem source hash) deve ser substituída pelo PDF do envelope atual.
+func TestPersistSignedContractPDF_ReplacesStalePDFFromPreviousAttempt(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-1-new")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-1",
+			TenantID:   "tenant-1",
+			ContractID: "contract-1",
+			Category:   document.CategoryContrato,
+			Status:     document.StatusAssinado,
+			StorageKey: "tenant-1/contrato/old-canceled.pdf",
+			FileType:   "application/pdf",
+			FileURL:    "http://fake-storage/tenant-1/contrato/old-canceled.pdf",
+			FileHash:   "old-canceled-hash",
+		}},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+
+	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stor.uploadCalls != 1 {
+		t.Fatalf("Upload calls = %d, want 1 para substituir o PDF cancelado", stor.uploadCalls)
+	}
+	got := repo.docs[0]
+	if got.FileHash == "old-canceled-hash" {
+		t.Fatal("o PDF cancelado continuou salvo após o novo envelope finalizar")
+	}
+	sum := sha256.Sum256(pdfBody)
+	if got.FileHash != hex.EncodeToString(sum[:]) {
+		t.Fatalf("FileHash = %q, want hash do PDF novo", got.FileHash)
+	}
+	sourceSum := sha256.Sum256([]byte(srv.URL))
+	if got.SignedSourceHash != hex.EncodeToString(sourceSum[:]) {
+		t.Fatalf("SignedSourceHash = %q, want origem do envelope atual", got.SignedSourceHash)
 	}
 }
 
@@ -824,6 +873,49 @@ func TestListByDealIncludingContracts_NoContractLookupReturnsDealOnly(t *testing
 	}
 	if len(got) != 1 || got[0].ID != "doc-deal-1" {
 		t.Errorf("expected deal-only fallback to return [doc-deal-1], got %+v", got)
+	}
+}
+
+func TestEnsureSignedPDFURL_RefreshesLegacyDocumentWithoutSourceHash(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-legacy")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-legacy",
+			TenantID:   "tenant-1",
+			ContractID: "contract-legacy",
+			Category:   document.CategoryContrato,
+			Status:     document.StatusAssinado,
+			StorageKey: "tenant-1/contrato/canceled.pdf",
+			FileType:   "application/pdf",
+			// Sem SignedSourceHash: linha persistida antes do versionamento,
+			// possivelmente pelo envelope cancelado.
+		}},
+	}
+	stor := &fakeStorage{}
+	lookup := &fakeContractLookupSigned{
+		refreshedSignedURLByContract: map[string]string{"contract-legacy": srv.URL},
+	}
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc.SetContractLookup(lookup)
+
+	url, err := svc.EnsureSignedPDFURL(context.Background(), "tenant-1", "contract-legacy")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if url == "" {
+		t.Fatal("expected signed URL")
+	}
+	if lookup.refreshCalls != 1 || stor.uploadCalls != 1 {
+		t.Fatalf("legacy PDF not refreshed: refreshCalls=%d uploadCalls=%d", lookup.refreshCalls, stor.uploadCalls)
+	}
+	if repo.docs[0].SignedSourceHash == "" {
+		t.Fatal("legacy document should receive the current source hash after repair")
 	}
 }
 
