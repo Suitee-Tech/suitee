@@ -263,6 +263,13 @@ func (f *fakeSupabase) GenerateRecoveryLink(ctx context.Context, email string, r
 	return link, nil
 }
 
+func (f *fakeSupabase) VerifyRecoveryTokenHash(ctx context.Context, tokenHash string) (*supabaseauth.Session, error) {
+	if tokenHash != "valid-recovery-hash" {
+		return nil, errors.New("invalid recovery token")
+	}
+	return &supabaseauth.Session{AccessToken: "access-from-hash", RefreshToken: "refresh-from-hash", UserID: "acc1", Email: "u@example.com"}, nil
+}
+
 func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string, createUser bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

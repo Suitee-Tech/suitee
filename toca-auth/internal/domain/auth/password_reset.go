@@ -1,6 +1,11 @@
 package auth
 
-import "time"
+import (
+	"errors"
+	"strings"
+
+	"time"
+)
 
 type PasswordResetToken struct {
 	ID        string    `bson:"_id,omitempty"`
@@ -25,11 +30,21 @@ type ForgotPasswordRequest struct {
 // criado — e substitui também o caminho em que o navegador chamava o Supabase
 // direto, que era o único motivo para a anon key existir em /env.js.
 type ResetPasswordWithSessionRequest struct {
-	AccessToken  string `json:"access_token" validate:"required"`
-	RefreshToken string `json:"refresh_token" validate:"required"`
+	// Links novos entregam token_hash no fragmento e a troca acontece no
+	// backend (POST /auth/v1/verify). O par access/refresh continua aceito
+	// para links antigos já emitidos.
+	AccessToken  string `json:"access_token,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	TokenHash    string `json:"token_hash,omitempty"`
 	NewPassword  string `json:"new_password" validate:"required,min=8"`
 }
 
 func (r *ResetPasswordWithSessionRequest) Validate() error {
-	return validate.Struct(r)
+	if err := validate.Struct(r); err != nil {
+		return err
+	}
+	if strings.TrimSpace(r.TokenHash) == "" && (strings.TrimSpace(r.AccessToken) == "" || strings.TrimSpace(r.RefreshToken) == "") {
+		return errors.New("informe o token_hash ou a sessão de recuperação")
+	}
+	return nil
 }

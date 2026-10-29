@@ -78,6 +78,55 @@ func TestGenerateRecoveryLinkOmitsRedirectWhenEmpty(t *testing.T) {
 	}
 }
 
+// O link próprio carrega o token_hash e aponta direto para a tela de reset.
+// Assim o GoTrue não decide o destino pelo Site URL/allowlist do projeto.
+func TestGenerateRecoveryLinkUsesHashedTokenOnOwnResetPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"action_link":"http://auth/verify?token=x","hashed_token":"hash with/slash","email_otp":"123"}`))
+	}))
+	defer server.Close()
+
+	client := &AuthClient{baseURL: server.URL, anonKey: "a", serviceRoleKey: "s", httpClient: server.Client()}
+	link, err := client.GenerateRecoveryLink(context.Background(), "u@example.com", "https://app.suitee.com.br/reset-password")
+	if err != nil {
+		t.Fatalf("GenerateRecoveryLink: %v", err)
+	}
+	if link != "https://app.suitee.com.br/reset-password#token_hash=hash+with%2Fslash&type=recovery" {
+		t.Fatalf("link = %q", link)
+	}
+	if strings.Contains(link, "auth/verify") {
+		t.Fatal("link não pode depender do redirect do GoTrue")
+	}
+}
+
+func TestVerifyRecoveryTokenHashExchangesForSession(t *testing.T) {
+	var gotPath, gotAPIKey, gotAuth string
+	var got map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAPIKey, gotAuth = r.URL.Path, r.Header.Get("apikey"), r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"access-hash","refresh_token":"refresh-hash","user":{"id":"user-hash","email":"u@example.com"}}`))
+	}))
+	defer server.Close()
+
+	client := &AuthClient{baseURL: server.URL, anonKey: "anon", serviceRoleKey: "service", httpClient: server.Client()}
+	sess, err := client.VerifyRecoveryTokenHash(context.Background(), "hash-abc")
+	if err != nil {
+		t.Fatalf("VerifyRecoveryTokenHash: %v", err)
+	}
+	if gotPath != "/auth/v1/verify" || gotAPIKey != "anon" || gotAuth != "" {
+		t.Fatalf("verify request path/key/auth = %q/%q/%q", gotPath, gotAPIKey, gotAuth)
+	}
+	if got["type"] != "recovery" || got["token_hash"] != "hash-abc" {
+		t.Fatalf("payload = %v", got)
+	}
+	if sess.AccessToken != "access-hash" || sess.RefreshToken != "refresh-hash" || sess.UserID != "user-hash" {
+		t.Fatalf("session = %+v", sess)
+	}
+}
+
 // GetUser valida o access token do link de recuperação no provedor e devolve o
 // dono da sessão. Precisa mandar a anon key (não a service role) e o token como
 // Bearer — é o mesmo contrato que o cliente Supabase usava no navegador.

@@ -222,7 +222,7 @@ export function Login() {
  useEffect(() => {
   try {
     const u = new URL(window.location.href);
-    const hasRecoveryHash = u.hash.includes("type=recovery") && (u.hash.includes("access_token=") || u.hash.includes("refresh_token="));
+    const hasRecoveryHash = u.hash.includes("type=recovery") && (u.hash.includes("access_token=") || u.hash.includes("refresh_token=") || u.hash.includes("token_hash="));
     const hasRecoveryCode = u.searchParams.has("code") || u.searchParams.get("type") === "recovery";
     if (hasRecoveryHash || hasRecoveryCode) {
       navigate({ pathname: "/reset-password", search: u.search, hash: u.hash }, { replace: true });

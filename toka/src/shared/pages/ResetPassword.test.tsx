@@ -54,7 +54,25 @@ describe('ResetPassword (P1/A14)', () => {
     await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
 
     await waitFor(() =>
-      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('acc-token', 'ref-token', 'NovaSenha1!'),
+      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('acc-token', 'ref-token', 'NovaSenha1!', undefined),
+    );
+  });
+
+  it('aceita o token_hash do link próprio e o envia ao backend', async () => {
+    getRecoverySessionFromUrl.mockResolvedValue({ accessToken: '', refreshToken: '', tokenHash: 'hash-abc' });
+    resetPasswordWithRecoverySession.mockResolvedValue(undefined);
+
+    renderPage();
+    await waitFor(() => expect(getRecoverySessionFromUrl).toHaveBeenCalled());
+
+    const password = await screen.findByPlaceholderText('Mínimo de 8 caracteres');
+    const confirm = screen.getByPlaceholderText('Repita a nova senha');
+    await userEvent.type(password, 'NovaSenha1!');
+    await userEvent.type(confirm, 'NovaSenha1!');
+    await userEvent.click(screen.getByRole('button', { name: /salvar nova senha/i }));
+
+    await waitFor(() =>
+      expect(resetPasswordWithRecoverySession).toHaveBeenCalledWith('', '', 'NovaSenha1!', 'hash-abc'),
     );
   });
 
