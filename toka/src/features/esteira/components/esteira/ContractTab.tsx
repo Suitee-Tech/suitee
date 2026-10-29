@@ -405,6 +405,33 @@ export function ContractTab({
   const customerRole = dealDetails?.type === "RENT" ? "tenant" : "buyer";
   const primaryCustomer = parties.find((p) => p.role === customerRole && p.is_primary);
   const primaryOwner = parties.find((p) => p.role === "owner" && p.is_primary);
+  // A minuta guarda um snapshot dos signatários. Quando a esteira corrige o
+  // e-mail/nome da parte, o contrato ainda mostrava o valor antigo no modal de
+  // envio (o backend já sincroniza antes de criar o envelope). Refletimos a
+  // correção aqui para a revisão do operador bater com o que será enviado.
+  useEffect(() => {
+    if (!contract || contract.status === "SIGNED") return;
+    const byId = new Map(signers.filter((signer) => signer.id).map((signer) => [signer.id, signer]));
+    let changed = false;
+    const next = contract.signatories.map((signatory) => {
+      if (signatory.signed_at) return signatory;
+      const current = byId.get(signatory.id);
+      if (!current) return signatory;
+      const name = (current.name ?? "").trim();
+      const email = (current.email ?? "").trim();
+      if ((!name || name === signatory.name) && (!email || email === signatory.email)) return signatory;
+      changed = true;
+      return {
+        ...signatory,
+        name: name || signatory.name,
+        email: email || signatory.email,
+      };
+    });
+    if (changed) {
+      setContract((previous) => previous ? { ...previous, signatories: next } : previous);
+    }
+  }, [contract, signers]);
+
   const acceptedBy = latestProposal?.accepted_by ?? [];
   const isAcceptedBy = (partyId?: string) => !!partyId && acceptedBy.some((a) => a.party_id === partyId);
   // Required = configured on the party (signature_required) or fallback to is_primary,
