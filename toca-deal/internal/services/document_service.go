@@ -430,6 +430,18 @@ func (s *DocumentService) GetFileURL(ctx context.Context, id string) (string, er
 // The lookup prefers the local on-disk path (dev) and signs remote objects
 // before fetching them. Network failures surface to the caller; we don't try
 // to recover by re-uploading from Clicksign.
+// signedPDFNeedsRefresh identifica o PDF assinado antigo, persistido antes
+// de versionarmos a origem. Ele pode ser o arquivo de uma tentativa cancelada;
+// o próximo acesso deve buscar o PDF do envelope final antes de servi-lo.
+func signedPDFNeedsRefresh(d *document.Document) bool {
+	return d != nil &&
+		d.Category == document.CategoryContrato &&
+		d.ContractID != "" &&
+		d.StorageKey != "" &&
+		strings.EqualFold(d.FileType, "application/pdf") &&
+		d.SignedSourceHash == ""
+}
+
 func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*document.Document, []byte, error) {
 	tenantID, err := tenantFromContext(ctx)
 	if err != nil {
@@ -438,6 +450,13 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 	doc, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, nil, err
+	}
+	if signedPDFNeedsRefresh(doc) && s.contractLookup != nil {
+		if _, refreshErr := s.EnsureSignedPDFURL(ctx, tenantID, doc.ContractID); refreshErr == nil {
+			if fresh, freshErr := s.GetByID(ctx, tenantID, id); freshErr == nil {
+				doc = fresh
+			}
+		}
 	}
 	if doc.FileURL == "" && doc.StorageKey == "" {
 		return doc, nil, fmt.Errorf("document has no file uploaded")
@@ -513,6 +532,11 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 	}
 	if doc.TenantID != tenantID {
 		return "", fmt.Errorf("access denied")
+	}
+	if signedPDFNeedsRefresh(doc) && s.contractLookup != nil {
+		if fresh, refreshErr := s.EnsureSignedPDFURL(ctx, tenantID, doc.ContractID); refreshErr == nil && fresh != "" {
+			return fresh, nil
+		}
 	}
 	if doc.StorageKey != "" {
 		if s.storage == nil {
@@ -733,6 +757,15 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	if s.storage == nil {
 		return fmt.Errorf("storage service not configured")
 	}
+	// A URL do Clicksign é pré-assinada: a query muda a cada renovação. A
+	// identidade estável é o caminho do objeto; usar a URL inteira faria o
+	// mesmo PDF parecer uma tentativa nova em cada retry/backfill.
+	sourceIdentity := sourceURL
+	if i := strings.IndexAny(sourceIdentity, "?#"); i >= 0 {
+		sourceIdentity = sourceIdentity[:i]
+	}
+	sourceSum := sha256.Sum256([]byte(sourceIdentity))
+	sourceHash := hex.EncodeToString(sourceSum[:])
 
 	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
 	if err != nil {
@@ -774,7 +807,7 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	// DOCX) antes do envelope ser enviado, então StorageKey != "" sozinho
 	// flipava o status para Assinado mantendo o arquivo no DOCX — a UI então
 	// abria o rascunho no SuperDoc em vez do PDF assinado.
-	if d.StorageKey != "" && strings.EqualFold(d.FileType, "application/pdf") {
+	if d.StorageKey != "" && strings.EqualFold(d.FileType, "application/pdf") && d.SignedSourceHash == sourceHash {
 		if d.Status != document.StatusAssinado {
 			d.Status = document.StatusAssinado
 			d.UpdatedAt = time.Now()
@@ -840,6 +873,7 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	beforeHash := d.FileHash
 
 	d.Status = document.StatusAssinado
+	d.SignedSourceHash = sourceHash
 	if !strings.Contains(strings.ToLower(d.Name), "assinado") {
 		d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
 	}
@@ -951,7 +985,8 @@ func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenant
 		// abrindo o DOCX em vez do PDF na UI antes do fix.
 		if d.StorageKey != "" &&
 			d.PersistenceStatus == document.PersistenceStored &&
-			strings.EqualFold(d.FileType, "application/pdf") {
+			strings.EqualFold(d.FileType, "application/pdf") &&
+			d.SignedSourceHash != "" {
 			continue
 		}
 		if d.ContractID == "" {
@@ -1049,9 +1084,23 @@ func (s *DocumentService) EnsureSignedPDFURL(ctx context.Context, tenantID, cont
 	if tenantID == "" || contractID == "" {
 		return "", nil
 	}
-	// Fast path: the durable MinIO copy already exists.
+	// Fast path: a cópia durável já existe E foi gerada por um PDF com origem
+	// versionada. Linhas antigas (source hash vazio) podem apontar para o PDF
+	// de uma tentativa cancelada; nesse caso forçamos o refresh abaixo.
 	if url, err := s.GetSignedFileURL(ctx, tenantID, contractID); err == nil && url != "" {
-		return url, nil
+		docs, listErr := s.repo.ListByContract(ctx, contractID, tenantID)
+		stale := false
+		if listErr == nil {
+			for _, d := range docs {
+				if signedPDFNeedsRefresh(d) {
+					stale = true
+					break
+				}
+			}
+		}
+		if !stale {
+			return url, nil
+		}
 	}
 	if s.contractLookup == nil {
 		return "", nil
