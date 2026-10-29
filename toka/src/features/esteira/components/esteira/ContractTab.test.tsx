@@ -94,7 +94,12 @@ vi.mock("../../../../shared/utils/contractVariableData", async (importOriginal) 
 });
 vi.mock("../../../../shared/components/signature/SignedDocumentsSection", () => ({ SignedDocumentsSection: () => null }));
 vi.mock("../../../../shared/components/signature/SendForSignatureModal", () => ({
-  SendForSignatureModal: ({ open, onSubmit }: { open: boolean; onSubmit: (a: object, b: object) => void }) => open ? <button onClick={() => onSubmit({}, {})}>Confirmar envio</button> : null,
+  SendForSignatureModal: ({ open, contract, onSubmit }: { open: boolean; contract: Contract; onSubmit: (a: object, b: object) => void }) => open ? (
+    <div>
+      <span>{contract.signatories[0]?.email}</span>
+      <button onClick={() => onSubmit({}, {})}>Confirmar envio</button>
+    </div>
+  ) : null,
 }));
 vi.mock("../../../../shared/components/contract-editor/PreviewVariableForm", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../shared/components/contract-editor/PreviewVariableForm")>();
@@ -284,6 +289,20 @@ describe("ContractTab regeneration", () => {
       expect.objectContaining({ expected_updated_at: draft.updated_at }),
     ));
     expect(await screen.findByRole("button", { name: "Enviar para Assinatura" })).toBeInTheDocument();
+  });
+
+  it("reflete o e-mail corrigido na esteira antes do envio", async () => {
+    mocks.list.mockResolvedValue([{ ...draft, status: ContractStatus.DRAFT, signature_locked_at: undefined, external_envelope_id: "" }]);
+    mocks.envelope.mockResolvedValue(null);
+    const correctedDeal = {
+      ...deal,
+      signers: [{ ...(deal.signers as Array<Record<string, unknown>>)[0], email: "corrigido@example.com" }],
+    } as unknown as DealDTO;
+    const user = userEvent.setup();
+    mount(correctedDeal);
+
+    await user.click(await screen.findByRole("button", { name: "Enviar para Assinatura" }));
+    expect(await screen.findByText("corrigido@example.com")).toBeInTheDocument();
   });
 
   it("cancel keeps the original document without writes", async () => {
