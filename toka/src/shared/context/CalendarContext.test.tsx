@@ -8,7 +8,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const empty: any[] = [];
 let calendar: ReturnType<typeof useCalendarContext>;
 function Harness() { calendar = useCalendarContext(); return <div><button onClick={() => calendar.setScope("team")}>Equipe</button>{calendar.appointments.map((a) => <p key={a.id}>{a.status}</p>)}{calendar.error && <p role="alert">{calendar.error}</p>}</div>; }
-function page(canViewTeam = false, companyId = "agency") { return <CalendarProvider isAuthenticated companyId={companyId} permissionsLoading={false} agents={empty} properties={empty} leads={empty} setLeads={vi.fn()} canViewTeam={canViewTeam}><Harness /></CalendarProvider>; }
+function page(canViewTeam = false, companyId = "agency", permissionsLoading = false) { return <CalendarProvider isAuthenticated companyId={companyId} permissionsLoading={permissionsLoading} agents={empty} properties={empty} leads={empty} setLeads={vi.fn()} canViewTeam={canViewTeam}><Harness /></CalendarProvider>; }
 const appointment: ApiAppointment = { id: "visit", title: "Visita", type: "Visita", client: "Lucas", date: "2099-10-20", time: "14:00", endTime: "15:30", status: "Pendente", requestedByClient: true, customerAccountId: "client" };
 describe("CalendarContext mutation results", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(calendarService.getAll).mockResolvedValue({ data: [appointment], meta: {} }); vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -64,6 +64,18 @@ describe("CalendarContext mutation results", () => {
     const view = render(page()); await screen.findByText("Pendente");
     const signal = vi.mocked(calendarService.getAll).mock.calls[0][1]?.signal;
     expect(signal?.aborted).toBe(false); view.unmount(); expect(signal?.aborted).toBe(true);
+  });
+
+  it("não recarrega a agenda quando as permissões são revalidadas", async () => {
+    const view = render(page(false, "agency"));
+    await screen.findByText("Pendente");
+    const calls = vi.mocked(calendarService.getAll).mock.calls.length;
+
+    view.rerender(page(false, "agency", true));
+    await act(async () => {});
+
+    expect(screen.getByText("Pendente")).toBeInTheDocument();
+    expect(vi.mocked(calendarService.getAll).mock.calls.length).toBe(calls);
   });
 
   it("reaproveita os compromissos ao remontar e revalida em segundo plano", async () => {

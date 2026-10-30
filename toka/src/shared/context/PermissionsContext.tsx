@@ -137,7 +137,10 @@ export function PermissionsProvider({
     refresh();
   }, [refresh]);
 
-  useDataChangeRefresh(["permissions", "members", "settings", "companies"], refresh, {
+  // Preferências de visualização também são gravadas em /settings e não
+  // alteram nenhuma permissão. Observar `settings` aqui fazia um simples
+  // clique em "Mês" recarregar permissões e, em cascata, a agenda inteira.
+  useDataChangeRefresh(["permissions", "members", "companies"], refresh, {
     enabled: Boolean(getMyPermissions && user?.current_company_id),
   });
 
