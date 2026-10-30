@@ -236,7 +236,9 @@ export function CalendarProvider({
 
   useEffect(() => {
     fetchAbortRef.current?.abort();
-    if (!isAuthenticated || !companyId || permissionsLoading) {
+    // `permissionsLoading` não pode derrubar a agenda já carregada: uma
+    // revalidação de permissões (ou de preferências) não muda o escopo.
+    if (!isAuthenticated || !companyId) {
       activeCacheKeyRef.current = null;
       setAppointments([]);
       setIsLoading(false);
@@ -257,7 +259,7 @@ export function CalendarProvider({
     }
     fetchAppointments(true).catch(() => {});
     return () => { fetchAbortRef.current?.abort(); };
-  }, [cacheKey, companyId, fetchAppointments, isAuthenticated, permissionsLoading]);
+  }, [cacheKey, companyId, fetchAppointments, isAuthenticated]);
 
   // Mantém o cache coerente com mutações otimistas e com o escopo atual.
   useEffect(() => {
