@@ -55,12 +55,13 @@ func clientErrors(c *gin.Context) {
 		c.Status(http.StatusBadRequest)
 		return
 	}
-	if d.Kind == "render" {
+	switch d.Kind {
+	case "render":
 		if d.Operation != "render" {
 			c.Status(http.StatusBadRequest)
 			return
 		}
-	} else if d.Kind == "http" {
+	case "http":
 		parts := strings.Split(d.Operation, " ")
 		// A segunda metade é a FAMÍLIA da rota, nunca a URL: sem `brokers` um
 		// erro real do sync de corretores chegava como "POST other" e não dava
@@ -69,7 +70,7 @@ func clientErrors(c *gin.Context) {
 			c.Status(http.StatusBadRequest)
 			return
 		}
-	} else {
+	default:
 		c.Status(http.StatusBadRequest)
 		return
 	}
