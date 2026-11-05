@@ -217,15 +217,6 @@ func NormalizeCustomRoles(profiles []CustomRole, catalogIDs map[string]bool) ([]
 	return out, nil
 }
 
-func sortedProfileIDs(profiles []CustomRole) []string {
-	out := make([]string, 0, len(profiles))
-	for _, p := range profiles {
-		out = append(out, p.ID)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func sortedKeys(m map[string]bool) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
