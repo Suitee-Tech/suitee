@@ -1,7 +1,8 @@
 # ADR 0007 — Manter Clicksign; rejeitar DocuSeal como provider principal
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Data**: 2026-11-12
+- **Decisão confirmada**: 2026-11-12
 - **Owners**: Plataforma, Segurança, Jurídico
 - **Plano relacionado**: [docuseal-migration-plan.md](../plans/docuseal-migration-plan.md)
 
@@ -30,6 +31,8 @@ tenant é possível, mas não resolve o ICP-Brasil e aumenta muito o custo
 operacional.
 
 ## Decisão
+
+> **Confirmada em 12/11/2026:** manter o Clicksign como provider de produção.
 
 **Não migrar para o DocuSeal como provider principal.** Manter o Clicksign e
 o desenho multi-tenant atual enquanto não houver uma alternativa que comprove,
@@ -70,8 +73,11 @@ Uma eventual retomada exige os gates:
 
 ## Próximos passos
 
-1. Confirmar esta ADR como `Accepted`.
-2. Se self-hosted for obrigatório, executar PoC isolada de LibreSign + ICP com
+1. Manter o Clicksign como provider de produção e encerrar a frente DocuSeal.
+2. Validar ponta a ponta o fluxo ICP-Brasil (`icp_brasil`) na Clicksign, incluindo certificado/token, requisito `provide_evidence`, webhook e PDF final.
+3. Confirmar isolamento e rotação das credenciais por tenant; manter o webhook HMAC + allowlist.
+4. Revisar custo/contrato do Clicksign e observar volumes por tenant.
+5. Se self-hosted for obrigatório, executar PoC isolada de LibreSign + ICP com
    um tenant de teste, sem tocar no fluxo de produção.
 3. Em paralelo, RFP de providers gerenciados com ICP e isolamento por conta.
 4. Manter Clicksign para todos os contratos de produção até decisão contrária.
