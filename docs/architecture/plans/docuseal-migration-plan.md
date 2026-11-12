@@ -1,8 +1,48 @@
 # Migração Clicksign → DocuSeal self-hosted
 
-> **Status:** proposta / planejamento — nada implementado.
+> **Status:** NO-GO para o DocuSeal como substituto do Clicksign. ICP-Brasil e multi-tenant são requisitos eliminatórios; o restante deste documento fica como análise histórica e base para uma eventual avaliação futura.
 **Data:** 12/11/2026
 **Escopo:** `toca-signature`, `toca-deal`, `toka` (painel e portal), banco `signature`, gateway, Docker/deploy.
+
+## 0. Decisão revisada (12/11/2026)
+
+Os requisitos **ICP-Brasil** e **multi-tenant** são eliminatórios. Com eles, a
+migração para o DocuSeal open source **não deve prosseguir**:
+
+- o DocuSeal não oferece, no núcleo open source, assinatura com certificado
+  ICP-Brasil/assinatura qualificada;
+- selfie, documento oficial e WhatsApp não têm equivalente nativo;
+- embedded signing, SMS, HTML API, field tags e white-label são recursos Pro;
+- a API key e os webhooks são de conta/instalação; não há escopo de tenant
+  documentado. Rodar uma instância por tenant é possível, mas transforma o
+  DocuSeal em infraestrutura dedicada e não resolve o ICP-Brasil.
+
+**Decisão:** manter o Clicksign como provider de assinatura enquanto não houver
+uma alternativa que atenda, de forma comprovada, aos dois requisitos. O
+Clicksign já é o baseline do código, tem credenciais por tenant e oferece
+ICP-Brasil (nuvem ou token).
+
+### Alternativas a avaliar
+
+| Alternativa | ICP-Brasil | Multi-tenant | Observação |
+|---|---|---|---|
+| **Clicksign (atual)** | Sim, nuvem/token | Credencial por tenant no nosso desenho | Menor risco; mantém o código atual |
+| **LibreSign (self-hosted, Nextcloud)** | Sim, SES/AES/QES e ICP-Brasil | Por instância Nextcloud/contas; validar isolamento | Candidato open source para PoC; não é plug-and-play |
+| **Lacuna Rest PKI Core / PKI Express** | Sim, motor de assinatura | Não é um e-sign completo; multi-tenant é responsabilidade nossa | Usar como componente de um serviço próprio |
+| **Outro provider gerenciado com ICP** | Validar contrato | Validar isolamento por conta | RFP: D4Sign, Bird ID etc.; não assumir paridade |
+
+### Gates antes de retomar qualquer migração
+
+1. **G-ICP:** política de assinatura por tipo de contrato; certificado A1/A3,
+   carimbo de tempo, validação e evidências.
+2. **G-Tenant:** API key, webhook, storage, logs e documentos isolados por
+   tenant; teste negativo de acesso cruzado.
+3. **G-Produto:** embedded, SMS, selfie, WhatsApp, white-label e adicionar
+   signatário precisam ter equivalente ou decisão explícita de remoção.
+4. **G-Operação:** cancelamento invalida o link; SLA, backup, restore e
+   retenção de evidências.
+
+Enquanto os quatro gates não estiverem verdes, **não migrar**.
 
 ## 1. Resumo executivo
 

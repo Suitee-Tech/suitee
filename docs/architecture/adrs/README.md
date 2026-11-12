@@ -28,3 +28,4 @@ numerado sequencialmente. Aceitas mudam de status mas não de número.
 - [004 — Default de 3 escalations antes de marcar LOST](0004-escalation-cap-default.md)
 - [005 — Modularização do frontend e estratégia de estado](0005-frontend-modularization-state-management.md)
 - [006 — Site público: Payload como projeção, Go como orquestração](0006-sites-payload-projection.md)
+- [007 — Manter Clicksign; rejeitar DocuSeal para ICP-Brasil/multi-tenant](0007-assinatura-icp-brasil-multitenant.md)
