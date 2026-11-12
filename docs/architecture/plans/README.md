@@ -6,6 +6,7 @@ Esta pasta concentra documentos de planejamento e especificação (RFCs, anális
 
 ## Índice
 
+- [docuseal-migration-plan.md](./docuseal-migration-plan.md)
 - [client-portal-auth-plan.md](./client-portal-auth-plan.md)
 - [client-portal-auth-spec.md](./client-portal-auth-spec.md)
 - [Unify and Secure Client Portal Invite-Login Flow.md](./Unify%20and%20Secure%20Client%20Portal%20Invite-Login%20Flow.md)
