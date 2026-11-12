@@ -1,6 +1,6 @@
 # Migração Clicksign → DocuSeal self-hosted
 
-> **Status:** NO-GO para o DocuSeal como substituto do Clicksign. ICP-Brasil e multi-tenant são requisitos eliminatórios; o restante deste documento fica como análise histórica e base para uma eventual avaliação futura.
+> **Status:** NO-GO para o DocuSeal como substituto do Clicksign. ICP-Brasil e multi-tenant são requisitos eliminatórios. **Decisão de 12/11/2026: manter o Clicksign.** O restante deste documento fica como análise histórica.
 **Data:** 12/11/2026
 **Escopo:** `toca-signature`, `toca-deal`, `toka` (painel e portal), banco `signature`, gateway, Docker/deploy.
 
@@ -17,8 +17,8 @@ migração para o DocuSeal open source **não deve prosseguir**:
   documentado. Rodar uma instância por tenant é possível, mas transforma o
   DocuSeal em infraestrutura dedicada e não resolve o ICP-Brasil.
 
-**Decisão:** manter o Clicksign como provider de assinatura enquanto não houver
-uma alternativa que atenda, de forma comprovada, aos dois requisitos. O
+**Decisão:** manter o Clicksign como provider de assinatura. A ADR 0007 foi
+aceita em 12/11/2026. O
 Clicksign já é o baseline do código, tem credenciais por tenant e oferece
 ICP-Brasil (nuvem ou token).
 
