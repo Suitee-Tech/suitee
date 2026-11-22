@@ -29,6 +29,7 @@ import { SectionCard, SettingsInput, Toggle, Badge, type TabRef } from "./_share
 import { STATIC_INTEGRATIONS, PORTAL_DEFINITIONS, WEBHOOK_EVENT_OPTIONS, type Integration } from "./_constants";
 import { PortalConfigModal } from "./PortalConfigModal";
 import { notifyApiError } from "../../services/errorToast";
+import { WhatsAppSessionCard } from "./WhatsAppSessionCard";
 
 export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [integrations, setIntegrations] = useState<Integration[]>(STATIC_INTEGRATIONS);
@@ -376,6 +377,8 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
           </div>
         </SectionCard>
       ))}
+
+      <WhatsAppSessionCard />
 
       <SectionCard
         title="Webhooks Personalizados"
