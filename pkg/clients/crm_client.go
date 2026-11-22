@@ -26,6 +26,16 @@ type LeadDTO struct {
 	AccountID string `json:"account_id,omitempty"`
 }
 
+// CreateLeadRequest — payload para criar um lead via rota interna do CRM.
+// Fonte pode ser "whatsapp", "web", "manual", etc.
+type CreateLeadRequest struct {
+	Name     string `json:"name"`
+	Phone    string `json:"phone"`
+	Email    string `json:"email,omitempty"`
+	Source   string `json:"source"`    // ex.: "whatsapp"
+	TenantID string `json:"tenant_id"` // tenant isolamento
+}
+
 type CrmClient struct {
 	BaseClient *BaseClient
 }
@@ -61,3 +71,61 @@ func (c *CrmClient) GetLead(ctx context.Context, tenantID, leadID string) (*Lead
 	}
 	return &response.Data, nil
 }
+
+// FindLeadByPhone busca um lead pelo número de telefone dentro de um tenant.
+// Retorna (nil, nil) quando não encontrado (não é erro — significa que o
+// número é novo e deve virar lead novo).
+func (c *CrmClient) FindLeadByPhone(ctx context.Context, tenantID, phone string) (*LeadDTO, error) {
+	if phone == "" {
+		return nil, fmt.Errorf("phone is required")
+	}
+	path := fmt.Sprintf("/api/v1/crm/internal/leads?tenant_id=%s&phone=%s&limit=1", tenantID, phone)
+	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("crm service returned status: %d", resp.StatusCode)
+	}
+	var response struct {
+		Data []LeadDTO `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	if len(response.Data) == 0 {
+		return nil, nil
+	}
+	return &response.Data[0], nil
+}
+
+// CreateLead cria um novo lead no CRM via rota interna.
+// Retorna o lead criado (com ID populado pelo CRM).
+func (c *CrmClient) CreateLead(ctx context.Context, req CreateLeadRequest) (*LeadDTO, error) {
+	resp, err := c.BaseClient.Do(ctx, http.MethodPost, "/api/v1/crm/internal/leads", req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusConflict {
+		// Lead já existe (409) — tentar busca por phone para retornar o existente.
+		return c.FindLeadByPhone(ctx, req.TenantID, req.Phone)
+	}
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("crm create lead returned status: %d", resp.StatusCode)
+	}
+	var response struct {
+		Data LeadDTO `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return &response.Data, nil
+}
+

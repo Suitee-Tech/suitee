@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -148,6 +149,23 @@ func main() {
 	msgService := service.NewMessageService(msgRepo, hub, storageService, inAppService)
 	msgHandler := handlers.NewMessageHandler(msgService)
 
+	// OpenWA — canal WhatsApp bidirecional por tenant.
+	// OPENWA_BASE_URL ausente → feature desligada (nil, nil). Config parcial
+	// inconsistente → erro de deploy, mata o boot.
+	var openWASvc *service.OpenWAService
+	if owaSvc, err := service.NewOpenWAServiceFromEnv(); err != nil {
+		log.Fatalf("Failed to initialize OpenWA service: %v", err)
+	} else if owaSvc != nil {
+		openWASvc = owaSvc
+		log.Printf("OpenWA dispatcher enabled (base_url=%s)", owaSvc.BaseURL())
+	} else {
+		log.Println("OpenWA not configured; WhatsApp inbound channel disabled")
+	}
+
+	openWALeadSvc := service.NewOpenWALeadService(clients.NewCrmClient())
+	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc)
+	openWASessionHandler := handlers.NewOpenWASessionHandler(openWASvc)
+
 	// Event Bus Setup
 	var rb *events.RabbitMQEventBus
 	var eventBus events.EventBus
@@ -210,7 +228,7 @@ func main() {
 	}
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, emailPrefsHandler, wsHandler)
+	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, emailPrefsHandler, wsHandler, openWAWebhookHandler, openWASessionHandler)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-comm"))
 	r.Use(pkgmw.RequestTimeout(0))

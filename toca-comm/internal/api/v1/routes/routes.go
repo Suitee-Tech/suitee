@@ -17,7 +17,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, emailPrefsHandler *handlers.EmailPrefsHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, emailPrefsHandler *handlers.EmailPrefsHandler, wsHandler *handlers.WebSocketHandler, openwaWebhookHandler *handlers.OpenWAWebhookHandler, openwaSessionHandler *handlers.OpenWASessionHandler) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -67,6 +67,14 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// status. Mesma motivação de ficar sob /api/v1 (request_id).
 	smsWebhook := handlers.NewSMSWebhookHandler()
 	v1.POST("/webhooks/sms", smsWebhook.Receive)
+
+	// OpenWA webhook — mensagens inbound WhatsApp por tenant (canal bidirecional).
+	// Sem JWT (OpenWA envia sem auth header). Protegido por HMAC-SHA256 com
+	// OPENWA_WEBHOOK_SECRET (X-OpenWA-Signature). Fail-closed em produção.
+	// Mesmo padrão: fora de authMiddleware mas sob /api/v1 (request_id).
+	if openwaWebhookHandler != nil {
+		v1.POST("/webhooks/openwa", openwaWebhookHandler.Receive)
+	}
 
 	// Internal routes — usadas por toca-crm e toca-deal (CommClient) e pelo
 	// toca-financial (notificação in-app de cobrança).
@@ -181,6 +189,27 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 
 	// Metrics endpoint
 	v1.GET("/metrics", authMiddleware, requireMessagesRead, msgHandler.GetMetrics)
+
+	// WhatsApp (OpenWA) session management — tenant conecta o próprio número.
+	// Requer JWT + permissão settings:manage_integrations. Não disponível para
+	// role "cliente" (RejectFunctionalRole).
+	//
+	//   GET    /api/v1/comm/whatsapp/session  → status da sessão OpenWA do tenant
+	//   POST   /api/v1/comm/whatsapp/session  → criar/conectar (retorna QR ou status)
+	//   DELETE /api/v1/comm/whatsapp/session  → desconectar número
+	if openwaSessionHandler != nil {
+		requireManageIntegrations := pkgauth.RequirePermission(permissionProvider, "settings:manage_integrations")
+		waSession := v1.Group("/comm/whatsapp/session",
+			authMiddleware,
+			pkgauth.RejectFunctionalRole("cliente"),
+			requireManageIntegrations,
+		)
+		{
+			waSession.GET("", openwaSessionHandler.GetSession)
+			waSession.POST("", openwaSessionHandler.CreateSession)
+			waSession.DELETE("", openwaSessionHandler.DeleteSession)
+		}
+	}
 
 	return r
 }
