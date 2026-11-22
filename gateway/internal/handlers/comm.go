@@ -20,4 +20,14 @@ func RegisterComm(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/notifications/*path", pxy.ReverseProxy(cfg.CommServiceURL))
 	r.Any("/api/v1/ws", pxy.ReverseProxy(cfg.CommServiceURL))
 	r.Any("/uploads/*path", pxy.ReverseProxy(cfg.CommServiceURL))
+
+	// ── OpenWA / WhatsApp ────────────────────────────────────────────────────
+	// Sessão WhatsApp por tenant (requer JWT — validado pelo toca-comm).
+	r.Any("/api/v1/comm/whatsapp/session", pxy.ReverseProxy(cfg.CommServiceURL))
+	r.Any("/api/v1/comm/whatsapp/session/*path", pxy.ReverseProxy(cfg.CommServiceURL))
+
+	// Webhook inbound do OpenWA — sem JWT, autenticado por HMAC-SHA256
+	// (X-OpenWA-Signature). O container openwa chama esta URL diretamente.
+	r.Any("/api/v1/webhooks/openwa", pxy.ReverseProxy(cfg.CommServiceURL))
+	r.Any("/api/v1/webhooks/openwa/*path", pxy.ReverseProxy(cfg.CommServiceURL))
 }

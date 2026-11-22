@@ -82,7 +82,7 @@ configure_environment() {
         env_file=".env"
       fi
       compose_files=(docker-compose.yml)
-      compose_args=(-f docker-compose.yml --profile frontend)
+      compose_args=(-f docker-compose.yml --profile frontend --profile openwa)
       ;;
     test)
       if [[ -z "$env_file" ]]; then
@@ -101,6 +101,7 @@ configure_environment() {
         -f docker-compose.test.yml
         --profile local-db
         --profile frontend
+        --profile openwa
       )
       ;;
     beta)
