@@ -22,23 +22,32 @@ func NewIntegrationHandler(service *service.IntegrationService) *IntegrationHand
 }
 
 type CreateIntegrationRequest struct {
-	Portal          integration.PortalType         `json:"portal" binding:"required,oneof=zap_imoveis olx_grupo_zap vivareal"`
-	ContactName     string                         `json:"contact_name" binding:"required"`
-	ContactEmail    string                         `json:"contact_email" binding:"required,email"`
-	ContactPhone    string                         `json:"contact_phone" binding:"required"`
-	SyncFrequency   string                         `json:"sync_frequency" binding:"required,oneof=6h 12h 24h"`
-	PublicationType string                         `json:"publication_type" binding:"required,oneof=STANDARD PREMIUM SUPER_PREMIUM"`
-	PropertyFilter  integration.FeedPropertyFilter `json:"property_filter"`
+	Portal            integration.PortalType         `json:"portal" binding:"required,oneof=zap_imoveis olx_grupo_zap vivareal chaves_na_mao imovelweb"`
+	Transport         integration.PortalTransport    `json:"transport" binding:"omitempty,oneof=xml_feed push_api"`
+	ExternalAccountID string                         `json:"external_account_id"`
+	WebhookSecret     string                         `json:"webhook_secret" binding:"omitempty,max=512"`
+	ContactName       string                         `json:"contact_name" binding:"required"`
+	ContactEmail      string                         `json:"contact_email" binding:"required,email"`
+	ContactPhone      string                         `json:"contact_phone" binding:"required"`
+	SyncFrequency     string                         `json:"sync_frequency" binding:"required,oneof=6h 12h 24h"`
+	PublicationType   string                         `json:"publication_type" binding:"required,oneof=STANDARD PREMIUM SUPER_PREMIUM"`
+	PropertyFilter    integration.FeedPropertyFilter `json:"property_filter"`
 }
 
 type UpdateIntegrationRequest struct {
-	ContactName     *string                         `json:"contact_name"`
-	ContactEmail    *string                         `json:"contact_email"`
-	ContactPhone    *string                         `json:"contact_phone"`
-	SyncFrequency   *string                         `json:"sync_frequency"`
-	PublicationType *string                         `json:"publication_type"`
-	PropertyFilter  *integration.FeedPropertyFilter `json:"property_filter"`
-	Status          *integration.IntegrationStatus  `json:"status"`
+	ContactName       *string                         `json:"contact_name"`
+	ContactEmail      *string                         `json:"contact_email"`
+	ContactPhone      *string                         `json:"contact_phone"`
+	SyncFrequency     *string                         `json:"sync_frequency"`
+	PublicationType   *string                         `json:"publication_type"`
+	Transport         *integration.PortalTransport    `json:"transport"`
+	ExternalAccountID *string                         `json:"external_account_id"`
+	WebhookSecret     *string                         `json:"webhook_secret"`
+	FeedFormat        *string                         `json:"feed_format"`
+	WebhookAuth       *integration.WebhookAuthMode    `json:"webhook_auth"`
+	WebhookUsername   *string                         `json:"webhook_username"`
+	PropertyFilter    *integration.FeedPropertyFilter `json:"property_filter"`
+	Status            *integration.IntegrationStatus  `json:"status"`
 }
 
 // callerTenantID resolve o tenant do chamador a partir do request context
@@ -72,7 +81,7 @@ func integrationError(c *gin.Context, op string, err error) {
 
 // Create godoc
 // @Summary      Create integration
-// @Description  Create a new portal integration (ZAP Imoveis, OLX/Grupo ZAP, VivaReal)
+// @Description  Create a new portal integration (ZAP, OLX/Grupo ZAP, VivaReal, Chaves na Mão, or ImovelWeb)
 // @Tags         integrations
 // @Accept       json
 // @Produce      json
@@ -94,10 +103,13 @@ func (h *IntegrationHandler) Create(c *gin.Context) {
 		return
 	}
 
-	integ, err := h.service.Create(
+	integ, err := h.service.CreateWithOptions(
 		c.Request.Context(),
 		tenantID,
 		req.Portal,
+		req.Transport,
+		req.ExternalAccountID,
+		req.WebhookSecret,
 		req.ContactName,
 		req.ContactEmail,
 		req.ContactPhone,
@@ -213,6 +225,30 @@ func (h *IntegrationHandler) Update(c *gin.Context) {
 	if req.PublicationType != nil {
 		integ.PublicationType = *req.PublicationType
 	}
+	if req.Transport != nil {
+		integ.Transport = *req.Transport
+	}
+	if req.ExternalAccountID != nil {
+		integ.ExternalAccountID = *req.ExternalAccountID
+	}
+	if req.WebhookSecret != nil {
+		if len(*req.WebhookSecret) > 512 {
+			response.ValidationError(c, "webhook secret is too long")
+			return
+		}
+		if strings.TrimSpace(*req.WebhookSecret) != "" {
+			integ.WebhookSecret = strings.TrimSpace(*req.WebhookSecret)
+		}
+	}
+	if req.FeedFormat != nil {
+		integ.FeedFormat = *req.FeedFormat
+	}
+	if req.WebhookAuth != nil {
+		integ.WebhookAuth = *req.WebhookAuth
+	}
+	if req.WebhookUsername != nil {
+		integ.WebhookUsername = *req.WebhookUsername
+	}
 	if req.PropertyFilter != nil {
 		integ.PropertyFilter = *req.PropertyFilter
 	}
@@ -222,6 +258,10 @@ func (h *IntegrationHandler) Update(c *gin.Context) {
 			integ.ConsecutiveFails = 0
 			integ.ErrorMessage = ""
 		}
+	}
+	if err := integ.Validate(); err != nil {
+		response.ValidationError(c, "invalid integration configuration")
+		return
 	}
 
 	if err := h.service.Update(c.Request.Context(), tenantID, integ); err != nil {

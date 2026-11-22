@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,7 @@ import (
 // Sentinela do webhook público (C5). O handler traduz cada um para o status
 // HTTP correto; o detalhe do erro nunca vai para o chamador anônimo.
 var (
-	// ErrSignatureRequired: header X-Hub-Signature ausente → 401.
+	// ErrSignatureRequired: nenhum mecanismo de autenticação presente → 401.
 	ErrSignatureRequired = errors.New("webhook signature header is required")
 	// ErrSignatureInvalid: assinatura presente e inválida → 401.
 	ErrSignatureInvalid = errors.New("invalid webhook signature")
@@ -124,19 +125,63 @@ func (r *webhookRateLimiter) allow(key string) bool {
 	return false
 }
 
-// WebhookLeadPayload represents the expected payload from portal webhooks
+// WebhookLeadPayload accepts both the legacy generic payload and the official
+// Grupo OLX lead shape. Provider-specific authentication remains separate from
+// normalization so Chaves na Mão/ImovelWeb can add their own contracts later.
 type WebhookLeadPayload struct {
-	Name            string `json:"name"`
-	Email           string `json:"email"`
-	Phone           string `json:"phone"`
-	Message         string `json:"message,omitempty"`
-	ListingID       string `json:"listing_id,omitempty"`
-	PropertyID      string `json:"property_id,omitempty"`
-	PortalListingID string `json:"portal_listing_id,omitempty"`
+	Name            string         `json:"name"`
+	ClientName      string         `json:"clientName,omitempty"`
+	Email           string         `json:"email"`
+	ClientEmail     string         `json:"clientEmail,omitempty"`
+	Phone           string         `json:"phone"`
+	ClientPhone     string         `json:"clientPhone,omitempty"`
+	PhoneNumber     string         `json:"phoneNumber,omitempty"`
+	DDD             string         `json:"ddd,omitempty"`
+	Message         string         `json:"message,omitempty"`
+	ListingID       string         `json:"listing_id,omitempty"`
+	PropertyID      string         `json:"property_id,omitempty"`
+	PortalListingID string         `json:"portal_listing_id,omitempty"`
+	OriginLeadID    string         `json:"originLeadId,omitempty"`
+	OriginListingID string         `json:"originListingId,omitempty"`
+	ClientListingID string         `json:"clientListingId,omitempty"`
+	LeadOrigin      string         `json:"leadOrigin,omitempty"`
+	TransactionType string         `json:"transactionType,omitempty"`
+	Temperature     string         `json:"temperature,omitempty"`
+	ExtraData       map[string]any `json:"extraData,omitempty"`
+}
+
+func (p *WebhookLeadPayload) normalize() {
+	if strings.TrimSpace(p.Name) == "" {
+		p.Name = strings.TrimSpace(p.ClientName)
+	}
+	if strings.TrimSpace(p.Email) == "" {
+		p.Email = strings.TrimSpace(p.ClientEmail)
+	}
+	if strings.TrimSpace(p.Phone) == "" {
+		p.Phone = strings.TrimSpace(p.ClientPhone)
+	}
+	if strings.TrimSpace(p.Phone) == "" {
+		p.Phone = strings.TrimSpace(p.PhoneNumber)
+	}
+	if p.DDD != "" && p.Phone != "" && !strings.HasPrefix(p.Phone, p.DDD) {
+		p.Phone = p.DDD + p.Phone
+	}
+	if p.PortalListingID == "" {
+		p.PortalListingID = p.OriginListingID
+	}
+	if p.PropertyID == "" {
+		p.PropertyID = p.ClientListingID
+	}
+	if p.PropertyID == "" {
+		p.PropertyID = p.ListingID
+	}
 }
 
 // ValidateHMAC validates the webhook HMAC signature
 func ValidateHMAC(body []byte, signature, secret string) bool {
+	if strings.TrimSpace(signature) == "" || strings.TrimSpace(secret) == "" {
+		return false
+	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	expectedMAC := hex.EncodeToString(mac.Sum(nil))
@@ -144,18 +189,45 @@ func ValidateHMAC(body []byte, signature, secret string) bool {
 	return hmac.Equal([]byte(expectedSig), []byte(signature))
 }
 
-// ProcessWebhook handles an incoming lead from a portal webhook.
-//
-// Endpoint público (sem JWT): a assinatura HMAC é OBRIGATÓRIA (C5). Ordem das
-// checagens — assinatura presente → integração → segredo configurado →
-// assinatura válida → status ativo → limite por integração → ingestão. Tudo que
-// não passa devolve um erro sentinela e NADA é persistido; o detalhe do erro
-// fica no log, nunca na resposta.
+// ValidateBasicAuth validates the Grupo OLX webhook contract. The provider
+// identifies the CRM in the username and sends its SECRET_KEY as the password;
+// the username is intentionally not used as tenant identity.
+func ValidateBasicAuth(header, secret string) bool {
+	if strings.TrimSpace(header) == "" || strings.TrimSpace(secret) == "" {
+		return false
+	}
+	parts := strings.Fields(header)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Basic") {
+		return false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	credentials := string(decoded)
+	separator := strings.IndexByte(credentials, ':')
+	if separator <= 0 || separator == len(credentials)-1 {
+		return false
+	}
+	return hmac.Equal([]byte(credentials[separator+1:]), []byte(secret))
+}
+
+// ProcessWebhook keeps the legacy HMAC-only signature for internal callers and
+// tests. HTTP handlers should call ProcessWebhookWithHeaders so a provider can
+// use its documented Authorization scheme.
 func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID string, rawBody []byte, signature string) (*lead.PortalLead, error) {
-	// 1. Header obrigatório ANTES de qualquer trabalho: requisição sem
-	// assinatura não é autenticável, ponto. (Antes: `signature != ""` pulava a
-	// verificação inteira e o lead era gravado.)
-	if strings.TrimSpace(signature) == "" {
+	return s.ProcessWebhookWithHeaders(ctx, integrationID, rawBody, signature, "")
+}
+
+// ProcessWebhookWithHeaders handles an incoming lead from a portal webhook.
+// Endpoint público (sem JWT): cada provedor escolhe seu esquema de
+// autenticação. Grupo OLX usa Authorization: Basic; o modo HMAC permanece para
+// integrações legadas e contratos que o definirem explicitamente.
+func (s *WebhookService) ProcessWebhookWithHeaders(ctx context.Context, integrationID string, rawBody []byte, signature, authorization string) (*lead.PortalLead, error) {
+	// 1. Pelo menos um mecanismo de autenticação deve estar presente antes de
+	// consultar o banco. O contrato específico é resolvido após carregar a
+	// integração, pois cada provedor pode escolher HMAC ou Basic Auth.
+	if strings.TrimSpace(signature) == "" && strings.TrimSpace(authorization) == "" {
 		return nil, ErrSignatureRequired
 	}
 
@@ -177,8 +249,21 @@ func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID strin
 		return nil, ErrWebhookSecretMissing
 	}
 
-	// 4. Assinatura sempre validada.
-	if !ValidateHMAC(rawBody, signature, integ.WebhookSecret) {
+	// 4. Valida o esquema contratado. Integrações antigas sem WebhookAuth
+	// continuam aceitando HMAC; novas integrações Grupo OLX usam Basic Auth.
+	validAuth := false
+	switch integ.WebhookAuth {
+	case integration.WebhookAuthBasic:
+		validAuth = ValidateBasicAuth(authorization, integ.WebhookSecret)
+	case integration.WebhookAuthLegacyHMAC:
+		validAuth = ValidateHMAC(rawBody, signature, integ.WebhookSecret)
+	default:
+		validAuth = ValidateHMAC(rawBody, signature, integ.WebhookSecret)
+		if !validAuth && strings.TrimSpace(authorization) != "" {
+			validAuth = ValidateBasicAuth(authorization, integ.WebhookSecret)
+		}
+	}
+	if !validAuth {
 		return nil, ErrSignatureInvalid
 	}
 
@@ -199,12 +284,31 @@ func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID strin
 	if err := json.Unmarshal(rawBody, &payload); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidPayload, err)
 	}
+	payload.normalize()
 
 	if payload.Email == "" && payload.Phone == "" {
 		return nil, fmt.Errorf("%w: lead must have at least email or phone", ErrInvalidPayload)
 	}
+	if integ.WebhookAuth == integration.WebhookAuthBasic && payload.LeadOrigin != "MCMV_OLX" && payload.ClientListingID == "" && payload.OriginListingID == "" {
+		return nil, fmt.Errorf("%w: clientListingId is required for an advertisement lead", ErrInvalidPayload)
+	}
 
-	// 8. Create portal lead record
+	// 8. Idempotency from the provider's stable identifier. Grupo OLX retries
+	// the same originLeadId; return a duplicate result without creating a CRM
+	// record twice.
+	if payload.OriginLeadID != "" {
+		existing, err := s.leadRepo.FindByOriginLeadID(ctx, integ.TenantID, integ.ID, payload.OriginLeadID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check origin lead id: %w", err)
+		}
+		if existing != nil {
+			duplicate := *existing
+			duplicate.MarkDuplicate()
+			return &duplicate, nil
+		}
+	}
+
+	// 9. Create portal lead record
 	portalLead := lead.NewPortalLead(
 		integ.TenantID,
 		integ.ID,
@@ -217,20 +321,31 @@ func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID strin
 		payload.PortalListingID,
 	)
 
-	// Set property ID from listing ID or property_id
-	if payload.PropertyID != "" {
-		portalLead.PropertyID = payload.PropertyID
-	} else if payload.ListingID != "" {
-		portalLead.PropertyID = payload.ListingID
-	}
+	portalLead.OriginLeadID = payload.OriginLeadID
+	portalLead.OriginListingID = payload.OriginListingID
+	portalLead.ClientListingID = payload.ClientListingID
+	portalLead.LeadOrigin = payload.LeadOrigin
+	portalLead.TransactionType = payload.TransactionType
+	portalLead.Temperature = payload.Temperature
+	portalLead.ExtraData = payload.ExtraData
+	portalLead.PropertyID = payload.PropertyID
 
 	if err := s.leadRepo.Create(ctx, portalLead); err != nil {
+		// A concurrent retry may win the unique originLeadId insert. Re-read
+		// before returning 500 so the provider receives a 2xx idempotent result.
+		if payload.OriginLeadID != "" {
+			if existing, findErr := s.leadRepo.FindByOriginLeadID(ctx, integ.TenantID, integ.ID, payload.OriginLeadID); findErr == nil && existing != nil {
+				duplicate := *existing
+				duplicate.MarkDuplicate()
+				return &duplicate, nil
+			}
+		}
 		return nil, fmt.Errorf("failed to store portal lead: %w", err)
 	}
 
-	// 9. Check for duplicates
-	if payload.Email != "" {
-		existing, err := s.leadRepo.FindDuplicate(ctx, integ.TenantID, string(integ.Portal), payload.Email, payload.Phone, portalLead.PropertyID)
+	// 10. Fallback duplicate detection for providers without a stable lead ID
+	if payload.Email != "" || payload.Phone != "" {
+		existing, err := s.leadRepo.FindDuplicate(ctx, integ.TenantID, integ.ID, payload.Email, payload.Phone, portalLead.PropertyID)
 		if err == nil && existing != nil && existing.ID != portalLead.ID {
 			portalLead.MarkDuplicate()
 			_ = s.leadRepo.Update(ctx, portalLead)
@@ -239,7 +354,7 @@ func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID strin
 		}
 	}
 
-	// 10. Create lead in toca-crm via HTTP
+	// 11. Create lead in toca-crm via HTTP
 	crmLeadID, err := s.createCRMLead(ctx, integ, payload)
 	if err != nil {
 		portalLead.MarkFailed(err.Error())
@@ -251,7 +366,7 @@ func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID strin
 	portalLead.MarkProcessed(crmLeadID)
 	_ = s.leadRepo.Update(ctx, portalLead)
 
-	// 11. Publish portal.lead_received event for real-time notification
+	// 12. Publish portal.lead_received event for real-time notification
 	if s.eventBus != nil {
 		evt := PortalLeadReceivedEvent{
 			PortalLeadID: portalLead.ID,
@@ -279,10 +394,15 @@ func (s *WebhookService) createCRMLead(ctx context.Context, integ *integration.P
 	source := mapPortalToLeadSource(integ.Portal)
 
 	crmPayload := map[string]interface{}{
-		"name":   payload.Name,
-		"email":  payload.Email,
-		"phone":  payload.Phone,
-		"source": source,
+		"name":              payload.Name,
+		"email":             payload.Email,
+		"phone":             payload.Phone,
+		"source":            source,
+		"property_id":       payload.PropertyID,
+		"origin_lead_id":    payload.OriginLeadID,
+		"origin_listing_id": payload.OriginListingID,
+		"message":           payload.Message,
+		"transaction_type":  payload.TransactionType,
 	}
 
 	body, err := json.Marshal(crmPayload)
@@ -332,6 +452,10 @@ func mapPortalToLeadSource(portal integration.PortalType) string {
 		return "OLX_GRUPO_ZAP"
 	case integration.PortalVivaReal:
 		return "VIVAREAL"
+	case integration.PortalChavesNaMao:
+		return "CHAVES_NA_MAO"
+	case integration.PortalImovelWeb:
+		return "IMOVELWEB"
 	default:
 		return "OTHER"
 	}

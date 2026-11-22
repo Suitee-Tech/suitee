@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
@@ -15,6 +16,8 @@ type Scheduler struct {
 	syncService *service.SyncService
 	stopCh      chan struct{}
 	interval    time.Duration
+	mu          sync.Mutex
+	inFlight    map[string]struct{}
 }
 
 func NewScheduler(integRepo integration.Repository, syncService *service.SyncService) *Scheduler {
@@ -23,6 +26,7 @@ func NewScheduler(integRepo integration.Repository, syncService *service.SyncSer
 		syncService: syncService,
 		stopCh:      make(chan struct{}),
 		interval:    5 * time.Minute,
+		inFlight:    make(map[string]struct{}),
 	}
 }
 
@@ -65,13 +69,18 @@ func (s *Scheduler) checkAndSync() {
 
 	for _, integ := range integrations {
 		if s.isDueForSync(integ) {
+			if !s.tryBegin(integ.ID) {
+				log.Printf("[Scheduler] Sync already in flight for integration %s; skipping", integ.ID)
+				continue
+			}
 			log.Printf("[Scheduler] Triggering sync for integration %s (portal: %s, tenant: %s)",
 				integ.ID, integ.Portal, integ.TenantID)
 
-			// Execute sync in a goroutine to not block other syncs.
-			// O tenant vem do próprio registro carregado por ListActive
-			// (não há chamador HTTP neste caminho).
+			// Execute sync in a goroutine to not block other syncs. The local
+			// lease prevents duplicate work when the ticker overlaps; deployments
+			// with multiple replicas should add a DB lease around this guard.
 			go func(tenantID, id string) {
+				defer s.finish(id)
 				syncCtx, syncCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 				defer syncCancel()
 

@@ -25,7 +25,7 @@ import (
 
 // @title           Toca Portal API
 // @version         1.0
-// @description     Portal integration service for Toca ecosystem - ZAP Imoveis, OLX/Grupo ZAP, VivaReal
+// @description     Portal integration service for Toca ecosystem - ZAP, OLX/Grupo ZAP, VivaReal, Chaves na Mão, and ImovelWeb
 
 // @contact.name   API Support
 // @contact.email  support@toca.com.br
@@ -105,6 +105,10 @@ func main() {
 	feedService := service.NewFeedService(cacheRepo, coreServiceURL, cfg.InternalAPIKey)
 	webhookService := service.NewWebhookService(leadRepo, integRepo, eventBus, crmServiceURL, cfg.InternalAPIKey)
 	syncService := service.NewSyncService(syncRepo, integRepo, feedService, eventBus)
+	propertyEvents := service.NewPropertyEventConsumer(integRepo, syncService)
+	if err := propertyEvents.Subscribe(eventBus); err != nil {
+		log.Printf("Failed to subscribe property.updated feed refreshes: %v", err)
+	}
 
 	// Handlers
 	integHandler := handlers.NewIntegrationHandler(integService)

@@ -40,6 +40,8 @@ export function PortalConfigModal({
   const contactNameId = useId();
   const contactEmailId = useId();
   const contactPhoneId = useId();
+  const providerAccountIdId = useId();
+  const webhookSecretId = useId();
   const syncFrequencyId = useId();
   const publicationTypeId = useId();
   const minPriceId = useId();
@@ -53,6 +55,8 @@ export function PortalConfigModal({
   const [contactName, setContactName] = useState(backendData?.contact_name || "");
   const [contactEmail, setContactEmail] = useState(backendData?.contact_email || "");
   const [contactPhone, setContactPhone] = useState(parsePhoneBR(backendData?.contact_phone || ""));
+  const [externalAccountId, setExternalAccountId] = useState(backendData?.external_account_id || "");
+  const [webhookSecret, setWebhookSecret] = useState("");
   const [syncFrequency, setSyncFrequency] = useState(backendData?.sync_frequency || "12h");
   const [publicationType, setPublicationType] = useState(backendData?.publication_type || "STANDARD");
 
@@ -141,6 +145,8 @@ export function PortalConfigModal({
           contact_name: contactName,
           contact_email: contactEmail,
           contact_phone: contactPhone,
+          external_account_id: externalAccountId.trim() || undefined,
+          webhook_secret: webhookSecret.trim() || undefined,
           sync_frequency: syncFrequency,
           publication_type: publicationType,
           property_filter: propertyFilter,
@@ -152,11 +158,13 @@ export function PortalConfigModal({
           contact_name: contactName,
           contact_email: contactEmail,
           contact_phone: contactPhone,
+          external_account_id: externalAccountId.trim() || undefined,
+          webhook_secret: webhookSecret.trim() || undefined,
           sync_frequency: syncFrequency,
           publication_type: publicationType,
           property_filter: propertyFilter,
         });
-        toast.success(`${portalDef.name} conectado com sucesso!`);
+        toast.success(result.status === "pending_homologation" ? `${portalDef.name} cadastrado; aguardando homologação.` : `${portalDef.name} conectado com sucesso!`);
       }
       onSaved(result);
     } catch (err: any) {
@@ -306,6 +314,15 @@ export function PortalConfigModal({
                   </div>
                 </div>
               )}
+              {backendData?.status === "pending_homologation" && (
+                <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-3 rounded-xl border border-status-warning/30">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-bold">Aguardando homologação do portal</p>
+                    <p className="text-xs mt-1">O feed/XML específico de {portalDef.name} só será ativado após o contrato e as credenciais oficiais serem confirmados.</p>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -329,6 +346,16 @@ export function PortalConfigModal({
                   </div>
                 </div>
               </div>
+
+              {(["zap_imoveis", "olx_grupo_zap", "vivareal", "chaves_na_mao", "imovelweb"] as string[]).includes(portalDef.portal) && (
+                <div className="space-y-2">
+                  <label htmlFor={providerAccountIdId} className="text-xs font-bold text-foreground">Identificador da conta no portal</label>
+                  <SettingsInput id={providerAccountIdId} ariaLabel="Identificador da conta no portal" value={externalAccountId} onChange={setExternalAccountId} placeholder="Opcional até a homologação" icon={<LinkIcon className="w-4 h-4" />} />
+                  <label htmlFor={webhookSecretId} className="text-xs font-bold text-foreground">Secret do webhook (write-only)</label>
+                  <SettingsInput id={webhookSecretId} ariaLabel="Secret do webhook" value={webhookSecret} onChange={setWebhookSecret} placeholder="Informe somente para configurar ou trocar" type="password" icon={<Settings2 className="w-4 h-4" />} />
+                  <p className="text-[11px] text-muted-foreground">Use o código fornecido pelo portal quando o contrato de integração estiver disponível.</p>
+                </div>
+              )}
 
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
