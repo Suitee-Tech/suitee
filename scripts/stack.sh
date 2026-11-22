@@ -117,6 +117,7 @@ configure_environment() {
         -f docker-compose.prod.yml
         -f docker-compose.beta.yml
         -f docker-compose.hostinger-build.yml
+        --profile openwa
       )
       ;;
     prod)
@@ -130,6 +131,7 @@ configure_environment() {
       compose_args=(
         -f docker-compose.prod.yml
         -f docker-compose.hostinger-build.yml
+        --profile openwa
       )
       ;;
   esac
