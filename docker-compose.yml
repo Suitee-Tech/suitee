@@ -638,6 +638,11 @@ services:
       - COMM_EMAIL_IGNORE_PRESENCE=true
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
+      # OpenWA — canal WhatsApp bidirecional por tenant.
+      # Deixar vazio para desabilitar o canal (dev sem OpenWA).
+      - OPENWA_BASE_URL=${OPENWA_BASE_URL:-http://openwa:2785}
+      - OPENWA_API_KEY=${OPENWA_API_KEY:-dev-openwa-key}
+      - OPENWA_WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -1091,6 +1096,36 @@ services:
     networks:
       - toca-network
 
+  # OpenWA — servidor WhatsApp bidirecional por sessão/tenant.
+  # Cada tenant conecta o próprio número via QR scan no dashboard.
+  # O toca-comm se conecta a este serviço via OPENWA_BASE_URL.
+  #
+  # Para desabilitar: comente o serviço e deixe OPENWA_BASE_URL vazio
+  # nas env do toca-comm — o canal ficará inativo mas nada quebra.
+  openwa:
+    image: ghcr.io/rmyndharis/openwa:latest
+    profiles:
+      - openwa  # habilitar com: docker compose --profile openwa up
+    ports:
+      - "${OPENWA_PORT:-2785}:2785"
+    environment:
+      - API_KEY=${OPENWA_API_KEY:-dev-openwa-key}
+      - ENGINE_TYPE=${OPENWA_ENGINE_TYPE:-whatsapp-web.js}
+      # O OpenWA envia eventos para o toca-comm via WEBHOOK_URL.
+      # Em dev local, usa o endereço interno do compose.
+      - WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
+      - WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
+    volumes:
+      - openwa_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:2785/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - toca-network
+
 volumes:
   postgres_data:
   redis_data:
@@ -1102,6 +1137,7 @@ volumes:
   loki_data:
   docling_models:
   clamav_db:
+  openwa_data:
 
 networks:
   toca-network:
