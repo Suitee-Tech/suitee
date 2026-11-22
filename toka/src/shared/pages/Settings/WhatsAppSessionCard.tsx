@@ -1,0 +1,329 @@
+import { useState, useEffect, useCallback } from "react";
+import {
+  Smartphone,
+  Wifi,
+  WifiOff,
+  QrCode,
+  RefreshCw,
+  Trash2,
+  Loader2,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+} from "lucide-react";
+import { toast } from "sonner";
+import { clsx } from "clsx";
+import { Button } from "../../ui/button";
+import { SectionCard } from "./_shared";
+import {
+  whatsAppSessionService,
+  type WhatsAppSessionState,
+  type WhatsAppSessionStatus,
+} from "../../services/whatsapp-session.service";
+
+// ─── Status helpers ─────────────────────────────────────────────────────────
+
+function statusLabel(s: WhatsAppSessionStatus): string {
+  switch (s) {
+    case "CONNECTED":
+      return "Conectado";
+    case "QR_REQUIRED":
+      return "Aguardando QR Code";
+    case "LOADING":
+      return "Carregando…";
+    case "DISCONNECTED":
+      return "Desconectado";
+    case "NOT_CONFIGURED":
+    default:
+      return "Não configurado";
+  }
+}
+
+function StatusBadge({ status }: { status: WhatsAppSessionStatus }) {
+  const base = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold";
+  switch (status) {
+    case "CONNECTED":
+      return (
+        <span className={clsx(base, "bg-status-success/10 text-status-success")}>
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          {statusLabel(status)}
+        </span>
+      );
+    case "QR_REQUIRED":
+    case "LOADING":
+      return (
+        <span className={clsx(base, "bg-status-warning/10 text-status-warning")}>
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          {statusLabel(status)}
+        </span>
+      );
+    case "DISCONNECTED":
+      return (
+        <span className={clsx(base, "bg-status-danger/10 text-status-danger")}>
+          <WifiOff className="w-3.5 h-3.5" />
+          {statusLabel(status)}
+        </span>
+      );
+    default:
+      return (
+        <span className={clsx(base, "bg-muted text-muted-foreground")}>
+          <Info className="w-3.5 h-3.5" />
+          {statusLabel(status)}
+        </span>
+      );
+  }
+}
+
+// ─── Main component ───────────────────────────────────────────────────────────
+
+export function WhatsAppSessionCard() {
+  const [session, setSession] = useState<WhatsAppSessionState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  // Poll while QR is being shown or session is loading
+  const [polling, setPolling] = useState(false);
+
+  const fetchSession = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const data = await whatsAppSessionService.getSession();
+      setSession(data);
+      return data;
+    } catch (err: any) {
+      // 404 → serviço OpenWA não configurado no servidor
+      if (err?.response?.status === 404 || err?.response?.status === 503) {
+        setSession({ status: "NOT_CONFIGURED" });
+      }
+      // outros erros: mantém estado anterior silenciosamente
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  // Initial load
+  useEffect(() => {
+    fetchSession();
+  }, [fetchSession]);
+
+  // Polling while QR is pending or loading
+  useEffect(() => {
+    const needsPoll =
+      session?.status === "QR_REQUIRED" || session?.status === "LOADING";
+    if (!needsPoll) {
+      setPolling(false);
+      return;
+    }
+    setPolling(true);
+    const interval = setInterval(() => fetchSession(true), 5000);
+    return () => clearInterval(interval);
+  }, [session?.status, fetchSession]);
+
+  const handleConnect = async () => {
+    setConnecting(true);
+    try {
+      const data = await whatsAppSessionService.createSession();
+      setSession(data);
+      if (data.status === "QR_REQUIRED") {
+        toast.info("Escaneie o QR Code com seu WhatsApp para conectar.");
+      } else {
+        toast.success("Sessão WhatsApp iniciada!");
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message || "Erro ao iniciar sessão WhatsApp."
+      );
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setDisconnecting(true);
+    try {
+      await whatsAppSessionService.deleteSession();
+      setSession({ status: "DISCONNECTED" });
+      toast.success("WhatsApp desconectado.");
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message || "Erro ao desconectar WhatsApp."
+      );
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
+  const handleRefresh = () => fetchSession();
+
+  // ── Render ───────────────────────────────────────────────────────────────
+
+  const status = session?.status ?? "NOT_CONFIGURED";
+  const isConnected = status === "CONNECTED";
+  const isQrPending = status === "QR_REQUIRED";
+  const isLoading = status === "LOADING";
+  const isNotConfigured = status === "NOT_CONFIGURED";
+
+  return (
+    <SectionCard
+      title="WhatsApp (OpenWA)"
+      subtitle="Conecte o número de WhatsApp do seu tenant para enviar e receber mensagens"
+      actions={
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={handleRefresh}
+          disabled={loading || connecting}
+          title="Atualizar status"
+        >
+          <RefreshCw className={clsx("w-4 h-4", (loading || polling) && "animate-spin")} />
+        </Button>
+      }
+    >
+      <div className="space-y-5">
+        {/* Header row */}
+        <div className="flex items-center gap-4">
+          <div
+            className={clsx(
+              "w-12 h-12 rounded-2xl flex items-center justify-center shrink-0",
+              isConnected
+                ? "bg-[#25D366]/10 text-[#25D366]"
+                : isQrPending || isLoading
+                ? "bg-status-warning/10 text-status-warning"
+                : "bg-muted text-muted-foreground"
+            )}
+          >
+            {isQrPending ? (
+              <QrCode className="w-6 h-6" />
+            ) : isConnected ? (
+              <Wifi className="w-6 h-6" />
+            ) : (
+              <Smartphone className="w-6 h-6" />
+            )}
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-foreground">
+                {isConnected && session?.phone
+                  ? session.phone
+                  : "WhatsApp Business"}
+              </span>
+              {!loading && <StatusBadge status={status} />}
+              {loading && (
+                <span className="text-xs text-muted-foreground">verificando…</span>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {isConnected
+                ? `Sessão ativa — mensagens recebidas criam canais automaticamente`
+                : isQrPending
+                ? "Escaneie o QR Code abaixo com o WhatsApp do seu número"
+                : isLoading
+                ? "Aguarde enquanto a sessão é estabelecida…"
+                : isNotConfigured
+                ? "O serviço OpenWA não está configurado neste ambiente"
+                : "Clique em Conectar para vincular seu número de WhatsApp"}
+            </p>
+          </div>
+        </div>
+
+        {/* QR Code */}
+        {isQrPending && session?.qr_code && (
+          <div className="flex flex-col items-center gap-3 py-4">
+            <div className="p-3 bg-white rounded-2xl border border-border shadow-sm">
+              <img
+                src={`data:image/png;base64,${session.qr_code}`}
+                alt="QR Code WhatsApp"
+                className="w-48 h-48 object-contain"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground text-center max-w-xs">
+              Abra o WhatsApp → Configurações → Aparelhos conectados → Conectar
+              um aparelho → escaneie o código acima.
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              Atualizando automaticamente a cada 5 segundos…
+            </p>
+          </div>
+        )}
+
+        {/* QR pending but no image yet */}
+        {isQrPending && !session?.qr_code && (
+          <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
+            <Loader2 className="w-5 h-5 animate-spin" />
+            Gerando QR Code…
+          </div>
+        )}
+
+        {/* Not configured notice */}
+        {isNotConfigured && (
+          <div className="flex items-start gap-2 bg-muted/60 p-3 rounded-xl border border-border">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-status-warning" />
+            <p className="text-xs text-muted-foreground">
+              O serviço OpenWA não está habilitado neste servidor. Configure as
+              variáveis{" "}
+              <code className="font-mono bg-muted px-1 rounded">OPENWA_BASE_URL</code>{" "}
+              e{" "}
+              <code className="font-mono bg-muted px-1 rounded">OPENWA_API_KEY</code>{" "}
+              no ambiente do <strong>toca-comm</strong> e reinicie o serviço.
+            </p>
+          </div>
+        )}
+
+        {/* Info box when connected */}
+        {isConnected && (
+          <div className="flex items-start gap-2 bg-status-success/5 p-3 rounded-xl border border-status-success/20">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-status-success" />
+            <p className="text-xs text-status-success">
+              Mensagens recebidas de números desconhecidos criam leads
+              automaticamente no CRM e abrem um novo canal de suporte.
+            </p>
+          </div>
+        )}
+
+        {/* Actions */}
+        {!isNotConfigured && (
+          <div className="flex gap-2 pt-1">
+            {!isConnected && !isQrPending && !isLoading && (
+              <Button
+                onClick={handleConnect}
+                loading={connecting}
+                disabled={connecting || loading}
+                className="gap-2"
+              >
+                <Smartphone className="w-4 h-4" />
+                Conectar WhatsApp
+              </Button>
+            )}
+
+            {(isQrPending || isLoading) && !connecting && (
+              <Button
+                variant="outline"
+                onClick={handleConnect}
+                loading={connecting}
+                disabled={connecting}
+                className="gap-2"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Gerar novo QR
+              </Button>
+            )}
+
+            {(isConnected || isQrPending || isLoading) && (
+              <Button
+                variant="outline"
+                onClick={handleDisconnect}
+                loading={disconnecting}
+                disabled={disconnecting || connecting}
+                className="gap-2 text-status-danger hover:text-status-danger border-status-danger/30 hover:bg-status-danger/5"
+              >
+                <Trash2 className="w-4 h-4" />
+                Desconectar
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </SectionCard>
+  );
+}
