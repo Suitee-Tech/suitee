@@ -122,6 +122,7 @@ type PropertyData struct {
 	ID           string       `json:"id"`
 	Title        string       `json:"title"`
 	Description  string       `json:"description"`
+	Status       string       `json:"status"`
 	PropertyType string       `json:"property_type"`
 	ListingType  string       `json:"listing_type"`
 	Condition    string       `json:"condition"`

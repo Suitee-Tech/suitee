@@ -15,7 +15,7 @@ export interface Integration {
   id: string;
   name: string;
   description: string;
-  status: "connected" | "disconnected" | "error";
+  status: "connected" | "disconnected" | "pending" | "error";
   icon: string;
   category: string;
   lastSync: string | null;
@@ -95,10 +95,12 @@ export const STATIC_INTEGRATIONS: Integration[] = [
   { id: "int-7", name: "Conta Azul", description: "Integração contábil para emissão de notas e conciliação.", status: "disconnected", icon: "database", category: "Contabilidade", lastSync: null, syncFrequency: "24h" },
 ];
 
-export const PORTAL_DEFINITIONS: { portal: "zap_imoveis" | "olx_grupo_zap" | "vivareal"; name: string; description: string; icon: string }[] = [
-  { portal: "zap_imoveis", name: "ZAP Imóveis", description: "Publicação automática de anúncios e captura de leads via XML.", icon: "zap" },
+export const PORTAL_DEFINITIONS: { portal: "zap_imoveis" | "olx_grupo_zap" | "vivareal" | "chaves_na_mao" | "imovelweb"; name: string; description: string; icon: string }[] = [
+  { portal: "zap_imoveis", name: "ZAP Imóveis", description: "Publicação automática de anúncios e captura de leads via VRSync/XML.", icon: "zap" },
   { portal: "olx_grupo_zap", name: "OLX / Grupo ZAP", description: "Distribuição de anúncios para OLX e submarcas.", icon: "globe" },
-  { portal: "vivareal", name: "VivaReal", description: "Integração com o portal VivaReal para anúncios.", icon: "home" },
+  { portal: "vivareal", name: "VivaReal", description: "Integração com o portal VivaReal via VRSync/XML.", icon: "home" },
+  { portal: "chaves_na_mao", name: "Chaves na Mão", description: "Publicação por XML, sujeita à homologação do portal.", icon: "key" },
+  { portal: "imovelweb", name: "ImovelWeb", description: "Publicação por XML ou API, conforme contrato da conta.", icon: "building" },
 ];
 
 export const PORTAL_PROPERTY_STATUSES = [

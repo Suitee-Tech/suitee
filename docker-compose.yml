@@ -752,6 +752,8 @@ services:
       - CORE_SERVICE_URL=http://toca-core:8082
       - CRM_SERVICE_URL=http://toca-crm:8084
       - FEED_BASE_URL=${FEED_BASE_URL:-http://localhost:8080}
+      - PORTAL_CREDENTIALS_KEY=${PORTAL_CREDENTIALS_KEY:-}
+      - PORTAL_WEBHOOK_RATE_LIMIT_PER_MIN=${PORTAL_WEBHOOK_RATE_LIMIT_PER_MIN:-60}
     depends_on:
       rabbitmq:
         condition: service_healthy

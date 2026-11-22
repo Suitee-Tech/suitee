@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 )
@@ -20,6 +21,15 @@ func NewIntegrationService(repo integration.Repository, feedBaseURL string) *Int
 }
 
 func (s *IntegrationService) Create(ctx context.Context, tenantID string, portal integration.PortalType, contactName, contactEmail, contactPhone, syncFrequency, publicationType string, propertyFilter integration.FeedPropertyFilter) (*integration.PortalIntegration, error) {
+	return s.CreateWithOptions(ctx, tenantID, portal, "", "", "", contactName, contactEmail, contactPhone, syncFrequency, publicationType, propertyFilter)
+}
+
+// CreateWithOptions creates an integration while preserving the legacy Create
+// signature used by existing callers. Transport/account metadata and the
+// write-only webhook secret are kept in the integration record so
+// provider-specific onboarding can be completed without inventing an API
+// contract.
+func (s *IntegrationService) CreateWithOptions(ctx context.Context, tenantID string, portal integration.PortalType, transport integration.PortalTransport, externalAccountID, webhookSecret, contactName, contactEmail, contactPhone, syncFrequency, publicationType string, propertyFilter integration.FeedPropertyFilter) (*integration.PortalIntegration, error) {
 	// Check if integration already exists for this tenant + portal
 	// (GetByTenantAndPortal devolve nil, nil quando não existe).
 	existing, err := s.repo.GetByTenantAndPortal(ctx, tenantID, portal)
@@ -36,6 +46,20 @@ func (s *IntegrationService) Create(ctx context.Context, tenantID string, portal
 	}
 
 	integ.PropertyFilter = propertyFilter
+	if transport != "" {
+		integ.Transport = transport
+	}
+	if integ.Transport == integration.TransportPushAPI {
+		integ.Status = integration.IntegrationPendingHomologation
+		integ.FeedFormat = "provider_xml"
+	}
+	integ.ExternalAccountID = externalAccountID
+	if strings.TrimSpace(webhookSecret) != "" {
+		integ.WebhookSecret = strings.TrimSpace(webhookSecret)
+	}
+	if err := integ.Validate(); err != nil {
+		return nil, err
+	}
 
 	// Generate webhook URL
 	integ.WebhookURL = s.feedBaseURL + "/api/v1/portals/webhook/" + integ.ID

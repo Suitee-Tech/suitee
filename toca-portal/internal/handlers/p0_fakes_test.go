@@ -271,6 +271,10 @@ func (f *fakeLeadRepo) FindDuplicate(_ context.Context, _, _, _, _, _ string) (*
 	return nil, nil
 }
 
+func (f *fakeLeadRepo) FindByOriginLeadID(_ context.Context, _, _, _ string) (*lead.PortalLead, error) {
+	return nil, nil
+}
+
 func (f *fakeLeadRepo) GetStats(_ context.Context, _ string) (int64, map[string]int64, error) {
 	return 0, map[string]int64{}, nil
 }
