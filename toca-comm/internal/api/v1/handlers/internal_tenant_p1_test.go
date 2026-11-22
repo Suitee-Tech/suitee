@@ -241,6 +241,8 @@ func commRouterFull(t *testing.T, jwksURL string, msgRepo repository.MessageRepo
 		handlers.NewInAppNotificationHandler(inAppSvc),
 		handlers.NewEmailPrefsHandler(emailPrefsSvc),
 		handlers.NewWebSocketHandler(nil, nil),
+		nil, // openWAWebhookHandler — not needed in this test
+		nil, // openWASessionHandler — not needed in this test
 	)
 }
 
