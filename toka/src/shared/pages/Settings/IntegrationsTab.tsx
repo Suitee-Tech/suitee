@@ -18,6 +18,7 @@ import {
   Settings2,
   CalendarDays,
   Link2,
+  KeyRound,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -79,9 +80,11 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
           status:
             backendInteg.status === "active"
               ? ("connected" as const)
-              : backendInteg.status === "error"
-                ? ("error" as const)
-                : ("disconnected" as const),
+              : backendInteg.status === "pending_homologation"
+                 ? ("pending" as const)
+                 : backendInteg.status === "error"
+                   ? ("error" as const)
+                   : ("disconnected" as const),
           icon: def.icon,
           category: "Portais",
           lastSync: backendInteg.last_sync_at ? new Date(backendInteg.last_sync_at).toLocaleString("pt-BR") : null,
@@ -110,6 +113,14 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
 
     if (portalDef && !existingPortal) {
       setConfigPortal({ portalDef, backendData: null });
+      return;
+    }
+
+    if (existingPortal?.status === "pending_homologation") {
+      const existingDef = PORTAL_DEFINITIONS.find((def) => def.portal === existingPortal.portal);
+      if (existingDef) {
+        setConfigPortal({ portalDef: existingDef, backendData: existingPortal });
+      }
       return;
     }
 
@@ -259,6 +270,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       case "globe":
         return Globe;
       case "home":
+      case "building":
         return Building2;
       case "mail":
         return Mail;
@@ -268,6 +280,8 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
         return Smartphone;
       case "database":
         return Database;
+      case "key":
+        return KeyRound;
       default:
         return Link2;
     }
@@ -327,7 +341,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                         <p className="text-[11px] text-muted-foreground">{int.category}</p>
                       </div>
                     </div>
-                    <Badge text={int.status === "connected" ? "Ativo" : int.status === "error" ? "Erro" : "Inativo"} variant={int.status === "connected" ? "success" : int.status === "error" ? "danger" : "default"} />
+                    <Badge text={int.status === "connected" ? "Ativo" : int.status === "pending" ? "Aguardando homologação" : int.status === "error" ? "Erro" : "Inativo"} variant={int.status === "connected" ? "success" : int.status === "pending" ? "warning" : int.status === "error" ? "danger" : "default"} />
                   </div>
                   <p className="text-xs text-muted-foreground line-clamp-2">{int.description}</p>
                   {int.lastSync && (
@@ -337,12 +351,12 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                     </p>
                   )}
                   <div className="mt-auto pt-2 flex gap-2">
-                    <Button onClick={() => handleToggleIntegration(int.id)} loading={connecting} variant={int.status === "connected" ? "outline" : "default"} className="flex-1">
-                      {int.status === "connected" ? "Desconectar" : "Conectar"}
+                    <Button onClick={() => handleToggleIntegration(int.id)} loading={connecting} variant={int.status === "connected" || int.status === "pending" ? "outline" : "default"} className="flex-1">
+                      {int.status === "pending" ? "Configurar" : int.status === "connected" ? "Desconectar" : "Conectar"}
                     </Button>
-                    {int.status === "connected" && int.category === "Portais" && (
+                    {(int.status === "connected" || int.status === "pending") && int.category === "Portais" && (
                       <>
-                        <Button variant="outline" size="icon" onClick={() => handleTriggerSync(int.id)} loading={syncingId === int.id} className="text-muted-foreground" title="Sincronizar agora">
+                        <Button variant="outline" size="icon" onClick={() => handleTriggerSync(int.id)} loading={syncingId === int.id} disabled={int.status === "pending"} className="text-muted-foreground" title={int.status === "pending" ? "Aguardando homologação" : "Sincronizar agora"}>
                           <RefreshCw className="w-4 h-4" />
                         </Button>
                         <Button variant="outline" size="icon" onClick={() => handleOpenPortalConfig(int.id)} className="text-muted-foreground" title="Configurar portal">

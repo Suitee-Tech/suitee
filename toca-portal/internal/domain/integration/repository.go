@@ -51,6 +51,7 @@ type FeedCacheRepository interface {
 
 type FeedCache struct {
 	IntegrationID string
+	TenantID      string
 	Content       []byte
 	UpdatedAt     time.Time
 }

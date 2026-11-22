@@ -162,30 +162,45 @@ CREATE TABLE IF NOT EXISTS portal.integrations (
   tenant_id UUID NOT NULL,
   metadata JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_portal_integrations_tenant_id ON portal.integrations(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_portal_integrations_deleted_at ON portal.integrations(deleted_at);
 
 CREATE TABLE IF NOT EXISTS portal.sync_history (
   id UUID PRIMARY KEY,
   tenant_id UUID NOT NULL,
   metadata JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_portal_sync_history_tenant_id ON portal.sync_history(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_portal_sync_history_deleted_at ON portal.sync_history(deleted_at);
 
 CREATE TABLE IF NOT EXISTS portal.leads (
   id UUID PRIMARY KEY,
   tenant_id UUID NOT NULL,
   metadata JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_portal_leads_tenant_id ON portal.leads(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_portal_leads_deleted_at ON portal.leads(deleted_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_portal_leads_origin_id
+  ON portal.leads (tenant_id, ((metadata ->> 'integration_id')), ((metadata ->> 'origin_lead_id')))
+  WHERE deleted_at IS NULL
+    AND COALESCE(metadata ->> 'origin_lead_id', '') <> '';
+CREATE INDEX IF NOT EXISTS idx_portal_leads_origin_listing
+  ON portal.leads (tenant_id, ((metadata ->> 'integration_id')), ((metadata ->> 'origin_listing_id')))
+  WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_portal_integrations_feed_token_hash
+  ON portal.integrations (((metadata ->> 'feed_token_hash')));
 
 CREATE TABLE IF NOT EXISTS core.company_settings (
   tenant_id UUID PRIMARY KEY,
@@ -502,6 +517,7 @@ CREATE TABLE IF NOT EXISTS portal.feed_cache (
 );
 
 CREATE INDEX IF NOT EXISTS idx_portal_feed_cache_tenant_id ON portal.feed_cache(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_portal_feed_cache_integration_tenant ON portal.feed_cache(tenant_id, id);
 
 CREATE TABLE IF NOT EXISTS events.outbox_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

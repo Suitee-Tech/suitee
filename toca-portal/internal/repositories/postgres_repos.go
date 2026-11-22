@@ -158,12 +158,14 @@ func (r *integrationPostgresRepository) ListActive(ctx context.Context) ([]*inte
 
 func (r *integrationPostgresRepository) GetByFeedToken(ctx context.Context, token string) (*integration.PortalIntegration, error) {
 	var metadata []byte
+	tokenHash := credentialHash(token)
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM portal.integrations
-		WHERE deleted_at IS NULL AND (metadata->>'feed_token') = $1
+		WHERE deleted_at IS NULL
+		  AND ((metadata->>'feed_token') = $1 OR (metadata->>'feed_token_hash') = $2)
 		LIMIT 1
-	`, token).Scan(&metadata)
+	`, token, tokenHash).Scan(&metadata)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, integration.ErrNotFound
@@ -217,15 +219,27 @@ func NewSyncPostgresRepository(db *database.PostgresDB) sync.Repository {
 }
 
 func (r *syncPostgresRepository) Create(ctx context.Context, s *sync.PortalSync) error {
-	metadata, _ := json.Marshal(s)
+	if s == nil {
+		return fmt.Errorf("portal sync is nil")
+	}
+	metadata, err := json.Marshal(s)
+	if err != nil {
+		return fmt.Errorf("marshal portal sync: %w", err)
+	}
 	query := `INSERT INTO portal.sync_history (id, tenant_id, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, s.ID, s.TenantID, string(metadata))
+	_, err = r.db.ExecContext(ctx, query, s.ID, s.TenantID, string(metadata))
 	return err
 }
 
 func (r *syncPostgresRepository) Update(ctx context.Context, s *sync.PortalSync) error {
-	metadata, _ := json.Marshal(s)
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.sync_history SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), s.ID, s.TenantID)
+	if s == nil {
+		return fmt.Errorf("portal sync is nil")
+	}
+	metadata, err := json.Marshal(s)
+	if err != nil {
+		return fmt.Errorf("marshal portal sync: %w", err)
+	}
+	_, err = r.db.ExecContext(ctx, "UPDATE portal.sync_history SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), s.ID, s.TenantID)
 	return err
 }
 
@@ -307,15 +321,27 @@ func NewPortalLeadPostgresRepository(db *database.PostgresDB) lead.Repository {
 }
 
 func (r *portalLeadPostgresRepository) Create(ctx context.Context, pl *lead.PortalLead) error {
-	metadata, _ := json.Marshal(pl)
+	if pl == nil {
+		return fmt.Errorf("portal lead is nil")
+	}
+	metadata, err := json.Marshal(pl)
+	if err != nil {
+		return fmt.Errorf("marshal portal lead: %w", err)
+	}
 	query := `INSERT INTO portal.leads (id, tenant_id, metadata) VALUES ($1, $2, $3)`
-	_, err := r.db.ExecContext(ctx, query, pl.ID, pl.TenantID, string(metadata))
+	_, err = r.db.ExecContext(ctx, query, pl.ID, pl.TenantID, string(metadata))
 	return err
 }
 
 func (r *portalLeadPostgresRepository) Update(ctx context.Context, pl *lead.PortalLead) error {
-	metadata, _ := json.Marshal(pl)
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), pl.ID, pl.TenantID)
+	if pl == nil {
+		return fmt.Errorf("portal lead is nil")
+	}
+	metadata, err := json.Marshal(pl)
+	if err != nil {
+		return fmt.Errorf("marshal portal lead: %w", err)
+	}
+	_, err = r.db.ExecContext(ctx, "UPDATE portal.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), pl.ID, pl.TenantID)
 	return err
 }
 
@@ -420,8 +446,39 @@ func (r *portalLeadPostgresRepository) FindDuplicate(ctx context.Context, tenant
 		ORDER BY created_at DESC
 		LIMIT 1
 	`, tenantID, portalID, propertyID, email, phone).Scan(&metadata)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find duplicate lead: %w", err)
+	}
+	var pl lead.PortalLead
+	if err := json.Unmarshal(metadata, &pl); err != nil {
+		return nil, err
+	}
+	return &pl, nil
+}
+
+func (r *portalLeadPostgresRepository) FindByOriginLeadID(ctx context.Context, tenantID, integrationID, originLeadID string) (*lead.PortalLead, error) {
+	if strings.TrimSpace(originLeadID) == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM portal.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'integration_id') = $2
+		  AND (metadata->>'origin_lead_id') = $3
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, integrationID, originLeadID).Scan(&metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find lead by origin id: %w", err)
 	}
 	var pl lead.PortalLead
 	if err := json.Unmarshal(metadata, &pl); err != nil {
@@ -480,10 +537,13 @@ func (r *feedCachePostgresRepository) Get(ctx context.Context, integrationID str
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM portal.feed_cache
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 	`, integrationID).Scan(&metadata)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load feed cache: %w", err)
 	}
 	var m map[string]any
 	if err := json.Unmarshal(metadata, &m); err != nil {
@@ -491,11 +551,19 @@ func (r *feedCachePostgresRepository) Get(ctx context.Context, integrationID str
 	}
 	raw, _ := m["content_b64"].(string)
 	updatedAtRaw, _ := m["updated_at"].(string)
-	content, _ := base64.StdEncoding.DecodeString(raw)
-	updatedAt, _ := time.Parse(time.RFC3339Nano, updatedAtRaw)
+	content, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("decode feed cache content: %w", err)
+	}
+	updatedAt, err := time.Parse(time.RFC3339Nano, updatedAtRaw)
+	if err != nil {
+		return nil, fmt.Errorf("parse feed cache timestamp: %w", err)
+	}
 
+	tenantID, _ := m["tenant_id"].(string)
 	return &integration.FeedCache{
 		IntegrationID: integrationID,
+		TenantID:      tenantID,
 		Content:       content,
 		UpdatedAt:     updatedAt,
 	}, nil
@@ -507,6 +575,7 @@ func (r *feedCachePostgresRepository) Set(ctx context.Context, cache *integratio
 	}
 	m := map[string]any{
 		"integration_id": cache.IntegrationID,
+		"tenant_id":      cache.TenantID,
 		"content_b64":    base64.StdEncoding.EncodeToString(cache.Content),
 		"updated_at":     cache.UpdatedAt.Format(time.RFC3339Nano),
 	}
@@ -516,9 +585,9 @@ func (r *feedCachePostgresRepository) Set(ctx context.Context, cache *integratio
 	}
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO portal.feed_cache (id, tenant_id, metadata)
-		VALUES ($1, NULL, $2)
-		ON CONFLICT (id) DO UPDATE SET metadata = EXCLUDED.metadata, updated_at = NOW(), deleted_at = NULL
-	`, cache.IntegrationID, string(metadata))
+		VALUES ($1, NULLIF($2, ''), $3)
+		ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, metadata = EXCLUDED.metadata, updated_at = NOW(), deleted_at = NULL
+	`, cache.IntegrationID, cache.TenantID, string(metadata))
 	return err
 }
 
@@ -534,8 +603,25 @@ func marshalPortalIntegration(integ *integration.PortalIntegration) ([]byte, err
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	m["feed_token"] = integ.FeedToken
-	m["webhook_secret"] = integ.WebhookSecret
+	if key := credentialKey(); len(key) > 0 {
+		feedCiphertext, err := encryptCredential(integ.FeedToken)
+		if err != nil {
+			return nil, err
+		}
+		webhookCiphertext, err := encryptCredential(integ.WebhookSecret)
+		if err != nil {
+			return nil, err
+		}
+		m["feed_token_hash"] = credentialHash(integ.FeedToken)
+		m["feed_token_ciphertext"] = feedCiphertext
+		m["webhook_secret_ciphertext"] = webhookCiphertext
+		// FeedURL embeds the token, so do not duplicate that bearer secret in
+		// JSONB when credential encryption is enabled. It is reconstructed from
+		// FEED_BASE_URL after decrypting the token.
+		m["feed_url"] = ""
+		delete(m, "feed_token")
+		delete(m, "webhook_secret")
+	}
 	return json.Marshal(m)
 }
 
@@ -557,6 +643,23 @@ func unmarshalPortalIntegration(metadata []byte) (*integration.PortalIntegration
 	}
 	if v, ok := m["webhook_secret"].(string); ok {
 		i.WebhookSecret = v
+	}
+	if ciphertext, ok := m["feed_token_ciphertext"].(string); ok && i.FeedToken == "" {
+		value, err := decryptCredential(ciphertext)
+		if err != nil {
+			return nil, fmt.Errorf("decrypt feed token: %w", err)
+		}
+		i.FeedToken = value
+	}
+	if ciphertext, ok := m["webhook_secret_ciphertext"].(string); ok && i.WebhookSecret == "" {
+		value, err := decryptCredential(ciphertext)
+		if err != nil {
+			return nil, fmt.Errorf("decrypt webhook secret: %w", err)
+		}
+		i.WebhookSecret = value
+	}
+	if i.FeedURL == "" {
+		i.FeedURL = feedURLFromToken(i.FeedToken)
 	}
 	return &i, nil
 }

@@ -22,12 +22,13 @@ func NewWebhookHandler(webhookService *service.WebhookService) *WebhookHandler {
 
 // ReceiveLead godoc
 // @Summary      Receive portal lead webhook
-// @Description  Public endpoint that receives lead webhooks from portals (ZAP, OLX, VivaReal). The X-Hub-Signature HMAC header is mandatory; requests without it are rejected with 401.
+// @Description  Public endpoint that receives lead webhooks from configured portals. Authentication is provider-specific (Grupo OLX uses Authorization: Basic; legacy integrations may use X-Hub-Signature).
 // @Tags         portals
 // @Accept       json
 // @Produce      json
 // @Param        integrationID    path      string  true  "Integration ID"
-// @Param        X-Hub-Signature  header    string  true  "HMAC signature of the request body (sha256=<hex>)"
+// @Param        Authorization    header    string  false "Provider authentication (for example Basic base64(user:secret))"
+// @Param        X-Hub-Signature  header    string  false "Legacy HMAC signature of the request body (sha256=<hex>)"
 // @Success      201              {object}  response.Response
 // @Failure      400              {object}  response.Response
 // @Failure      401              {object}  response.Response
@@ -50,10 +51,12 @@ func (h *WebhookHandler) ReceiveLead(c *gin.Context) {
 		return
 	}
 
-	// Get HMAC signature from header — mandatory (C5)
+	// Providers may use different documented schemes. Grupo OLX sends
+	// Authorization: Basic; legacy integrations may still use X-Hub-Signature.
 	signature := c.GetHeader("X-Hub-Signature")
+	authorization := c.GetHeader("Authorization")
 
-	portalLead, err := h.webhookService.ProcessWebhook(c.Request.Context(), integrationID, body, signature)
+	portalLead, err := h.webhookService.ProcessWebhookWithHeaders(c.Request.Context(), integrationID, body, signature, authorization)
 	if err != nil {
 		// O detalhe (incluindo erro de driver/banco) fica no log do servidor;
 		// o chamador anônimo recebe sempre uma mensagem genérica.

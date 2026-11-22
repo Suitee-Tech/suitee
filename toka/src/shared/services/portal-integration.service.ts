@@ -15,9 +15,10 @@
 
 import api from './api';
 
-export type PortalType = 'zap_imoveis' | 'olx_grupo_zap' | 'vivareal';
+export type PortalType = 'zap_imoveis' | 'olx_grupo_zap' | 'vivareal' | 'chaves_na_mao' | 'imovelweb';
 
-export type IntegrationStatus = 'active' | 'disconnected' | 'error';
+export type IntegrationStatus = 'active' | 'pending_homologation' | 'disconnected' | 'error';
+export type PortalTransport = 'xml_feed' | 'push_api';
 
 export interface FeedPropertyFilter {
   statuses?: string[];
@@ -32,6 +33,10 @@ export interface PortalIntegration {
   tenant_id: string;
   portal: PortalType;
   status: IntegrationStatus;
+  transport?: PortalTransport;
+  feed_format?: 'vrsync' | 'provider_xml';
+  external_account_id?: string;
+  webhook_auth?: 'hmac_sha256' | 'basic';
   feed_url: string;
   webhook_url: string;
   sync_frequency: '6h' | '12h' | '24h';
@@ -62,6 +67,12 @@ export interface PortalLead {
   message?: string;
   property_id?: string;
   portal_listing_id?: string;
+  origin_lead_id?: string;
+  origin_listing_id?: string;
+  client_listing_id?: string;
+  lead_origin?: string;
+  transaction_type?: string;
+  temperature?: string;
   crm_lead_id?: string;
   status: PortalLeadStatus;
   received_at: string;
@@ -87,6 +98,9 @@ export interface PortalSync {
 
 export interface CreatePortalIntegrationRequest {
   portal: PortalType;
+  transport?: PortalTransport;
+  external_account_id?: string;
+  webhook_secret?: string;
   contact_name: string;
   contact_email: string;
   contact_phone: string;
@@ -101,6 +115,10 @@ export interface UpdatePortalIntegrationRequest {
   contact_phone?: string;
   sync_frequency?: '6h' | '12h' | '24h';
   publication_type?: 'STANDARD' | 'PREMIUM' | 'SUPER_PREMIUM';
+  transport?: PortalTransport;
+  external_account_id?: string;
+  webhook_secret?: string;
+  feed_format?: 'vrsync' | 'provider_xml';
   property_filter?: FeedPropertyFilter;
 }
 

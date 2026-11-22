@@ -28,6 +28,13 @@ type PortalLead struct {
 	Message         string                 `json:"message,omitempty" bson:"message,omitempty"`
 	PropertyID      string                 `json:"property_id,omitempty" bson:"property_id,omitempty"`
 	PortalListingID string                 `json:"portal_listing_id,omitempty" bson:"portal_listing_id,omitempty"`
+	OriginLeadID    string                 `json:"origin_lead_id,omitempty" bson:"origin_lead_id,omitempty"`
+	OriginListingID string                 `json:"origin_listing_id,omitempty" bson:"origin_listing_id,omitempty"`
+	ClientListingID string                 `json:"client_listing_id,omitempty" bson:"client_listing_id,omitempty"`
+	LeadOrigin      string                 `json:"lead_origin,omitempty" bson:"lead_origin,omitempty"`
+	TransactionType string                 `json:"transaction_type,omitempty" bson:"transaction_type,omitempty"`
+	Temperature     string                 `json:"temperature,omitempty" bson:"temperature,omitempty"`
+	ExtraData       map[string]any         `json:"extra_data,omitempty" bson:"extra_data,omitempty"`
 	CRMLeadID       string                 `json:"crm_lead_id,omitempty" bson:"crm_lead_id,omitempty"`
 	Status          PortalLeadStatus       `json:"status" bson:"status"`
 	ReceivedAt      time.Time              `json:"received_at" bson:"received_at"`
