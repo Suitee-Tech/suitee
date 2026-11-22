@@ -1115,10 +1115,11 @@ services:
       # Em dev local, usa o endereço interno do compose.
       - WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
       - WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
+      - CSP_UPGRADE_INSECURE_REQUESTS=false
     volumes:
       - openwa_data:/data
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:2785/health"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:2785/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3

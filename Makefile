@@ -66,7 +66,8 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 	supabase-local-start supabase-local-stop supabase-local-status supabase-migration-up \
 	sites-check sites-up sites-public-up sites-down sites-status sites-logs \
 	sites-smoke sites-url sites-hosts sites-migrate sites-reset sites-mail \
-	swagger-all test-coverage test-coverage-gate
+	swagger-all test-coverage test-coverage-gate \
+	openwa-restart openwa-logs openwa-status
 
 ## Discoverability -----------------------------------------------------------
 
@@ -467,6 +468,28 @@ supabase-migration-up:
 	@printf 'Aplicando migrations locais do Supabase...\n'
 	@mkdir -p "$(SUPABASE_HOME)"
 	$(SUPABASE) migration up
+
+## OpenWA / WhatsApp ----------------------------------------------------------
+# O serviço openwa sobe junto com a stack em todos os ambientes (make up,
+# make up ENV=local SUPABASE_LOCAL=0, make build-beta, etc.).
+# O profile "openwa" é ativado automaticamente pelo stack.sh.
+#
+# Variáveis necessárias no .env do ambiente:
+#   OPENWA_BASE_URL       URL interna do container openwa (ex: http://openwa:2785)
+#   OPENWA_API_KEY        chave de API configurada no serviço
+#   OPENWA_WEBHOOK_SECRET secret para validar eventos inbound (HMAC-SHA256)
+#
+# Em local, as três vars têm defaults de dev — toca-comm desabilita o gateway
+# OpenWA e responde 503 nas rotas /comm/whatsapp/* quando não configurado.
+
+openwa-restart: ## Reinicia apenas o container openwa sem derrubar a stack
+	@$(STACK) restart SERVICE=openwa
+
+openwa-logs: ## Acompanha logs do serviço openwa
+	@$(STACK) logs SERVICE=openwa
+
+openwa-status: ## Mostra estado do container openwa
+	docker compose --env-file $(ENV_FILE) ps openwa
 
 ## Documentation and coverage ------------------------------------------------
 
