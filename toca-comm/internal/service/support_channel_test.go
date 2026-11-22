@@ -135,6 +135,9 @@ func (s *stubMessageRepo) UpdateTemplate(ctx context.Context, t *message.Templat
 	return nil
 }
 func (s *stubMessageRepo) DeleteTemplate(ctx context.Context, tenantID, id string) error { return nil }
+func (s *stubMessageRepo) GetChannelByExternalPhone(ctx context.Context, tenantID, phone string) (*message.Channel, error) {
+	return nil, message.ErrChannelNotFound
+}
 
 // compile-time check
 var _ repository.MessageRepository = (*stubMessageRepo)(nil)

@@ -21,11 +21,12 @@ var ErrChannelNotFound = errors.New("channel not found")
 type ChannelType string
 
 const (
-	ChannelTypeDirect  ChannelType = "direct"  // 1-to-1 between users
-	ChannelTypeGroup   ChannelType = "group"   // Group conversation
-	ChannelTypeSupport ChannelType = "support" // Client support thread
-	ChannelTypeLead    ChannelType = "lead"    // Linked to a lead
-	ChannelTypeDeal    ChannelType = "deal"    // Linked to a deal
+	ChannelTypeDirect   ChannelType = "direct"   // 1-to-1 between users
+	ChannelTypeGroup    ChannelType = "group"    // Group conversation
+	ChannelTypeSupport  ChannelType = "support"  // Client support thread
+	ChannelTypeLead     ChannelType = "lead"     // Linked to a lead
+	ChannelTypeDeal     ChannelType = "deal"     // Linked to a deal
+	ChannelTypeWhatsApp ChannelType = "whatsapp" // Canal externo via OpenWA (bidirecional, por tenant)
 )
 
 // ChannelStatus represents the status of a message channel
@@ -82,6 +83,17 @@ type Channel struct {
 	CreatedAt           time.Time            `json:"created_at" bson:"createdat"`
 	UpdatedAt           time.Time            `json:"updated_at" bson:"updatedat"`
 	LastMessage         *Message             `json:"last_message,omitempty" bson:"lastmessage,omitempty"`
+
+	// Campos de provider externo — usados por ChannelTypeWhatsApp (OpenWA).
+	// Armazenados no JSONB metadata via NewChannel — sem migration DDL.
+	//
+	// ExternalProvider:  "openwa" — identifica qual adapter gerou o canal.
+	// ExternalSessionID: sessionId no OpenWA (= tenantID no mapeamento 1:1 multi-tenant).
+	// ExternalPhone:     número do contato externo em formato puro "5511999990000"
+	//                    (sem @s.whatsapp.net) — indexado via expression index JSONB.
+	ExternalProvider  string `json:"external_provider,omitempty" bson:"externalprovider,omitempty"`
+	ExternalSessionID string `json:"external_session_id,omitempty" bson:"externalsessionid,omitempty"`
+	ExternalPhone     string `json:"external_phone,omitempty" bson:"externalphone,omitempty"`
 }
 
 // NewChannel creates a new Channel with generated ID and timestamps

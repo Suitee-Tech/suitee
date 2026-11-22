@@ -91,6 +91,12 @@ type MessageRepository interface {
 	// criados antes do convite, quando o lead passa a ter conta.
 	ReplaceChannelParticipant(ctx context.Context, channelID, tenantID, fromID, toID string) error
 
+	// GetChannelByExternalPhone localiza um canal ChannelTypeWhatsApp pelo
+	// número do contato externo (external_phone no metadata JSONB), dentro
+	// do tenant. Retorna ErrChannelNotFound quando o número é desconhecido —
+	// sinal para o caller criar canal novo + lead no CRM.
+	GetChannelByExternalPhone(ctx context.Context, tenantID, phone string) (*message.Channel, error)
+
 	GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error)
 	MarkMessagesAsRead(ctx context.Context, channelID, tenantID, participantID string) error
 
@@ -361,6 +367,35 @@ func (r *messagePostgresRepository) GetChannelByReference(ctx context.Context, t
 		ORDER BY created_at DESC
 		LIMIT 1
 	`, tenantID, refID, refType).Scan(&metadata)
+	if err != nil {
+		return nil, channelLookupError(err)
+	}
+	var c message.Channel
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// GetChannelByExternalPhone localiza um canal ChannelTypeWhatsApp pelo
+// external_phone armazenado no metadata JSONB. É o mecanismo de roteamento do
+// webhook inbound do OpenWA: se o número já tem canal → entrega a mensagem;
+// se não tem → criar canal novo + lead no CRM.
+//
+// Query usa expression path JSONB (metadata->>'external_phone') — coberto pelo
+// índice idx_comm_channels_whatsapp_phone (migration 20261122230000).
+func (r *messagePostgresRepository) GetChannelByExternalPhone(ctx context.Context, tenantID, phone string) (*message.Channel, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM comm.channels
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'type') = 'whatsapp'
+		  AND (metadata->>'external_phone') = $2
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, tenantID, phone).Scan(&metadata)
 	if err != nil {
 		return nil, channelLookupError(err)
 	}

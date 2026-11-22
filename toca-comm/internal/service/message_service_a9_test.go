@@ -184,6 +184,9 @@ func (r *a9Repo) ListTemplates(context.Context, string, string) ([]*message.Temp
 func (r *a9Repo) CreateTemplate(context.Context, *message.Template) error { return nil }
 func (r *a9Repo) UpdateTemplate(context.Context, *message.Template) error { return nil }
 func (r *a9Repo) DeleteTemplate(context.Context, string, string) error    { return nil }
+func (r *a9Repo) GetChannelByExternalPhone(_ context.Context, tenantID, phone string) (*message.Channel, error) {
+	return nil, message.ErrChannelNotFound
+}
 
 func a9Channel() *message.Channel {
 	return &message.Channel{
