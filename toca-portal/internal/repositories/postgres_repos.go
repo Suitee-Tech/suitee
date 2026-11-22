@@ -31,7 +31,7 @@ func (r *integrationPostgresRepository) Create(ctx context.Context, integ *integ
 		return err
 	}
 	query := `INSERT INTO portal.integrations (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, integ.ID, integ.TenantID, metadata).Scan(&integ.CreatedAt)
+	return r.db.QueryRowContext(ctx, query, integ.ID, integ.TenantID, string(metadata)).Scan(&integ.CreatedAt)
 }
 
 // GetByID carrega a integração do tenant do chamador. O tenant vai no WHERE —
@@ -78,7 +78,7 @@ func (r *integrationPostgresRepository) Update(ctx context.Context, tenantID str
 	if err != nil {
 		return err
 	}
-	res, err := r.db.ExecContext(ctx, "UPDATE portal.integrations SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, integ.ID, tenantID)
+	res, err := r.db.ExecContext(ctx, "UPDATE portal.integrations SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), integ.ID, tenantID)
 	if err != nil {
 		return err
 	}
