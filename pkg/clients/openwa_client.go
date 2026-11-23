@@ -64,9 +64,10 @@ var (
 // OpenWAClient encapsula a comunicação com a API REST do OpenWA.
 // Stateless — pode ser compartilhado entre goroutines.
 type OpenWAClient struct {
-	apiKey     string
-	baseURL    string
-	httpClient *http.Client
+	apiKey        string
+	baseURL       string
+	httpClient    *http.Client
+	startClient   *http.Client // timeout maior para /start (Chromium demora ~20-30s)
 }
 
 // OpenWAConfig — parâmetros do construtor. Permite injeção para testes.
@@ -139,10 +140,20 @@ func NewOpenWAClient(cfg OpenWAConfig) (*OpenWAClient, error) {
 		cloned.Timeout = timeout
 		httpCl = &cloned
 	}
+	// Cliente com timeout estendido para o /start (OpenWA demora para iniciar
+	// o engine WhatsApp Web.js com Chromium — normalmente 20-40s).
+	// Usamos 3× o timeout padrão, com mínimo de 45s.
+	startTimeout := timeout * 3
+	if startTimeout < 45*time.Second {
+		startTimeout = 45 * time.Second
+	}
+	startCl := &http.Client{Timeout: startTimeout}
+
 	return &OpenWAClient{
-		apiKey:     cfg.APIKey,
-		baseURL:    strings.TrimRight(cfg.BaseURL, "/"),
-		httpClient: httpCl,
+		apiKey:      cfg.APIKey,
+		baseURL:     strings.TrimRight(cfg.BaseURL, "/"),
+		httpClient:  httpCl,
+		startClient: startCl,
 	}, nil
 }
 
@@ -400,15 +411,20 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 	}
 
 	// POST /api/sessions/:uuid/start
+	// Usa startClient com timeout estendido (Chromium demora ~20-40s para iniciar).
+	// Usamos context.Background() pois o ctx do request pode ter deadline curto
+	// (timeout do gateway), mas o /start do OpenWA é genuinamente lento.
 	startURL := fmt.Sprintf("%s/api/sessions/%s/start", c.baseURL, uuid)
-	startReq, err := http.NewRequestWithContext(ctx, http.MethodPost, startURL, nil)
+	startCtx, startCancel := context.WithTimeout(context.Background(), c.startClient.Timeout)
+	defer startCancel()
+	startReq, err := http.NewRequestWithContext(startCtx, http.MethodPost, startURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: build start request: %s", ErrOpenWAAPIError, err.Error())
 	}
 	c.applyAuth(startReq)
 	startReq.Header.Set("Accept", "application/json")
 
-	startResp, err := c.httpClient.Do(startReq)
+	startResp, err := c.startClient.Do(startReq)
 	if err != nil {
 		return nil, fmt.Errorf("%w: http start: %s", ErrOpenWAAPIError, err.Error())
 	}
