@@ -85,14 +85,35 @@ type OpenWASendResult struct {
 }
 
 // OpenWASessionStatus representa o estado de uma sessão por tenant.
+// Mapeado dos status internos do OpenWA para valores canônicos usados pelo sistema.
+//
+// Status internos do OpenWA (session.entity.ts):
+//
+//	created → initializing → qr_ready → authenticating → ready
+//	disconnected | failed | action_required
 type OpenWASessionStatus string
 
 const (
 	OpenWASessionStatusConnected    OpenWASessionStatus = "CONNECTED"
 	OpenWASessionStatusDisconnected OpenWASessionStatus = "DISCONNECTED"
-	OpenWASessionStatusInitializing OpenWASessionStatus = "INITIALIZING"
+	OpenWASessionStatusInitializing OpenWASessionStatus = "LOADING"
 	OpenWASessionStatusQRRequired   OpenWASessionStatus = "QR_REQUIRED"
 )
+
+// openWAStatusToCanonical converte o status interno do OpenWA para o enum canônico.
+func openWAStatusToCanonical(raw string) OpenWASessionStatus {
+	switch raw {
+	case "ready":
+		return OpenWASessionStatusConnected
+	case "qr_ready":
+		return OpenWASessionStatusQRRequired
+	case "created", "initializing", "authenticating", "action_required":
+		return OpenWASessionStatusInitializing
+	default:
+		// disconnected, failed, ou qualquer outro desconhecido
+		return OpenWASessionStatusDisconnected
+	}
+}
 
 // OpenWASession resume a sessão de um tenant no OpenWA.
 type OpenWASession struct {
@@ -181,14 +202,17 @@ func (c *OpenWAClient) SendMedia(ctx context.Context, sessionID, to, mediaURL, c
 }
 
 // GetSessionStatus retorna o status da sessão do tenant no OpenWA.
+// Busca por nome (name=tenantID) em GET /api/sessions?name=<id>.
 // Retorna ErrOpenWASessionNotFound quando o tenant ainda não criou sessão.
 func (c *OpenWAClient) GetSessionStatus(ctx context.Context, sessionID string) (*OpenWASession, error) {
-	endpoint := fmt.Sprintf("%s/api/v1/sessions/%s", c.baseURL, sessionID)
+	// Busca por nome (campo único que associa tenantID → sessão OpenWA)
+	endpoint := fmt.Sprintf("%s/api/sessions?name=%s&limit=1", c.baseURL, sessionID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
 	}
 	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -204,28 +228,86 @@ func (c *OpenWAClient) GetSessionStatus(ctx context.Context, sessionID string) (
 		return nil, fmt.Errorf("%w: status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(body), 200))
 	}
 
-	var result struct {
-		SessionID string `json:"session_id"`
-		Status    string `json:"status"`
-		QRCode    string `json:"qr_code,omitempty"`
+	// Resposta é um array de sessões (paginado)
+	var sessions []struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Status string `json:"status"`
+		Phone  string `json:"phone,omitempty"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("%w: decode response: %s", ErrOpenWAAPIError, err.Error())
+	if err := json.Unmarshal(body, &sessions); err != nil {
+		return nil, fmt.Errorf("%w: decode response: %s raw=%s", ErrOpenWAAPIError, err.Error(), truncate(string(body), 200))
 	}
 
-	return &OpenWASession{
-		SessionID: result.SessionID,
-		Status:    OpenWASessionStatus(result.Status),
-		QRCode:    result.QRCode,
-	}, nil
+	// Encontrar sessão com nome exato (filtro server-side pode ser substring)
+	for _, s := range sessions {
+		if s.Name == sessionID {
+			sess := &OpenWASession{
+				SessionID: s.Name, // usamos name como sessionID (tenantID)
+				Status:    openWAStatusToCanonical(s.Status),
+			}
+			// Se status é qr_ready, buscar o QR code separadamente
+			if s.Status == "qr_ready" {
+				sess.QRCode = c.fetchQRCode(ctx, s.ID)
+			}
+			return sess, nil
+		}
+	}
+
+	// Sessão não encontrada (array vazio ou nome não coincide)
+	return nil, ErrOpenWASessionNotFound
+}
+
+// fetchQRCode busca o QR code de uma sessão em GET /api/sessions/:id/qr.
+// Retorna string vazia em caso de erro (QR pode não estar pronto ainda).
+func (c *OpenWAClient) fetchQRCode(ctx context.Context, sessionUUID string) string {
+	endpoint := fmt.Sprintf("%s/api/sessions/%s/qr", c.baseURL, sessionUUID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return ""
+	}
+	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		return ""
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+
+	var result struct {
+		QRCode string `json:"qrCode"` // OpenWA retorna camelCase
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return ""
+	}
+	return result.QRCode
 }
 
 // CreateSession inicia (ou reinicia) a sessão do tenant no OpenWA.
 // A resposta pode vir com status QR_REQUIRED — o caller deve exibir o QRCode
-// para o tenant escanear. Idempotente: se a sessão já existe, retorna o status.
+// para o tenant escanear. Idempotente: se a sessão já existe, retorna o status atual.
 func (c *OpenWAClient) CreateSession(ctx context.Context, sessionID string) (*OpenWASession, error) {
-	endpoint := fmt.Sprintf("%s/api/v1/sessions", c.baseURL)
-	payload := map[string]any{"session_id": sessionID}
+	// 1. Verificar se já existe uma sessão com esse nome
+	existing, err := c.GetSessionStatus(ctx, sessionID)
+	if err == nil {
+		// Sessão já existe — se não está conectada, tentar (re)iniciar
+		if existing.Status != OpenWASessionStatusConnected {
+			return c.startExistingSession(ctx, sessionID)
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, ErrOpenWASessionNotFound) {
+		return nil, err
+	}
+
+	// 2. Criar nova sessão
+	endpoint := fmt.Sprintf("%s/api/sessions", c.baseURL)
+	payload := map[string]any{"name": sessionID} // OpenWA usa "name", não "session_id"
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal: %s", ErrOpenWAAPIError, err.Error())
@@ -237,6 +319,7 @@ func (c *OpenWAClient) CreateSession(ctx context.Context, sessionID string) (*Op
 	}
 	c.applyAuth(req)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -250,31 +333,163 @@ func (c *OpenWAClient) CreateSession(ctx context.Context, sessionID string) (*Op
 	}
 
 	var result struct {
-		SessionID string `json:"session_id"`
-		Status    string `json:"status"`
-		QRCode    string `json:"qr_code,omitempty"`
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(respBody, &result); err != nil {
 		return nil, fmt.Errorf("%w: decode response: %s", ErrOpenWAAPIError, err.Error())
 	}
 
-	return &OpenWASession{
-		SessionID: result.SessionID,
-		Status:    OpenWASessionStatus(result.Status),
-		QRCode:    result.QRCode,
-	}, nil
+	sess := &OpenWASession{
+		SessionID: result.Name, // usamos name como sessionID (tenantID)
+		Status:    openWAStatusToCanonical(result.Status),
+	}
+
+	// Sessão criada em estado "created" — precisa ser iniciada explicitamente
+	if result.Status == "created" || result.Status == "disconnected" {
+		return c.startExistingSession(ctx, sessionID)
+	}
+
+	// Se já está em qr_ready, buscar o QR code
+	if result.Status == "qr_ready" {
+		sess.QRCode = c.fetchQRCode(ctx, result.ID)
+		sess.Status = OpenWASessionStatusQRRequired
+	}
+
+	return sess, nil
+}
+
+// startExistingSession aciona POST /api/sessions/:id/start para uma sessão existente.
+// Busca o UUID interno da sessão por nome para usar na rota.
+func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName string) (*OpenWASession, error) {
+	// Buscar UUID da sessão pelo nome
+	endpoint := fmt.Sprintf("%s/api/sessions?name=%s&limit=1", c.baseURL, sessionName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
+	}
+	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+
+	var sessions []struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(body, &sessions); err != nil {
+		return nil, fmt.Errorf("%w: decode list: %s", ErrOpenWAAPIError, err.Error())
+	}
+
+	var uuid string
+	for _, s := range sessions {
+		if s.Name == sessionName {
+			uuid = s.ID
+			break
+		}
+	}
+	if uuid == "" {
+		return nil, ErrOpenWASessionNotFound
+	}
+
+	// POST /api/sessions/:uuid/start
+	startURL := fmt.Sprintf("%s/api/sessions/%s/start", c.baseURL, uuid)
+	startReq, err := http.NewRequestWithContext(ctx, http.MethodPost, startURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: build start request: %s", ErrOpenWAAPIError, err.Error())
+	}
+	c.applyAuth(startReq)
+	startReq.Header.Set("Accept", "application/json")
+
+	startResp, err := c.httpClient.Do(startReq)
+	if err != nil {
+		return nil, fmt.Errorf("%w: http start: %s", ErrOpenWAAPIError, err.Error())
+	}
+	defer startResp.Body.Close()
+	startBody, _ := io.ReadAll(startResp.Body)
+
+	if startResp.StatusCode < 200 || startResp.StatusCode >= 300 {
+		return nil, fmt.Errorf("%w: start status=%d raw=%s", ErrOpenWAAPIError, startResp.StatusCode, truncate(string(startBody), 200))
+	}
+
+	var result struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(startBody, &result); err != nil {
+		return nil, fmt.Errorf("%w: decode start response: %s", ErrOpenWAAPIError, err.Error())
+	}
+
+	sess := &OpenWASession{
+		SessionID: result.Name,
+		Status:    openWAStatusToCanonical(result.Status),
+	}
+	if result.Status == "qr_ready" {
+		sess.QRCode = c.fetchQRCode(ctx, result.ID)
+		sess.Status = OpenWASessionStatusQRRequired
+	}
+	return sess, nil
 }
 
 // DeleteSession desconecta e remove a sessão do tenant do OpenWA.
+// Busca o UUID interno por nome antes de deletar.
 func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) error {
-	endpoint := fmt.Sprintf("%s/api/v1/sessions/%s", c.baseURL, sessionID)
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	// Buscar UUID da sessão pelo nome (tenantID)
+	listURL := fmt.Sprintf("%s/api/sessions?name=%s&limit=1", c.baseURL, sessionID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
 	if err != nil {
 		return fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
 	}
 	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
 
-	resp, err := c.httpClient.Do(req)
+	listResp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
+	}
+	defer listResp.Body.Close()
+	listBody, _ := io.ReadAll(listResp.Body)
+
+	if listResp.StatusCode == http.StatusNotFound {
+		return ErrOpenWASessionNotFound
+	}
+
+	var sessions []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(listBody, &sessions); err != nil {
+		return fmt.Errorf("%w: decode list: %s", ErrOpenWAAPIError, err.Error())
+	}
+
+	var uuid string
+	for _, s := range sessions {
+		if s.Name == sessionID {
+			uuid = s.ID
+			break
+		}
+	}
+	if uuid == "" {
+		return ErrOpenWASessionNotFound
+	}
+
+	// DELETE /api/sessions/:uuid
+	endpoint := fmt.Sprintf("%s/api/sessions/%s", c.baseURL, uuid)
+	delReq, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
+	}
+	c.applyAuth(delReq)
+
+	resp, err := c.httpClient.Do(delReq)
 	if err != nil {
 		return fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
@@ -292,6 +507,39 @@ func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) erro
 
 // ─────────────── internals ───────────────
 
+// resolveSessionUUID busca o UUID interno da sessão pelo nome (tenantID).
+// Necessário pois a API de envio de mensagens usa o UUID, não o nome.
+func (c *OpenWAClient) resolveSessionUUID(ctx context.Context, sessionName string) (string, error) {
+	endpoint := fmt.Sprintf("%s/api/sessions?name=%s&limit=1", c.baseURL, sessionName)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
+	}
+	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+
+	var sessions []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &sessions); err != nil {
+		return "", fmt.Errorf("%w: decode: %s", ErrOpenWAAPIError, err.Error())
+	}
+	for _, s := range sessions {
+		if s.Name == sessionName {
+			return s.ID, nil
+		}
+	}
+	return "", ErrOpenWASessionNotFound
+}
+
 type openWASendResponse struct {
 	ID string `json:"id"`
 	To string `json:"to,omitempty"`
@@ -303,7 +551,14 @@ type openWAErrorResponse struct {
 }
 
 func (c *OpenWAClient) postSend(ctx context.Context, sessionID, waID string, payload map[string]any) (*OpenWASendResult, error) {
-	endpoint := fmt.Sprintf("%s/api/v1/sessions/%s/messages/send", c.baseURL, sessionID)
+	// Resolver o UUID da sessão pelo nome (tenantID = sessionName no OpenWA)
+	uuid, err := c.resolveSessionUUID(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Rota real: POST /api/sessions/:uuid/messages/send-text
+	endpoint := fmt.Sprintf("%s/api/sessions/%s/messages/send-text", c.baseURL, uuid)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal: %s", ErrOpenWAAPIError, err.Error())
