@@ -169,3 +169,67 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 
 	response.Created(c, "Lead created successfully", dto.MapLeadToDTO(l))
 }
+
+// UpdateStatusInternal — PATCH /api/v1/crm/internal/leads/:id/status
+//
+// Atualiza o status de um lead via serviços internos (ex: toca-comm ao
+// enviar primeira resposta outbound em canal WhatsApp).
+// Não atualiza se o status atual já for CONTACTED ou superior na pipeline.
+func (h *LeadInternalHandler) UpdateStatusInternal(c *gin.Context) {
+	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+
+	leadID := strings.TrimSpace(c.Param("id"))
+	if leadID == "" {
+		response.ValidationError(c, "lead id is required")
+		return
+	}
+
+	var req struct {
+		Status string `json:"status" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.ValidationError(c, "status is required")
+		return
+	}
+
+	ctx := pkgcontext.WithTenantID(c.Request.Context(), tenantID)
+	l, err := h.service.GetByID(ctx, leadID)
+	if err != nil || l == nil {
+		response.NotFound(c, "lead not found")
+		return
+	}
+
+	// Não regride status — só avança se for NEW ou PENDING_ACCEPTANCE
+	if req.Status == "CONTACTED" && l.Status != "NEW" && l.Status != "PENDING_ACCEPTANCE" {
+		// Status já foi avançado anteriormente — retorna o lead atual sem erro
+		response.Success(c, "Lead status unchanged (already advanced)", dto.MapLeadToDTO(l))
+		return
+	}
+
+	// Usa Patch para atualizar apenas o status, sem alterar outros campos.
+	// nil expected = sem verificação de versão (operação interna segura).
+	if _, _, err := h.service.Patch(ctx, leadID, tenantID, nil, map[string]interface{}{
+		"Status": req.Status,
+	}); err != nil {
+		response.InternalError(c, err)
+		return
+	}
+
+	logger.InfoContext(ctx, "lead_internal: status updated via internal API",
+		"tenant_id", tenantID,
+		"lead_id", leadID,
+		"new_status", req.Status,
+	)
+	response.Success(c, "Lead status updated", nil)
+}
