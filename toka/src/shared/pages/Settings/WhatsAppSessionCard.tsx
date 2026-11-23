@@ -33,6 +33,8 @@ function statusLabel(s: WhatsAppSessionStatus): string {
       return "Carregando…";
     case "DISCONNECTED":
       return "Desconectado";
+    case "NOT_CONNECTED":
+      return "Não conectado";
     case "NOT_CONFIGURED":
     default:
       return "Não configurado";
@@ -58,6 +60,7 @@ function StatusBadge({ status }: { status: WhatsAppSessionStatus }) {
         </span>
       );
     case "DISCONNECTED":
+    case "NOT_CONNECTED":
       return (
         <span className={clsx(base, "bg-status-danger/10 text-status-danger")}>
           <WifiOff className="w-3.5 h-3.5" />
@@ -91,8 +94,11 @@ export function WhatsAppSessionCard() {
       setSession(data);
       return data;
     } catch (err: any) {
-      // 404 → serviço OpenWA não configurado no servidor
-      if (err?.response?.status === 404 || err?.response?.status === 503) {
+      // 503 → OpenWA não configurado no servidor (data.status = NOT_CONFIGURED)
+      if (err?.response?.status === 503) {
+        const serverData = err?.response?.data?.data;
+        setSession({ status: "NOT_CONFIGURED", message: serverData?.message });
+      } else if (err?.response?.status === 404) {
         setSession({ status: "NOT_CONFIGURED" });
       }
       // outros erros: mantém estado anterior silenciosamente
@@ -260,12 +266,12 @@ export function WhatsAppSessionCard() {
           <div className="flex items-start gap-2 bg-muted/60 p-3 rounded-xl border border-border">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-status-warning" />
             <p className="text-xs text-muted-foreground">
-              O serviço OpenWA não está habilitado neste servidor. Configure as
-              variáveis{" "}
-              <code className="font-mono bg-muted px-1 rounded">OPENWA_BASE_URL</code>{" "}
-              e{" "}
+              O serviço OpenWA não está habilitado neste servidor. Verifique se o
+              container <strong>openwa</strong> está em execução e se as variáveis{" "}
               <code className="font-mono bg-muted px-1 rounded">OPENWA_API_KEY</code>{" "}
-              no ambiente do <strong>toca-comm</strong> e reinicie o serviço.
+              e{" "}
+              <code className="font-mono bg-muted px-1 rounded">OPENWA_WEBHOOK_SECRET</code>{" "}
+              estão configuradas no ambiente do <strong>toca-comm</strong>.
             </p>
           </div>
         )}
