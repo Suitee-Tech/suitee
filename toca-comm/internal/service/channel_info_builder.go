@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 )
@@ -113,6 +114,89 @@ func BuildChannelInfo(p DealPayload) (*message.ChannelInfo, error) {
 	}
 
 	return &message.ChannelInfo{Sections: sections}, nil
+}
+
+// BuildWhatsAppChannelInfo constrói o painel de informações do canal WhatsApp
+// com dados do lead do CRM. Exibe nome, telefone, status e link para o lead.
+//
+// Retorna nil quando lead é nil (sem dados para mostrar).
+func BuildWhatsAppChannelInfo(lead *clients.LeadDTO, phone string) *message.ChannelInfo {
+	if lead == nil && phone == "" {
+		return nil
+	}
+
+	sections := make([]message.ChannelInfoSection, 0, 2)
+
+	// Seção "Contato" — dados básicos do número WhatsApp / lead
+	contactItems := []message.ChannelInfoItem{
+		{Label: "WhatsApp", Value: "+" + phone},
+	}
+	if lead != nil {
+		if lead.Email != "" {
+			contactItems = append(contactItems, message.ChannelInfoItem{
+				Label: "E-mail", Value: lead.Email,
+			})
+		}
+		sections = append(sections, message.ChannelInfoSection{
+			Label: "Contato",
+			Items: contactItems,
+		})
+
+		// Seção "Lead CRM" — link para o perfil do lead na esteira
+		leadItems := []message.ChannelInfoItem{
+			{
+				Label: lead.Name,
+				Value: translateLeadStatus(lead.Status),
+				Link:  "/leads/" + lead.ID,
+			},
+		}
+		if lead.AssignedBrokerID != "" {
+			leadItems = append(leadItems, message.ChannelInfoItem{
+				Label: "Responsável",
+				Value: lead.AssignedBrokerID, // substituído por nome no frontend via resolveParticipantName
+			})
+		}
+		sections = append(sections, message.ChannelInfoSection{
+			Label: "Lead CRM",
+			Items: leadItems,
+		})
+	} else {
+		// Sem lead — apenas contato básico
+		sections = append(sections, message.ChannelInfoSection{
+			Label: "Contato",
+			Items: contactItems,
+		})
+	}
+
+	return &message.ChannelInfo{Sections: sections}
+}
+
+// translateLeadStatus traduz status interno do lead para PT-BR.
+func translateLeadStatus(s string) string {
+	switch s {
+	case "NEW":
+		return "Novo"
+	case "PENDING_ACCEPTANCE":
+		return "Aguardando aceite"
+	case "CONTACTED":
+		return "Contatado"
+	case "QUALIFIED":
+		return "Qualificado"
+	case "VISIT_SCHEDULED":
+		return "Visita agendada"
+	case "PROPOSAL":
+		return "Proposta"
+	case "NEGOTIATION":
+		return "Negociação"
+	case "CONVERTED":
+		return "Convertido"
+	case "LOST":
+		return "Perdido"
+	case "DISQUALIFIED":
+		return "Desqualificado"
+	default:
+		return s
+	}
 }
 
 // translateDealType maps internal deal type constants to Portuguese labels.

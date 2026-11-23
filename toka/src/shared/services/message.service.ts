@@ -1,6 +1,6 @@
 import api from "./api";
 
-export type ChannelType = "direct" | "group" | "support" | "lead" | "deal" | "property" | "contract" | "team" | "partner";
+export type ChannelType = "direct" | "group" | "support" | "lead" | "deal" | "property" | "contract" | "team" | "partner" | "whatsapp";
 export type ChannelStatus = "open" | "archived" | "closed";
 export type ContentType = "text" | "image" | "file" | "audio" | "video" | "system" | "location";
 export type ParticipantRole = "admin" | "member" | "observer";
@@ -90,6 +90,8 @@ export interface Channel {
   participant_profiles?: Pick<Participant, "id" | "name" | "avatar_url">[];
   entity_id?: string;
   entity_type?: string;
+  external_phone?: string;    // número de telefone externo (WhatsApp)
+  external_provider?: string; // provedor externo: "openwa", etc.
   created_by: string;
   created_at: string;
   updated_at: string;

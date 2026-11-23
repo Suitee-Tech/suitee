@@ -22,6 +22,7 @@ type LeadDTO struct {
 	Phone         string `json:"phone,omitempty"`
 	Documentation string `json:"documentation,omitempty"` // CPF/CNPJ
 	Role          string `json:"role,omitempty"`
+	Status        string `json:"status,omitempty"` // ex: "NEW", "CONTACTED", "QUALIFIED"
 	// AccountID is the Supabase user id when the lead has been onboarded
 	// to the client portal. Required by the comm service to push in-app
 	// notifications.
@@ -140,5 +141,29 @@ func (c *CrmClient) CreateLead(ctx context.Context, req CreateLeadRequest) (*Lea
 		return nil, err
 	}
 	return &response.Data, nil
+}
+
+// UpdateLeadStatus atualiza o status de um lead no CRM via rota interna.
+// Usada pelo toca-comm para marcar o lead como "CONTACTED" quando um operador
+// responde pela primeira vez a uma mensagem WhatsApp inbound.
+// Falha silenciosa recomendada pelo caller — a mensagem já foi enviada ao WhatsApp.
+func (c *CrmClient) UpdateLeadStatus(ctx context.Context, tenantID, leadID, status string) error {
+	if leadID == "" || status == "" {
+		return fmt.Errorf("lead_id and status are required")
+	}
+	path := fmt.Sprintf("/api/v1/crm/internal/leads/%s/status", leadID)
+	payload := struct {
+		Status   string `json:"status"`
+		TenantID string `json:"tenant_id"`
+	}{Status: status, TenantID: tenantID}
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodPatch, path, payload, tenantID)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("crm update lead status returned: %d", resp.StatusCode)
+	}
+	return nil
 }
 
