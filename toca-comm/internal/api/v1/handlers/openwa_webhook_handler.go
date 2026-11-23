@@ -242,11 +242,13 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 	// ── Broadcast WebSocket em tempo real ────────────────────────────────────
 	if hub := h.msgService.Hub(); hub != nil {
 		if len(ch.Participants) > 0 {
-			hub.BroadcastEvent(tenantID, ch.Participants, "message_received", msg)
+			// Usa BroadcastMessage (tipo "new_message") — mesmo evento que o SendMessage
+			// outbound usa, garantindo que o frontend reaja da mesma forma ao inbound.
+			hub.BroadcastMessage(tenantID, ch.Participants, msg)
 		} else {
 			// Sem participantes humanos ainda — broadcast para todo o tenant
 			// para que o painel possa mostrar a conversa nova.
-			hub.BroadcastEventToTenantInternal(tenantID, "message_received", msg)
+			hub.BroadcastEventToTenantInternal(tenantID, "new_message", msg)
 		}
 	}
 

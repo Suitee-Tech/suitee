@@ -337,6 +337,10 @@ export function Messages() {
             if (msg.channel_id !== currentChannelId && msg.sender_id !== userId) {
               newChannels[chIndex].unread_count = (newChannels[chIndex].unread_count || 0) + 1;
             }
+          } else {
+            // Canal não está na lista (mensagem inbound de novo contato WhatsApp).
+            // Agenda uma recarga silenciosa da lista de canais para incluí-lo.
+            setTimeout(() => fetchChannels(), 500);
           }
           return newChannels;
         });
