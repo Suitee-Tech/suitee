@@ -1382,6 +1382,35 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_created", payload)
 		}
+
+		// Quando o lead veio do WhatsApp e já tem um broker assignado (via roulette),
+		// adicionar o broker como participante do canal WhatsApp do lead para que
+		// ele receba broadcasts em tempo real de novas mensagens inbound.
+		if strings.EqualFold(payload.Source, "whatsapp") &&
+			payload.AssignedBrokerID != "" &&
+			payload.Phone != "" &&
+			c.msgService != nil {
+			ch, err := c.msgService.repo.GetChannelByExternalPhone(ctx, payload.TenantID, payload.Phone)
+			if err == nil && ch != nil {
+				already := false
+				for _, p := range ch.Participants {
+					if p == payload.AssignedBrokerID {
+						already = true
+						break
+					}
+				}
+				if !already {
+					newParts := append(ch.Participants, payload.AssignedBrokerID)
+					if updateErr := c.msgService.repo.UpdateChannelParticipants(ctx, ch.ID, payload.TenantID, newParts); updateErr != nil {
+						logger.WarnContext(ctx, "event_consumer lead.created: failed to add broker to whatsapp channel",
+							"channel_id", ch.ID,
+							"broker_id", payload.AssignedBrokerID,
+							"error", updateErr.Error(),
+						)
+					}
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -1444,7 +1473,15 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			// no frontend faz tratamento específico para esse type — ícone
 			// CircleAlert + toast com CTA "Ver Lead" + som de prioridade.
 			// Com type=System a notificação aparecia genérica.
-			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeLeadAssigned, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			leadLabel := payload.LeadName
+			if leadLabel == "" {
+				// fallback para IDs antigos sem nome no payload
+				leadLabel = payload.LeadID
+				if len(leadLabel) > 8 {
+					leadLabel = leadLabel[:8] + "..."
+				}
+			}
+			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeLeadAssigned, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead: %s", leadLabel), fmt.Sprintf("/leads/%s", payload.LeadID), data)
 			if err != nil {
 				return err
 			}
@@ -1461,14 +1498,19 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 
 		for _, ch := range payload.Channels {
 			key := strings.ToLower(strings.TrimSpace(ch))
+			// Monta label do lead para usar nas mensagens externas
+			leadLabel := payload.LeadName
+			if leadLabel == "" {
+				leadLabel = payload.LeadID
+			}
 			switch key {
 			case "whatsapp":
 				c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", payload.BrokerID, payload.TenantID, func() error {
-					return c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID))
+					return c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("Lead: %s", leadLabel))
 				})
 			case "sms":
 				c.dispatchExternalIdempotent(ctx, evt.EventID(), "sms", payload.BrokerID, payload.TenantID, func() error {
-					return c.externalDispatcher.DispatchSMS(ctx, payload.TenantID, payload.BrokerID, fmt.Sprintf("Novo lead: %s", payload.LeadID))
+					return c.externalDispatcher.DispatchSMS(ctx, payload.TenantID, payload.BrokerID, fmt.Sprintf("Novo lead: %s", leadLabel))
 				})
 			case "e-mail", "email":
 				// Braço de e-mail (beta): marco crítico — ignora presença e
