@@ -28,6 +28,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -37,15 +38,18 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
+	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
 
 // OpenWAWebhookHandler — handler do webhook inbound do OpenWA.
 type OpenWAWebhookHandler struct {
-	repo        repository.MessageRepository
-	msgService  *service.MessageService
-	leadService *service.OpenWALeadService
+	repo         repository.MessageRepository
+	msgService   *service.MessageService
+	leadService  *service.OpenWALeadService
+	crmClient    *clients.CrmClient
+	inAppService *service.InAppNotificationService
 }
 
 // NewOpenWAWebhookHandler — construtor.
@@ -54,15 +58,21 @@ type OpenWAWebhookHandler struct {
 // no JSONB (sem JWT de usuário no contexto — webhook é evento externo).
 // msgService.Hub() é usado para broadcast WebSocket após salvar mensagem.
 // leadService cria/busca o lead no CRM para números desconhecidos.
+// crmClient busca dados completos do lead (nome, brokerID) para enriquecer a mensagem.
+// inAppService envia notificação in-app ao operador assignado.
 func NewOpenWAWebhookHandler(
 	repo repository.MessageRepository,
 	msgService *service.MessageService,
 	leadService *service.OpenWALeadService,
+	crmClient *clients.CrmClient,
+	inAppService *service.InAppNotificationService,
 ) *OpenWAWebhookHandler {
 	return &OpenWAWebhookHandler{
-		repo:        repo,
-		msgService:  msgService,
-		leadService: leadService,
+		repo:         repo,
+		msgService:   msgService,
+		leadService:  leadService,
+		crmClient:    crmClient,
+		inAppService: inAppService,
 	}
 }
 
@@ -165,16 +175,63 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 		return err
 	}
 
+	// Busca dados completos do lead no CRM para enriquecer a mensagem.
+	// Falha silenciosa — não bloqueia a persistência da mensagem.
+	var lead *clients.LeadDTO
+	if h.crmClient != nil {
+		lead, _ = h.crmClient.FindLeadByPhone(ctx, tenantID, phone)
+	}
+
 	if ch == nil {
 		// Número desconhecido — criar lead + canal.
 		ch, err = h.ensureWhatsAppChannel(ctx, tenantID, phone)
 		if err != nil {
 			return err
 		}
+		// Após criar canal, re-tenta buscar lead criado pelo EnsureLeadForPhone.
+		if lead == nil && h.crmClient != nil {
+			lead, _ = h.crmClient.FindLeadByPhone(ctx, tenantID, phone)
+		}
 	}
 
-	// Persiste a mensagem no canal.
-	msg := message.NewMessage(ch.ID, tenantID, "openwa:"+phone, phone, body)
+	// ── Enriquecimento: nome do remetente e participante ────────────────────
+
+	// 1. Usar o nome real do lead como senderName (fallback: o número)
+	senderName := phone
+	if lead != nil && lead.Name != "" {
+		senderName = lead.Name
+	}
+
+	// 2. Atualizar nome do canal para o nome real do lead (se ainda for o default)
+	if lead != nil && lead.Name != "" {
+		defaultName := "WhatsApp +" + phone
+		if ch.Name == defaultName {
+			if _, updateErr := h.repo.UpdateChannel(ctx, ch.ID, tenantID, map[string]interface{}{
+				"name": lead.Name,
+			}); updateErr == nil {
+				ch.Name = lead.Name
+			}
+		}
+	}
+
+	// 3. Adicionar operador assignado como participante do canal (se não for já)
+	if lead != nil && lead.AssignedBrokerID != "" {
+		if !containsString(ch.Participants, lead.AssignedBrokerID) {
+			newParticipants := append(ch.Participants, lead.AssignedBrokerID)
+			if updateErr := h.repo.UpdateChannelParticipants(ctx, ch.ID, tenantID, newParticipants); updateErr == nil {
+				ch.Participants = newParticipants
+			} else {
+				logger.WarnContext(ctx, "openwa webhook: failed to add broker to channel participants",
+					"channel_id", ch.ID,
+					"broker_id", lead.AssignedBrokerID,
+					"error", updateErr.Error(),
+				)
+			}
+		}
+	}
+
+	// ── Persiste a mensagem ─────────────────────────────────────────────────
+	msg := message.NewMessage(ch.ID, tenantID, "openwa:"+phone, senderName, body)
 	if err := h.repo.SaveMessage(ctx, msg); err != nil {
 		return err
 	}
@@ -182,15 +239,45 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 	// Atualiza last_message do canal.
 	_ = h.repo.UpdateChannelLastMessage(ctx, tenantID, ch.ID, msg)
 
-	// Broadcast WebSocket para o frontend em tempo real.
-	if hub := h.msgService.Hub(); hub != nil && len(ch.Participants) > 0 {
-		hub.BroadcastEvent(tenantID, ch.Participants, "message_received", msg)
+	// ── Broadcast WebSocket em tempo real ────────────────────────────────────
+	if hub := h.msgService.Hub(); hub != nil {
+		if len(ch.Participants) > 0 {
+			hub.BroadcastEvent(tenantID, ch.Participants, "message_received", msg)
+		} else {
+			// Sem participantes humanos ainda — broadcast para todo o tenant
+			// para que o painel possa mostrar a conversa nova.
+			hub.BroadcastEventToTenantInternal(tenantID, "message_received", msg)
+		}
+	}
+
+	// ── Notificação in-app ao operador assignado ─────────────────────────────
+	if h.inAppService != nil && lead != nil && lead.AssignedBrokerID != "" {
+		notifTitle := fmt.Sprintf("Nova mensagem WhatsApp de %s", senderName)
+		notifContent := body
+		if len(notifContent) > 100 {
+			notifContent = notifContent[:97] + "..."
+		}
+		notifLink := "/mensagens/" + ch.ID
+		notifData := map[string]interface{}{
+			"channel_id": ch.ID,
+			"phone":      phone,
+			"lead_id":    lead.ID,
+		}
+		dedupID := fmt.Sprintf("openwa-inbound-%s-%s", ch.ID, msg.ID)
+		_, _ = h.inAppService.CreateIdempotent(
+			ctx, dedupID,
+			tenantID, lead.AssignedBrokerID,
+			notification.InAppTypeChatMessage,
+			notification.PriorityNormal,
+			notifTitle, notifContent, notifLink, notifData,
+		)
 	}
 
 	logger.InfoContext(ctx, "openwa webhook: message processed",
 		"tenant_id", tenantID,
 		"channel_id", ch.ID,
 		"phone", phone,
+		"sender_name", senderName,
 		"message_id", msg.ID,
 	)
 	return nil
@@ -240,6 +327,16 @@ func (h *OpenWAWebhookHandler) ensureWhatsAppChannel(ctx context.Context, tenant
 		"lead_id", leadID,
 	)
 	return ch, nil
+}
+
+// containsString verifica se slice contém um valor específico.
+func containsString(slice []string, val string) bool {
+	for _, s := range slice {
+		if s == val {
+			return true
+		}
+	}
+	return false
 }
 
 // ─────────────── Shapes do payload OpenWA ───────────────

@@ -169,7 +169,8 @@ func main() {
 	}
 
 	openWALeadSvc := service.NewOpenWALeadService(clients.NewCrmClient())
-	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc)
+	openWACrmClient := clients.NewCrmClient()
+	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc, openWACrmClient, inAppService)
 	openWASessionHandler := handlers.NewOpenWASessionHandler(openWASvc)
 
 	// Event Bus Setup
