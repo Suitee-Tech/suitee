@@ -291,12 +291,17 @@ func (c *OpenWAClient) fetchQRCode(ctx context.Context, sessionUUID string) stri
 	body, _ := io.ReadAll(resp.Body)
 
 	var result struct {
-		QRCode string `json:"qrCode"` // OpenWA retorna camelCase
+		QRCode string `json:"qrCode"` // OpenWA retorna camelCase, pode vir com prefixo data URI
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return ""
 	}
-	return result.QRCode
+	// Remover prefixo data URI se presente — o frontend concatena o prefixo manualmente
+	qr := result.QRCode
+	if idx := strings.Index(qr, "base64,"); idx >= 0 {
+		qr = qr[idx+len("base64,"):]
+	}
+	return qr
 }
 
 // CreateSession inicia (ou reinicia) a sessão do tenant no OpenWA.
