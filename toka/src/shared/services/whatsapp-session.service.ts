@@ -5,6 +5,7 @@ export type WhatsAppSessionStatus =
   | "DISCONNECTED"
   | "QR_REQUIRED"
   | "LOADING"
+  | "NOT_CONNECTED"
   | "NOT_CONFIGURED";
 
 export interface WhatsAppSessionState {
@@ -21,12 +22,14 @@ class WhatsAppSessionService {
 
   async getSession(): Promise<WhatsAppSessionState> {
     const response = await api.get<{ data: WhatsAppSessionState }>(this.baseUrl);
+    // O backend usa o envelope padrão {success, data, message, statusCode}
     return response.data?.data;
   }
 
   /**
    * Cria / reconecta a sessão OpenWA para o tenant autenticado.
    * O backend mapeia tenantID → sessionID no OpenWA.
+   * Retorna 202 com qr_code quando o QR precisa ser escaneado.
    */
   async createSession(): Promise<WhatsAppSessionState> {
     const response = await api.post<{ data: WhatsAppSessionState }>(this.baseUrl);

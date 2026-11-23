@@ -35,11 +35,25 @@ func NewOpenWASessionHandler(openWASvc *service.OpenWAService) *OpenWASessionHan
 	return &OpenWASessionHandler{openWASvc: openWASvc}
 }
 
+// notConfiguredResponse — resposta padronizada 503 quando o OpenWA não está configurado.
+// Usa envelope response.Response para manter consistência com o restante da API.
+func notConfiguredResponse(c *gin.Context) {
+	c.JSON(http.StatusServiceUnavailable, response.Response{
+		Success:    false,
+		Message:    "OpenWA service not configured on this server",
+		StatusCode: http.StatusServiceUnavailable,
+		Data: gin.H{
+			"status":  "NOT_CONFIGURED",
+			"message": "O serviço OpenWA não está configurado neste ambiente",
+		},
+	})
+}
+
 // GetSession — GET /api/v1/comm/whatsapp/session
 // Retorna o status atual da sessão OpenWA do tenant.
 func (h *OpenWASessionHandler) GetSession(c *gin.Context) {
 	if !h.openWASvc.IsConfigured() {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "whatsapp openwa not configured"})
+		notConfiguredResponse(c)
 		return
 	}
 
@@ -52,17 +66,17 @@ func (h *OpenWASessionHandler) GetSession(c *gin.Context) {
 	sess, err := h.openWASvc.GetSessionStatus(c.Request.Context(), tenantID)
 	if err != nil {
 		if isOpenWANotFound(err) {
-			c.JSON(http.StatusOK, gin.H{
+			response.Success(c, "Session not found", gin.H{
 				"status":  "NOT_CONNECTED",
 				"message": "Session not found. Use POST to start a new session.",
 			})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, sessionResponse(sess))
+	response.Success(c, "Session retrieved", sessionResponse(sess))
 }
 
 // CreateSession — POST /api/v1/comm/whatsapp/session
@@ -70,7 +84,7 @@ func (h *OpenWASessionHandler) GetSession(c *gin.Context) {
 // Quando o número ainda não está conectado, retorna QR code para escaneamento.
 func (h *OpenWASessionHandler) CreateSession(c *gin.Context) {
 	if !h.openWASvc.IsConfigured() {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "whatsapp openwa not configured"})
+		notConfiguredResponse(c)
 		return
 	}
 
@@ -82,23 +96,29 @@ func (h *OpenWASessionHandler) CreateSession(c *gin.Context) {
 
 	sess, err := h.openWASvc.CreateSession(c.Request.Context(), tenantID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 
-	status := http.StatusOK
 	if sess.Status == clients.OpenWASessionStatusQRRequired {
 		// 202 Accepted — ação extra do usuário necessária (escanear QR).
-		status = http.StatusAccepted
+		c.JSON(http.StatusAccepted, response.Response{
+			Success:    true,
+			Message:    "QR code generated — scan to connect",
+			StatusCode: http.StatusAccepted,
+			Data:       sessionResponse(sess),
+		})
+		return
 	}
-	c.JSON(status, sessionResponse(sess))
+
+	response.Success(c, "Session created", sessionResponse(sess))
 }
 
 // DeleteSession — DELETE /api/v1/comm/whatsapp/session
 // Desconecta e remove a sessão do tenant no OpenWA.
 func (h *OpenWASessionHandler) DeleteSession(c *gin.Context) {
 	if !h.openWASvc.IsConfigured() {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "whatsapp openwa not configured"})
+		notConfiguredResponse(c)
 		return
 	}
 
@@ -110,14 +130,14 @@ func (h *OpenWASessionHandler) DeleteSession(c *gin.Context) {
 
 	if err := h.openWASvc.DeleteSession(c.Request.Context(), tenantID); err != nil {
 		if isOpenWANotFound(err) {
-			c.JSON(http.StatusOK, gin.H{"status": "NOT_CONNECTED"})
+			response.Success(c, "Session not found", gin.H{"status": "NOT_CONNECTED"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"status": "DISCONNECTED"})
+	response.Success(c, "Session disconnected", gin.H{"status": "DISCONNECTED"})
 }
 
 // ─────────────── helpers ───────────────
