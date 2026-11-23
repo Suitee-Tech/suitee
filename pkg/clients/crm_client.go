@@ -24,6 +24,10 @@ type LeadDTO struct {
 	// to the client portal. Required by the comm service to push in-app
 	// notifications.
 	AccountID string `json:"account_id,omitempty"`
+	// AssignedBrokerID é o ID do operador/broker responsável pelo lead.
+	// Usado pelo comm para adicionar o operador como participante do canal
+	// WhatsApp e enviar notificações in-app ao receber mensagens inbound.
+	AssignedBrokerID string `json:"assigned_broker_id,omitempty"`
 }
 
 // CreateLeadRequest — payload para criar um lead via rota interna do CRM.
