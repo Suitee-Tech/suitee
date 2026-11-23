@@ -162,6 +162,12 @@ func main() {
 		log.Println("OpenWA not configured; WhatsApp inbound channel disabled")
 	}
 
+	// Registra o OpenWASvc no MessageService para despacho outbound em canais WhatsApp.
+	if openWASvc != nil {
+		msgService.WithOpenWA(openWASvc)
+		log.Println("OpenWA outbound dispatch registered in MessageService")
+	}
+
 	openWALeadSvc := service.NewOpenWALeadService(clients.NewCrmClient())
 	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc)
 	openWASessionHandler := handlers.NewOpenWASessionHandler(openWASvc)

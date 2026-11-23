@@ -165,6 +165,13 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	internal.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 	{
 		internal.GET("/leads/:id", leadHandler.GetByIDInternal)
+
+		// Rotas de apoio ao canal OpenWA (toca-comm sem JWT de usuário):
+		//   GET  /leads?phone=&tenant_id= → busca lead por telefone
+		//   POST /leads                   → cria lead com payload mínimo (sem email obrigatório)
+		leadInternalHandler := handlers.NewLeadInternalHandler(leadService, rouletteService)
+		internal.GET("/leads", leadInternalHandler.FindByPhoneInternal)
+		internal.POST("/leads", leadInternalHandler.CreateInternal)
 	}
 
 	// Swagger — P2/M16: só fora de release (pkg/apidocs).

@@ -68,9 +68,10 @@ func (s *OpenWALeadService) EnsureLeadForPhone(ctx context.Context, tenantID, ph
 	}
 
 	// 2. Cria lead novo.
-	displayPhone := formatPhoneDisplay(phone)
+	// Nome sem dígitos (validação do CRM rejeita números no nome).
+	// O telefone real é enviado no campo `phone`; o nome é apenas para identificação visual.
 	lead, err := s.crm.CreateLead(ctx, clients.CreateLeadRequest{
-		Name:     "WhatsApp " + displayPhone,
+		Name:     "Contato via WhatsApp",
 		Phone:    phone,
 		Source:   "whatsapp",
 		TenantID: tenantID,
