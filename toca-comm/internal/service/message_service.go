@@ -11,6 +11,7 @@ import (
 	"time"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
@@ -24,6 +25,7 @@ type MessageService struct {
 	storage      storage.Service
 	inAppService *InAppNotificationService
 	openWASvc    *OpenWAService // nil quando OpenWA não está configurado
+	crmClient    *clients.CrmClient // nil quando CRM não está disponível
 }
 
 func NewMessageService(repo repository.MessageRepository, hub *Hub, storageService storage.Service, inAppService *InAppNotificationService) *MessageService {
@@ -39,6 +41,12 @@ func NewMessageService(repo repository.MessageRepository, hub *Hub, storageServi
 // Deve ser chamado logo após NewMessageService, antes de processar requisições.
 func (s *MessageService) WithOpenWA(svc *OpenWAService) {
 	s.openWASvc = svc
+}
+
+// WithCrmClient injeta o CrmClient para enriquecimento de canais WhatsApp e
+// atualização de status de lead ao enviar primeira resposta outbound.
+func (s *MessageService) WithCrmClient(c *clients.CrmClient) {
+	s.crmClient = c
 }
 
 // Hub returns the WebSocket hub for event broadcasting
@@ -811,6 +819,20 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 				"channel_id", channelID,
 				"phone", ch.ExternalPhone,
 			)
+			// Atualizar status do lead para CONTACTED quando operador envia primeira
+			// mensagem outbound em canal WhatsApp com lead vinculado.
+			if ch.EntityID != "" && ch.EntityType == "lead" && s.crmClient != nil {
+				go func(tID, eID string) {
+					updateCtx := context.Background()
+					if err := s.crmClient.UpdateLeadStatus(updateCtx, tID, eID, "CONTACTED"); err != nil {
+						logger.Warn("message_service: failed to update lead status to CONTACTED",
+							"tenant_id", tID,
+							"lead_id", eID,
+							"error", err.Error(),
+						)
+					}
+				}(tenantID, ch.EntityID)
+			}
 		}
 	}
 

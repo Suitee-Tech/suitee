@@ -4,6 +4,7 @@ import {
   FileText,
   Handshake,
   Hash,
+  MessageCircle,
   MessageSquare,
   Shield,
   UserCircle,
@@ -21,6 +22,7 @@ export const CHANNEL_TYPE_META: Record<ChannelType, { icon: typeof Hash; label: 
   contract: { icon: FileText, label: "Contrato", color: "text-primary-600 bg-primary-50 dark:bg-primary-900/30 dark:text-primary-400" },
   team: { icon: Hash, label: "Equipe", color: "text-teal-600 bg-teal-50 dark:bg-teal-900/30 dark:text-teal-400" },
   partner: { icon: Handshake, label: "Parceiro", color: "text-orange-600 bg-orange-50 dark:bg-orange-900/30 dark:text-orange-400" },
+  whatsapp: { icon: MessageCircle, label: "WhatsApp", color: "text-green-600 bg-green-50 dark:bg-green-900/30 dark:text-green-400" },
 };
 
 export const EMOJI_CATEGORIES = [

@@ -75,4 +75,27 @@ func (s *MessageService) enrichChannels(ctx context.Context, channels []*message
 			applySenderProfile(ch.LastMessage, ch.ParticipantProfiles)
 		}
 	}
+
+	// Para canais WhatsApp sem channel.info, buscar lead no CRM e popular o
+	// painel lateral com nome, status e link para o CRM.
+	if s.crmClient == nil {
+		return
+	}
+	for _, ch := range channels {
+		if ch == nil || ch.Info != nil {
+			continue
+		}
+		if ch.Type != message.ChannelTypeWhatsApp || ch.ExternalPhone == "" {
+			continue
+		}
+		lead, err := s.crmClient.FindLeadByPhone(context.Background(), ch.TenantID, ch.ExternalPhone)
+		if err != nil {
+			log.Printf("enrichChannels: FindLeadByPhone error for phone %s: %v", ch.ExternalPhone, err)
+			continue
+		}
+		info := BuildWhatsAppChannelInfo(lead, ch.ExternalPhone)
+		if info != nil {
+			ch.Info = info
+		}
+	}
 }

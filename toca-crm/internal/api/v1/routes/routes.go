@@ -172,6 +172,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		leadInternalHandler := handlers.NewLeadInternalHandler(leadService, rouletteService)
 		internal.GET("/leads", leadInternalHandler.FindByPhoneInternal)
 		internal.POST("/leads", leadInternalHandler.CreateInternal)
+		internal.PATCH("/leads/:id/status", leadInternalHandler.UpdateStatusInternal)
 	}
 
 	// Swagger — P2/M16: só fora de release (pkg/apidocs).

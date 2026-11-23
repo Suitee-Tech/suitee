@@ -2003,6 +2003,56 @@ export function Messages() {
                 </div>
               )}
 
+              {/* --- WhatsApp Lead Info Panel --- */}
+              {activeChannel.type === "whatsapp" && (
+                <div className="px-5 py-4 border-b border-border">
+                  <h5 className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-3">
+                    Lead WhatsApp
+                  </h5>
+
+                  {activeChannel.info?.sections?.length ? (
+                    <div className="space-y-3">
+                      {activeChannel.info.sections.map((section, si) => (
+                        <div key={si}>
+                          {section.label && (
+                            <h6 className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1.5">
+                              {section.label}
+                            </h6>
+                          )}
+                          <div className="space-y-1.5">
+                            {section.items.map((item, ii) => (
+                              <div key={ii} className="flex items-center justify-between gap-2 py-0.5">
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-xs font-medium text-foreground truncate">{item.label}</div>
+                                  {item.value && (
+                                    <div className="text-micro text-muted-foreground truncate mt-0.5">{item.value}</div>
+                                  )}
+                                </div>
+                                {item.link && (
+                                  <a
+                                    href={item.link}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro font-medium bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
+                                  >
+                                    {item.link.startsWith("/leads/") ? "Ver lead" : "Abrir"}
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground italic">
+                      As informações do lead serão carregadas automaticamente.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {activeChannel.status === "open" && (
                 <div className="px-5 py-4 border-t border-border ">
                   <Button
