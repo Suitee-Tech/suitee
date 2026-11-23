@@ -118,6 +118,8 @@ func (s *OpenWAService) GetSessionStatus(ctx context.Context, tenantID string) (
 
 // CreateSession inicia (ou reinicia) a sessão OpenWA do tenant.
 // A resposta pode incluir QRCode quando o tenant precisa escanear.
+// Após criar/iniciar a sessão, registra automaticamente o webhook inbound
+// configurado em OPENWA_WEBHOOK_URL e OPENWA_WEBHOOK_SECRET.
 func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*clients.OpenWASession, error) {
 	if !s.IsConfigured() {
 		return nil, fmt.Errorf("%w: openwa service not configured", clients.ErrOpenWANotConfigured)
@@ -131,6 +133,34 @@ func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*cl
 		"status", string(sess.Status),
 		"has_qr", sess.QRCode != "",
 	)
+
+	// Registrar webhook inbound automaticamente após criar a sessão.
+	// Falha não-bloqueante: a sessão funciona para outbound mesmo sem webhook.
+	webhookURL := os.Getenv("OPENWA_WEBHOOK_URL")
+	if webhookURL == "" {
+		// fallback para o endereço interno padrão do compose
+		webhookURL = "http://toca-comm:8086/api/v1/webhooks/openwa"
+	}
+	webhookSecret := os.Getenv("OPENWA_WEBHOOK_SECRET")
+	if webhookSecret == "" {
+		webhookSecret = os.Getenv("OPENWA_WEBHOOK_SECRET")
+	}
+	if registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, []string{
+		"message.received",
+		"session.status",
+	}); registerErr != nil {
+		logger.WarnContext(ctx, "openwa.create_session: webhook registration failed (inbound disabled)",
+			"tenant_id", tenantID,
+			"webhook_url", webhookURL,
+			"error", registerErr.Error(),
+		)
+	} else {
+		logger.InfoContext(ctx, "openwa.create_session: webhook registered",
+			"tenant_id", tenantID,
+			"webhook_url", webhookURL,
+		)
+	}
+
 	return sess, nil
 }
 

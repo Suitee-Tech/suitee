@@ -647,6 +647,8 @@ services:
       - OPENWA_BASE_URL=http://openwa:2785
       - OPENWA_API_KEY=${OPENWA_API_KEY:-}
       - OPENWA_WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
+      # URL do webhook inbound — toca-comm registra automaticamente ao criar sessão.
+      - OPENWA_WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -1120,6 +1122,9 @@ services:
       - WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
       - WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
       - CSP_UPGRADE_INSECURE_REQUESTS=false
+      # Permitir que o SSRF guard aceite o hostname interno do compose.
+      # SSRF_ALLOWED_HOSTS: lista separada por vírgula de hosts permitidos.
+      - SSRF_ALLOWED_HOSTS=toca-comm
     volumes:
       - openwa_data:/data
     healthcheck:
