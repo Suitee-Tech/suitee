@@ -80,7 +80,7 @@ func (c *CrmClient) FindLeadByPhone(ctx context.Context, tenantID, phone string)
 		return nil, fmt.Errorf("phone is required")
 	}
 	path := fmt.Sprintf("/api/v1/crm/internal/leads?tenant_id=%s&phone=%s&limit=1", tenantID, phone)
-	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodGet, path, nil, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (c *CrmClient) FindLeadByPhone(ctx context.Context, tenantID, phone string)
 // CreateLead cria um novo lead no CRM via rota interna.
 // Retorna o lead criado (com ID populado pelo CRM).
 func (c *CrmClient) CreateLead(ctx context.Context, req CreateLeadRequest) (*LeadDTO, error) {
-	resp, err := c.BaseClient.Do(ctx, http.MethodPost, "/api/v1/crm/internal/leads", req)
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodPost, "/api/v1/crm/internal/leads", req, req.TenantID)
 	if err != nil {
 		return nil, err
 	}

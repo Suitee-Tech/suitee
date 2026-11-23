@@ -190,8 +190,8 @@ func (c *OpenWAClient) SendText(ctx context.Context, sessionID, to, text string)
 	}
 
 	payload := map[string]any{
-		"to":   waID,
-		"text": text,
+		"chatId": waID,
+		"text":   text,
 	}
 	return c.postSend(ctx, sessionID, waID, payload)
 }
@@ -627,11 +627,12 @@ func (c *OpenWAClient) applyAuth(req *http.Request) {
 }
 
 // normalizeToWhatsAppID converte um número de telefone para o formato
-// WhatsApp JID: "5511999990000@s.whatsapp.net".
+// WhatsApp JID: "5511999990000@c.us".
 // Aceita:
-//   - "+5511999990000" → "5511999990000@s.whatsapp.net"
-//   - "5511999990000"  → "5511999990000@s.whatsapp.net"
-//   - "5511999990000@s.whatsapp.net" → inalterado
+//   - "+5511999990000" → "5511999990000@c.us"
+//   - "5511999990000"  → "5511999990000@c.us"
+//   - "5511999990000@c.us" → inalterado
+//   - "5511999990000@s.whatsapp.net" → "5511999990000@c.us" (corrigido)
 //
 // Retorna "" quando o número não pode ser normalizado.
 func normalizeToWhatsAppID(phone string) string {
@@ -639,9 +640,14 @@ func normalizeToWhatsAppID(phone string) string {
 	if phone == "" {
 		return ""
 	}
-	// Já está no formato JID — mantém.
-	if strings.HasSuffix(phone, "@s.whatsapp.net") {
+	// Já está no formato @c.us — mantém.
+	if strings.HasSuffix(phone, "@c.us") {
 		return phone
+	}
+	// Formato legado @s.whatsapp.net → converter para @c.us
+	if strings.HasSuffix(phone, "@s.whatsapp.net") {
+		phone = strings.TrimSuffix(phone, "@s.whatsapp.net")
+		return phone + "@c.us"
 	}
 	// Remove prefixo +
 	phone = strings.TrimPrefix(phone, "+")
@@ -657,12 +663,14 @@ func normalizeToWhatsAppID(phone string) string {
 		// Muito curto para ser um número válido
 		return ""
 	}
-	return d + "@s.whatsapp.net"
+	return d + "@c.us"
 }
 
 // ExtractPhoneFromWhatsAppID extrai o número de telefone do JID WhatsApp.
-// "5511999990000@s.whatsapp.net" → "5511999990000"
+// "5511999990000@c.us" → "5511999990000"
+// "5511999990000@s.whatsapp.net" → "5511999990000" (legado)
 // "5511999990000" → "5511999990000" (inalterado se já sem sufixo)
 func ExtractPhoneFromWhatsAppID(jid string) string {
+	jid = strings.TrimSuffix(jid, "@c.us")
 	return strings.TrimSuffix(jid, "@s.whatsapp.net")
 }

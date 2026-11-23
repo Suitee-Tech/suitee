@@ -23,6 +23,7 @@ type MessageService struct {
 	hub          *Hub
 	storage      storage.Service
 	inAppService *InAppNotificationService
+	openWASvc    *OpenWAService // nil quando OpenWA não está configurado
 }
 
 func NewMessageService(repo repository.MessageRepository, hub *Hub, storageService storage.Service, inAppService *InAppNotificationService) *MessageService {
@@ -32,6 +33,12 @@ func NewMessageService(repo repository.MessageRepository, hub *Hub, storageServi
 		storage:      storageService,
 		inAppService: inAppService,
 	}
+}
+
+// WithOpenWA injeta o OpenWAService para despacho outbound em canais WhatsApp.
+// Deve ser chamado logo após NewMessageService, antes de processar requisições.
+func (s *MessageService) WithOpenWA(svc *OpenWAService) {
+	s.openWASvc = svc
 }
 
 // Hub returns the WebSocket hub for event broadcasting
@@ -782,6 +789,29 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 
 	if err := s.repo.SaveMessage(ctx, msg); err != nil {
 		return nil, err
+	}
+
+	// Despacho outbound: se o canal é WhatsApp via OpenWA, enviar mensagem real
+	// para o número do cliente. Falha não-bloqueante — a mensagem já foi salva
+	// localmente e o operador verá no painel.
+	if ch.Type == message.ChannelTypeWhatsApp &&
+		ch.ExternalProvider == "openwa" &&
+		s.openWASvc != nil &&
+		ch.ExternalPhone != "" {
+		if _, err := s.openWASvc.Send(ctx, ch.ExternalSessionID, ch.ExternalPhone, content); err != nil {
+			logger.WarnContext(ctx, "message_service: openwa outbound failed (message saved locally)",
+				"channel_id", channelID,
+				"phone", ch.ExternalPhone,
+				"session_id", ch.ExternalSessionID,
+				"error", err.Error(),
+			)
+			// Não aborta — continua o broadcast WebSocket normalmente.
+		} else {
+			logger.InfoContext(ctx, "message_service: openwa outbound sent",
+				"channel_id", channelID,
+				"phone", ch.ExternalPhone,
+			)
+		}
 	}
 
 	// Trigger notifications for mentions
