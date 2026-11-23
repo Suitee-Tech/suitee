@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 )
 
 // LeadDTO is the lean projection of a CRM lead used by other services.
@@ -79,11 +81,18 @@ func (c *CrmClient) GetLead(ctx context.Context, tenantID, leadID string) (*Lead
 // FindLeadByPhone busca um lead pelo número de telefone dentro de um tenant.
 // Retorna (nil, nil) quando não encontrado (não é erro — significa que o
 // número é novo e deve virar lead novo).
+// O número é normalizado para incluir o prefixo "+" se ausente, pois o CRM
+// armazena telefones no formato E.164 (+5511999990000).
 func (c *CrmClient) FindLeadByPhone(ctx context.Context, tenantID, phone string) (*LeadDTO, error) {
 	if phone == "" {
 		return nil, fmt.Errorf("phone is required")
 	}
-	path := fmt.Sprintf("/api/v1/crm/internal/leads?tenant_id=%s&phone=%s&limit=1", tenantID, phone)
+	// Normaliza: o CRM salva como "+5511...", mas o toca-comm extrai sem "+".
+	normalizedPhone := phone
+	if !strings.HasPrefix(normalizedPhone, "+") {
+		normalizedPhone = "+" + normalizedPhone
+	}
+	path := fmt.Sprintf("/api/v1/crm/internal/leads?tenant_id=%s&phone=%s&limit=1", tenantID, url.QueryEscape(normalizedPhone))
 	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodGet, path, nil, tenantID)
 	if err != nil {
 		return nil, err
