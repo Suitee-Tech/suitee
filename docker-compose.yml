@@ -639,9 +639,11 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
       # OpenWA — canal WhatsApp bidirecional por tenant.
-      # Deixar vazio para desabilitar o canal (dev sem OpenWA).
-      - OPENWA_BASE_URL=${OPENWA_BASE_URL:-http://openwa:2785}
-      - OPENWA_API_KEY=${OPENWA_API_KEY:-dev-openwa-key}
+      # URL interna hardcoded (padrão do projeto: igual a COMM_SERVICE_URL, CORE_SERVICE_URL, etc.).
+      # API_KEY e WEBHOOK_SECRET lidos do .env local (gerados na primeira subida do container).
+      # Deixe-os vazios para desabilitar o canal sem remover o serviço.
+      - OPENWA_BASE_URL=http://openwa:2785
+      - OPENWA_API_KEY=${OPENWA_API_KEY:-}
       - OPENWA_WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
     depends_on:
       rabbitmq:
