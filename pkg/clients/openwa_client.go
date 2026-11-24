@@ -118,11 +118,12 @@ func openWAStatusToCanonical(raw string) OpenWASessionStatus {
 
 // OpenWASession resume a sessão de um tenant no OpenWA.
 type OpenWASession struct {
-	SessionID string              `json:"session_id"`
-	Status    OpenWASessionStatus `json:"status"`
-	QRCode    string              `json:"qr_code,omitempty"`  // base64 PNG quando status = QR_REQUIRED
-	Phone     string              `json:"phone,omitempty"`     // número conectado (ex.: "5511920897534")
-	PushName  string              `json:"push_name,omitempty"` // nome do perfil WhatsApp
+	SessionID   string              `json:"session_id"`            // "name" da sessão = tenantID
+	InternalUUID string             `json:"internal_uuid,omitempty"` // "id" interno do OpenWA (UUID gerado pelo OpenWA)
+	Status      OpenWASessionStatus `json:"status"`
+	QRCode      string              `json:"qr_code,omitempty"`   // base64 PNG quando status = QR_REQUIRED
+	Phone       string              `json:"phone,omitempty"`      // número conectado (ex.: "5511920897534")
+	PushName    string              `json:"push_name,omitempty"`  // nome do perfil WhatsApp
 }
 
 // NewOpenWAClient — construtor explícito para testes e injeção.
@@ -257,10 +258,11 @@ func (c *OpenWAClient) GetSessionStatus(ctx context.Context, sessionID string) (
 	for _, s := range sessions {
 		if s.Name == sessionID {
 			sess := &OpenWASession{
-				SessionID: s.Name, // usamos name como sessionID (tenantID)
-				Status:    openWAStatusToCanonical(s.Status),
-				Phone:     s.Phone,
-				PushName:  s.PushName,
+				SessionID:    s.Name, // usamos name como sessionID (tenantID)
+				InternalUUID: s.ID,   // UUID interno do OpenWA para lookup de webhooks
+				Status:       openWAStatusToCanonical(s.Status),
+				Phone:        s.Phone,
+				PushName:     s.PushName,
 			}
 			// Se status é qr_ready, buscar o QR code separadamente
 			if s.Status == "qr_ready" {
@@ -363,8 +365,9 @@ func (c *OpenWAClient) CreateSession(ctx context.Context, sessionID string) (*Op
 	}
 
 	sess := &OpenWASession{
-		SessionID: result.Name, // usamos name como sessionID (tenantID)
-		Status:    openWAStatusToCanonical(result.Status),
+		SessionID:    result.Name, // usamos name como sessionID (tenantID)
+		InternalUUID: result.ID,   // UUID interno do OpenWA para lookup de webhooks
+		Status:       openWAStatusToCanonical(result.Status),
 	}
 
 	// Sessão criada em estado "created" — precisa ser iniciada explicitamente
@@ -442,6 +445,19 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 	startBody, _ := io.ReadAll(startResp.Body)
 
 	if startResp.StatusCode < 200 || startResp.StatusCode >= 300 {
+		// 400 "Session is already starting" — estado transitório válido.
+		// Retornar o status atual da sessão em vez de erro.
+		if startResp.StatusCode == 400 {
+			var errBody struct {
+				Message string `json:"message"`
+			}
+			_ = json.Unmarshal(startBody, &errBody)
+			if strings.Contains(strings.ToLower(errBody.Message), "already starting") ||
+				strings.Contains(strings.ToLower(errBody.Message), "already initializing") {
+				// Buscar status atual
+				return c.GetSessionStatus(ctx, sessionName)
+			}
+		}
 		return nil, fmt.Errorf("%w: start status=%d raw=%s", ErrOpenWAAPIError, startResp.StatusCode, truncate(string(startBody), 200))
 	}
 
@@ -455,8 +471,9 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 	}
 
 	sess := &OpenWASession{
-		SessionID: result.Name,
-		Status:    openWAStatusToCanonical(result.Status),
+		SessionID:    result.Name,
+		InternalUUID: result.ID, // UUID interno do OpenWA para lookup de webhooks
+		Status:       openWAStatusToCanonical(result.Status),
 	}
 	if result.Status == "qr_ready" {
 		sess.QRCode = c.fetchQRCode(ctx, result.ID)

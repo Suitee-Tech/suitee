@@ -365,12 +365,14 @@ func (s *OpenWAService) deleteSessionCache(ctx context.Context, tenantID string)
 }
 
 // persistSessionStatus salva/atualiza o status no DB.
+// Preserva o session_uuid existente (não sobrescreve com vazio).
 func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
 	dbSess := &message.WhatsAppSession{
-		TenantID: tenantID,
-		Phone:    sess.Phone,
-		PushName: sess.PushName,
-		Status:   string(sess.Status),
+		TenantID:     tenantID,
+		SessionUUID:  sess.InternalUUID, // pode ser vazio para GetSessionStatus — não sobrescreve via SQL COALESCE
+		Phone:        sess.Phone,
+		PushName:     sess.PushName,
+		Status:       string(sess.Status),
 	}
 	if sess.Status == "CONNECTED" || sess.Status == "ready" {
 		now := time.Now()
@@ -390,7 +392,7 @@ func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID strin
 func (s *OpenWAService) upsertSessionDB(ctx context.Context, tenantID string, sess *clients.OpenWASession, webhookID string) {
 	dbSess := &message.WhatsAppSession{
 		TenantID:    tenantID,
-		SessionUUID: sess.SessionID, // ID interno do OpenWA (campo "id" da API)
+		SessionUUID: sess.InternalUUID, // ID interno do OpenWA (campo "id" da API)
 		Phone:       sess.Phone,
 		PushName:    sess.PushName,
 		Status:      string(sess.Status),
@@ -399,7 +401,7 @@ func (s *OpenWAService) upsertSessionDB(ctx context.Context, tenantID string, se
 	if err := s.sessionRepo.Upsert(ctx, dbSess); err != nil {
 		logger.WarnContext(ctx, "openwa: db upsert session failed on create",
 			"tenant_id", tenantID,
-			"session_uuid", sess.SessionID,
+			"session_uuid", sess.InternalUUID,
 			"error", err.Error(),
 		)
 	}
