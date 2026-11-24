@@ -9,13 +9,16 @@
 //  2. Apenas eventos "message.received" são processados; outros são ignorados
 //     silenciosamente (200 sempre — evitar retry loop).
 //
-//  3. sessionId → tenantID (mapeamento 1:1 multi-tenant).
+//  3. sessionId → tenantID resolvido via DB (session_uuid → tenant_id).
+//     O OpenWA envia sessionId = UUID interno, mas o sistema usa "name" = tenantID.
 //
 //  4. phone extraído de from "5511999990000@s.whatsapp.net" → "5511999990000".
 //
-//  5a. Canal existente: persistir mensagem no canal + broadcast Hub WebSocket.
+//  5. fromMe=true são ignorados (mensagens outbound já estão no painel).
 //
-//  5b. Canal novo: criar canal ChannelTypeWhatsApp + EnsureLeadForPhone no CRM
+//  6a. Canal existente: persistir mensagem no canal + broadcast Hub WebSocket.
+//
+//  6b. Canal novo: criar canal ChannelTypeWhatsApp + EnsureLeadForPhone no CRM
 //     + vincular canal ao lead + persistir mensagem.
 //
 // Resposta SEMPRE 200 — OpenWA interpreta qualquer outro status como
@@ -50,6 +53,7 @@ type OpenWAWebhookHandler struct {
 	leadService  *service.OpenWALeadService
 	crmClient    *clients.CrmClient
 	inAppService *service.InAppNotificationService
+	sessionRepo  repository.WhatsAppSessionRepository // para resolver sessionUUID→tenantID
 }
 
 // NewOpenWAWebhookHandler — construtor.
@@ -60,12 +64,14 @@ type OpenWAWebhookHandler struct {
 // leadService cria/busca o lead no CRM para números desconhecidos.
 // crmClient busca dados completos do lead (nome, brokerID) para enriquecer a mensagem.
 // inAppService envia notificação in-app ao operador assignado.
+// sessionRepo resolve UUID interno do OpenWA → tenantID do sistema (pode ser nil).
 func NewOpenWAWebhookHandler(
 	repo repository.MessageRepository,
 	msgService *service.MessageService,
 	leadService *service.OpenWALeadService,
 	crmClient *clients.CrmClient,
 	inAppService *service.InAppNotificationService,
+	sessionRepo repository.WhatsAppSessionRepository,
 ) *OpenWAWebhookHandler {
 	return &OpenWAWebhookHandler{
 		repo:         repo,
@@ -73,6 +79,7 @@ func NewOpenWAWebhookHandler(
 		leadService:  leadService,
 		crmClient:    crmClient,
 		inAppService: inAppService,
+		sessionRepo:  sessionRepo,
 	}
 }
 
@@ -117,38 +124,88 @@ func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
+	ctx := c.Request.Context()
+
+	// Resolver tenantID real a partir do sessionId (UUID interno do OpenWA).
+	// CRÍTICO: o OpenWA envia sessionId = UUID interno (ex: "b9336863-..."),
+	// mas o sistema usa o "name" da sessão como tenantID (ex: "438fb2cd-...").
+	tenantID := h.resolveTenantID(ctx, event)
+
 	// session.status → emite evento WS para o frontend atualizar o card em tempo real.
 	if event.Event == "session.status" {
-		h.processSessionStatus(c.Request.Context(), event)
+		h.processSessionStatus(ctx, event, tenantID)
 		c.Status(http.StatusOK)
 		return
 	}
 
 	// Apenas mensagens recebidas interessam agora.
 	if event.Event != "message.received" {
-		logger.InfoContext(c.Request.Context(), "openwa webhook: ignored event",
+		logger.InfoContext(ctx, "openwa webhook: ignored event",
 			"event", event.Event,
 			"session_id", event.SessionID,
+			"tenant_id", tenantID,
 		)
 		c.Status(http.StatusOK)
 		return
 	}
 
-	if err := h.processInboundMessage(c, event); err != nil {
-		logger.WarnContext(c.Request.Context(), "openwa webhook: processing error (message may be lost)",
+	// Filtrar mensagens outbound (fromMe=true) — enviadas pelo próprio tenant.
+	// Sem este filtro, o painel duplicaria cada mensagem enviada pela UI.
+	if event.Data.FromMe {
+		logger.InfoContext(ctx, "openwa webhook: ignored outbound message (fromMe=true)",
+			"session_id", event.SessionID,
+			"message_id", event.Data.ID,
+			"tenant_id", tenantID,
+		)
+		c.Status(http.StatusOK)
+		return
+	}
+
+	if err := h.processInboundMessage(c, event, tenantID); err != nil {
+		logger.WarnContext(ctx, "openwa webhook: processing error (message may be lost)",
 			"error", err.Error(),
 			"session_id", event.SessionID,
 			"message_id", event.Data.ID,
+			"tenant_id", tenantID,
 		)
 	}
 
 	c.Status(http.StatusOK)
 }
 
+// resolveTenantID converte o sessionId enviado pelo OpenWA para o tenantID do sistema.
+//
+// O OpenWA usa dois identificadores de sessão:
+//   - "id"   (UUID interno, ex: "b9336863-...") → enviado como "sessionId" no payload webhook
+//   - "name" (tenantID do sistema, ex: "438fb2cd-...") → usado para criar a sessão
+//
+// Estratégia de resolução (em ordem de prioridade):
+//  1. event.SessionName != "" → é o "name" (tenantID) diretamente.
+//  2. sessionRepo disponível → DB lookup session_uuid → tenant_id.
+//  3. Fallback: usar sessionId raw (pode estar incorreto, mas é melhor que nada).
+func (h *OpenWAWebhookHandler) resolveTenantID(ctx context.Context, event openWAWebhookEvent) string {
+	// 1. Campo "sessionName" presente no payload (futuras versões do OpenWA)
+	if event.SessionName != "" {
+		return event.SessionName
+	}
+	// 2. Lookup DB por session_uuid
+	if h.sessionRepo != nil && event.SessionID != "" {
+		if tenantID, err := h.sessionRepo.GetTenantIDBySessionUUID(ctx, event.SessionID); err == nil {
+			return tenantID
+		}
+		// Se não achou no DB, pode ser que a sessão ainda não foi persistida com o UUID.
+		// Logar para diagnóstico mas não bloquear.
+		logger.WarnContext(ctx, "openwa webhook: session_uuid not found in DB, using raw sessionId",
+			"session_id", event.SessionID,
+		)
+	}
+	// 3. Fallback: sessionId raw
+	return event.SessionID
+}
+
 // processSessionStatus trata eventos session.status do OpenWA e emite WS
 // para o frontend atualizar o card WhatsApp em tempo real (sem polling).
-func (h *OpenWAWebhookHandler) processSessionStatus(ctx context.Context, event openWAWebhookEvent) {
-	tenantID := event.SessionID
+func (h *OpenWAWebhookHandler) processSessionStatus(ctx context.Context, event openWAWebhookEvent, tenantID string) {
 	if tenantID == "" || h.msgService == nil {
 		return
 	}
@@ -166,14 +223,14 @@ func (h *OpenWAWebhookHandler) processSessionStatus(ctx context.Context, event o
 	hub.BroadcastEventToTenantInternal(tenantID, "whatsapp_session_changed", payload)
 	logger.InfoContext(ctx, "openwa webhook: session status broadcast",
 		"tenant_id", tenantID,
+		"raw_session_id", event.SessionID,
 		"event", event.Event,
 	)
 }
 
 // processInboundMessage trata um evento "message.received" do OpenWA.
-func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openWAWebhookEvent) error {
+func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openWAWebhookEvent, tenantID string) error {
 	ctx := c.Request.Context()
-	tenantID := event.SessionID // mapeamento 1:1 multi-tenant
 	if tenantID == "" {
 		return nil // evento sem tenantID — ignorar
 	}
@@ -189,7 +246,7 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 	if phone == "" {
 		logger.WarnContext(ctx, "openwa webhook: empty phone in event.data.from",
 			"from", event.Data.From,
-			"session_id", tenantID,
+			"tenant_id", tenantID,
 		)
 		return nil
 	}
@@ -232,6 +289,10 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 	senderName := phone
 	if lead != nil && lead.Name != "" {
 		senderName = lead.Name
+	}
+	// Usar pushName do WhatsApp (nome do contato no dispositivo) como fallback
+	if senderName == phone && event.Data.PushName != "" {
+		senderName = event.Data.PushName
 	}
 
 	// 2. Atualizar nome do canal para o nome real do lead (se ainda for o default)
@@ -394,20 +455,24 @@ func containsString(slice []string, val string) bool {
 //
 //	{
 //	  "event": "message.received",
-//	  "sessionId": "<tenantID>",
+//	  "sessionId": "<UUID interno>",      ← ID interno (não o tenantID!)
+//	  "sessionName": "<tenantID>",        ← "name" da sessão = tenantID (quando disponível)
 //	  "data": {
 //	    "id": "BAE5...",
 //	    "from": "5511999990000@s.whatsapp.net",
 //	    "body": "Olá, tenho interesse no imóvel",
 //	    "type": "text",
 //	    "timestamp": 1700000000,
-//	    "hasMedia": false
+//	    "hasMedia": false,
+//	    "fromMe": false,                   ← true = outbound (ignorar)
+//	    "sender": {"pushname": "Nome"}
 //	  }
 //	}
 type openWAWebhookEvent struct {
-	Event     string         `json:"event"`
-	SessionID string         `json:"sessionId"`
-	Data      openWAMsgData  `json:"data"`
+	Event       string        `json:"event"`
+	SessionID   string        `json:"sessionId"`   // UUID interno do OpenWA
+	SessionName string        `json:"sessionName"` // "name" = tenantID (quando disponível)
+	Data        openWAMsgData `json:"data"`
 }
 
 type openWAMsgData struct {
@@ -417,7 +482,16 @@ type openWAMsgData struct {
 	Type      string                 `json:"type"`      // "text", "image", "video", "document", "audio"
 	Timestamp int64                  `json:"timestamp"`
 	HasMedia  bool                   `json:"hasMedia"`
-	Extra     map[string]interface{} `json:"-"` // campos adicionais (status, etc)
+	FromMe    bool                   `json:"fromMe"`    // true = mensagem outbound (enviada pelo tenant)
+	PushName  string                 `json:"pushName"`  // nome do contato no dispositivo (campo direto)
+	Sender    *openWASender          `json:"sender"`    // objeto sender com pushname
+	Extra     map[string]interface{} `json:"-"`         // campos adicionais (status, etc)
+}
+
+// openWASender é o objeto "sender" dentro de data.
+type openWASender struct {
+	ID       string `json:"id"`
+	PushName string `json:"pushname"`
 }
 
 // UnmarshalJSON captura campos extras não mapeados em Extra.
@@ -434,6 +508,10 @@ func (d *openWAMsgData) UnmarshalJSON(b []byte) error {
 	var raw map[string]interface{}
 	if err := json.Unmarshal(b, &raw); err == nil {
 		d.Extra = raw
+	}
+	// Propaga pushName do sender para o campo direto se não vier no topo
+	if d.PushName == "" && d.Sender != nil && d.Sender.PushName != "" {
+		d.PushName = d.Sender.PushName
 	}
 	return nil
 }

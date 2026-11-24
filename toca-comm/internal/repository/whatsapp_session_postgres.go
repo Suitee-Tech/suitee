@@ -18,6 +18,12 @@ type WhatsAppSessionRepository interface {
 	// Retorna ErrWhatsAppSessionNotFound quando não há linha para o tenant.
 	GetByTenantID(ctx context.Context, tenantID string) (*message.WhatsAppSession, error)
 
+	// GetTenantIDBySessionUUID resolve o UUID interno do OpenWA (campo "id" da API)
+	// para o tenantID do sistema. Necessário porque os eventos webhook usam
+	// sessionId = UUID interno, não o "name" (tenantID).
+	// Retorna ErrWhatsAppSessionNotFound quando não há linha para o UUID.
+	GetTenantIDBySessionUUID(ctx context.Context, sessionUUID string) (string, error)
+
 	// Upsert insere ou atualiza a sessão do tenant (ON CONFLICT DO UPDATE).
 	// Atualiza: session_uuid, phone, push_name, status, webhook_id,
 	// connected_at, disconnected_at.
@@ -123,6 +129,27 @@ func (r *whatsAppSessionPostgresRepository) Upsert(ctx context.Context, sess *me
 		return fmt.Errorf("whatsapp_session.upsert (tenant=%s): %w", sess.TenantID, err)
 	}
 	return nil
+}
+
+// GetTenantIDBySessionUUID resolve o UUID interno do OpenWA para o tenantID do sistema.
+// O OpenWA envia sessionId = UUID interno nos eventos webhook; esta query
+// converte para o tenantID que o sistema usa como chave de roteamento.
+func (r *whatsAppSessionPostgresRepository) GetTenantIDBySessionUUID(ctx context.Context, sessionUUID string) (string, error) {
+	const q = `
+		SELECT tenant_id
+		FROM comm.whatsapp_sessions
+		WHERE session_uuid = $1
+		LIMIT 1`
+
+	var tenantID string
+	err := r.db.QueryRowContext(ctx, q, sessionUUID).Scan(&tenantID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrWhatsAppSessionNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("whatsapp_session.get_tenant_by_uuid (uuid=%s): %w", sessionUUID, err)
+	}
+	return tenantID, nil
 }
 
 // Delete remove a linha do tenant (desconexão permanente).

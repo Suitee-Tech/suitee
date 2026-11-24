@@ -467,15 +467,17 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 
 // RegisterWebhook registra (ou atualiza) o webhook de um tenant no OpenWA.
 // Deve ser chamado após CreateSession para que o OpenWA entregue eventos inbound.
-// Idempotente: se já existe webhook com a mesma URL, não cria duplicata.
+// Idempotente: se já existe webhook com a mesma URL, retorna o ID existente.
 //
 // webhookURL: URL para onde o OpenWA enviará eventos (ex.: http://toca-comm:8086/...)
 // secret: segredo HMAC-SHA256 para validação do header X-OpenWA-Signature
 // events: lista de eventos a assinar (["message.received", "session.status"])
-func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookURL, secret string, events []string) error {
+//
+// Retorna (webhookID, error). webhookID pode ser vazio se o OpenWA não retornar ID.
+func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookURL, secret string, events []string) (string, error) {
 	uuid, err := c.resolveSessionUUID(ctx, sessionID)
 	if err != nil {
-		return fmt.Errorf("registerWebhook: resolve session uuid: %w", err)
+		return "", fmt.Errorf("registerWebhook: resolve session uuid: %w", err)
 	}
 
 	// Listar webhooks existentes — evitar duplicata na mesma URL
@@ -492,7 +494,7 @@ func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookUR
 		if body, _ := io.ReadAll(listResp.Body); json.Unmarshal(body, &existing) == nil {
 			for _, wh := range existing {
 				if wh.URL == webhookURL {
-					return nil // já registrado — idempotente
+					return wh.ID, nil // já registrado — idempotente, retorna ID existente
 				}
 			}
 		}
@@ -509,7 +511,7 @@ func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookUR
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, listURL, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
+		return "", fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
 	}
 	c.applyAuth(req)
 	req.Header.Set("Content-Type", "application/json")
@@ -517,14 +519,19 @@ func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookUR
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
+		return "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("%w: register webhook status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(respBody), 200))
+		return "", fmt.Errorf("%w: register webhook status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(respBody), 200))
 	}
-	return nil
+	// Capturar o ID do webhook criado
+	var created struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(respBody, &created)
+	return created.ID, nil
 }
 
 // DeleteSession desconecta e remove a sessão do tenant do OpenWA.
