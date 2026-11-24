@@ -277,6 +277,10 @@ export function ChannelSidebar({
                           {getInitials(displayName)}
                         </AvatarFallback>
                       </Avatar>
+                    ) : channel.type === "whatsapp" ? (
+                      <div className="w-12 h-12 rounded-full flex items-center justify-center bg-[#25D366]/15 text-[#25D366]">
+                        <TypeIcon className="w-5 h-5" />
+                      </div>
                     ) : (
                       <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-sm", avatarColor(channel.id))}>
                         <TypeIcon className="w-5 h-5" />
