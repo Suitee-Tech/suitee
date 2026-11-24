@@ -243,6 +243,7 @@ func commRouterFull(t *testing.T, jwksURL string, msgRepo repository.MessageRepo
 		handlers.NewWebSocketHandler(nil, nil),
 		nil, // openWAWebhookHandler — not needed in this test
 		nil, // openWASessionHandler — not needed in this test
+		nil, // revocationChecker — not needed in this test
 	)
 }
 

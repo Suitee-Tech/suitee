@@ -67,7 +67,8 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 	sites-check sites-up sites-public-up sites-down sites-status sites-logs \
 	sites-smoke sites-url sites-hosts sites-migrate sites-reset sites-mail \
 	swagger-all test-coverage test-coverage-gate \
-	openwa-restart openwa-logs openwa-status
+	openwa-restart openwa-logs openwa-status \
+	comm-build comm-test comm-up comm-logs comm-openwa-reset comm-health comm-migrate
 
 ## Discoverability -----------------------------------------------------------
 
@@ -84,8 +85,23 @@ help:
 	@printf '  lint-go MODULE=x   golangci-lint de um módulo Go\n'
 	@printf '  lint-backend       golangci-lint em todos os módulos Go\n'
 	@printf '  tools              instala ferramentas de CI pinadas em .tools/bin\n'
+	@printf '\ntoca-comm / WhatsApp (OpenWA):\n'
+	@printf '  comm-build         build Go local do toca-comm (rápido, sem Docker)\n'
+	@printf '  comm-test          testes unitários Go do toca-comm\n'
+	@printf '  comm-up            build Docker + recria container toca-comm\n'
+	@printf '  comm-logs          logs do container toca-comm\n'
+	@printf '  comm-health        health check de toca-comm e openwa\n'
+	@printf '  comm-openwa-reset  reinicia openwa preservando API key + recria toca-comm\n'
+	@printf '  comm-migrate       aplica migrations SQL + reinicia toca-comm\n'
+	@printf '  openwa-restart     reinicia apenas o container openwa\n'
+	@printf '  openwa-logs        logs do container openwa\n'
+	@printf '  openwa-status      status do container openwa\n'
 	@printf '\nExemplos:\n'
 	@printf '  make up\n'
+	@printf '  make comm-up                      # rebuild + deploy apenas o toca-comm\n'
+	@printf '  make comm-test                    # testa toca-comm localmente\n'
+	@printf '  make comm-openwa-reset            # reinicia openwa sem perder API key\n'
+	@printf '  make comm-health                  # health check rápido\n'
 	@printf '  make logs SERVICE=toca-financial FOLLOW=0\n'
 	@printf '  make build ENV=test SERVICE=gateway\n'
 	@printf '  make up SUPABASE_LOCAL=0  # usa banco já configurado, sem Supabase CLI\n'
@@ -490,6 +506,82 @@ openwa-logs: ## Acompanha logs do serviço openwa
 
 openwa-status: ## Mostra estado do container openwa
 	docker compose --env-file $(ENV_FILE) ps openwa
+
+## toca-comm / WhatsApp — build, deploy e teste rápido ---------------------
+# Fluxo recomendado de desenvolvimento:
+#   make comm-build         → compila toca-comm (Go GOWORK=off) localmente
+#   make comm-up            → build Docker + recria container toca-comm
+#   make comm-test          → testes unitários Go do módulo toca-comm
+#   make comm-logs          → acompanha logs do container
+#   make comm-openwa-reset  → salva API key, recria openwa, restaura API key
+#
+# Usado no pipeline de CI:
+#   make comm-build && make comm-test  (sem Docker)
+
+## Verifica se o build Go do toca-comm está limpo (sem Docker).
+comm-build: ## Build Go local do toca-comm (rápido, sem Docker)
+	@printf '[comm] Compilando toca-comm (GOWORK=off)...\n'
+	@cd toca-comm && GOWORK=off go build ./... && printf '[comm] Build OK\n'
+
+## Testa o módulo toca-comm localmente (sem Docker).
+comm-test: ## Testes unitários Go do toca-comm
+	@printf '[comm] Rodando testes do toca-comm...\n'
+	@cd toca-comm && GOWORK=off go test ./... -count=1 -timeout 120s && printf '[comm] Testes OK\n'
+
+## Build Docker + recria container toca-comm (mantém openwa e demais serviços).
+comm-up: comm-build ## Build Docker + deploy do container toca-comm
+	@printf '[comm] Construindo imagem Docker toca-comm...\n'
+	@docker compose -f docker-compose.yml --env-file .env build toca-comm --progress=plain
+	@printf '[comm] Recriando container toca-comm...\n'
+	@docker compose -f docker-compose.yml --env-file .env up toca-comm -d --no-build --force-recreate
+	@printf '[comm] Container toca-comm iniciado. Aguardando health check...\n'
+	@timeout 30 bash -c 'until curl -sf http://localhost:8086/health >/dev/null; do sleep 1; done' \
+		&& printf '[comm] ✅ toca-comm healthy\n' \
+		|| printf '[comm] ⚠️  health check não respondeu em 30s — verifique: make comm-logs\n'
+
+## Acompanha logs do container toca-comm.
+comm-logs: ## Logs do container toca-comm (FOLLOW=0 para não seguir)
+	@$(STACK) logs SERVICE=toca-comm
+
+## Salva API key → recria openwa → restaura → recria toca-comm.
+# Use quando o container openwa morreu ou a sessão foi perdida.
+comm-openwa-reset: ## Reinicia openwa preservando a API key e recria toca-comm
+	@printf '[comm] Salvando API key atual do OpenWA...\n'
+	@_key=$$(docker exec toca-openwa-1 cat /app/data/.api-key 2>/dev/null || echo ""); \
+	if [[ -z "$$_key" ]]; then \
+		printf '[comm] ⚠️  Container openwa não está rodando ou .api-key não encontrado\n'; \
+		printf '[comm] Iniciando openwa do zero...\n'; \
+	else \
+		printf '[comm] API key salva: %s\n' "$$_key"; \
+		sed -i.bak "s|^OPENWA_API_KEY=.*|OPENWA_API_KEY=$$_key|" .env && rm -f .env.bak; \
+		printf '[comm] .env atualizado com a API key\n'; \
+	fi
+	@printf '[comm] Recriando container openwa...\n'
+	@docker compose -f docker-compose.yml --env-file .env --profile openwa up openwa -d --force-recreate
+	@printf '[comm] Aguardando openwa ficar healthy (60s)...\n'
+	@timeout 60 bash -c 'until curl -sf http://localhost:2785/api/health >/dev/null; do sleep 2; done' \
+		&& printf '[comm] ✅ openwa healthy\n' \
+		|| { printf '[comm] ❌ openwa não ficou healthy — verifique: make openwa-logs\n'; exit 1; }
+	@printf '[comm] Recriando toca-comm para reconectar...\n'
+	@docker compose -f docker-compose.yml --env-file .env up toca-comm -d --no-build --force-recreate
+	@printf '[comm] ✅ Reinicialização completa. Acesse /configuracoes para escanear QR.\n'
+
+## Verifica conectividade end-to-end: health checks de toca-comm e openwa.
+comm-health: ## Health check rápido de toca-comm e openwa
+	@printf '[comm] toca-comm /health/deep: '
+	@curl -sf http://localhost:8086/health/deep | python3 -m json.tool 2>/dev/null \
+		|| curl -sf http://localhost:8086/health/deep || printf 'OFFLINE\n'
+	@printf '[comm] openwa /api/health: '
+	@curl -sf http://localhost:2785/api/health | python3 -m json.tool 2>/dev/null \
+		|| curl -sf http://localhost:2785/api/health || printf 'OFFLINE\n'
+
+## Aplica as migrations do supabase e recria o toca-comm.
+comm-migrate: ## Aplica migrations + reinicia toca-comm
+	@printf '[comm] Aplicando migrations pendentes...\n'
+	@$(MAKE) --no-print-directory supabase-migration-up
+	@printf '[comm] Recriando toca-comm...\n'
+	@docker compose -f docker-compose.yml --env-file .env up toca-comm -d --no-build --force-recreate
+	@printf '[comm] ✅ Migrations aplicadas e toca-comm reiniciado\n'
 
 ## Documentation and coverage ------------------------------------------------
 

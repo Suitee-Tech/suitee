@@ -1125,16 +1125,26 @@ services:
       # Permitir que o SSRF guard aceite o hostname interno do compose.
       # SSRF_ALLOWED_HOSTS: lista separada por vírgula de hosts permitidos.
       - SSRF_ALLOWED_HOSTS=toca-comm
-      # Aumentar timeout do Chromium/WWebJS — necessário em hosts com carga alta
-      - WWEBJS_AUTH_TIMEOUT_MS=${WWEBJS_AUTH_TIMEOUT_MS:-120000}
+      # WWEBJS_WEB_VERSION=off: usa o build de primeira parte do WhatsApp Web
+      # (servido diretamente pelo web.whatsapp.com) em vez de um build pinado
+      # baixado do GitHub. Elimina o timeout de "web_version_html_unavailable"
+      # que ocorre quando o host não alcança raw.githubusercontent.com ou o
+      # HTML pinado foi retirado do repositório wa-version.
+      # Referência: logs "web_version_html_rejected" / "engine_init_timeout".
+      - WWEBJS_WEB_VERSION=${WWEBJS_WEB_VERSION:-off}
+      # Auth timeout: 180s cobre hosts lentos / carga alta de Chromium.
+      # Era 120s — aumentado porque o build live (sem pin) é mais lento.
+      - WWEBJS_AUTH_TIMEOUT_MS=${WWEBJS_AUTH_TIMEOUT_MS:-180000}
+      # Retry automático em caso de desconexão do WhatsApp Web.
+      - WWEBJS_MAX_RETRIES=${WWEBJS_MAX_RETRIES:-3}
     volumes:
       - openwa_data:/app/data
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:2785/health || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:2785/api/health || exit 1"]
       interval: 30s
       timeout: 10s
-      retries: 3
-      start_period: 20s
+      retries: 5
+      start_period: 60s
     networks:
       - toca-network
 
