@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
-	"log"
 )
 
 type participantProfileRepository interface {
@@ -18,7 +18,7 @@ func (s *MessageService) participantProfiles(ctx context.Context, tenantID strin
 	}
 	profiles, err := repo.GetParticipantProfiles(pkgcontext.WithTenantID(ctx, tenantID), tenantID, ids)
 	if err != nil {
-		log.Printf("Unable to load chat participant profiles: %v", err)
+		logger.WarnContext(ctx, "participant_profiles: failed to load profiles", "error", err.Error())
 		return nil
 	}
 	return profiles
@@ -88,9 +88,9 @@ func (s *MessageService) enrichChannels(ctx context.Context, channels []*message
 		if ch.Type != message.ChannelTypeWhatsApp || ch.ExternalPhone == "" {
 			continue
 		}
-		lead, err := s.crmClient.FindLeadByPhone(context.Background(), ch.TenantID, ch.ExternalPhone)
+		lead, err := s.crmClient.FindLeadByPhone(ctx, ch.TenantID, ch.ExternalPhone)
 		if err != nil {
-			log.Printf("enrichChannels: FindLeadByPhone error for phone %s: %v", ch.ExternalPhone, err)
+			logger.WarnContext(ctx, "enrichChannels: FindLeadByPhone error", "phone", ch.ExternalPhone, "error", err.Error())
 			continue
 		}
 		info := BuildWhatsAppChannelInfo(lead, ch.ExternalPhone)
