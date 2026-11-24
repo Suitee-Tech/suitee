@@ -147,6 +147,8 @@ type openWASessionResp struct {
 	SessionID string `json:"session_id,omitempty"`
 	Status    string `json:"status"`
 	QRCode    string `json:"qr_code,omitempty"`
+	Phone     string `json:"phone,omitempty"`
+	PushName  string `json:"push_name,omitempty"`
 }
 
 func sessionResponse(sess *clients.OpenWASession) openWASessionResp {
@@ -154,6 +156,8 @@ func sessionResponse(sess *clients.OpenWASession) openWASessionResp {
 		SessionID: sess.SessionID,
 		Status:    string(sess.Status),
 		QRCode:    sess.QRCode,
+		Phone:     sess.Phone,
+		PushName:  sess.PushName,
 	}
 }
 

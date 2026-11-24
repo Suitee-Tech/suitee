@@ -1126,7 +1126,7 @@ services:
       # SSRF_ALLOWED_HOSTS: lista separada por vírgula de hosts permitidos.
       - SSRF_ALLOWED_HOSTS=toca-comm
     volumes:
-      - openwa_data:/data
+      - openwa_data:/app/data
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:2785/health || exit 1"]
       interval: 30s

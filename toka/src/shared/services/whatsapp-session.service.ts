@@ -11,7 +11,8 @@ export type WhatsAppSessionStatus =
 export interface WhatsAppSessionState {
   status: WhatsAppSessionStatus;
   phone?: string;
-  qr_code?: string; // base64 PNG, presente quando status = QR_REQUIRED
+  push_name?: string; // nome do perfil WhatsApp quando conectado
+  qr_code?: string;   // base64 PNG, presente quando status = QR_REQUIRED
   session_id?: string;
   updated_at?: string;
   message?: string;
