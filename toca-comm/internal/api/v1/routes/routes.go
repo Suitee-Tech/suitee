@@ -17,10 +17,17 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, emailPrefsHandler *handlers.EmailPrefsHandler, wsHandler *handlers.WebSocketHandler, openwaWebhookHandler *handlers.OpenWAWebhookHandler, openwaSessionHandler *handlers.OpenWASessionHandler) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, emailPrefsHandler *handlers.EmailPrefsHandler, wsHandler *handlers.WebSocketHandler, openwaWebhookHandler *handlers.OpenWAWebhookHandler, openwaSessionHandler *handlers.OpenWASessionHandler, revocationChecker pkgauth.RevocationChecker) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+	}
+
+	// P1/A15: injetar RevocationChecker (Redis) para invalidação em tempo real
+	// de tokens de membros removidos/suspensos. Nil quando Redis não está
+	// disponível — middleware continua funcionando sem revogação (modo degradado).
+	if revocationChecker != nil {
+		pkgauth.SetRevocationChecker(revocationChecker)
 	}
 
 	// P1/A2: registra no boot se o serviço está no modelo antigo (chave

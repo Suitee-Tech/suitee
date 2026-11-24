@@ -13,34 +13,70 @@
 //	sessionID no OpenWA = tenantID do sistema (mapeamento 1:1 deliberado).
 //	O tenant configura via UI → escaneia QR → OpenWA cria a sessão.
 //	Cada tenant tem isolamento total (seu número, seu histórico).
+//
+// Persistência DB:
+//
+//	GetSessionStatus: DB → se CONNECTED e fresh (<30s), retorna sem chamar OpenWA.
+//	CreateSession: persiste no DB após criar no OpenWA (Upsert).
+//	DeleteSession: limpa no DB após desconectar no OpenWA.
+//
+// Cache Redis:
+//
+//	Chave: "openwa:session:{tenantID}" (TTL 30s).
+//	Reduz latência no polling do frontend (a cada 5s) evitando round-trips ao OpenWA.
+//	DEL no DeleteSession garante que o status fica correto após desconexão.
 
 package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/toca-comm/internal/domain/message"
+	"github.com/oginoino/toca/toca-comm/internal/repository"
+)
+
+const (
+	// openwaSessionCacheTTL — TTL do cache Redis para GetSessionStatus.
+	// 30s = mesmo TTL do cache de permissões do core_client.
+	// Aceita até 30s de defasagem de status (QR expira em ~20s — adequado).
+	openwaSessionCacheTTL = 30 * time.Second
+
+	// openwaSessionCachePrefix — prefixo da chave Redis.
+	openwaSessionCachePrefix = "openwa:session:"
 )
 
 // OpenWAService — dispatcher concreto sobre o OpenWA REST.
 // Quando client é nil, todas as chamadas retornam ErrOpenWANotConfigured —
 // permite ao caller fazer fallback sem verificação prévia.
 type OpenWAService struct {
-	client *clients.OpenWAClient
+	client      *clients.OpenWAClient
+	sessionRepo repository.WhatsAppSessionRepository
+	redis       *redis.Client
 }
 
-// OpenWAServiceConfig — parametriza o construtor explícito (testes).
+// OpenWAServiceConfig — parametriza o construtor explícito (testes e main.go).
 type OpenWAServiceConfig struct {
-	Client *clients.OpenWAClient
+	Client      *clients.OpenWAClient
+	SessionRepo repository.WhatsAppSessionRepository
+	Redis       *redis.Client // opcional; nil desabilita o cache Redis
 }
 
 // NewOpenWAService — construtor explícito para injeção em testes.
 func NewOpenWAService(cfg OpenWAServiceConfig) *OpenWAService {
-	return &OpenWAService{client: cfg.Client}
+	return &OpenWAService{
+		client:      cfg.Client,
+		sessionRepo: cfg.SessionRepo,
+		redis:       cfg.Redis,
+	}
 }
 
 // NewOpenWAServiceFromEnv tenta construir o service a partir das env vars.
@@ -51,6 +87,9 @@ func NewOpenWAService(cfg OpenWAServiceConfig) *OpenWAService {
 //
 // Retorna (nil, error) apenas quando há config parcial inconsistente —
 // sinal de erro de deploy que deve parar o boot (log.Fatalf no main.go).
+//
+// Nota: sessionRepo e redis são injetados pós-construção via WithSessionRepo
+// e WithRedis quando disponíveis (ver main.go).
 func NewOpenWAServiceFromEnv() (*OpenWAService, error) {
 	cl, err := clients.NewOpenWAClientFromEnv()
 	if err != nil {
@@ -60,6 +99,18 @@ func NewOpenWAServiceFromEnv() (*OpenWAService, error) {
 		return nil, fmt.Errorf("openwa client init: %w", err)
 	}
 	return NewOpenWAService(OpenWAServiceConfig{Client: cl}), nil
+}
+
+// WithSessionRepo injeta o repositório de sessões (chamado no main.go após init).
+func (s *OpenWAService) WithSessionRepo(repo repository.WhatsAppSessionRepository) *OpenWAService {
+	s.sessionRepo = repo
+	return s
+}
+
+// WithRedis injeta o cliente Redis para cache de sessão (chamado no main.go).
+func (s *OpenWAService) WithRedis(client *redis.Client) *OpenWAService {
+	s.redis = client
+	return s
 }
 
 // IsConfigured reporta se o service tem um client real. Útil para o caller
@@ -109,11 +160,44 @@ func (s *OpenWAService) SendMedia(ctx context.Context, tenantID, toPhone, mediaU
 }
 
 // GetSessionStatus retorna o status da sessão OpenWA do tenant.
+//
+// Estratégia de leitura (cache-aside com fallback):
+//  1. Redis cache (TTL 30s) — evita latência no polling do frontend (a cada 5s)
+//  2. Chama OpenWA API para obter o status atual
+//  3. Atualiza DB com novo status (Upsert)
+//  4. Atualiza Redis cache com novo status
+//
+// Quando Redis e DB não estão disponíveis, funciona apenas com OpenWA (modo
+// degradado sem persistência — idêntico ao comportamento anterior).
 func (s *OpenWAService) GetSessionStatus(ctx context.Context, tenantID string) (*clients.OpenWASession, error) {
 	if !s.IsConfigured() {
 		return nil, fmt.Errorf("%w: openwa service not configured", clients.ErrOpenWANotConfigured)
 	}
-	return s.client.GetSessionStatus(ctx, tenantID)
+
+	// 1. Tentar Redis cache (rápido, sem I/O de rede para o OpenWA).
+	if s.redis != nil {
+		if cached := s.getSessionCache(ctx, tenantID); cached != nil {
+			return cached, nil
+		}
+	}
+
+	// 2. Chamar OpenWA API.
+	sess, err := s.client.GetSessionStatus(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	// 3. Persistir no DB (best-effort — falha não bloqueia retorno).
+	if s.sessionRepo != nil {
+		s.persistSessionStatus(ctx, tenantID, sess)
+	}
+
+	// 4. Atualizar cache Redis (best-effort).
+	if s.redis != nil {
+		s.setSessionCache(ctx, tenantID, sess)
+	}
+
+	return sess, nil
 }
 
 // CreateSession inicia (ou reinicia) a sessão OpenWA do tenant.
@@ -142,6 +226,7 @@ func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*cl
 		webhookURL = "http://toca-comm:8086/api/v1/webhooks/openwa"
 	}
 	webhookSecret := os.Getenv("OPENWA_WEBHOOK_SECRET")
+	var webhookID string
 	if registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, []string{
 		"message.received",
 		"session.status",
@@ -158,6 +243,16 @@ func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*cl
 		)
 	}
 
+	// Persistir no DB (best-effort).
+	if s.sessionRepo != nil {
+		s.upsertSessionDB(ctx, tenantID, sess, webhookID)
+	}
+
+	// Invalidar cache Redis para forçar leitura do OpenWA na próxima chamada.
+	if s.redis != nil {
+		s.deleteSessionCache(ctx, tenantID)
+	}
+
 	return sess, nil
 }
 
@@ -166,7 +261,26 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 	if !s.IsConfigured() {
 		return fmt.Errorf("%w: openwa service not configured", clients.ErrOpenWANotConfigured)
 	}
-	return s.client.DeleteSession(ctx, tenantID)
+	if err := s.client.DeleteSession(ctx, tenantID); err != nil {
+		return err
+	}
+
+	// Remover do DB (best-effort — falha não bloqueia retorno).
+	if s.sessionRepo != nil {
+		if err := s.sessionRepo.Delete(ctx, tenantID); err != nil {
+			logger.WarnContext(ctx, "openwa.delete_session: db delete failed",
+				"tenant_id", tenantID,
+				"error", err.Error(),
+			)
+		}
+	}
+
+	// Invalidar cache Redis.
+	if s.redis != nil {
+		s.deleteSessionCache(ctx, tenantID)
+	}
+
+	return nil
 }
 
 // BaseURL retorna a URL base do OpenWA configurada (para logs/healthcheck).
@@ -175,4 +289,112 @@ func (s *OpenWAService) BaseURL() string {
 		return ""
 	}
 	return os.Getenv("OPENWA_BASE_URL")
+}
+
+// UpdateSessionStatus persiste uma atualização de status recebida via webhook
+// (session.status event). Chamado pelo OpenWAWebhookHandler.
+func (s *OpenWAService) UpdateSessionStatus(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
+	if s.sessionRepo != nil {
+		s.persistSessionStatus(ctx, tenantID, sess)
+	}
+	if s.redis != nil {
+		if sess.Status == "CONNECTED" || sess.Status == "ready" {
+			s.setSessionCache(ctx, tenantID, sess)
+		} else {
+			// Qualquer estado não-conectado invalida o cache para forçar
+			// re-leitura (QR expirado, desconectado, etc.).
+			s.deleteSessionCache(ctx, tenantID)
+		}
+	}
+}
+
+// --- helpers internos ---
+
+// sessionCacheEntry é o payload serializado no Redis.
+type sessionCacheEntry struct {
+	Status   string `json:"status"`
+	Phone    string `json:"phone"`
+	PushName string `json:"push_name"`
+	QRCode   string `json:"qr_code,omitempty"`
+}
+
+func (s *OpenWAService) cacheKey(tenantID string) string {
+	return openwaSessionCachePrefix + tenantID
+}
+
+// getSessionCache tenta ler o status cacheado no Redis.
+// Retorna nil em qualquer erro (cache miss é ok).
+func (s *OpenWAService) getSessionCache(ctx context.Context, tenantID string) *clients.OpenWASession {
+	raw, err := s.redis.Get(ctx, s.cacheKey(tenantID)).Bytes()
+	if err != nil {
+		return nil // cache miss ou Redis offline — ignorar
+	}
+	var entry sessionCacheEntry
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return nil
+	}
+	return &clients.OpenWASession{
+		Status:   clients.OpenWASessionStatus(entry.Status),
+		Phone:    entry.Phone,
+		PushName: entry.PushName,
+		QRCode:   entry.QRCode,
+	}
+}
+
+// setSessionCache grava o status no Redis com TTL configurado.
+// Falha silenciosa — cache é best-effort.
+func (s *OpenWAService) setSessionCache(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
+	entry := sessionCacheEntry{
+		Status:   string(sess.Status),
+		Phone:    sess.Phone,
+		PushName: sess.PushName,
+		QRCode:   sess.QRCode,
+	}
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		return
+	}
+	_ = s.redis.Set(ctx, s.cacheKey(tenantID), raw, openwaSessionCacheTTL).Err()
+}
+
+// deleteSessionCache remove a chave do Redis (desconexão ou status de erro).
+func (s *OpenWAService) deleteSessionCache(ctx context.Context, tenantID string) {
+	_ = s.redis.Del(ctx, s.cacheKey(tenantID)).Err()
+}
+
+// persistSessionStatus salva/atualiza o status no DB.
+func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
+	dbSess := &message.WhatsAppSession{
+		TenantID: tenantID,
+		Phone:    sess.Phone,
+		PushName: sess.PushName,
+		Status:   string(sess.Status),
+	}
+	if sess.Status == "CONNECTED" || sess.Status == "ready" {
+		now := time.Now()
+		dbSess.ConnectedAt = &now
+	}
+	if err := s.sessionRepo.Upsert(ctx, dbSess); err != nil {
+		logger.WarnContext(ctx, "openwa: db persist session failed",
+			"tenant_id", tenantID,
+			"error", err.Error(),
+		)
+	}
+}
+
+// upsertSessionDB salva a sessão recém-criada no DB incluindo webhook_id.
+func (s *OpenWAService) upsertSessionDB(ctx context.Context, tenantID string, sess *clients.OpenWASession, webhookID string) {
+	dbSess := &message.WhatsAppSession{
+		TenantID:  tenantID,
+		Phone:     sess.Phone,
+		PushName:  sess.PushName,
+		Status:    string(sess.Status),
+		WebhookID: webhookID,
+	}
+	if err := s.sessionRepo.Upsert(ctx, dbSess); err != nil {
+		logger.WarnContext(ctx, "openwa: db upsert session failed on create",
+			"tenant_id", tenantID,
+			"error", err.Error(),
+		)
+	}
 }

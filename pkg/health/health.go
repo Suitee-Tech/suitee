@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"net/http"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -199,5 +201,37 @@ func (c *RedisDeepChecker) Check(ctx context.Context) error {
 		return errors.New("unexpected response from GET")
 	}
 	_ = c.client.Del(ctx, key)
+	return nil
+}
+
+// OpenWAChecker verifica conectividade ao container OpenWA via GET /health.
+// Usado no /health/deep para garantir que o canal WhatsApp está operacional.
+type OpenWAChecker struct {
+	baseURL string
+}
+
+// NewOpenWAChecker cria um checker para a URL base do OpenWA (ex.: "http://openwa:2785").
+func NewOpenWAChecker(baseURL string) *OpenWAChecker {
+	return &OpenWAChecker{baseURL: baseURL}
+}
+
+func (c *OpenWAChecker) Name() string { return "openwa" }
+
+func (c *OpenWAChecker) Check(ctx context.Context) error {
+	if c.baseURL == "" {
+		return errors.New("openwa not configured")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/health", nil)
+	if err != nil {
+		return fmt.Errorf("openwa health request: %w", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("openwa unreachable: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("openwa health returned %d", resp.StatusCode)
+	}
 	return nil
 }

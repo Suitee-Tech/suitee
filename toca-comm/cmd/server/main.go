@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca/pkg/audit"
+	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
@@ -19,6 +20,8 @@ import (
 	"github.com/oginoino/toca/pkg/health"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/redis/go-redis/v9"
+
 	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-comm/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
@@ -62,6 +65,23 @@ func main() {
 	}
 	defer pgDB.Close()
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
+
+	// Redis — RevocationChecker (revogação de vínculo em tempo real) +
+	// cache da sessão OpenWA. Opcional: ausência de REDIS_URI desabilita
+	// ambas as features com log de aviso (modo degradado sem Redis).
+	var redisClient *redis.Client
+	var revocationChecker pkgauth.RevocationChecker
+	if redisURI := os.Getenv("REDIS_URI"); redisURI != "" {
+		if opts, err := redis.ParseURL(redisURI); err != nil {
+			log.Printf("Warning: invalid REDIS_URI, Redis features disabled: %v", err)
+		} else {
+			redisClient = redis.NewClient(opts)
+			revocationChecker = pkgauth.NewRedisRevocationChecker(redisClient)
+			log.Println("Redis connected (revocation checker + OpenWA session cache)")
+		}
+	} else {
+		log.Println("REDIS_URI not set; RevocationChecker and OpenWA session cache disabled")
+	}
 
 	// Auditoria central: persiste os audit.Record do serviço (mensagens,
 	// notificações) e as negações de autorização do pkg/auth em audit.events.
@@ -157,6 +177,12 @@ func main() {
 		log.Fatalf("Failed to initialize OpenWA service: %v", err)
 	} else if owaSvc != nil {
 		openWASvc = owaSvc
+		// Injetar repositório de sessões e Redis para persistência + cache.
+		sessionRepo := repository.NewWhatsAppSessionPostgresRepository(pgDB)
+		openWASvc.WithSessionRepo(sessionRepo)
+		if redisClient != nil {
+			openWASvc.WithRedis(redisClient)
+		}
 		log.Printf("OpenWA dispatcher enabled (base_url=%s)", owaSvc.BaseURL())
 	} else {
 		log.Println("OpenWA not configured; WhatsApp inbound channel disabled")
@@ -240,7 +266,7 @@ func main() {
 	}
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, emailPrefsHandler, wsHandler, openWAWebhookHandler, openWASessionHandler)
+	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, emailPrefsHandler, wsHandler, openWAWebhookHandler, openWASessionHandler, revocationChecker)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-comm"))
 	r.Use(pkgmw.RequestTimeout(0))
@@ -251,10 +277,19 @@ func main() {
 	if rb != nil {
 		readiness.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
+	if redisClient != nil {
+		readiness.Add(health.NewRedisChecker(redisClient))
+	}
 	health.RegisterGin(r, "toca-comm", readiness)
 	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
 	if rb != nil {
 		deep.Add(health.NewDynamicRabbitMQChecker(rb))
+	}
+	if redisClient != nil {
+		deep.Add(health.NewRedisDeepChecker(redisClient, "toca-comm:health"))
+	}
+	if openWASvc != nil {
+		deep.Add(health.NewOpenWAChecker(openWASvc.BaseURL()))
 	}
 	health.RegisterDeepGin(r, "toca-comm", deep)
 
