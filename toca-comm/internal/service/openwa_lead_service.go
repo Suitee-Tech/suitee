@@ -15,7 +15,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
@@ -92,25 +91,4 @@ func (s *OpenWALeadService) EnsureLeadForPhone(ctx context.Context, tenantID, ph
 		"source", "whatsapp",
 	)
 	return lead.ID, nil
-}
-
-// formatPhoneDisplay formata o número para exibição no nome do lead.
-// "5511999990000" → "+55 (11) 99999-0000"
-// Sem validação pesada — apenas um nome legível para o operador.
-func formatPhoneDisplay(phone string) string {
-	phone = strings.TrimSpace(phone)
-	phone = strings.TrimSuffix(phone, "@s.whatsapp.net")
-	// Remove tudo que não é dígito
-	var digits strings.Builder
-	for _, r := range phone {
-		if r >= '0' && r <= '9' {
-			digits.WriteRune(r)
-		}
-	}
-	d := digits.String()
-	// Retorna com prefixo + para reconhecimento visual
-	if len(d) > 0 {
-		return "+" + d
-	}
-	return phone
 }

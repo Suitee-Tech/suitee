@@ -170,12 +170,12 @@ func main() {
 
 	// Injeta o CrmClient no MessageService para enriquecimento de channel.info
 	// e atualização de status do lead ao enviar resposta outbound.
-	msgService.WithCrmClient(clients.NewCrmClient())
+	crmClient := clients.NewCrmClient()
+	msgService.WithCrmClient(crmClient)
 	log.Println("CRM client registered in MessageService")
 
-	openWALeadSvc := service.NewOpenWALeadService(clients.NewCrmClient())
-	openWACrmClient := clients.NewCrmClient()
-	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc, openWACrmClient, inAppService)
+	openWALeadSvc := service.NewOpenWALeadService(crmClient)
+	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc, crmClient, inAppService)
 	openWASessionHandler := handlers.NewOpenWASessionHandler(openWASvc)
 
 	// Event Bus Setup
