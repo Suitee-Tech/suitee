@@ -319,16 +319,29 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 
 // ensureWhatsAppChannel cria canal + lead para número desconhecido.
 func (h *OpenWAWebhookHandler) ensureWhatsAppChannel(ctx context.Context, tenantID, phone string) (*message.Channel, error) {
-	// 1. Garantir lead no CRM.
-	leadID, err := h.leadService.EnsureLeadForPhone(ctx, tenantID, phone)
-	if err != nil {
-		// Falha ao criar lead: continua sem lead (canal sem entidade CRM).
-		logger.WarnContext(ctx, "openwa webhook: EnsureLeadForPhone failed, creating channel without lead",
+	// 1. Garantir lead no CRM — apenas para números individuais.
+	// Grupos (@g.us) e newsletters (@newsletter) não são leads válidos.
+	var leadID string
+	isIndividual := !strings.Contains(phone, "@g.us") &&
+		!strings.Contains(phone, "@newsletter") &&
+		!strings.Contains(phone, "@broadcast")
+	if isIndividual {
+		var err error
+		leadID, err = h.leadService.EnsureLeadForPhone(ctx, tenantID, phone)
+		if err != nil {
+			// Falha ao criar lead: continua sem lead (canal sem entidade CRM).
+			logger.WarnContext(ctx, "openwa webhook: EnsureLeadForPhone failed, creating channel without lead",
+				"tenant_id", tenantID,
+				"phone", phone,
+				"error", err.Error(),
+			)
+			leadID = ""
+		}
+	} else {
+		logger.InfoContext(ctx, "openwa webhook: skipping lead creation for non-individual phone",
 			"tenant_id", tenantID,
 			"phone", phone,
-			"error", err.Error(),
 		)
-		leadID = ""
 	}
 
 	// 2. Criar canal ChannelTypeWhatsApp.

@@ -1125,6 +1125,8 @@ services:
       # Permitir que o SSRF guard aceite o hostname interno do compose.
       # SSRF_ALLOWED_HOSTS: lista separada por vírgula de hosts permitidos.
       - SSRF_ALLOWED_HOSTS=toca-comm
+      # Aumentar timeout do Chromium/WWebJS — necessário em hosts com carga alta
+      - WWEBJS_AUTH_TIMEOUT_MS=${WWEBJS_AUTH_TIMEOUT_MS:-120000}
     volumes:
       - openwa_data:/app/data
     healthcheck:
