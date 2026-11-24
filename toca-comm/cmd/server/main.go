@@ -173,13 +173,20 @@ func main() {
 	// OPENWA_BASE_URL ausente → feature desligada (nil, nil). Config parcial
 	// inconsistente → erro de deploy, mata o boot.
 	var openWASvc *service.OpenWAService
+	// sessionRepo é criado sempre que há DB disponível, independente do OpenWA.
+	// Necessário para o webhook handler resolver sessionUUID→tenantID.
+	var sessionRepo repository.WhatsAppSessionRepository
+	if pgDB != nil {
+		sessionRepo = repository.NewWhatsAppSessionPostgresRepository(pgDB)
+	}
 	if owaSvc, err := service.NewOpenWAServiceFromEnv(); err != nil {
 		log.Fatalf("Failed to initialize OpenWA service: %v", err)
 	} else if owaSvc != nil {
 		openWASvc = owaSvc
 		// Injetar repositório de sessões e Redis para persistência + cache.
-		sessionRepo := repository.NewWhatsAppSessionPostgresRepository(pgDB)
-		openWASvc.WithSessionRepo(sessionRepo)
+		if sessionRepo != nil {
+			openWASvc.WithSessionRepo(sessionRepo)
+		}
 		if redisClient != nil {
 			openWASvc.WithRedis(redisClient)
 		}
@@ -201,7 +208,7 @@ func main() {
 	log.Println("CRM client registered in MessageService")
 
 	openWALeadSvc := service.NewOpenWALeadService(crmClient)
-	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc, crmClient, inAppService)
+	openWAWebhookHandler := handlers.NewOpenWAWebhookHandler(msgRepo, msgService, openWALeadSvc, crmClient, inAppService, sessionRepo)
 	openWASessionHandler := handlers.NewOpenWASessionHandler(openWASvc)
 
 	// Event Bus Setup

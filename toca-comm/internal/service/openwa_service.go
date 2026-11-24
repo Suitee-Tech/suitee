@@ -226,20 +226,22 @@ func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*cl
 		webhookURL = "http://toca-comm:8086/api/v1/webhooks/openwa"
 	}
 	webhookSecret := os.Getenv("OPENWA_WEBHOOK_SECRET")
-	var webhookID string
-	if registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, []string{
+	webhookID, registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, []string{
 		"message.received",
 		"session.status",
-	}); registerErr != nil {
+	})
+	if registerErr != nil {
 		logger.WarnContext(ctx, "openwa.create_session: webhook registration failed (inbound disabled)",
 			"tenant_id", tenantID,
 			"webhook_url", webhookURL,
 			"error", registerErr.Error(),
 		)
+		webhookID = ""
 	} else {
 		logger.InfoContext(ctx, "openwa.create_session: webhook registered",
 			"tenant_id", tenantID,
 			"webhook_url", webhookURL,
+			"webhook_id", webhookID,
 		)
 	}
 
@@ -382,18 +384,22 @@ func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID strin
 	}
 }
 
-// upsertSessionDB salva a sessão recém-criada no DB incluindo webhook_id.
+// upsertSessionDB salva a sessão recém-criada no DB incluindo session_uuid e webhook_id.
+// O session_uuid (ID interno do OpenWA) é necessário para resolver eventos webhook
+// que usam o ID interno como "sessionId" em vez do "name" (tenantID).
 func (s *OpenWAService) upsertSessionDB(ctx context.Context, tenantID string, sess *clients.OpenWASession, webhookID string) {
 	dbSess := &message.WhatsAppSession{
-		TenantID:  tenantID,
-		Phone:     sess.Phone,
-		PushName:  sess.PushName,
-		Status:    string(sess.Status),
-		WebhookID: webhookID,
+		TenantID:    tenantID,
+		SessionUUID: sess.SessionID, // ID interno do OpenWA (campo "id" da API)
+		Phone:       sess.Phone,
+		PushName:    sess.PushName,
+		Status:      string(sess.Status),
+		WebhookID:   webhookID,
 	}
 	if err := s.sessionRepo.Upsert(ctx, dbSess); err != nil {
 		logger.WarnContext(ctx, "openwa: db upsert session failed on create",
 			"tenant_id", tenantID,
+			"session_uuid", sess.SessionID,
 			"error", err.Error(),
 		)
 	}
