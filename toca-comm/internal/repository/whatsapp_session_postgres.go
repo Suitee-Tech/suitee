@@ -92,6 +92,7 @@ func (r *whatsAppSessionPostgresRepository) GetByTenantID(ctx context.Context, t
 
 // Upsert insere ou atualiza a sessão OpenWA do tenant.
 // Usa ON CONFLICT (tenant_id) DO UPDATE para garantir idempotência.
+// session_uuid é preservado se o novo valor for NULL (não sobrescreve com NULL).
 func (r *whatsAppSessionPostgresRepository) Upsert(ctx context.Context, sess *message.WhatsAppSession) error {
 	const q = `
 		INSERT INTO comm.whatsapp_sessions (
@@ -99,12 +100,12 @@ func (r *whatsAppSessionPostgresRepository) Upsert(ctx context.Context, sess *me
 			webhook_id, connected_at, disconnected_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (tenant_id) DO UPDATE SET
-			session_uuid    = EXCLUDED.session_uuid,
-			phone           = EXCLUDED.phone,
-			push_name       = EXCLUDED.push_name,
+			session_uuid    = COALESCE(EXCLUDED.session_uuid, comm.whatsapp_sessions.session_uuid),
+			phone           = COALESCE(EXCLUDED.phone, comm.whatsapp_sessions.phone),
+			push_name       = COALESCE(EXCLUDED.push_name, comm.whatsapp_sessions.push_name),
 			status          = EXCLUDED.status,
-			webhook_id      = EXCLUDED.webhook_id,
-			connected_at    = EXCLUDED.connected_at,
+			webhook_id      = COALESCE(EXCLUDED.webhook_id, comm.whatsapp_sessions.webhook_id),
+			connected_at    = COALESCE(EXCLUDED.connected_at, comm.whatsapp_sessions.connected_at),
 			disconnected_at = EXCLUDED.disconnected_at,
 			updated_at      = now()`
 
