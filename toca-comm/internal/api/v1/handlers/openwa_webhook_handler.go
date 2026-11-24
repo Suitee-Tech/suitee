@@ -117,6 +117,13 @@ func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
+	// session.status → emite evento WS para o frontend atualizar o card em tempo real.
+	if event.Event == "session.status" {
+		h.processSessionStatus(c.Request.Context(), event)
+		c.Status(http.StatusOK)
+		return
+	}
+
 	// Apenas mensagens recebidas interessam agora.
 	if event.Event != "message.received" {
 		logger.InfoContext(c.Request.Context(), "openwa webhook: ignored event",
@@ -136,6 +143,31 @@ func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
 	}
 
 	c.Status(http.StatusOK)
+}
+
+// processSessionStatus trata eventos session.status do OpenWA e emite WS
+// para o frontend atualizar o card WhatsApp em tempo real (sem polling).
+func (h *OpenWAWebhookHandler) processSessionStatus(ctx context.Context, event openWAWebhookEvent) {
+	tenantID := event.SessionID
+	if tenantID == "" || h.msgService == nil {
+		return
+	}
+	hub := h.msgService.Hub()
+	if hub == nil {
+		return
+	}
+	payload := map[string]interface{}{
+		"session_id": tenantID,
+	}
+	// Propaga o status raw do OpenWA para o frontend
+	if statusRaw, ok := event.Data.Extra["status"]; ok {
+		payload["status"] = statusRaw
+	}
+	hub.BroadcastEventToTenantInternal(tenantID, "whatsapp_session_changed", payload)
+	logger.InfoContext(ctx, "openwa webhook: session status broadcast",
+		"tenant_id", tenantID,
+		"event", event.Event,
+	)
 }
 
 // processInboundMessage trata um evento "message.received" do OpenWA.
@@ -366,10 +398,29 @@ type openWAWebhookEvent struct {
 }
 
 type openWAMsgData struct {
-	ID        string `json:"id"`
-	From      string `json:"from"`
-	Body      string `json:"body"`
-	Type      string `json:"type"`      // "text", "image", "video", "document", "audio"
-	Timestamp int64  `json:"timestamp"`
-	HasMedia  bool   `json:"hasMedia"`
+	ID        string                 `json:"id"`
+	From      string                 `json:"from"`
+	Body      string                 `json:"body"`
+	Type      string                 `json:"type"`      // "text", "image", "video", "document", "audio"
+	Timestamp int64                  `json:"timestamp"`
+	HasMedia  bool                   `json:"hasMedia"`
+	Extra     map[string]interface{} `json:"-"` // campos adicionais (status, etc)
+}
+
+// UnmarshalJSON captura campos extras não mapeados em Extra.
+func (d *openWAMsgData) UnmarshalJSON(b []byte) error {
+	type Alias openWAMsgData
+	aux := &struct {
+		*Alias
+		Extra map[string]interface{} `json:",omitempty"`
+	}{Alias: (*Alias)(d)}
+	if err := json.Unmarshal(b, aux); err != nil {
+		return err
+	}
+	// Captura campos extras via raw map para status de sessão
+	var raw map[string]interface{}
+	if err := json.Unmarshal(b, &raw); err == nil {
+		d.Extra = raw
+	}
+	return nil
 }

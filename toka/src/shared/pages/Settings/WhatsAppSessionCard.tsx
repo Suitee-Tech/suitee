@@ -20,6 +20,7 @@ import {
   type WhatsAppSessionState,
   type WhatsAppSessionStatus,
 } from "../../services/whatsapp-session.service";
+import { useWsSubscription } from "../../ws/useWsSubscription";
 
 // ─── Status helpers ─────────────────────────────────────────────────────────
 
@@ -111,6 +112,12 @@ export function WhatsAppSessionCard() {
   useEffect(() => {
     fetchSession();
   }, [fetchSession]);
+
+  // Atualização em tempo real via WebSocket (evento session.status do OpenWA)
+  useWsSubscription("whatsapp_session_changed", useCallback((_event: any) => {
+    // Re-busca o estado real da sessão quando o backend emite mudança de status
+    fetchSession(true);
+  }, [fetchSession]));
 
   // Polling while QR is pending or loading
   useEffect(() => {
@@ -214,6 +221,9 @@ export function WhatsAppSessionCard() {
                   ? session.phone
                   : "WhatsApp Business"}
               </span>
+              {isConnected && session?.push_name && (
+                <span className="text-xs text-muted-foreground">({session.push_name})</span>
+              )}
               {!loading && <StatusBadge status={status} />}
               {loading && (
                 <span className="text-xs text-muted-foreground">verificando…</span>
@@ -237,11 +247,29 @@ export function WhatsAppSessionCard() {
         {isQrPending && session?.qr_code && (
           <div className="flex flex-col items-center gap-3 py-4">
             <div className="p-3 bg-white rounded-2xl border border-border shadow-sm">
-              <img
-                src={`data:image/png;base64,${session.qr_code}`}
-                alt="QR Code WhatsApp"
-                className="w-48 h-48 object-contain"
-              />
+              {session.qr_code.startsWith("data:") ? (
+                /* já vem com prefixo data URI */
+                <img src={session.qr_code} alt="QR Code WhatsApp" className="w-48 h-48 object-contain" />
+              ) : session.qr_code.startsWith("<svg") || session.qr_code.startsWith("<?xml") ? (
+                /* SVG em texto bruto */
+                <div
+                  className="w-48 h-48"
+                  dangerouslySetInnerHTML={{ __html: session.qr_code }}
+                />
+              ) : (
+                /* base64 PNG (formato mais comum do OpenWA) */
+                <img
+                  src={`data:image/png;base64,${session.qr_code}`}
+                  alt="QR Code WhatsApp"
+                  className="w-48 h-48 object-contain"
+                  onError={(e) => {
+                    // Fallback: tentar como SVG se PNG falhar
+                    const img = e.currentTarget;
+                    img.onerror = null;
+                    img.src = `data:image/svg+xml;base64,${session.qr_code}`;
+                  }}
+                />
+              )}
             </div>
             <p className="text-xs text-muted-foreground text-center max-w-xs">
               Abra o WhatsApp → Configurações → Aparelhos conectados → Conectar

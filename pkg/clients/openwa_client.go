@@ -120,7 +120,9 @@ func openWAStatusToCanonical(raw string) OpenWASessionStatus {
 type OpenWASession struct {
 	SessionID string              `json:"session_id"`
 	Status    OpenWASessionStatus `json:"status"`
-	QRCode    string              `json:"qr_code,omitempty"` // base64 PNG quando status = QR_REQUIRED
+	QRCode    string              `json:"qr_code,omitempty"`  // base64 PNG quando status = QR_REQUIRED
+	Phone     string              `json:"phone,omitempty"`     // número conectado (ex.: "5511920897534")
+	PushName  string              `json:"push_name,omitempty"` // nome do perfil WhatsApp
 }
 
 // NewOpenWAClient — construtor explícito para testes e injeção.
@@ -241,10 +243,11 @@ func (c *OpenWAClient) GetSessionStatus(ctx context.Context, sessionID string) (
 
 	// Resposta é um array de sessões (paginado)
 	var sessions []struct {
-		ID     string `json:"id"`
-		Name   string `json:"name"`
-		Status string `json:"status"`
-		Phone  string `json:"phone,omitempty"`
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Status   string `json:"status"`
+		Phone    string `json:"phone,omitempty"`
+		PushName string `json:"pushName,omitempty"`
 	}
 	if err := json.Unmarshal(body, &sessions); err != nil {
 		return nil, fmt.Errorf("%w: decode response: %s raw=%s", ErrOpenWAAPIError, err.Error(), truncate(string(body), 200))
@@ -256,6 +259,8 @@ func (c *OpenWAClient) GetSessionStatus(ctx context.Context, sessionID string) (
 			sess := &OpenWASession{
 				SessionID: s.Name, // usamos name como sessionID (tenantID)
 				Status:    openWAStatusToCanonical(s.Status),
+				Phone:     s.Phone,
+				PushName:  s.PushName,
 			}
 			// Se status é qr_ready, buscar o QR code separadamente
 			if s.Status == "qr_ready" {
