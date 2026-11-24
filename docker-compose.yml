@@ -1116,7 +1116,10 @@ services:
       - "${OPENWA_PORT:-2785}:2785"
     environment:
       - API_KEY=${OPENWA_API_KEY:-dev-openwa-key}
-      - ENGINE_TYPE=${OPENWA_ENGINE_TYPE:-whatsapp-web.js}
+      # ENGINE_TYPE: baileys (WebSocket puro, sem Chromium) é o default para dev local.
+      # Trocar para whatsapp-web.js quando precisar de funcionalidades exclusivas do WWebJS.
+      # Baileys: QR em ~2s, sem auth timeout. WWebJS: requer Chromium, timeout pode ser 180s+.
+      - ENGINE_TYPE=${OPENWA_ENGINE_TYPE:-baileys}
       # O OpenWA envia eventos para o toca-comm via WEBHOOK_URL.
       # Em dev local, usa o endereço interno do compose.
       - WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
