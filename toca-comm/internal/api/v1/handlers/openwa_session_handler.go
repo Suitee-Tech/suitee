@@ -14,6 +14,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -160,15 +161,5 @@ func isOpenWANotFound(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := err.Error()
-	return containsStr(msg, "session not found") || containsStr(msg, "ErrOpenWASessionNotFound")
-}
-
-func containsStr(s, sub string) bool {
-	for i := 0; i <= len(s)-len(sub); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
+	return errors.Is(err, clients.ErrOpenWASessionNotFound)
 }

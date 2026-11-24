@@ -142,9 +142,6 @@ func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*cl
 		webhookURL = "http://toca-comm:8086/api/v1/webhooks/openwa"
 	}
 	webhookSecret := os.Getenv("OPENWA_WEBHOOK_SECRET")
-	if webhookSecret == "" {
-		webhookSecret = os.Getenv("OPENWA_WEBHOOK_SECRET")
-	}
 	if registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, []string{
 		"message.received",
 		"session.status",
