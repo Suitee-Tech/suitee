@@ -1140,14 +1140,18 @@ services:
       - WWEBJS_AUTH_TIMEOUT_MS=${WWEBJS_AUTH_TIMEOUT_MS:-180000}
       # Retry automático em caso de desconexão do WhatsApp Web.
       - WWEBJS_MAX_RETRIES=${WWEBJS_MAX_RETRIES:-3}
+      # Auto-start: reconecta sessões autenticadas automaticamente após restart.
+      # Em multi-tenant (várias sessões), deixar false e iniciar via API.
+      - AUTO_START_SESSIONS=${OPENWA_AUTO_START:-true}
     volumes:
       - openwa_data:/app/data
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:2785/api/health || exit 1"]
       interval: 30s
-      timeout: 10s
+      timeout: 15s
       retries: 5
-      start_period: 60s
+      start_period: 120s
     networks:
       - toca-network
 
