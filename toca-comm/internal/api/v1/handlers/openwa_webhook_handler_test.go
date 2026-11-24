@@ -19,7 +19,7 @@ import (
 func openwaTestRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	handler := NewOpenWAWebhookHandler(nil, nil, nil, nil, nil)
+	handler := NewOpenWAWebhookHandler(nil, nil, nil, nil, nil, nil)
 	r := gin.New()
 	r.POST("/api/v1/webhooks/openwa", handler.Receive)
 	return r
