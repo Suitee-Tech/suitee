@@ -22,6 +22,36 @@ import {
 } from "../../services/whatsapp-session.service";
 import { useWsSubscription } from "../../ws/useWsSubscription";
 
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+/**
+ * Formata número E.164 (sem '+', ex: "5511920897534") para exibição:
+ * → "+55 (11) 92089-7534" (celular SP)
+ * → "+55 (11) 2089-7534"  (fixo SP)
+ * Fallback: "+{raw}" quando o padrão não casa.
+ */
+function formatPhoneE164(raw: string): string {
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  // Brasil +55 11 9xxxx-xxxx (celular 9 dígitos) ou +55 11 xxxx-xxxx (fixo 8 dígitos)
+  const m = digits.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  if (m) return `+55 (${m[1]}) ${m[2]}-${m[3]}`;
+  return `+${digits}`;
+}
+
+function formatRelativeDate(iso?: string): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  const diff = Date.now() - d.getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "agora mesmo";
+  if (mins < 60) return `há ${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `há ${hrs}h`;
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+}
+
 // ─── Status helpers ─────────────────────────────────────────────────────────
 
 function statusLabel(s: WhatsAppSessionStatus): string {
@@ -218,11 +248,11 @@ export function WhatsAppSessionCard() {
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-bold text-foreground">
                 {isConnected && session?.phone
-                  ? session.phone
+                  ? formatPhoneE164(session.phone)
                   : "WhatsApp Business"}
               </span>
               {isConnected && session?.push_name && (
-                <span className="text-xs text-muted-foreground">({session.push_name})</span>
+                <span className="text-xs text-muted-foreground">· {session.push_name}</span>
               )}
               {!loading && <StatusBadge status={status} />}
               {loading && (
@@ -231,7 +261,7 @@ export function WhatsAppSessionCard() {
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               {isConnected
-                ? `Sessão ativa — mensagens recebidas criam canais automaticamente`
+                ? `Sessão ativa${formatRelativeDate(session?.updated_at) ? ` · atualizado ${formatRelativeDate(session?.updated_at)}` : ""} — mensagens recebidas criam canais automaticamente`
                 : isQrPending
                 ? "Escaneie o QR Code abaixo com o WhatsApp do seu número"
                 : isLoading
@@ -308,10 +338,17 @@ export function WhatsAppSessionCard() {
         {isConnected && (
           <div className="flex items-start gap-2 bg-status-success/5 p-3 rounded-xl border border-status-success/20">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-status-success" />
-            <p className="text-xs text-status-success">
-              Mensagens recebidas de números desconhecidos criam leads
-              automaticamente no CRM e abrem um novo canal de suporte.
-            </p>
+            <div className="space-y-0.5">
+              <p className="text-xs text-status-success">
+                Mensagens recebidas de números desconhecidos criam leads
+                automaticamente no CRM e abrem um novo canal de suporte.
+              </p>
+              {(session?.connected_at || session?.updated_at) && (
+                <p className="text-[11px] text-status-success/70">
+                  Conectado {formatRelativeDate(session.connected_at ?? session.updated_at)}
+                </p>
+              )}
+            </div>
           </div>
         )}
 

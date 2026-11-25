@@ -86,7 +86,7 @@ const DEFAULT_ESCALATION: EscalationStep[] = [
 ];
 
 const DEFAULT_NOTIF: NotifChannel[] = [
-  { id: "ch-1", name: "WhatsApp", icon: "whatsapp", enabled: true, description: "Notificação imediata via WhatsApp Business API" },
+  { id: "ch-1", name: "WhatsApp", icon: "whatsapp", enabled: true, description: "Notificação imediata via WhatsApp (OpenWA)" },
   { id: "ch-2", name: "Push App", icon: "push", enabled: true, description: "Notificação push no aplicativo mobile do corretor" },
   { id: "ch-3", name: "E-mail", icon: "email", enabled: false, description: "E-mail de notificação (pode ter atraso de 1-2 min)" },
   { id: "ch-4", name: "SMS", icon: "sms", enabled: false, description: "SMS direto para o celular do corretor" },
