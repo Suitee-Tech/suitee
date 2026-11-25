@@ -20,6 +20,7 @@ import {
   Key,
   Landmark,
   LayoutDashboard,
+  LifeBuoy,
   MessageSquare,
   Receipt,
   Repeat,
@@ -83,7 +84,7 @@ export const adminNavGroups: AdminNavGroup[] = [
     items: [
       { icon: Key, label: "Contratos de locação", to: "/locacao", permission: "rentals:read" },
       { icon: Wrench, label: "Manutenção", to: "/manutencao", permission: "rentals:inspect" },
-      { icon: MessageSquare, label: "Chamados (Portal)", to: "/chamados", permission: "tickets:read" },
+      { icon: LifeBuoy, label: "Chamados (Portal)", to: "/chamados", permission: "tickets:read" },
     ],
   },
   {

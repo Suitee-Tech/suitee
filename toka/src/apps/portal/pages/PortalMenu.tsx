@@ -21,6 +21,7 @@ import {
   Star,
   LogOut,
   ChevronRight,
+  LifeBuoy,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Badge } from "../../../shared/ui/badge";
@@ -153,6 +154,7 @@ export function PortalMenu() {
       items: [
         { label: "Chat com meu corretor", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
         { label: "Falar com o corretor", icon: Phone, onClick: () => navigate("/portal/mensagens?contact=1") },
+        { label: "Chamados", icon: LifeBuoy, onClick: () => navigate("/portal/chamados"), badge: maintenanceBadge },
         { label: "Central de ajuda", icon: HelpCircle, onClick: () => navigate("/portal/suporte") },
         { label: "Avaliar o app", icon: Star, disabled: true },
       ],
