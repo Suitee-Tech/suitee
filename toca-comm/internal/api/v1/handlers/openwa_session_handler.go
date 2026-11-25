@@ -50,6 +50,16 @@ func notConfiguredResponse(c *gin.Context) {
 	})
 }
 
+// GetSession godoc
+// @Summary      Get WhatsApp session status
+// @Description  Returns the current OpenWA/WhatsApp session status for the authenticated tenant. TenantID is derived from the JWT — never from the body.
+// @Tags         whatsapp
+// @Produce      json
+// @Success      200  {object}  response.Response{data=handlers.openWASessionResp}
+// @Failure      401  {object}  response.Response
+// @Failure      503  {object}  response.Response
+// @Router       /comm/whatsapp/session [get]
+// @Security     BearerAuth
 // GetSession — GET /api/v1/comm/whatsapp/session
 // Retorna o status atual da sessão OpenWA do tenant.
 func (h *OpenWASessionHandler) GetSession(c *gin.Context) {
@@ -80,6 +90,18 @@ func (h *OpenWASessionHandler) GetSession(c *gin.Context) {
 	response.Success(c, "Session retrieved", sessionResponse(sess))
 }
 
+// CreateSession godoc
+// @Summary      Create or reconnect WhatsApp session
+// @Description  Starts (or restarts) the OpenWA/WhatsApp session for the authenticated tenant. When the number is not yet connected, returns a QR code (202) for scanning. TenantID is derived from the JWT — never from the body.
+// @Tags         whatsapp
+// @Produce      json
+// @Success      200  {object}  response.Response{data=handlers.openWASessionResp}
+// @Success      202  {object}  response.Response{data=handlers.openWASessionResp}  "QR code required — scan to connect"
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Failure      503  {object}  response.Response
+// @Router       /comm/whatsapp/session [post]
+// @Security     BearerAuth
 // CreateSession — POST /api/v1/comm/whatsapp/session
 // Inicia (ou reinicia) a sessão OpenWA do tenant.
 // Quando o número ainda não está conectado, retorna QR code para escaneamento.
@@ -103,18 +125,24 @@ func (h *OpenWASessionHandler) CreateSession(c *gin.Context) {
 
 	if sess.Status == clients.OpenWASessionStatusQRRequired {
 		// 202 Accepted — ação extra do usuário necessária (escanear QR).
-		c.JSON(http.StatusAccepted, response.Response{
-			Success:    true,
-			Message:    "QR code generated — scan to connect",
-			StatusCode: http.StatusAccepted,
-			Data:       sessionResponse(sess),
-		})
+		response.Accepted(c, "QR code generated — scan to connect", sessionResponse(sess))
 		return
 	}
 
 	response.Success(c, "Session created", sessionResponse(sess))
 }
 
+// DeleteSession godoc
+// @Summary      Disconnect WhatsApp session
+// @Description  Disconnects and removes the tenant's OpenWA/WhatsApp session. TenantID is derived from the JWT — never from the body.
+// @Tags         whatsapp
+// @Produce      json
+// @Success      200  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Failure      503  {object}  response.Response
+// @Router       /comm/whatsapp/session [delete]
+// @Security     BearerAuth
 // DeleteSession — DELETE /api/v1/comm/whatsapp/session
 // Desconecta e remove a sessão do tenant no OpenWA.
 func (h *OpenWASessionHandler) DeleteSession(c *gin.Context) {

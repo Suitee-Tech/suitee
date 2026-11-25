@@ -57,12 +57,24 @@ func TestNormalizeToWhatsAppID(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"+5511999990000", "5511999990000@s.whatsapp.net"},
-		{"5511999990000", "5511999990000@s.whatsapp.net"},
-		{"55 (11) 99999-0000", "5511999990000@s.whatsapp.net"},
-		{"5511999990000@s.whatsapp.net", "5511999990000@s.whatsapp.net"},
+		// Números brasileiros válidos (DDI 55 + DDD 2 + número 8-9 dígitos)
+		{"+5511999990000", "5511999990000@c.us"},
+		{"5511999990000", "5511999990000@c.us"},
+		{"55 (11) 99999-0000", "5511999990000@c.us"},
+		// Já está no formato correto — passa inalterado
+		{"5511999990000@c.us", "5511999990000@c.us"},
+		// Formato legado → convertido para @c.us
+		{"5511999990000@s.whatsapp.net", "5511999990000@c.us"},
+		// Grupos — passados inalterados (JID @g.us não é normalizado)
+		{"123456789012345@g.us", "123456789012345@g.us"},
+		// Inválidos — retornam vazio
 		{"", ""},
 		{"abc", ""},
+		// Muito curto: < 10 dígitos (Fix S6)
+		{"12345678", ""},   // 8 dígitos → rejeitado
+		{"123456789", ""},  // 9 dígitos → rejeitado (< 10)
+		// Exatamente 10 dígitos → aceito (DDD + número 8 dígitos sem DDI)
+		{"1199990000", "1199990000@c.us"},
 	}
 	for _, tc := range cases {
 		got := normalizeToWhatsAppID(tc.input)
@@ -90,8 +102,21 @@ func TestExtractPhoneFromWhatsAppID(t *testing.T) {
 }
 
 func TestOpenWAClient_SendText_Success(t *testing.T) {
+	// SendText faz dois round-trips:
+	// 1. GET /api/sessions?name=tenant-123&limit=1 → resolve UUID da sessão
+	// 2. POST /api/sessions/:uuid/messages/send-text → envia mensagem
+	const uuid = "uuid-tenant-123"
 	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/sessions/tenant-123/messages/send": func(w http.ResponseWriter, r *http.Request) {
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("name") != "tenant-123" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-123","status":"CONNECTED"}]`))
+		},
+		"/api/sessions/" + uuid + "/messages/send-text": func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-API-Key") != "test-key" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
@@ -102,7 +127,7 @@ func TestOpenWAClient_SendText_Success(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"id":"msg-abc","to":"5511999990000@s.whatsapp.net"}`))
+			_, _ = w.Write([]byte(`{"id":"msg-abc","to":"5511999990000@c.us"}`))
 		},
 	})
 
@@ -119,10 +144,12 @@ func TestOpenWAClient_SendText_Success(t *testing.T) {
 }
 
 func TestOpenWAClient_SendText_SessionNotFound(t *testing.T) {
+	// GET /api/sessions?name=unknown → array vazio → resolveSessionUUID retorna ErrOpenWASessionNotFound
 	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/sessions/unknown/messages/send": func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"error":"session not found"}`))
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[]`)) // sessão não encontrada
 		},
 	})
 
@@ -153,11 +180,17 @@ func TestOpenWAClient_SendText_InvalidPhone(t *testing.T) {
 }
 
 func TestOpenWAClient_GetSessionStatus_Connected(t *testing.T) {
+	// GET /api/sessions?name=tenant-abc&limit=1 → array com sessão
+	// O status raw "ready" é mapeado para OpenWASessionStatusConnected pelo client.
 	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/sessions/tenant-abc": func(w http.ResponseWriter, r *http.Request) {
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("name") != "tenant-abc" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"session_id":"tenant-abc","status":"CONNECTED"}`))
+			_, _ = w.Write([]byte(`[{"id":"uuid-abc","name":"tenant-abc","status":"ready"}]`))
 		},
 	})
 
@@ -171,9 +204,12 @@ func TestOpenWAClient_GetSessionStatus_Connected(t *testing.T) {
 }
 
 func TestOpenWAClient_GetSessionStatus_NotFound(t *testing.T) {
+	// GET /api/sessions?name=no-session → array vazio → ErrOpenWASessionNotFound
 	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/sessions/no-session": func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusNotFound)
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[]`))
 		},
 	})
 
@@ -184,15 +220,33 @@ func TestOpenWAClient_GetSessionStatus_NotFound(t *testing.T) {
 }
 
 func TestOpenWAClient_CreateSession_QRRequired(t *testing.T) {
+	// CreateSession faz:
+	// 1. GET /api/sessions?name=new-tenant → array vazio (sessão não existe)
+	// 2. POST /api/sessions → cria sessão com status "qr_ready"
+	// 3. GET /api/sessions/uuid-new/qr → retorna QR code
+	const uuid = "uuid-new"
 	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/sessions": func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost {
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodGet:
+				// primeira chamada: GET para verificar se já existe
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`[]`)) // sessão não encontrada → array vazio
+			case http.MethodPost:
+				// segunda chamada: POST para criar
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"id":"` + uuid + `","name":"new-tenant","status":"qr_ready"}`))
+			default:
 				w.WriteHeader(http.StatusMethodNotAllowed)
-				return
 			}
+		},
+		"/api/sessions/" + uuid + "/qr": func(w http.ResponseWriter, r *http.Request) {
+			// fetchQRCode: GET /api/sessions/:uuid/qr
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"session_id":"new-tenant","status":"QR_REQUIRED","qr_code":"base64data=="}`))
+			_, _ = w.Write([]byte(`{"qrCode":"base64data=="}`))
 		},
 	})
 
@@ -209,8 +263,25 @@ func TestOpenWAClient_CreateSession_QRRequired(t *testing.T) {
 }
 
 func TestOpenWAClient_DeleteSession_OK(t *testing.T) {
+	// DeleteSession faz:
+	// 1. GET /api/sessions?name=tenant-del → resolve UUID
+	// 2. DELETE /api/sessions/:uuid
+	const uuid = "uuid-del"
 	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
-		"/api/v1/sessions/tenant-del": func(w http.ResponseWriter, r *http.Request) {
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			if r.URL.Query().Get("name") != "tenant-del" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-del"}]`))
+		},
+		"/api/sessions/" + uuid: func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodDelete {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return

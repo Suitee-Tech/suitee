@@ -13,33 +13,31 @@ import (
 // etc.) para o serviço de canal correspondente. Mantém um único ponto
 // de entrada para todos os callers HTTP — o switch por tipo fica aqui
 // em vez de espalhar pelos handlers.
+//
+// WhatsApp é agora exclusivamente via OpenWA (Baileys); a Meta Cloud API
+// foi descontinuada. TypeWhatsApp delega para OpenWAService.Send().
 type NotificationService struct {
-	emailService    *EmailService
-	whatsappService *WhatsAppService
-	smsService      *SMSService
+	emailService *EmailService
+	openWASvc    *OpenWAService // substitui WhatsAppService (Meta)
+	smsService   *SMSService
 }
 
-// NewNotificationService aceita serviços de canal opcionais via
-// setters. O construtor pega só o email para preservar a API legada;
-// WhatsApp é wirado via WithWhatsAppService a partir do main.go. Issue #443.
+// NewNotificationService constrói o serviço com e-mail como canal base.
+// WhatsApp é wirado via WithOpenWAService; SMS via WithSMSService.
 func NewNotificationService(emailService *EmailService) *NotificationService {
 	return &NotificationService{emailService: emailService}
 }
 
-// WithWhatsAppService wires o dispatcher WhatsApp Business — opcional.
-// Quando não wirado (ou wirado como nil), envios de TypeWhatsApp falham
-// com erro descritivo. Caller (charge_service em toca-financial) deve
-// tratar como "canal indisponível" e logar SkippedNote em vez de quebrar
-// o pipeline inteiro.
-func (s *NotificationService) WithWhatsAppService(svc *WhatsAppService) *NotificationService {
-	s.whatsappService = svc
+// WithOpenWAService wires o dispatcher WhatsApp via OpenWA (Baileys).
+// Quando não wirado, envios de TypeWhatsApp falham com erro descritivo.
+// Caller deve tratar como "canal indisponível" e não quebrar o pipeline.
+func (s *NotificationService) WithOpenWAService(svc *OpenWAService) *NotificationService {
+	s.openWASvc = svc
 	return s
 }
 
-// WithSMSService wires o dispatcher SMS Zenvia — opcional, mesmo
-// padrão do WhatsApp. Quando ausente, envios TypeSMS falham com erro
-// descritivo, sem quebrar pipelines (charge_service etc. devem tratar
-// como canal indisponível). Issue #444.
+// WithSMSService wires o dispatcher SMS Zenvia — opcional.
+// Quando ausente, envios TypeSMS falham com erro descritivo.
 func (s *NotificationService) WithSMSService(svc *SMSService) *NotificationService {
 	s.smsService = svc
 	return s
@@ -73,38 +71,35 @@ func (s *NotificationService) sendEmail(ctx context.Context, n *notification.Not
 	return nil
 }
 
-// sendWhatsApp dispatcha via Meta Cloud API. Recipient é o telefone do
-// destinatário (LeadDTO.Phone) — normalização para E.164 é
-// responsabilidade do client primitivo (NormalizeBrazilianPhone). Issue #443.
+// sendWhatsApp dispatcha via OpenWA (Baileys).
+//
+// n.TenantID é obrigatório para selecionar a sessão OpenWA correta (1:1 com tenant).
+// n.Recipient é o número de telefone do destinatário (E.164 ou formato brasileiro).
+// Montagem da mensagem: subject + "\n\n" + content (ou só content se subject vazio).
 func (s *NotificationService) sendWhatsApp(ctx context.Context, n *notification.Notification) error {
-	if s.whatsappService == nil || !s.whatsappService.IsConfigured() {
-		return errors.New("whatsapp service not configured")
+	// Fix C4: guard nil antes de chamar IsConfigured — evita panic se
+	// openWASvc não foi injetado (testes unitários, configuração parcial).
+	if s.openWASvc == nil || !s.openWASvc.IsConfigured() {
+		return errors.New("openwa service not configured; TypeWhatsApp notifications require OpenWA")
 	}
-	res, err := s.whatsappService.Send(ctx, n.Recipient, n.Subject, n.Content)
-	if err != nil {
+	text := n.Content
+	if n.Subject != "" && n.Content != "" {
+		text = n.Subject + "\n\n" + n.Content
+	} else if n.Subject != "" {
+		text = n.Subject
+	}
+	if _, err := s.openWASvc.Send(ctx, n.TenantID, n.Recipient, text); err != nil {
 		n.Status = notification.StatusFailed
 		n.Error = err.Error()
-		return err
+		return fmt.Errorf("openwa send: %w", err)
 	}
 	n.Status = notification.StatusSent
 	now := time.Now()
 	n.SentAt = &now
-	// O ProviderMessageID do Meta (wamid) vai no campo Error apenas como
-	// vestígio em logs; sem campo dedicado na Notification ainda. Quando
-	// o webhook de delivery aterrissar (follow-up), aí persistimos
-	// explicitamente.
-	if res != nil && res.WAMID != "" {
-		n.Error = "" // limpa qualquer marcação anterior
-		// futuro: n.ProviderMessageID = res.WAMID — exige migração de schema
-	}
 	return nil
 }
 
-// sendSMS dispatcha via Zenvia REST. Recipient é o telefone (mesma
-// normalização do WhatsApp, no client primitivo). Subject é ignorado
-// (SMS não tem subject). Content é o body — limitado a 160 chars pelo
-// client; se exceder, o client devolve ErrSMSBodyTooLong e a
-// Notification fica StatusFailed (caller decide se retry/skip). Issue #444.
+// sendSMS dispatcha via Zenvia REST.
 func (s *NotificationService) sendSMS(ctx context.Context, n *notification.Notification) error {
 	if s.smsService == nil || !s.smsService.IsConfigured() {
 		return errors.New("sms service not configured")
@@ -118,9 +113,6 @@ func (s *NotificationService) sendSMS(ctx context.Context, n *notification.Notif
 	n.Status = notification.StatusSent
 	now := time.Now()
 	n.SentAt = &now
-	// MessageID do Zenvia (id da Zenvia, correlação com webhook de
-	// delivery futuro). Mesmo limite do WhatsApp: ainda sem coluna
-	// dedicada na Notification, então só limpa erro residual.
 	if res != nil && res.MessageID != "" {
 		n.Error = ""
 	}

@@ -167,3 +167,45 @@ func (c *CrmClient) UpdateLeadStatus(ctx context.Context, tenantID, leadID, stat
 	return nil
 }
 
+// BrokerDTO é a projeção enxuta de um broker usada por serviços internos.
+// Inclui os campos necessários para resolver telefone/e-mail para notificações WhatsApp.
+type BrokerDTO struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Email    string `json:"email,omitempty"`
+	Phone    string `json:"phone,omitempty"` // metadata->>'Phone' no banco (pode estar ausente)
+	Role     string `json:"role,omitempty"`
+	Active   bool   `json:"active"`
+	TenantID string `json:"tenant_id"`
+	// AccountID é o ID Supabase do broker (account vinculado à conta).
+	AccountID string `json:"account_id,omitempty"`
+}
+
+// FindBrokerByID busca um broker pelo seu ID (uuid) dentro de um tenant.
+// Usa a rota interna GET /api/v1/crm/internal/brokers/:id que não exige JWT de usuário.
+// Retorna (nil, nil) quando o broker não for encontrado (404).
+func (c *CrmClient) FindBrokerByID(ctx context.Context, tenantID, brokerID string) (*BrokerDTO, error) {
+	if brokerID == "" {
+		return nil, fmt.Errorf("brokerID is required")
+	}
+	path := fmt.Sprintf("/api/v1/crm/internal/brokers/%s", brokerID)
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodGet, path, nil, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("crm FindBrokerByID: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("crm FindBrokerByID returned: %d", resp.StatusCode)
+	}
+	var body struct {
+		Data BrokerDTO `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("crm FindBrokerByID decode: %w", err)
+	}
+	return &body.Data, nil
+}
+

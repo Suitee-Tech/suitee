@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"errors"
 	"log"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -504,4 +506,42 @@ func (h *BrokerHandler) publishBrokerChanged(c *gin.Context, b *broker.Broker) {
 	if err := h.eventBus.PublishReliable(c.Request.Context(), evt); err != nil {
 		log.Printf("WARN: failed to enqueue broker.updated event for broker=%s: %v", b.ID, err)
 	}
+}
+
+// GetByIDInternal é a rota interna (X-Internal-Key) usada por toca-comm
+// para resolver dados de contato de um broker para notificações WhatsApp.
+// Não exige JWT de usuário — usa ResolveTenantForInternalRequest.
+func (h *BrokerHandler) GetByIDInternal(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+
+	b, err := h.repo.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil || b == nil {
+		response.NotFound(c, "broker not found")
+		return
+	}
+
+	// Broker.Phone não existe no domínio — devolvemos string vazia.
+	// O dispatcher (toca-comm) fará degradação silenciosa quando phone == "".
+	response.Success(c, "Broker retrieved successfully", gin.H{
+		"id":        b.ID,
+		"name":      b.Name,
+		"email":     b.Email,
+		"phone":     "",  // campo não mapeado no domínio atual
+		"role":      b.Role,
+		"active":    b.Active,
+		"tenant_id": b.TenantID,
+	})
 }

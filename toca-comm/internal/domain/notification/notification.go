@@ -25,6 +25,7 @@ const (
 
 type Notification struct {
 	ID        string     `json:"id"`
+	TenantID  string     `json:"tenant_id,omitempty"` // obrigatório para TypeWhatsApp (seleciona sessão OpenWA)
 	Type      Type       `json:"type"`
 	Recipient string     `json:"recipient"` // Email, Phone, DeviceID
 	Subject   string     `json:"subject,omitempty"`
@@ -45,4 +46,11 @@ func New(notifType Type, recipient, subject, content string) *Notification {
 		Status:    StatusPending,
 		CreatedAt: time.Now(),
 	}
+}
+
+// NewWithTenant cria uma Notification com TenantID (necessário para TypeWhatsApp via OpenWA).
+func NewWithTenant(notifType Type, tenantID, recipient, subject, content string) *Notification {
+	n := New(notifType, recipient, subject, content)
+	n.TenantID = tenantID
+	return n
 }

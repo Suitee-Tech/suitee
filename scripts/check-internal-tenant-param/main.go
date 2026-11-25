@@ -182,6 +182,18 @@ func tenantIsVerifiable(fn *ast.FuncDecl, types structFields) bool {
 					carried = true
 				}
 			}
+			// c.BaseClient.DoWithTenant(ctx, method, path, body, tenantID):
+			// o tenant é passado explicitamente como último argumento — padrão
+			// garantido pela assinatura de DoWithTenant em pkg/clients/client.go.
+			if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel != nil && sel.Sel.Name == "DoWithTenant" && len(n.Args) >= 5 {
+				if name, ok := n.Args[4].(*ast.Ident); ok && isTenantishName(name.Name) {
+					carried = true
+				}
+				// Também aceita req.TenantID passado como literal de campo (sel expr).
+				if sel2, ok := n.Args[4].(*ast.SelectorExpr); ok && sel2.Sel.Name == "TenantID" {
+					carried = true
+				}
+			}
 		}
 		return true
 	})
