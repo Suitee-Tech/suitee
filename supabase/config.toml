@@ -98,17 +98,16 @@ api_url = "http://127.0.0.1"
 # OpenAI API Key to use for Supabase AI in the Supabase Studio.
 openai_api_key = "env(OPENAI_API_KEY)"
 
-# Email testing server. Emails sent with the local dev setup are not actually sent - rather, they
-# are monitored, and you can view the emails that would have been sent from the web interface.
-[inbucket]
+# Servidor SMTP local para desenvolvimento. E-mails enviados no ambiente local
+# não são entregues de fato — ficam visíveis na interface web do Inbucket.
+# Migrado de [inbucket] para [local_smtp] (Supabase CLI >= 3.x).
+[local_smtp]
 enabled = true
-# Port to use for the email testing server web interface.
+# Porta da interface web para visualizar e-mails interceptados.
 port = 54324
-# Expose SMTP for the toca-comm dev transport (e-mails de convite/OTP).
+# Porta SMTP para o toca-comm dev transport (e-mails de convite/OTP).
 smtp_port = 54325
 # pop3_port = 54326
-# admin_email = "admin@email.com"
-# sender_name = "Admin"
 
 [storage]
 enabled = true
@@ -230,14 +229,14 @@ web3 = 30
 # secret = ""
 
 [auth.email]
-# Este flag é o provider de e-mail do GoTrue (GOTRUE_EXTERNAL_EMAIL_ENABLED),
-# não o signup público. A combinação abaixo é "invite-only": login, convites e
-# OTP por e-mail funcionam, e o cadastro continua exclusivo do toca-auth via
-# API admin ([auth] enable_signup = false). Com o provider desligado, o login
+# Este flag habilita o provider de e-mail do GoTrue (GOTRUE_EXTERNAL_EMAIL_ENABLED).
+# A combinação abaixo é "invite-only": login, convites e OTP por e-mail funcionam,
+# e o cadastro continua exclusivo do toca-auth via API admin
+# ([auth] enable_signup = false). Com o provider desligado, o login
 # por senha de um usuário criado via API admin falha com
 # "email_provider_disabled". No projeto hospedado, mantenha o provider de
 # e-mail ligado e o signup público desligado.
-enable_signup = true
+enabled = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
@@ -275,7 +274,7 @@ otp_expiry = 3600
 
 [auth.sms]
 # Allow/disallow new user signups via SMS to your project.
-enable_signup = false
+enabled = false
 # If enabled, users need to confirm their phone number before signing in.
 enable_confirmations = false
 # Template for sending OTP to users
@@ -397,7 +396,7 @@ enabled = true
 # `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
 policy = "per_worker"
 # Port to attach the Chrome inspector for debugging edge functions.
-inspector_port = 8083
+inspector_port = 8089
 # The Deno major version to use.
 deno_version = 2
 
