@@ -107,6 +107,15 @@ func NewEventConsumer(eventBus events.EventBus, msgService *MessageService, inAp
 	}
 }
 
+// WithExternalDispatcher substitui o NoopExternalDispatcher padrão pelo
+// dispatcher real (OpenWAExternalDispatcher). Deve ser chamado antes de Start().
+func (c *EventConsumer) WithExternalDispatcher(d ExternalChannelDispatcher) *EventConsumer {
+	if d != nil {
+		c.externalDispatcher = d
+	}
+	return c
+}
+
 // WithSentExternalsRepo wires the dedup repo for external dispatches.
 // Optional — if not set, external dispatch is performed unconditionally
 // (matches previous behavior, kept for tests that don't wire a DB).

@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/apidocs"
@@ -9,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-comm/docs"
@@ -60,13 +62,10 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// Swagger — P2/M16: só fora de release (pkg/apidocs).
 	apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	// WhatsApp webhook — Issue #443 follow-up. NÃO usa JWT (Meta envia
-	// sem auth header) — protegido por signature HMAC-SHA256 com
-	// app_secret e por token compartilhado no GET verify. Sob /api/v1
-	// para herdar o request_id middleware mas fora de authMiddleware.
-	whatsappWebhook := handlers.NewWhatsAppWebhookHandler()
-	v1.GET("/webhooks/whatsapp", whatsappWebhook.Verify)
-	v1.POST("/webhooks/whatsapp", whatsappWebhook.Receive)
+	// REMOVIDO (Fix C3): Meta WhatsApp webhook (Issue #443) descontinuado.
+	// A integração foi substituída por OpenWA (Baileys). Handler e rotas
+	// /webhooks/whatsapp removidos para reduzir superfície de ataque.
+	// Ver: whatsapp_service.go (marcado como Deprecated) para referência histórica.
 
 	// SMS webhook (Zenvia) — Issue #444. Mesma postura do WhatsApp:
 	// sem JWT, protegido por HMAC-SHA1 com SMS_ZENVIA_WEBHOOK_SECRET.
@@ -79,8 +78,14 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// Sem JWT (OpenWA envia sem auth header). Protegido por HMAC-SHA256 com
 	// OPENWA_WEBHOOK_SECRET (X-OpenWA-Signature). Fail-closed em produção.
 	// Mesmo padrão: fora de authMiddleware mas sob /api/v1 (request_id).
+	//
+	// Fix S3: rate-limit por IP — 120 req/min — protege contra flood mesmo
+	// com HMAC válido (ataque de DoS via CPU para verificação).
 	if openwaWebhookHandler != nil {
-		v1.POST("/webhooks/openwa", openwaWebhookHandler.Receive)
+		openwaLimiter := pkgmw.NewIPRateLimiter(120, time.Minute)
+		openwaWebhook := v1.Group("/webhooks/openwa")
+		openwaWebhook.Use(openwaLimiter.Middleware())
+		openwaWebhook.POST("", openwaWebhookHandler.Receive)
 	}
 
 	// Internal routes — usadas por toca-crm e toca-deal (CommClient) e pelo

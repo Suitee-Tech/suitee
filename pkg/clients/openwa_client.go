@@ -36,6 +36,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,14 +62,39 @@ var (
 	ErrOpenWAAPIError = errors.New("openwa api error")
 )
 
+// B1: constantes nomeadas para o timeout estendido do /start (Chromium init).
+// O engine WhatsApp Web.js com Chromium demora tipicamente 20-40s.
+const (
+	// openWAStartTimeout — timeout mínimo absoluto para /start.
+	openWAStartTimeout = 45 * time.Second
+	// openWAStartTimeoutMultiplier — fator aplicado ao timeout base do client.
+	openWAStartTimeoutMultiplier = 3
+)
+
 // OpenWAClient encapsula a comunicação com a API REST do OpenWA.
 // Stateless — pode ser compartilhado entre goroutines.
 type OpenWAClient struct {
-	apiKey        string
-	baseURL       string
-	httpClient    *http.Client
-	startClient   *http.Client // timeout maior para /start (Chromium demora ~20-30s)
+	apiKey      string
+	baseURL     string
+	httpClient  *http.Client
+	startClient *http.Client // timeout maior para /start (Chromium demora ~20-30s)
+
+	// Fix S5: cache de UUID de sessão para evitar 2 round-trips HTTP por Send().
+	// sessionName (tenantID) → cachedSessionUUID{uuid, expiresAt}
+	// sync.Map é thread-safe sem lock explícito — adequado para muitos leitores.
+	sessionUUIDCache sync.Map
 }
+
+// cachedSessionUUID é a entrada no cache de UUID de sessão.
+type cachedSessionUUID struct {
+	uuid      string
+	expiresAt time.Time
+}
+
+// openWASessionUUIDCacheTTL — tempo de vida do UUID cacheado.
+// Curto o suficiente para detectar recriação de sessão (ex: após DeleteSession),
+// longo o suficiente para reduzir RTTs no fluxo de envio em alta frequência.
+const openWASessionUUIDCacheTTL = 5 * time.Minute
 
 // OpenWAConfig — parâmetros do construtor. Permite injeção para testes.
 type OpenWAConfig struct {
@@ -145,10 +171,10 @@ func NewOpenWAClient(cfg OpenWAConfig) (*OpenWAClient, error) {
 	}
 	// Cliente com timeout estendido para o /start (OpenWA demora para iniciar
 	// o engine WhatsApp Web.js com Chromium — normalmente 20-40s).
-	// Usamos 3× o timeout padrão, com mínimo de 45s.
-	startTimeout := timeout * 3
-	if startTimeout < 45*time.Second {
-		startTimeout = 45 * time.Second
+	// B1: constantes nomeadas em vez de magic numbers hardcoded.
+	startTimeout := timeout * openWAStartTimeoutMultiplier
+	if startTimeout < openWAStartTimeout {
+		startTimeout = openWAStartTimeout
 	}
 	startCl := &http.Client{Timeout: startTimeout}
 
@@ -175,6 +201,12 @@ func NewOpenWAClientFromEnv() (*OpenWAClient, error) {
 		BaseURL: os.Getenv("OPENWA_BASE_URL"),
 		Timeout: time.Duration(timeoutSec) * time.Second,
 	})
+}
+
+// BaseURL retorna a URL base armazenada no client (B2).
+// Permite que camadas superiores (ex: OpenWAService) evitem re-ler a env var.
+func (c *OpenWAClient) BaseURL() string {
+	return c.baseURL
 }
 
 // SendText envia uma mensagem de texto simples via OpenWA.
@@ -613,6 +645,9 @@ func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) erro
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Errorf("%w: status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(body), 200))
 	}
+	// Fix S5: invalidar o UUID cacheado — a sessão foi deletada e um novo
+	// UUID será gerado na próxima CreateSession.
+	c.sessionUUIDCache.Delete(sessionID)
 	return nil
 }
 
@@ -620,7 +655,20 @@ func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) erro
 
 // resolveSessionUUID busca o UUID interno da sessão pelo nome (tenantID).
 // Necessário pois a API de envio de mensagens usa o UUID, não o nome.
+//
+// Fix S5: resultado cacheado em sync.Map com TTL de 5 minutos para eliminar
+// o round-trip extra antes de cada Send(). Cache invalidado em DeleteSession.
 func (c *OpenWAClient) resolveSessionUUID(ctx context.Context, sessionName string) (string, error) {
+	// 1. Verificar cache.
+	if v, ok := c.sessionUUIDCache.Load(sessionName); ok {
+		if entry, ok := v.(cachedSessionUUID); ok && time.Now().Before(entry.expiresAt) {
+			return entry.uuid, nil
+		}
+		// Expirado — remover para manter o map limpo.
+		c.sessionUUIDCache.Delete(sessionName)
+	}
+
+	// 2. Cache miss — buscar na API.
 	endpoint := fmt.Sprintf("%s/api/sessions?name=%s&limit=1", c.baseURL, sessionName)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -645,6 +693,11 @@ func (c *OpenWAClient) resolveSessionUUID(ctx context.Context, sessionName strin
 	}
 	for _, s := range sessions {
 		if s.Name == sessionName {
+			// 3. Armazenar no cache antes de retornar.
+			c.sessionUUIDCache.Store(sessionName, cachedSessionUUID{
+				uuid:      s.ID,
+				expiresAt: time.Now().Add(openWASessionUUIDCacheTTL),
+			})
 			return s.ID, nil
 		}
 	}
@@ -730,6 +783,11 @@ func normalizeToWhatsAppID(phone string) string {
 	if phone == "" {
 		return ""
 	}
+	// Grupos WhatsApp — JID termina em @g.us. Passados inalterados:
+	// o remetente é um chat de grupo, não um número individual.
+	if strings.HasSuffix(phone, "@g.us") {
+		return phone
+	}
 	// Já está no formato @c.us — mantém.
 	if strings.HasSuffix(phone, "@c.us") {
 		return phone
@@ -749,8 +807,9 @@ func normalizeToWhatsAppID(phone string) string {
 		}
 	}
 	d := digits.String()
-	if len(d) < 8 {
-		// Muito curto para ser um número válido
+	if len(d) < 10 {
+		// Muito curto para ser um número válido (Fix S6: mínimo 10 dígitos
+		// para cobrir DDI + DDD + número brasileiro, ex: 5511912345678)
 		return ""
 	}
 	return d + "@c.us"

@@ -39,6 +39,18 @@ func Success(c *gin.Context, message string, data interface{}) {
 	})
 }
 
+// Accepted sends a success response with 202 Accepted.
+// Use when the request was accepted but requires further user action
+// (e.g. scanning a QR code) before the operation completes.
+func Accepted(c *gin.Context, message string, data interface{}) {
+	c.JSON(http.StatusAccepted, Response{
+		Success:    true,
+		Message:    message,
+		StatusCode: http.StatusAccepted,
+		Data:       data,
+	})
+}
+
 // Created sends a success response with 201 Created
 func Created(c *gin.Context, message string, data interface{}) {
 	c.JSON(http.StatusCreated, Response{
