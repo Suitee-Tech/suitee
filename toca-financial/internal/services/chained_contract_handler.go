@@ -85,54 +85,47 @@ func (h *ChainedContractHandler) Handle(ctx context.Context, in ContractFinancia
 // handleSteps executes the 4 pipeline steps sequentially.
 func (h *ChainedContractHandler) handleSteps(ctx context.Context, in ContractFinancialsInput) error {
 	// Trace ID = event ID para correlação de todos os logs do pipeline
-	traceFields := map[string]interface{}{
-		"trace_id":       in.EventID,
-		"deal_id":        in.Payload.DealID,
-		"contract_id":    in.Payload.ContractID,
-		"deal_type":      in.Payload.Type,
-		"deal_value":     in.Payload.Value,
-		"commission_pct": in.Payload.CommissionPct,
+	// Fix P1: usar pares chave/valor para slog (evita !BADKEY nos logs)
+	logArgs := []any{
+		"trace_id",       in.EventID,
+		"deal_id",        in.Payload.DealID,
+		"contract_id",    in.Payload.ContractID,
+		"deal_type",      in.Payload.Type,
+		"deal_value",     in.Payload.Value,
+		"commission_pct", in.Payload.CommissionPct,
 	}
-	logger.Info("Commission pipeline started", traceFields)
+	logger.Info("Commission pipeline started", logArgs...)
 
 	if err := h.runStep(ctx, in, "charge_issuance", h.chargeIssuance.Handle); err != nil {
-		logger.Error("Commission pipeline aborted at charge_issuance", mergeFields(traceFields, "error", err.Error()))
+		logger.Error("Commission pipeline aborted at charge_issuance", append(logArgs, "error", err.Error())...)
 		return err
 	}
 	if err := h.runStep(ctx, in, "owner_transfer", h.ownerTransfer.Handle); err != nil {
-		logger.Error("Commission pipeline aborted at owner_transfer", mergeFields(traceFields, "error", err.Error()))
+		logger.Error("Commission pipeline aborted at owner_transfer", append(logArgs, "error", err.Error())...)
 		return err
 	}
 	if h.crossCompany != nil {
 		if err := h.runStep(ctx, in, "cross_company", h.crossCompany.Handle); err != nil {
-			logger.Error("Commission pipeline aborted at cross_company", mergeFields(traceFields, "error", err.Error()))
+			logger.Error("Commission pipeline aborted at cross_company", append(logArgs, "error", err.Error())...)
 			return err
 		}
 	}
 	if err := h.runStep(ctx, in, "broker_commission", h.brokerCommission.Handle); err != nil {
-		logger.Error("Commission pipeline aborted at broker_commission", mergeFields(traceFields, "error", err.Error()))
+		logger.Error("Commission pipeline aborted at broker_commission", append(logArgs, "error", err.Error())...)
 		return err
 	}
 	if h.payoutProvisioning != nil {
 		if err := h.runStep(ctx, in, "payout_provisioning", h.payoutProvisioning.Handle); err != nil {
-			logger.Error("Commission pipeline aborted at payout_provisioning", mergeFields(traceFields, "error", err.Error()))
+			logger.Error("Commission pipeline aborted at payout_provisioning", append(logArgs, "error", err.Error())...)
 			return err
 		}
 	}
 
-	logger.Info("Commission pipeline completed successfully", traceFields)
+	logger.Info("Commission pipeline completed successfully", logArgs...)
 	return nil
 }
 
-// mergeFields creates a shallow copy of fields and adds a key-value pair.
-func mergeFields(fields map[string]interface{}, k string, v interface{}) map[string]interface{} {
-	merged := make(map[string]interface{}, len(fields)+1)
-	for key, val := range fields {
-		merged[key] = val
-	}
-	merged[k] = v
-	return merged
-}
+
 
 // runStep treats every error as fatal. There is no best-effort step left in
 // the chain: swallowing a failure would commit a partial financial graph, so
