@@ -34,7 +34,7 @@ func (h *PlatformSubscriptionHandler) Get(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	state, err := h.Service.Refresh(c.Request.Context(), tenant)
+	_, err = h.Service.Refresh(c.Request.Context(), tenant)
 	if err != nil {
 		respondInternalError(c, err)
 		return
@@ -44,7 +44,7 @@ func (h *PlatformSubscriptionHandler) Get(c *gin.Context) {
 		respondInternalError(c, err)
 		return
 	}
-	state, err = h.Service.Repo.Get(c.Request.Context(), tenant)
+	state, err := h.Service.Repo.Get(c.Request.Context(), tenant)
 	if err != nil {
 		respondInternalError(c, err)
 		return

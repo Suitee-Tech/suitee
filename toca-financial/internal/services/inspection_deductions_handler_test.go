@@ -83,6 +83,9 @@ func (m *chargeListMockRepo) AgingReport(_ context.Context, _ string) ([]charge.
 func (m *chargeListMockRepo) GetDelinquencyStats(_ context.Context, _ string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (m *chargeListMockRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 
 func TestInspectionDeductionsHandler_CreatesOneChargePerLine(t *testing.T) {
 	repo := &mockChargeRepo{}
