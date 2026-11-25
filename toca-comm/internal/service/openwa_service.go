@@ -286,11 +286,13 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 }
 
 // BaseURL retorna a URL base do OpenWA configurada (para logs/healthcheck).
+// B2: delega ao campo armazenado no client em vez de re-ler a env var.
 func (s *OpenWAService) BaseURL() string {
 	if !s.IsConfigured() {
 		return ""
 	}
-	return os.Getenv("OPENWA_BASE_URL")
+	// B2: usar campo armazenado no client em vez de re-ler env var.
+	return s.client.BaseURL()
 }
 
 // UpdateSessionStatus persiste uma atualização de status recebida via webhook
@@ -300,7 +302,9 @@ func (s *OpenWAService) UpdateSessionStatus(ctx context.Context, tenantID string
 		s.persistSessionStatus(ctx, tenantID, sess)
 	}
 	if s.redis != nil {
-		if sess.Status == "CONNECTED" || sess.Status == "ready" {
+		// C1: usar constante tipada em vez de comparar com literal "CONNECTED".
+		// "ready" é alias legado do OpenWA — tratado por openWAStatusToCanonical.
+		if sess.Status == clients.OpenWASessionStatusConnected {
 			s.setSessionCache(ctx, tenantID, sess)
 		} else {
 			// Qualquer estado não-conectado invalida o cache para forçar
@@ -313,11 +317,12 @@ func (s *OpenWAService) UpdateSessionStatus(ctx context.Context, tenantID string
 // --- helpers internos ---
 
 // sessionCacheEntry é o payload serializado no Redis.
+// Nota de segurança (S1): QRCode NÃO é cacheado — evita exposição em caso
+// de vazamento de credenciais Redis. QR é buscado diretamente do OpenWA.
 type sessionCacheEntry struct {
 	Status   string `json:"status"`
 	Phone    string `json:"phone"`
 	PushName string `json:"push_name"`
-	QRCode   string `json:"qr_code,omitempty"`
 }
 
 func (s *OpenWAService) cacheKey(tenantID string) string {
@@ -335,22 +340,23 @@ func (s *OpenWAService) getSessionCache(ctx context.Context, tenantID string) *c
 	if err := json.Unmarshal(raw, &entry); err != nil {
 		return nil
 	}
+	// Fix S1: QRCode não é cacheado — retornado como "" do cache.
+	// O caller deve buscar diretamente do OpenWA quando precisar do QR.
 	return &clients.OpenWASession{
 		Status:   clients.OpenWASessionStatus(entry.Status),
 		Phone:    entry.Phone,
 		PushName: entry.PushName,
-		QRCode:   entry.QRCode,
 	}
 }
 
 // setSessionCache grava o status no Redis com TTL configurado.
 // Falha silenciosa — cache é best-effort.
 func (s *OpenWAService) setSessionCache(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
+	// Fix S1: QRCode excluído do cache (ver sessionCacheEntry).
 	entry := sessionCacheEntry{
 		Status:   string(sess.Status),
 		Phone:    sess.Phone,
 		PushName: sess.PushName,
-		QRCode:   sess.QRCode,
 	}
 	raw, err := json.Marshal(entry)
 	if err != nil {
@@ -367,17 +373,7 @@ func (s *OpenWAService) deleteSessionCache(ctx context.Context, tenantID string)
 // persistSessionStatus salva/atualiza o status no DB.
 // Preserva o session_uuid existente (não sobrescreve com vazio).
 func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
-	dbSess := &message.WhatsAppSession{
-		TenantID:     tenantID,
-		SessionUUID:  sess.InternalUUID, // pode ser vazio para GetSessionStatus — não sobrescreve via SQL COALESCE
-		Phone:        sess.Phone,
-		PushName:     sess.PushName,
-		Status:       string(sess.Status),
-	}
-	if sess.Status == "CONNECTED" || sess.Status == "ready" {
-		now := time.Now()
-		dbSess.ConnectedAt = &now
-	}
+	dbSess := sessionToDBModel(tenantID, sess, "")
 	if err := s.sessionRepo.Upsert(ctx, dbSess); err != nil {
 		logger.WarnContext(ctx, "openwa: db persist session failed",
 			"tenant_id", tenantID,
@@ -390,14 +386,7 @@ func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID strin
 // O session_uuid (ID interno do OpenWA) é necessário para resolver eventos webhook
 // que usam o ID interno como "sessionId" em vez do "name" (tenantID).
 func (s *OpenWAService) upsertSessionDB(ctx context.Context, tenantID string, sess *clients.OpenWASession, webhookID string) {
-	dbSess := &message.WhatsAppSession{
-		TenantID:    tenantID,
-		SessionUUID: sess.InternalUUID, // ID interno do OpenWA (campo "id" da API)
-		Phone:       sess.Phone,
-		PushName:    sess.PushName,
-		Status:      string(sess.Status),
-		WebhookID:   webhookID,
-	}
+	dbSess := sessionToDBModel(tenantID, sess, webhookID)
 	if err := s.sessionRepo.Upsert(ctx, dbSess); err != nil {
 		logger.WarnContext(ctx, "openwa: db upsert session failed on create",
 			"tenant_id", tenantID,
@@ -405,4 +394,24 @@ func (s *OpenWAService) upsertSessionDB(ctx context.Context, tenantID string, se
 			"error", err.Error(),
 		)
 	}
+}
+
+// sessionToDBModel converte OpenWASession → message.WhatsAppSession para persistência.
+// Centraliza o mapeamento de campos para evitar duplicação entre persistSessionStatus
+// e upsertSessionDB. Passe webhookID vazio quando não aplicável.
+func sessionToDBModel(tenantID string, sess *clients.OpenWASession, webhookID string) *message.WhatsAppSession {
+	dbSess := &message.WhatsAppSession{
+		TenantID:    tenantID,
+		SessionUUID: sess.InternalUUID, // pode ser vazio para GetSessionStatus — não sobrescreve via SQL COALESCE
+		Phone:       sess.Phone,
+		PushName:    sess.PushName,
+		Status:      string(sess.Status),
+		WebhookID:   webhookID,
+	}
+	// C1: usar constante tipada em vez de literal "CONNECTED".
+	if sess.Status == clients.OpenWASessionStatusConnected {
+		now := time.Now()
+		dbSess.ConnectedAt = &now
+	}
+	return dbSess
 }

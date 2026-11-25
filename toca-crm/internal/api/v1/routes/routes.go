@@ -173,6 +173,10 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		internal.GET("/leads", leadInternalHandler.FindByPhoneInternal)
 		internal.POST("/leads", leadInternalHandler.CreateInternal)
 		internal.PATCH("/leads/:id/status", leadInternalHandler.UpdateStatusInternal)
+
+		// Rota interna de broker: usada por toca-comm para resolver e-mail/telefone
+		// de brokers para notificações via OpenWA (WhatsApp) sem JWT de usuário.
+		internal.GET("/brokers/:id", brokerHandler.GetByIDInternal)
 	}
 
 	// Swagger — P2/M16: só fora de release (pkg/apidocs).

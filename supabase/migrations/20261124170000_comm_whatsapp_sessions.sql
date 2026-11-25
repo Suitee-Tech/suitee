@@ -76,5 +76,14 @@ CREATE TRIGGER trg_comm_whatsapp_sessions_updated_at
 -- aplicação (toca-comm valida tenantID do JWT antes de retornar dados).
 ALTER TABLE comm.whatsapp_sessions ENABLE ROW LEVEL SECURITY;
 
--- Política padrão fail-closed: ninguém acessa sem política explícita.
--- Service role (Supabase) bypassa RLS por definição — mantido seguro.
+-- Política de leitura: tenant lê apenas o próprio registro.
+DROP POLICY IF EXISTS tenant_isolation_select ON comm.whatsapp_sessions;
+CREATE POLICY tenant_isolation_select ON comm.whatsapp_sessions FOR SELECT
+    USING (tenant_id = ((auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid));
+
+-- Política de escrita: apenas service_role pode escrever (bypassa RLS por definição);
+-- a política abaixo cobre operações via JWT autenticado (impede cross-tenant writes).
+DROP POLICY IF EXISTS tenant_isolation_modify ON comm.whatsapp_sessions;
+CREATE POLICY tenant_isolation_modify ON comm.whatsapp_sessions FOR ALL
+    USING (tenant_id = ((auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid))
+    WITH CHECK (tenant_id = ((auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid));

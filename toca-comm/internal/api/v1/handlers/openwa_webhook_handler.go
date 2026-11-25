@@ -54,6 +54,9 @@ type OpenWAWebhookHandler struct {
 	crmClient    *clients.CrmClient
 	inAppService *service.InAppNotificationService
 	sessionRepo  repository.WhatsAppSessionRepository // para resolver sessionUUID→tenantID
+	// Fix S7: openWASvc permite persistir mudanças de status de sessão
+	// vindas do webhook no banco de dados (não apenas broadcast WebSocket).
+	openWASvc *service.OpenWAService
 }
 
 // NewOpenWAWebhookHandler — construtor.
@@ -83,6 +86,23 @@ func NewOpenWAWebhookHandler(
 	}
 }
 
+// WithOpenWAService injeta o OpenWAService para persistir status de sessão
+// vindos do webhook no banco de dados. Opcional (degradação silenciosa sem ele).
+func (h *OpenWAWebhookHandler) WithOpenWAService(svc *service.OpenWAService) *OpenWAWebhookHandler {
+	h.openWASvc = svc
+	return h
+}
+
+// Receive godoc
+// @Summary      Receive OpenWA webhook event
+// @Description  Receives inbound webhook events from the OpenWA container (messages, session status changes). Always returns 200 OK to prevent retry loops from OpenWA. Authentication is done via X-API-Key header validated against OPENWA_WEBHOOK_SECRET.
+// @Tags         whatsapp
+// @Accept       json
+// @Produce      json
+// @Param        X-API-Key  header  string  true  "OpenWA webhook secret"
+// @Success      200  "OK — event accepted"
+// @Failure      400  "Bad request — invalid JSON payload"
+// @Router       /webhooks/openwa [post]
 // Receive — POST /api/v1/webhooks/openwa
 //
 // Sempre responde 200. Rejeita e dropa silenciosamente quando:
@@ -193,14 +213,22 @@ func (h *OpenWAWebhookHandler) resolveTenantID(ctx context.Context, event openWA
 		if tenantID, err := h.sessionRepo.GetTenantIDBySessionUUID(ctx, event.SessionID); err == nil {
 			return tenantID
 		}
-		// Se não achou no DB, pode ser que a sessão ainda não foi persistida com o UUID.
-		// Logar para diagnóstico mas não bloquear.
-		logger.WarnContext(ctx, "openwa webhook: session_uuid not found in DB, using raw sessionId",
+		// UUID não encontrado no DB — sessionId desconhecido.
+		// Retornar string vazia para que processInboundMessage descarte o evento
+		// em vez de criar dados em um tenant fantasma (UUID cru como tenantID).
+		logger.WarnContext(ctx, "openwa webhook: session_uuid not found in DB, dropping event",
+			"session_id", event.SessionID,
+		)
+		return "" // guard: tenantID vazio → evento descartado em processInboundMessage
+	}
+	// 3. Sem sessionRepo e sem sessionName → não conseguimos resolver o tenant.
+	// Drop seguro: evitar criação de dados em tenant desconhecido.
+	if event.SessionID != "" {
+		logger.WarnContext(ctx, "openwa webhook: no sessionRepo available, cannot resolve tenant",
 			"session_id", event.SessionID,
 		)
 	}
-	// 3. Fallback: sessionId raw
-	return event.SessionID
+	return ""
 }
 
 // processSessionStatus trata eventos session.status do OpenWA e emite WS
@@ -226,6 +254,21 @@ func (h *OpenWAWebhookHandler) processSessionStatus(ctx context.Context, event o
 		"raw_session_id", event.SessionID,
 		"event", event.Event,
 	)
+
+	// Fix S7: persistir mudança de status no DB via OpenWAService.
+	// UpdateSessionStatus recebe *clients.OpenWASession — construímos a struct
+	// com o status extraído do evento. Sem o svc injetado → degradação silenciosa
+	// (broadcast WebSocket ainda ocorre normalmente).
+	if h.openWASvc != nil {
+		if statusRaw, ok := event.Data.Extra["status"]; ok {
+			if statusStr, ok := statusRaw.(string); ok && statusStr != "" {
+				sess := &clients.OpenWASession{
+					Status: clients.OpenWASessionStatus(statusStr),
+				}
+				h.openWASvc.UpdateSessionStatus(ctx, tenantID, sess)
+			}
+		}
+	}
 }
 
 // processInboundMessage trata um evento "message.received" do OpenWA.

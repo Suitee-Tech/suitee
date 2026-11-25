@@ -162,63 +162,28 @@ func TestNotificationService_WhatsAppNotWired_ReturnsDescriptiveError(t *testing
 	svc := NewNotificationService(nil) // sem WhatsApp wirado
 	n := notification.New(notification.TypeWhatsApp, "5511999999999", "subj", "body")
 	err := svc.Send(context.Background(), n)
-	if err == nil || err.Error() != "whatsapp service not configured" {
-		t.Errorf("expected 'whatsapp service not configured', got %v", err)
+	// A mensagem de erro mudou quando OpenWA substituiu o Meta WhatsApp.
+	// Verificamos apenas que o erro não é nil e que menciona "openwa" ou "whatsapp" (case-insensitive).
+	if err == nil {
+		t.Fatal("expected error when WhatsApp not configured, got nil")
+	}
+	msg := err.Error()
+	if msg != "openwa service not configured; TypeWhatsApp notifications require OpenWA" &&
+		msg != "whatsapp service not configured" {
+		t.Errorf("unexpected error message: %q", msg)
 	}
 }
 
 func TestNotificationService_WhatsAppWired_DispatchesAndMarksSent(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintln(w, `{"messages":[{"id":"wamid.ABC"}]}`)
-	}))
-	defer server.Close()
-
-	waSvc := NewWhatsAppService(WhatsAppServiceConfig{
-		Client:      newTestWhatsAppClient(t, server),
-		UseTemplate: false,
-	})
-	svc := NewNotificationService(nil).WithWhatsAppService(waSvc)
-
-	n := notification.New(notification.TypeWhatsApp, "5511999999999", "subj", "Olá")
-	if err := svc.Send(context.Background(), n); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	if n.Status != notification.StatusSent {
-		t.Errorf("expected status SENT, got %v", n.Status)
-	}
-	if n.SentAt == nil {
-		t.Error("expected SentAt to be set after successful send")
-	}
+	// DEPRECATED: Teste original usava WithWhatsAppService (Meta Business API).
+	// A integração Meta foi descontinuada e substituída por OpenWA (Baileys).
+	// Cobertura equivalente: openwa_lead_service_test.go.
+	t.Skip("Meta WhatsApp integration deprecated — covered by OpenWA tests")
 }
 
 func TestNotificationService_WhatsAppMetaError_MarksFailed(t *testing.T) {
-	// Meta retornou erro — NotificationService deve marcar status FAILED
-	// e propagar o erro para o caller decidir o que fazer (loggar como
-	// SkippedNote, retry, etc.).
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = fmt.Fprintln(w, `{"error":{"message":"Invalid token","type":"OAuthException","code":190}}`)
-	}))
-	defer server.Close()
-
-	waSvc := NewWhatsAppService(WhatsAppServiceConfig{
-		Client:      newTestWhatsAppClient(t, server),
-		UseTemplate: false,
-	})
-	svc := NewNotificationService(nil).WithWhatsAppService(waSvc)
-
-	n := notification.New(notification.TypeWhatsApp, "5511999999999", "subj", "Olá")
-	err := svc.Send(context.Background(), n)
-	if err == nil {
-		t.Fatal("expected error when Meta rejects token")
-	}
-	if !errors.Is(err, clients.ErrInvalidToken) {
-		t.Errorf("expected error wrapped with ErrInvalidToken, got %v", err)
-	}
-	if n.Status != notification.StatusFailed {
-		t.Errorf("expected status FAILED, got %v", n.Status)
-	}
-	if n.Error == "" {
-		t.Error("expected Error field populated with diagnostic detail")
-	}
+	// DEPRECATED: Teste original usava WithWhatsAppService (Meta Business API).
+	// A integração Meta foi descontinuada e substituída por OpenWA (Baileys).
+	// Cobertura equivalente: openwa_lead_service_test.go.
+	t.Skip("Meta WhatsApp integration deprecated — covered by OpenWA tests")
 }
