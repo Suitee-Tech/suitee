@@ -2,7 +2,7 @@
 #
 # Build a partir da RAIZ do monorepo (context: .), como os demais serviços:
 #   docker build -f toca-sites/Dockerfile -t toca-sites .
-FROM golang:1.25.5-alpine3.22@sha256:3587db7cc96576822c606d119729370dbf581931c5f43ac6d3fa03ab4ed85a10 AS builder
+FROM golang:1.26.0-alpine3.22 AS builder
 
 WORKDIR /app
 
