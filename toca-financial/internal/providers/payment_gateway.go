@@ -117,6 +117,8 @@ type GatewayConfig struct {
 	AllowedIPs     []string
 	BaseURL        string
 	WebhookHeader  string
+	SuccessURL     string
+	CancelURL      string
 }
 
 // GatewayConfigFromEnv lê GatewayConfig das variáveis de ambiente padrão.
@@ -127,6 +129,14 @@ func GatewayConfigFromEnv() GatewayConfig {
 		WebhookSecret: os.Getenv("PAYMENT_GATEWAY_WEBHOOK_SECRET"),
 		BaseURL:       os.Getenv("PAYMENT_GATEWAY_BASE_URL"),
 		WebhookHeader: os.Getenv("PAYMENT_GATEWAY_WEBHOOK_HEADER"),
+		SuccessURL:    os.Getenv("PAYMENT_GATEWAY_SUCCESS_URL"),
+		CancelURL:     os.Getenv("PAYMENT_GATEWAY_CANCEL_URL"),
+	}
+	if cfg.SuccessURL == "" {
+		cfg.SuccessURL = "https://app.placeholder.com/payment/success"
+	}
+	if cfg.CancelURL == "" {
+		cfg.CancelURL = "https://app.placeholder.com/payment/cancel"
 	}
 	if cfg.WebhookHeader == "" {
 		cfg.WebhookHeader = "X-Gateway-Signature"

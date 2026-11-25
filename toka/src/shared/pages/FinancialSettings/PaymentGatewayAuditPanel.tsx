@@ -131,14 +131,16 @@ export function PaymentGatewayAuditPanel() {
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState("");
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async () => {
     try {
       const data = await paymentGatewayService.getAudit(100, filterStatus || undefined);
       setAudit(data);
+      setFetchError(null);
     } catch {
-      // silencioso no auto-refresh
+      setFetchError("Não foi possível carregar os eventos.");
     } finally {
       setLoading(false);
     }
@@ -200,12 +202,29 @@ export function PaymentGatewayAuditPanel() {
         </button>
       </div>
 
+      {/* Banner de erro */}
+      {fetchError && !audit && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 p-3 bg-status-critical/10 border border-status-critical/30 rounded-xl text-sm text-status-critical"
+        >
+          <span>{fetchError}</span>
+          <button
+            type="button"
+            onClick={() => { setLoading(true); load(); }}
+            className="shrink-0 text-xs font-medium underline hover:no-underline"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {/* Tabela */}
       {loading && !audit ? (
         <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
           Carregando auditoria…
         </div>
-      ) : !audit?.events.length ? (
+      ) : !fetchError && !audit?.events.length ? (
         <div className="flex flex-col items-center justify-center py-10 text-muted-foreground gap-2">
           <span className="text-3xl">📭</span>
           <p className="text-sm">Nenhum webhook recebido ainda.</p>
