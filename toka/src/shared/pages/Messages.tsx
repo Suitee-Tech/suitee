@@ -1253,7 +1253,11 @@ export function Messages() {
                   </span>
                   <span className="text-muted-foreground/60 flex-shrink-0">|</span>
                   {activeChannel.type === "whatsapp" && activeChannel.external_phone ? (
-                    <span className="truncate font-mono text-[11px]">+{activeChannel.external_phone}</span>
+                    <span className="truncate font-mono text-[11px]">
+                      {activeChannel.external_phone.startsWith("+")
+                        ? activeChannel.external_phone
+                        : `+${activeChannel.external_phone}`}
+                    </span>
                   ) : (
                     <>
                       <Users className="w-3 h-3 flex-shrink-0" />
@@ -1591,6 +1595,16 @@ export function Messages() {
               <div className="flex items-center justify-center p-3 bg-muted border border-border rounded-xl text-muted-foreground text-sm">
                 <Lock className="w-4 h-4 mr-2" />
                 {activeChannel.status === "closed" ? "Canal encerrado" : "Canal arquivado"}
+              </div>
+            ) : activeChannel.type === "whatsapp" && activeChannel.external_provider === "openwa" && (activeChannel as any).session_status && (activeChannel as any).session_status !== "CONNECTED" ? (
+              <div className="flex items-center gap-2 p-3 bg-status-warning/5 border border-status-warning/30 rounded-xl text-sm text-status-warning">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  Sessão WhatsApp desconectada — a mensagem não será entregue.{" "}
+                  <a href="/configuracoes?tab=integrations" className="underline font-medium hover:opacity-80">
+                    Reconectar em Configurações
+                  </a>
+                </span>
               </div>
             ) : (
               <>

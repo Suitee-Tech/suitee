@@ -15,6 +15,7 @@ export interface WhatsAppSessionState {
   qr_code?: string;   // base64 PNG, presente quando status = QR_REQUIRED
   session_id?: string;
   updated_at?: string;
+  connected_at?: string; // timestamp ISO da última conexão bem-sucedida
   message?: string;
 }
 
