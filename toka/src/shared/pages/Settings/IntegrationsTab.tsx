@@ -19,9 +19,12 @@ import {
   CalendarDays,
   Link2,
   KeyRound,
+  CreditCard,
+  ArrowRight,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { useNavigate } from "react-router";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Button } from "../../ui/button";
 import { settingsService, type WebhookEndpoint } from "../../services/settings.service";
@@ -30,6 +33,104 @@ import { STATIC_INTEGRATIONS, PORTAL_DEFINITIONS, WEBHOOK_EVENT_OPTIONS, type In
 import { PortalConfigModal } from "./PortalConfigModal";
 import { notifyApiError } from "../../services/errorToast";
 import { WhatsAppSessionCard } from "./WhatsAppSessionCard";
+import { paymentGatewayService, type GatewayStatus } from "../../services/paymentGateway.service";
+
+// ── Card do Gateway de Pagamento ───────────────────────────────────────────
+
+const PROVIDER_COLORS: Record<string, string> = {
+  asaas: "bg-blue-100 text-blue-700",
+  stripe: "bg-violet-100 text-violet-700",
+  abacatepay: "bg-green-100 text-green-700",
+  generic: "bg-orange-100 text-orange-700",
+  sandbox: "bg-yellow-100 text-yellow-700",
+  none: "bg-muted text-muted-foreground",
+};
+
+function PaymentGatewayCard() {
+  const navigate = useNavigate();
+  const [status, setStatus] = useState<GatewayStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    paymentGatewayService.getStatus()
+      .then(setStatus)
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const provider = status?.provider ?? "none";
+  const isConfigured = status?.configured ?? false;
+
+  return (
+    <SectionCard
+      title="Gateway de Pagamento"
+      subtitle="Recebimento automático integrado ao fluxo financeiro da plataforma"
+    >
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div className="flex items-start gap-3">
+          <div className={clsx(
+            "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+            isConfigured ? "bg-primary-50 text-primary-600" : "bg-muted text-muted-foreground"
+          )}>
+            <CreditCard className="w-5 h-5" />
+          </div>
+          <div>
+            {loading ? (
+              <p className="text-sm text-muted-foreground">Carregando…</p>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={clsx(
+                    "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold",
+                    PROVIDER_COLORS[provider] ?? PROVIDER_COLORS.none
+                  )}>
+                    {isConfigured ? provider.charAt(0).toUpperCase() + provider.slice(1) : "Não configurado"}
+                  </span>
+                  {status?.sandbox_mode && (
+                    <span className="px-2 py-0.5 rounded bg-yellow-100 text-yellow-800 text-xs font-medium">
+                      SANDBOX
+                    </span>
+                  )}
+                  {status?.signature_verification && (
+                    <span className="px-2 py-0.5 rounded bg-green-100 text-green-800 text-xs font-medium">
+                      HMAC ✓
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {isConfigured
+                    ? `Webhooks: ${status?.webhook_url ?? "—"}`
+                    : "Configure um gateway para habilitar pagamentos automáticos."
+                  }
+                </p>
+                {status?.last_webhook_at && (
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Último webhook: {new Date(status.last_webhook_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                    {" · "}
+                    <span className={clsx(
+                      "font-medium",
+                      status.last_webhook_status === "processed" ? "text-status-success" : "text-status-critical"
+                    )}>
+                      {status.last_webhook_status}
+                    </span>
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => navigate("/financeiro/configuracoes?tab=payment-gateway")}
+        >
+          {isConfigured ? "Gerenciar" : "Configurar"}
+          <ArrowRight className="size-4 ml-1" />
+        </Button>
+      </div>
+    </SectionCard>
+  );
+}
 
 export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [integrations, setIntegrations] = useState<Integration[]>(STATIC_INTEGRATIONS);
@@ -379,6 +480,9 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
       ))}
 
       <WhatsAppSessionCard />
+
+      {/* ── Gateway de Pagamento ───────────────────────────────── */}
+      <PaymentGatewayCard />
 
       <SectionCard
         title="Webhooks Personalizados"

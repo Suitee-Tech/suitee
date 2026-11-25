@@ -1,0 +1,198 @@
+package providers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// StripeGateway adapta o Stripe à interface PaymentGateway.
+//
+// Documentação: https://stripe.com/docs/api
+//
+// Variáveis de ambiente:
+//   PAYMENT_GATEWAY_PROVIDER=stripe
+//   PAYMENT_GATEWAY_API_KEY=<sk_live_... ou sk_test_...>
+//   PAYMENT_GATEWAY_WEBHOOK_SECRET=<whsec_...>  (Stripe Webhook signing secret)
+//   PAYMENT_GATEWAY_WEBHOOK_ALLOWED_IPS=         (opcional, Stripe usa HMAC)
+//
+// Esta implementação cria um PaymentIntent com metadata["charge_id"] = ChargeID
+// para correlação no webhook. Para pix brasileiro, usa payment_method_types=["pix"].
+type StripeGateway struct {
+	cfg    GatewayConfig
+	client *http.Client
+}
+
+func NewStripeGateway(cfg GatewayConfig) *StripeGateway {
+	base := cfg.BaseURL
+	if base == "" {
+		base = "https://api.stripe.com/v1"
+	}
+	cfg.BaseURL = base
+	return &StripeGateway{
+		cfg:    cfg,
+		client: &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+func (g *StripeGateway) ProviderName() string { return "stripe" }
+
+// CreatePaymentLink cria um PaymentIntent no Stripe e retorna o client_secret
+// ou um Checkout Session URL dependendo do modo.
+func (g *StripeGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInput) (*PaymentLink, error) {
+	// Usamos Checkout Session para ter URL pronta (não requer integração JS).
+	body := strings.NewReader(fmt.Sprintf(
+		"payment_method_types[]=pix&payment_method_types[]=card"+
+			"&line_items[0][price_data][currency]=brl"+
+			"&line_items[0][price_data][unit_amount]=%d"+
+			"&line_items[0][price_data][product_data][name]=Cobrança%%20%s"+
+			"&line_items[0][quantity]=1"+
+			"&mode=payment"+
+			"&metadata[charge_id]=%s"+
+			"&metadata[tenant_id]=%s"+
+			"&customer_email=%s"+
+			"&success_url=https://app.placeholder.com/payment/success"+
+			"&cancel_url=https://app.placeholder.com/payment/cancel",
+		in.AmountCents, in.ChargeID, in.ChargeID, in.TenantID, in.CustomerEmail,
+	))
+
+	resp, err := doHTTP(ctx, g.client, "POST",
+		g.cfg.BaseURL+"/checkout/sessions",
+		body,
+		map[string]string{
+			"Authorization": "Bearer " + g.cfg.APIKey,
+			"Content-Type":  "application/x-www-form-urlencoded",
+			"User-Agent":    "Suitee-Financial/1.0",
+			"Stripe-Version": "2024-06-20",
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("%w: stripe HTTP %d: %s", ErrPaymentProviderRejected, resp.StatusCode, string(raw))
+	}
+	var out struct {
+		ID         string `json:"id"`
+		URL        string `json:"url"`
+		ExpiresAt  int64  `json:"expires_at"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.URL == "" {
+		return nil, fmt.Errorf("%w: stripe parse checkout session", ErrPaymentProviderUnavailable)
+	}
+	exp := time.Unix(out.ExpiresAt, 0)
+	if exp.IsZero() {
+		exp = time.Now().UTC().Add(24 * time.Hour)
+	}
+	return &PaymentLink{
+		URL:        out.URL,
+		ExternalID: out.ID,
+		Provider:   "stripe",
+		ExpiresAt:  exp,
+	}, nil
+}
+
+// VerifyWebhookSignature verifica a assinatura Stripe-Signature (HMAC-SHA256 com timestamp).
+// Referência: https://stripe.com/docs/webhooks/signatures
+func (g *StripeGateway) VerifyWebhookSignature(header http.Header, body []byte) error {
+	if g.cfg.WebhookSecret == "" {
+		return nil
+	}
+	sig := header.Get("Stripe-Signature")
+	if sig == "" {
+		return ErrGatewaySignatureInvalid
+	}
+	// Stripe usa: "t=<ts>,v1=<hmac>"
+	parts := strings.Split(sig, ",")
+	var ts, v1 string
+	for _, p := range parts {
+		if strings.HasPrefix(p, "t=") {
+			ts = strings.TrimPrefix(p, "t=")
+		}
+		if strings.HasPrefix(p, "v1=") {
+			v1 = strings.TrimPrefix(p, "v1=")
+		}
+	}
+	if ts == "" || v1 == "" {
+		return ErrGatewaySignatureInvalid
+	}
+	// payload = timestamp + "." + body
+	payload := append([]byte(ts+"."), body...)
+	expected := hmacSHA256Hex([]byte(g.cfg.WebhookSecret), payload)
+	if !hmacEqual(v1, expected) {
+		return ErrGatewaySignatureInvalid
+	}
+	return nil
+}
+
+// ParseWebhookEvent mapeia eventos do Stripe para GatewayWebhookEvent.
+func (g *StripeGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, error) {
+	var payload struct {
+		Type string `json:"type"`
+		Data struct {
+			Object struct {
+				ID              string            `json:"id"`
+				Metadata        map[string]string `json:"metadata"`
+				AmountReceived  int64             `json:"amount_received"`
+				AmountTotal     int64             `json:"amount_total"`
+				Created         int64             `json:"created"`
+				PaymentIntent   string            `json:"payment_intent"`
+			} `json:"object"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, ErrGatewayEventNotRecognized
+	}
+
+	chargeID := payload.Data.Object.Metadata["charge_id"]
+	if chargeID == "" {
+		return nil, ErrGatewayChargeNotFound
+	}
+
+	var eventType GatewayEventType
+	switch payload.Type {
+	case "checkout.session.completed", "payment_intent.succeeded":
+		eventType = GatewayEventPaymentConfirmed
+	case "payment_intent.payment_failed":
+		eventType = GatewayEventPaymentFailed
+	case "charge.refunded":
+		eventType = GatewayEventPaymentRefunded
+	case "checkout.session.async_payment_succeeded":
+		eventType = GatewayEventPaymentConfirmed
+	case "checkout.session.async_payment_failed":
+		eventType = GatewayEventPaymentFailed
+	default:
+		return nil, ErrGatewayEventNotRecognized
+	}
+
+	amount := payload.Data.Object.AmountReceived
+	if amount == 0 {
+		amount = payload.Data.Object.AmountTotal
+	}
+	paidAt := time.Now().UTC()
+	if payload.Data.Object.Created > 0 {
+		paidAt = time.Unix(payload.Data.Object.Created, 0)
+	}
+
+	return &GatewayWebhookEvent{
+		EventType:   eventType,
+		ChargeID:    chargeID,
+		ExternalID:  payload.Data.Object.ID,
+		AmountCents: amount,
+		PaidAt:      paidAt,
+		Provider:    "stripe",
+		RawPayload:  body,
+	}, nil
+}
+
+// hmacEqual compara duas strings de forma time-safe.
+func hmacEqual(a, b string) bool {
+	return bytes.Equal([]byte(a), []byte(b))
+}

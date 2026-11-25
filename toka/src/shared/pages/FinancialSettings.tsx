@@ -16,6 +16,7 @@ import {
   commissionRulePercentage,
   COMMISSION_ROLES,
 } from '../lib/commissionRules';
+import { PaymentGatewayTab } from './FinancialSettings/PaymentGatewayTab';
 
 const ROLE_LABELS: Record<CommissionRole, string> = {
   captador: 'Captador',
@@ -31,6 +32,7 @@ const TABS = [
   { id: 'rules', label: 'Comissão por papel' },
   { id: 'payout', label: 'Repasse' },
   { id: 'accounts', label: 'Plano de contas' },
+  { id: 'payment-gateway', label: 'Gateway de Pagamento' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -196,7 +198,9 @@ export default function FinancialSettings() {
 
       {tab === 'accounts' && <ChartOfAccountsSection />}
 
-      {tab !== 'accounts' && loading && (
+      {tab === 'payment-gateway' && <PaymentGatewayTab />}
+
+      {tab !== 'accounts' && tab !== 'payment-gateway' && loading && (
         <div role="status" className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
           <Loader2 className="size-5 animate-spin" />Carregando configurações…
         </div>
@@ -204,14 +208,14 @@ export default function FinancialSettings() {
 
       {/* Enquanto a sessão é restaurada, "não foi possível carregar" seria um
           erro falso: a requisição falhou com credencial vencida e será refeita. */}
-      {tab !== 'accounts' && !loading && (loadFailed || !settings) && sessionRecovering && (
+      {tab !== 'accounts' && tab !== 'payment-gateway' && !loading && (loadFailed || !settings) && sessionRecovering && (
         <Card className="flex items-center gap-2 p-6 text-sm text-muted-foreground" role="status">
           <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
           Restaurando a sessão...
         </Card>
       )}
 
-      {tab !== 'accounts' && !loading && (loadFailed || !settings) && !sessionRecovering && (
+      {tab !== 'accounts' && tab !== 'payment-gateway' && !loading && (loadFailed || !settings) && !sessionRecovering && (
         <Card className="space-y-3 p-6" role="alert">
           <p className="text-sm">Não foi possível carregar as configurações financeiras.</p>
           <Button variant="outline" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Tentar novamente</Button>
@@ -398,7 +402,7 @@ export default function FinancialSettings() {
         </div>
       )}
 
-      {tab !== 'accounts' && !loading && settings && !loadFailed && <div className="flex justify-end">
+      {tab !== 'accounts' && tab !== 'payment-gateway' && !loading && settings && !loadFailed && <div className="flex justify-end">
         <Button
           onClick={handleSave}
           disabled={saving || invalidRetentions.length > 0 || (tab === 'rules' && distribution.overallocated)}
