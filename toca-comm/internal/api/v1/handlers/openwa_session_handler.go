@@ -16,6 +16,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
@@ -172,20 +173,26 @@ func (h *OpenWASessionHandler) DeleteSession(c *gin.Context) {
 // ─────────────── helpers ───────────────
 
 type openWASessionResp struct {
-	SessionID string `json:"session_id,omitempty"`
-	Status    string `json:"status"`
-	QRCode    string `json:"qr_code,omitempty"`
-	Phone     string `json:"phone,omitempty"`
-	PushName  string `json:"push_name,omitempty"`
+	SessionID      string     `json:"session_id,omitempty"`
+	Status         string     `json:"status"`
+	QRCode         string     `json:"qr_code,omitempty"`
+	Phone          string     `json:"phone,omitempty"`
+	PushName       string     `json:"push_name,omitempty"`
+	ConnectedAt    *time.Time `json:"connected_at,omitempty"`    // timestamp da última conexão bem-sucedida
+	DisconnectedAt *time.Time `json:"disconnected_at,omitempty"` // timestamp da última desconexão
+	UpdatedAt      *time.Time `json:"updated_at,omitempty"`      // última atualização da sessão
 }
 
 func sessionResponse(sess *clients.OpenWASession) openWASessionResp {
 	return openWASessionResp{
-		SessionID: sess.SessionID,
-		Status:    string(sess.Status),
-		QRCode:    sess.QRCode,
-		Phone:     sess.Phone,
-		PushName:  sess.PushName,
+		SessionID:      sess.SessionID,
+		Status:         string(sess.Status),
+		QRCode:         sess.QRCode,
+		Phone:          sess.Phone,
+		PushName:       sess.PushName,
+		ConnectedAt:    sess.ConnectedAt,
+		DisconnectedAt: sess.DisconnectedAt,
+		UpdatedAt:      sess.UpdatedAt,
 	}
 }
 
