@@ -1,6 +1,6 @@
 module github.com/oginoino/toca/toca-ai
 
-go 1.25.5
+go 1.26.0
 
 replace github.com/oginoino/toca/pkg => ../pkg
 
