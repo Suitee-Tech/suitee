@@ -122,7 +122,7 @@ function PaymentGatewayCard() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => navigate("/financeiro/configuracoes?tab=payment-gateway")}
+          onClick={() => navigate("/configuracoes/financeiro?tab=payment-gateway")}
         >
           {isConfigured ? "Gerenciar" : "Configurar"}
           <ArrowRight className="size-4 ml-1" />
