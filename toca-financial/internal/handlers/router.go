@@ -127,11 +127,16 @@ func SetupRouter(
 		WithEventBus(eventBus).
 		WithInvoiceReservations(invRepo)
 	chargeService.SetPaymentJournal(journalService)
-	// P1-05: provedor de pagamentos por ambiente. "sandbox" liga o link
-	// determinístico (testes/staging); vazio mantém o endpoint de link
-	// respondendo "não configurado" até o gateway real ser escolhido.
-	if os.Getenv("PAYMENT_PROVIDER") == "sandbox" {
-		chargeService.WithPaymentProvider(providers.NewSandboxPaymentProvider())
+	// Gateway de pagamento configurável pelo host (P1-05 revisto).
+	// PAYMENT_GATEWAY_PROVIDER escolhe o adaptador: asaas | stripe | abacatepay | generic | sandbox.
+	// Sem variável configurada, o endpoint de link responde 409 (não configurado).
+	// O webhook /webhooks/payment é registrado sempre; responde 503 quando sem gateway.
+	paymentGateway, gwErr := providers.NewPaymentGatewayFromEnv()
+	if gwErr != nil {
+		logger.Error("payment gateway init failed; payment-link disabled", "error", gwErr.Error())
+	} else if paymentGateway != nil {
+		chargeService.WithPaymentProvider(paymentGateway)
+		logger.Info("payment gateway configured", "provider", paymentGateway.ProviderName())
 	}
 	invService := service.NewInvoiceService(invRepo, eventBus).
 		WithPaymentApplication(chargeService).
@@ -388,6 +393,14 @@ func SetupRouter(
 	}
 	r.POST("/webhooks/abacatepay", platformSubscriptionHandler.Webhook)
 
+	// Gateway de pagamento configurável: webhook unificado de confirmação.
+	// A rota aceita eventos de qualquer provedor (asaas, stripe, abacatepay,
+	// generic) com verificação de assinatura HMAC e allowlist de IP.
+	// paymentGateway pode ser nil — o handler responde 503 nesse caso.
+	paymentWebhookAllowedIPs := providers.GatewayConfigFromEnv().AllowedIPs
+	paymentWebhookHandler := NewPaymentWebhookHandler(paymentGateway, chargeService, paymentWebhookAllowedIPs)
+	r.POST("/webhooks/payment", paymentWebhookHandler.Handle)
+
 	// P2/M11 — gate de aprovação por valor em ajustes financeiros: os handlers
 	// de cobrança e comissão avaliam `finance:approve_adjustment` in-handler
 	// quando o ajuste passa do limiar.
@@ -529,6 +542,21 @@ func SetupRouter(
 		// padrões da imobiliária caírem no fallback local.
 		financialSettings.GET("", auth.RequireAnyPermission(permissionProvider, "finance:read", "commissions:write"), tenantSettingsHandler.Get)
 		financialSettings.PUT("", auth.RequirePermission(permissionProvider, "finance:write"), tenantSettingsHandler.Update)
+
+		// Gateway de pagamento: status, teste de conexão, auditoria e simulação.
+		// Requer finance:write (admin do tenant hospedeiro).
+		gatewayStatusHandler := &PaymentGatewayStatusHandler{
+			Gateway:          paymentGateway,
+			WebhookPublicURL: os.Getenv("PUBLIC_GATEWAY_URL"),
+		}
+		gw := financialSettings.Group("/payment-gateway")
+		gw.Use(auth.RequirePermission(permissionProvider, "finance:write"))
+		{
+			gw.GET("/status", gatewayStatusHandler.Status)
+			gw.POST("/test", gatewayStatusHandler.Test)
+			gw.GET("/audit", gatewayStatusHandler.Audit)
+			gw.POST("/simulate", gatewayStatusHandler.Simulate)
+		}
 	}
 
 	// Phase 6 — tabela de comissão por role (substitui hardcoded 30/20/50)

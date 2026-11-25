@@ -109,6 +109,24 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 	return &c, nil
 }
 
+// GetTenantByChargeID retorna o tenant_id de uma cobrança pelo seu UUID,
+// sem requerer o tenant (usado pelo webhook de gateway de pagamento).
+func (r *chargePostgresRepository) GetTenantByChargeID(ctx context.Context, chargeID string) (string, error) {
+	var tenantID string
+	err := r.db.QueryRow(
+		ctx,
+		"SELECT tenant_id::text FROM financial.charges WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
+		chargeID,
+	).Scan(&tenantID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", charge.ErrNotFound
+		}
+		return "", err
+	}
+	return tenantID, nil
+}
+
 func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge) error {
 	c.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(c)

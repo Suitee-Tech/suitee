@@ -83,6 +83,10 @@ type RepositoryInterface interface {
 	ListByDealAndCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*Charge, error)
 	AgingReport(ctx context.Context, tenantID string) ([]AgingBucket, error)
 	GetDelinquencyStats(ctx context.Context, tenantID string) (*DelinquencyStats, error)
+	// GetTenantByChargeID retorna o tenant_id de uma cobrança pelo ID, sem
+	// precisar do tenant (usado pelo webhook handler de gateway de pagamento).
+	// Retorna ErrNotFound se a cobrança não existir.
+	GetTenantByChargeID(ctx context.Context, chargeID string) (string, error)
 }
 
 // AgingBucket represents a group of overdue charges by age range
