@@ -855,12 +855,13 @@ func (r *billingTxRepo) Search(context.Context, string, transaction.SearchFilter
 
 /** A baixa contábil acompanha a dedução: owner_payable × direito a receber. */
 func TestTransferDeductionPostsRecoveryJournal(t *testing.T) {
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
+	refMonth := monthInDays(3) // mês relativo: igual ao do transfer mock
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(refMonth, 500000, 0)}}
 	journalRepo := &billingJournalRepo{}
 	transferService := service.NewTransferService(transferRepo).
 		WithJournalService(service.NewJournalService(journalRepo))
 
-	require.NoError(t, transferService.ApplyDeduction(context.Background(), "tenant-1", "contract-1", "2026-10",
+	require.NoError(t, transferService.ApplyDeduction(context.Background(), "tenant-1", "contract-1", refMonth,
 		"MAINTENANCE", "Manutenção: Elétrica (#ticket-1)", "ticket-1", 130))
 
 	require.Len(t, journalRepo.entries, 1, "a retenção precisa baixar o passivo no razão")
@@ -879,13 +880,14 @@ func TestTransferDeductionPostsRecoveryJournal(t *testing.T) {
 
 /** Conta de consumo paga em nome do proprietário é estorno de despesa. */
 func TestTransferDeductionPostsExpenseReversalForUtility(t *testing.T) {
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
+	refMonth := monthInDays(3)
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(refMonth, 500000, 0)}}
 	journalRepo := &billingJournalRepo{}
 	transferService := service.NewTransferService(transferRepo).
 		WithJournalService(service.NewJournalService(journalRepo))
 
-	require.NoError(t, transferService.ApplyDeduction(context.Background(), "tenant-1", "contract-1", "2026-10",
-		"UTILITY", "Energia — 2026-10", "utility.ua-1.2026-10", 80))
+	require.NoError(t, transferService.ApplyDeduction(context.Background(), "tenant-1", "contract-1", refMonth,
+		"UTILITY", "Energia — "+refMonth, "utility.ua-1."+refMonth, 80))
 
 	require.Len(t, journalRepo.entries, 1)
 	legs := map[journal.Account]journal.Leg{}
@@ -899,13 +901,14 @@ func TestTransferDeductionPostsExpenseReversalForUtility(t *testing.T) {
 
 /** Reentrega da dedução não duplica o lançamento. */
 func TestTransferDeductionLedgerIsIdempotent(t *testing.T) {
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
+	refMonth := monthInDays(3)
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(refMonth, 500000, 0)}}
 	journalRepo := &billingJournalRepo{}
 	transferService := service.NewTransferService(transferRepo).
 		WithJournalService(service.NewJournalService(journalRepo))
 
 	for i := 0; i < 2; i++ {
-		require.NoError(t, transferService.ApplyDeduction(context.Background(), "tenant-1", "contract-1", "2026-10",
+		require.NoError(t, transferService.ApplyDeduction(context.Background(), "tenant-1", "contract-1", refMonth,
 			"MAINTENANCE", "Manutenção: Elétrica (#ticket-1)", "ticket-1", 130))
 	}
 	assert.Len(t, journalRepo.entries, 1)

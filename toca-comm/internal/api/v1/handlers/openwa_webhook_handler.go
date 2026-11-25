@@ -266,6 +266,31 @@ func (h *OpenWAWebhookHandler) processSessionStatus(ctx context.Context, event o
 					Status: clients.OpenWASessionStatus(statusStr),
 				}
 				h.openWASvc.UpdateSessionStatus(ctx, tenantID, sess)
+
+				// P2-3: notificação in-app quando sessão desconecta inesperadamente.
+				// Broadcast para todo o tenant (userID = "" → hub notifica todos).
+				// ID idempotente: "whatsapp_disconnected:{tenantID}:{status}" evita
+				// notificações duplicadas se o webhook reentrar.
+				if h.inAppService != nil &&
+					(statusStr == "disconnected" || statusStr == "failed") {
+					idempotentID := "whatsapp_disconnected:" + tenantID + ":" + statusStr
+					_, _ = h.inAppService.CreateIdempotent(
+						ctx,
+						idempotentID,
+						tenantID,
+						"", // userID vazio = broadcast para todos do tenant
+						notification.InAppTypeSystem,
+						notification.PriorityImportant,
+						"WhatsApp desconectado",
+						"Sua sessão WhatsApp foi desconectada. Acesse Configurações → Integrações para reconectar.",
+						"/configuracoes",
+						map[string]interface{}{
+							"type":      "whatsapp_disconnected",
+							"tenant_id": tenantID,
+							"status":    statusStr,
+						},
+					)
+				}
 			}
 		}
 	}

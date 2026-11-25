@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Smartphone,
   Wifi,
@@ -37,6 +37,17 @@ function formatPhoneE164(raw: string): string {
   const m = digits.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
   if (m) return `+55 (${m[1]}) ${m[2]}-${m[3]}`;
   return `+${digits}`;
+}
+
+/**
+ * Mascara o número E.164 para privacidade:
+ * "+55 (11) 92089-7534" → "+55 (11) ·····-7534"
+ * Revele no hover usando o title/tooltip.
+ */
+function maskPhone(formatted: string): string {
+  if (!formatted) return "";
+  // Substitui dígitos do meio por pontos, mantendo prefixo e últimos 4
+  return formatted.replace(/(\d{4,5})-(\d{4})$/, (_m, _p1, last4) => `·····-${last4}`);
 }
 
 function formatRelativeDate(iso?: string): string | null {
@@ -117,6 +128,11 @@ export function WhatsAppSessionCard() {
   const [disconnecting, setDisconnecting] = useState(false);
   // Poll while QR is being shown or session is loading
   const [polling, setPolling] = useState(false);
+  // P2-1: revelar número completo no hover
+  const [phoneRevealed, setPhoneRevealed] = useState(false);
+  // P2-4: countdown do QR (60s a partir da geração)
+  const [qrSecondsLeft, setQrSecondsLeft] = useState<number | null>(null);
+  const qrGeneratedAt = useRef<number | null>(null);
 
   const fetchSession = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -149,7 +165,10 @@ export function WhatsAppSessionCard() {
     fetchSession(true);
   }, [fetchSession]));
 
-  // Polling while QR is pending or loading
+  // P2-2: Polling com backoff adaptativo
+  // QR_REQUIRED → 3s (QR expira em 60s, precisa resposta rápida)
+  // LOADING → 5s
+  // Outros estados: sem poll
   useEffect(() => {
     const needsPoll =
       session?.status === "QR_REQUIRED" || session?.status === "LOADING";
@@ -158,9 +177,29 @@ export function WhatsAppSessionCard() {
       return;
     }
     setPolling(true);
-    const interval = setInterval(() => fetchSession(true), 5000);
+    const intervalMs = session?.status === "QR_REQUIRED" ? 3000 : 5000;
+    const interval = setInterval(() => fetchSession(true), intervalMs);
     return () => clearInterval(interval);
   }, [session?.status, fetchSession]);
+
+  // P2-4: countdown do QR (60s a partir da geração)
+  useEffect(() => {
+    if (session?.status !== "QR_REQUIRED" || !session.qr_code) {
+      setQrSecondsLeft(null);
+      qrGeneratedAt.current = null;
+      return;
+    }
+    if (qrGeneratedAt.current === null) {
+      qrGeneratedAt.current = Date.now();
+    }
+    const tick = () => {
+      const elapsed = Math.floor((Date.now() - (qrGeneratedAt.current ?? Date.now())) / 1000);
+      setQrSecondsLeft(Math.max(0, 60 - elapsed));
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [session?.status, session?.qr_code]);
 
   const handleConnect = async () => {
     setConnecting(true);
@@ -246,11 +285,23 @@ export function WhatsAppSessionCard() {
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-foreground">
-                {isConnected && session?.phone
-                  ? formatPhoneE164(session.phone)
-                  : "WhatsApp Business"}
-              </span>
+              {/* P2-1: número mascarado por padrão, revela no hover */}
+              {isConnected && session?.phone ? (
+                <span
+                  className="text-sm font-bold text-foreground cursor-pointer select-none"
+                  title={`Clique para revelar: ${formatPhoneE164(session.phone)}`}
+                  onMouseEnter={() => setPhoneRevealed(true)}
+                  onMouseLeave={() => setPhoneRevealed(false)}
+                >
+                  {phoneRevealed
+                    ? formatPhoneE164(session.phone)
+                    : maskPhone(formatPhoneE164(session.phone))}
+                </span>
+              ) : (
+                <span className="text-sm font-bold text-foreground">
+                  WhatsApp Business
+                </span>
+              )}
               {isConnected && session?.push_name && (
                 <span className="text-xs text-muted-foreground">· {session.push_name}</span>
               )}
@@ -306,7 +357,11 @@ export function WhatsAppSessionCard() {
               um aparelho → escaneie o código acima.
             </p>
             <p className="text-[11px] text-muted-foreground">
-              Atualizando automaticamente a cada 5 segundos…
+              {qrSecondsLeft !== null
+                ? qrSecondsLeft > 0
+                  ? `QR expira em ${qrSecondsLeft}s — atualizando automaticamente`
+                  : "QR expirado — gerando novo código…"
+                : "Atualizando automaticamente a cada 3 segundos…"}
             </p>
           </div>
         )}

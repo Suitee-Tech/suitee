@@ -188,8 +188,17 @@ func (s *OpenWAService) GetSessionStatus(ctx context.Context, tenantID string) (
 	}
 
 	// 3. Persistir no DB (best-effort — falha não bloqueia retorno).
+	// Enriquece a resposta com campos temporais do DB (connected_at, disconnected_at, updated_at)
+	// que o OpenWA não retorna diretamente.
 	if s.sessionRepo != nil {
 		s.persistSessionStatus(ctx, tenantID, sess)
+		// Enriquecer com campos temporais do DB
+		if dbSess, dbErr := s.sessionRepo.GetByTenantID(ctx, tenantID); dbErr == nil {
+			sess.ConnectedAt = dbSess.ConnectedAt
+			sess.DisconnectedAt = dbSess.DisconnectedAt
+			ua := dbSess.UpdatedAt
+			sess.UpdatedAt = &ua
+		}
 	}
 
 	// 4. Atualizar cache Redis (best-effort).

@@ -144,12 +144,15 @@ func openWAStatusToCanonical(raw string) OpenWASessionStatus {
 
 // OpenWASession resume a sessão de um tenant no OpenWA.
 type OpenWASession struct {
-	SessionID   string              `json:"session_id"`            // "name" da sessão = tenantID
-	InternalUUID string             `json:"internal_uuid,omitempty"` // "id" interno do OpenWA (UUID gerado pelo OpenWA)
-	Status      OpenWASessionStatus `json:"status"`
-	QRCode      string              `json:"qr_code,omitempty"`   // base64 PNG quando status = QR_REQUIRED
-	Phone       string              `json:"phone,omitempty"`      // número conectado (ex.: "5511920897534")
-	PushName    string              `json:"push_name,omitempty"`  // nome do perfil WhatsApp
+	SessionID    string              `json:"session_id"`              // "name" da sessão = tenantID
+	InternalUUID string              `json:"internal_uuid,omitempty"` // "id" interno do OpenWA (UUID gerado pelo OpenWA)
+	Status       OpenWASessionStatus `json:"status"`
+	QRCode       string              `json:"qr_code,omitempty"`    // base64 PNG quando status = QR_REQUIRED
+	Phone        string              `json:"phone,omitempty"`       // número conectado (ex.: "5511920897534")
+	PushName     string              `json:"push_name,omitempty"`   // nome do perfil WhatsApp
+	ConnectedAt    *time.Time        `json:"connected_at,omitempty"`    // timestamp da última conexão bem-sucedida
+	DisconnectedAt *time.Time        `json:"disconnected_at,omitempty"` // timestamp da última desconexão
+	UpdatedAt      *time.Time        `json:"updated_at,omitempty"`      // última atualização da sessão no DB
 }
 
 // NewOpenWAClient — construtor explícito para testes e injeção.
