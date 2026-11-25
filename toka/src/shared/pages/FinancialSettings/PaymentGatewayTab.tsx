@@ -21,6 +21,10 @@ import { Card } from "../../ui/card";
 import { paymentGatewayService, type GatewayStatus, type GatewayTestResult, type SimulateResult } from "../../services/paymentGateway.service";
 import { PaymentGatewayAuditPanel } from "./PaymentGatewayAuditPanel";
 
+// Swagger UI: em dev o Vite proxia /api/v1/* → localhost:8080 (gateway).
+// Em prod, gateway e frontend ficam na mesma origem via PUBLIC_GATEWAY_URL.
+const SWAGGER_URL = `${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/swagger/index.html`;
+
 // ── helpers ────────────────────────────────────────────────────────────────
 
 function copyToClipboard(text: string, label = "URL") {
@@ -484,20 +488,15 @@ export function PaymentGatewayTab() {
             <RefreshCw className={clsx("size-4 mr-2", loading && "animate-spin")} />
             Atualizar
           </Button>
-          {status?.docs_url && (
-            <Button
-              as="a"
-              href={status.docs_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="ghost"
-              size="sm"
-            >
-              <ExternalLink className="size-4 mr-2" />
-              Swagger / Docs
-            </Button>
-          )}
-        </div>
+          <a
+            href={SWAGGER_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--radius)] text-sm font-medium border border-input bg-background hover:bg-accent hover:text-accent-foreground transition-colors"
+          >
+            <ExternalLink className="size-4" />
+            Swagger / Docs
+          </a>        </div>
 
         {/* Resultado do teste */}
         {testResult && (
