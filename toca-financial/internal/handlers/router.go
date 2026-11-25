@@ -415,9 +415,12 @@ func SetupRouter(
 	// API V1
 	v1 := r.Group("/api/v1")
 
-	// Swagger — P2/M16: só fora de release (pkg/apidocs); quando montado, mantém
-	// a autenticação de operador que já tinha.
-	apidocs.Register(v1, "/swagger/*any", auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
+	// Swagger — P2/M16: só fora de release (pkg/apidocs); quando montado, não
+	// exige JWT porque o middleware bloqueia a própria página HTML antes de
+	// carregar. A rota é segura: apidocs.Register retorna false em produção
+	// (APP_MODE=release / APP_ENV=production) e nunca a registra.
+	// Autenticação real acontece via gateway (rota sem auth pública apenas em dev).
+	apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// P1/A3: aceita chave de serviço OU JWT de usuário; o tenant deixa de vir cru
 	// do chamador (antes esta rota não tinha predicado de tenant na consulta).
