@@ -88,6 +88,9 @@ func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]ch
 func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (m *mockChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 
 func TestChargeService_Create(t *testing.T) {
 	repo := &mockChargeRepo{}
