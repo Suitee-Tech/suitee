@@ -19,6 +19,22 @@ export interface WhatsAppSessionState {
   message?: string;
 }
 
+export type WhatsAppSessionEventType =
+  | "connected"
+  | "disconnected"
+  | "qr_generated"
+  | "failed"
+  | "deleted"
+  | "starting";
+
+export interface WhatsAppSessionEvent {
+  id: string;
+  event_type: WhatsAppSessionEventType;
+  status_raw?: string;
+  phone?: string;
+  occurred_at: string; // ISO timestamp
+}
+
 class WhatsAppSessionService {
   private readonly baseUrl = "/comm/whatsapp/session";
 
@@ -43,6 +59,18 @@ class WhatsAppSessionService {
    */
   async deleteSession(): Promise<void> {
     await api.delete(this.baseUrl);
+  }
+
+  /**
+   * Retorna o histórico paginado de eventos de mudança de estado da sessão.
+   * Máximo 100 por página. Ordenado por recência (mais recente primeiro).
+   */
+  async getSessionEvents(limit = 50, offset = 0): Promise<WhatsAppSessionEvent[]> {
+    const response = await api.get<{ data: WhatsAppSessionEvent[] }>(
+      `${this.baseUrl}/events`,
+      { params: { limit, offset } }
+    );
+    return response.data?.data ?? [];
   }
 }
 
