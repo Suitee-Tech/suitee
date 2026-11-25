@@ -40,6 +40,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
@@ -60,6 +61,7 @@ const (
 type OpenWAService struct {
 	client      *clients.OpenWAClient
 	sessionRepo repository.WhatsAppSessionRepository
+	eventRepo   repository.WhatsAppSessionEventRepository
 	redis       *redis.Client
 }
 
@@ -67,6 +69,7 @@ type OpenWAService struct {
 type OpenWAServiceConfig struct {
 	Client      *clients.OpenWAClient
 	SessionRepo repository.WhatsAppSessionRepository
+	EventRepo   repository.WhatsAppSessionEventRepository
 	Redis       *redis.Client // opcional; nil desabilita o cache Redis
 }
 
@@ -75,6 +78,7 @@ func NewOpenWAService(cfg OpenWAServiceConfig) *OpenWAService {
 	return &OpenWAService{
 		client:      cfg.Client,
 		sessionRepo: cfg.SessionRepo,
+		eventRepo:   cfg.EventRepo,
 		redis:       cfg.Redis,
 	}
 }
@@ -104,6 +108,12 @@ func NewOpenWAServiceFromEnv() (*OpenWAService, error) {
 // WithSessionRepo injeta o repositório de sessões (chamado no main.go após init).
 func (s *OpenWAService) WithSessionRepo(repo repository.WhatsAppSessionRepository) *OpenWAService {
 	s.sessionRepo = repo
+	return s
+}
+
+// WithEventRepo injeta o repositório de eventos de sessão (histórico de auditoria).
+func (s *OpenWAService) WithEventRepo(repo repository.WhatsAppSessionEventRepository) *OpenWAService {
+	s.eventRepo = repo
 	return s
 }
 
@@ -139,8 +149,10 @@ func (s *OpenWAService) Send(ctx context.Context, tenantID, toPhone, body string
 				"to_phone", toPhone,
 			)
 		}
+		metrics.IncWhatsappMsgSent("error")
 		return nil, fmt.Errorf("openwa send (tenant=%s to=%s): %w", tenantID, toPhone, err)
 	}
+	metrics.IncWhatsappMsgSent("success")
 	logger.InfoContext(ctx, "openwa.send: ok",
 		"tenant_id", tenantID,
 		"message_id", res.MessageID,
@@ -286,6 +298,9 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 		}
 	}
 
+	// Registrar evento de deleção (best-effort).
+	s.recordEvent(ctx, tenantID, message.WhatsAppSessionEventDeleted, "DISCONNECTED", "", nil)
+
 	// Invalidar cache Redis.
 	if s.redis != nil {
 		s.deleteSessionCache(ctx, tenantID)
@@ -324,6 +339,48 @@ func (s *OpenWAService) UpdateSessionStatus(ctx context.Context, tenantID string
 }
 
 // --- helpers internos ---
+
+// ListSessionEvents retorna o histórico paginado de eventos de sessão do tenant.
+// Delega ao eventRepo; retorna slice vazio quando o repo não está disponível.
+func (s *OpenWAService) ListSessionEvents(ctx context.Context, tenantID string, limit, offset int) ([]*message.WhatsAppSessionEvent, error) {
+	if s.eventRepo == nil {
+		return []*message.WhatsAppSessionEvent{}, nil
+	}
+	return s.eventRepo.ListByTenant(ctx, tenantID, limit, offset)
+}
+
+// recordEvent registra um evento de auditoria de sessão (best-effort).
+// Falha silenciosa — auditoria não bloqueia o fluxo principal.
+func (s *OpenWAService) recordEvent(ctx context.Context, tenantID, eventType, statusRaw, phone string, metadata map[string]any) {
+	// Atualizar métricas Prometheus (best-effort, sem I/O).
+	metrics.IncWhatsappSessionEvent(eventType)
+	switch eventType {
+	case message.WhatsAppSessionEventConnected:
+		metrics.SetWhatsappSessionsConnected(1)
+	case message.WhatsAppSessionEventDisconnected, message.WhatsAppSessionEventDeleted, message.WhatsAppSessionEventFailed:
+		metrics.SetWhatsappSessionsConnected(-1)
+	}
+
+	if s.eventRepo == nil {
+		return
+	}
+	ev := &message.WhatsAppSessionEvent{
+		TenantID:   tenantID,
+		SessionID:  tenantID, // 1:1 no modelo atual
+		EventType:  eventType,
+		StatusRaw:  statusRaw,
+		Phone:      phone,
+		OccurredAt: time.Now().UTC(),
+		Metadata:   metadata,
+	}
+	if err := s.eventRepo.Insert(ctx, ev); err != nil {
+		logger.WarnContext(ctx, "openwa: failed to record session event",
+			"tenant_id", tenantID,
+			"event_type", eventType,
+			"error", err.Error(),
+		)
+	}
+}
 
 // sessionCacheEntry é o payload serializado no Redis.
 // Nota de segurança (S1): QRCode NÃO é cacheado — evita exposição em caso
@@ -388,6 +445,13 @@ func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID strin
 			"tenant_id", tenantID,
 			"error", err.Error(),
 		)
+	}
+	// Registrar evento de auditoria (best-effort).
+	eventType := message.SessionStatusToEventType(string(sess.Status))
+	if eventType != "" {
+		s.recordEvent(ctx, tenantID, eventType, string(sess.Status), sess.Phone, map[string]any{
+			"push_name": sess.PushName,
+		})
 	}
 }
 

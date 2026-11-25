@@ -1,12 +1,13 @@
 // Package handlers — OpenWASessionHandler expõe endpoints para o tenant
 // gerenciar sua sessão WhatsApp via OpenWA (conectar número, ver QR,
-// desconectar).
+// desconectar) e consultar o histórico de eventos de sessão.
 //
 // Rotas (todas exigem JWT + permissão settings:manage_integrations):
 //
-//	GET  /api/v1/comm/whatsapp/session      → status da sessão do tenant
-//	POST /api/v1/comm/whatsapp/session      → criar/conectar (retorna QR ou status)
-//	DELETE /api/v1/comm/whatsapp/session    → desconectar número
+//	GET  /api/v1/comm/whatsapp/session         → status da sessão do tenant
+//	POST /api/v1/comm/whatsapp/session         → criar/conectar (retorna QR ou status)
+//	DELETE /api/v1/comm/whatsapp/session       → desconectar número
+//	GET  /api/v1/comm/whatsapp/session/events  → histórico de eventos (paginado)
 //
 // O tenantID é derivado do JWT (pkgcontext.GetTenantID) — nunca do body.
 // sessionID no OpenWA = tenantID do sistema (mapeamento 1:1 multi-tenant).
@@ -16,6 +17,7 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -201,4 +203,75 @@ func isOpenWANotFound(err error) bool {
 		return false
 	}
 	return errors.Is(err, clients.ErrOpenWASessionNotFound)
+}
+
+// GetSessionEvents godoc
+// @Summary      Get WhatsApp session event history
+// @Description  Returns the paginated history of session status changes (connected, disconnected, QR generated…) for the authenticated tenant. Query params: limit (default 50, max 100), offset (default 0).
+// @Tags         whatsapp
+// @Produce      json
+// @Param        limit   query  int  false  "Number of events (1-100, default 50)"
+// @Param        offset  query  int  false  "Pagination offset (default 0)"
+// @Success      200     {object}  response.Response{data=[]handlers.sessionEventResp}
+// @Failure      401     {object}  response.Response
+// @Failure      503     {object}  response.Response
+// @Router       /comm/whatsapp/session/events [get]
+// @Security     BearerAuth
+// GetSessionEvents — GET /api/v1/comm/whatsapp/session/events
+// Retorna o histórico paginado de eventos de mudança de estado da sessão OpenWA do tenant.
+func (h *OpenWASessionHandler) GetSessionEvents(c *gin.Context) {
+	if !h.openWASvc.IsConfigured() {
+		notConfiguredResponse(c)
+		return
+	}
+
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.ValidationError(c, "tenant_id missing from context")
+		return
+	}
+
+	limit := queryIntParam(c, "limit", 50)
+	offset := queryIntParam(c, "offset", 0)
+
+	events, err := h.openWASvc.ListSessionEvents(c.Request.Context(), tenantID, limit, offset)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+
+	resp := make([]sessionEventResp, 0, len(events))
+	for _, ev := range events {
+		resp = append(resp, sessionEventResp{
+			ID:         ev.ID,
+			EventType:  ev.EventType,
+			StatusRaw:  ev.StatusRaw,
+			Phone:      ev.Phone,
+			OccurredAt: ev.OccurredAt,
+		})
+	}
+
+	response.Success(c, "Session events retrieved", resp)
+}
+
+// sessionEventResp é a representação pública de um evento de sessão.
+type sessionEventResp struct {
+	ID         string    `json:"id"`
+	EventType  string    `json:"event_type"`
+	StatusRaw  string    `json:"status_raw,omitempty"`
+	Phone      string    `json:"phone,omitempty"`
+	OccurredAt time.Time `json:"occurred_at"`
+}
+
+// queryIntParam lê um parâmetro inteiro da query string com fallback para defaultVal.
+func queryIntParam(c *gin.Context, key string, defaultVal int) int {
+	raw := c.Query(key)
+	if raw == "" {
+		return defaultVal
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 0 {
+		return defaultVal
+	}
+	return v
 }
