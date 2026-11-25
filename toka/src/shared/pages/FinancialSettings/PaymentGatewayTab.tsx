@@ -23,11 +23,29 @@ import { PaymentGatewayAuditPanel } from "./PaymentGatewayAuditPanel";
 
 // Swagger UI: em dev o Vite proxia /api/v1/* → localhost:8080 (gateway).
 // Em prod, gateway e frontend ficam na mesma origem via PUBLIC_GATEWAY_URL.
-const SWAGGER_URL = `${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/swagger/index.html`;
+// A URL de docs é preferida do campo docs_url do status (configurada pelo servidor).
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
 function copyToClipboard(text: string, label = "URL") {
+  if (!navigator.clipboard) {
+    // Fallback for non-secure contexts (HTTP) or older browsers
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      toast.success(`${label} copiada!`);
+    } catch {
+      toast.error("Não foi possível copiar.");
+    }
+    return;
+  }
   navigator.clipboard.writeText(text).then(
     () => toast.success(`${label} copiada!`),
     () => toast.error("Não foi possível copiar.")
@@ -489,7 +507,7 @@ export function PaymentGatewayTab() {
             Atualizar
           </Button>
           <a
-            href={SWAGGER_URL}
+            href={status?.docs_url ?? `${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/swagger/index.html`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--radius)] text-sm font-medium border border-input bg-background hover:bg-accent hover:text-accent-foreground transition-colors"

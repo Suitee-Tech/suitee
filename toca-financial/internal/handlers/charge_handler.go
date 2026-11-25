@@ -26,6 +26,7 @@ import (
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
@@ -1185,6 +1186,8 @@ func (h *ChargeHandler) GeneratePaymentLink(c *gin.Context) {
 		switch {
 		case errors.Is(err, service.ErrPaymentProviderNotConfigured):
 			response.Conflict(c, "payment provider not configured")
+		case errors.Is(err, providers.ErrPaymentProviderRejected):
+			response.Error(c, http.StatusConflict, "gateway does not support payment link creation")
 		case err.Error() == "charge not found":
 			response.NotFound(c, err.Error())
 		case err.Error() == "charge is already paid":

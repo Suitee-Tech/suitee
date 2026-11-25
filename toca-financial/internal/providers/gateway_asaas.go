@@ -3,6 +3,7 @@ package providers
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -103,7 +104,7 @@ func (g *AsaasGateway) VerifyWebhookSignature(header http.Header, _ []byte) erro
 	if got == "" {
 		got = header.Get("Asaas-Access-Token")
 	}
-	if got != g.cfg.WebhookSecret {
+	if !hmac.Equal([]byte(got), []byte(g.cfg.WebhookSecret)) {
 		return ErrGatewaySignatureInvalid
 	}
 	return nil
