@@ -119,6 +119,23 @@ var (
 	// isso precisam de sinal próprio.
 	delinquencyManualRunsTotal sync.Map // result -> *atomic.Uint64
 )
+// ── OpenWA / WhatsApp metrics ─────────────────────────────────────────────────
+// Métricas de baixa cardinalidade (sem tenant_id para evitar explosão de séries).
+
+var (
+	// commWhatsappMsgSentTotal{result} — mensagens outbound enviadas via OpenWA.
+	// result ∈ {success, error}
+	commWhatsappMsgSentTotal sync.Map // result -> *atomic.Uint64
+
+	// commWhatsappSessionEventsTotal{event_type} — mudanças de estado de sessão.
+	// event_type ∈ {connected, disconnected, qr_generated, failed, deleted, starting}
+	commWhatsappSessionEventsTotal sync.Map // event_type -> *atomic.Uint64
+
+	// commWhatsappSessionsConnected — gauge: sessões atualmente CONNECTED.
+	commWhatsappSessionsConnected atomic.Int64
+)
+
+
 
 // overdueSnapshot guarda o par (valor vencido, cobranças vencidas) de um
 // tenant. O valor é float — Prometheus lê float — e atomic não tem Float64,
@@ -363,6 +380,36 @@ func IncDelinquencyManualRun(result string) {
 	incEventCounter(&delinquencyManualRunsTotal, normalizeTickResult(result))
 }
 
+// ── OpenWA / WhatsApp — funções exportadas ────────────────────────────────────
+
+// IncWhatsappMsgSent incrementa o contador de mensagens outbound enviadas via OpenWA.
+// result ∈ {"success", "error"}
+func IncWhatsappMsgSent(result string) {
+	incEventCounter(&commWhatsappMsgSentTotal, normalizeResult(result))
+}
+
+// IncWhatsappSessionEvent incrementa o contador de mudanças de estado de sessão.
+// eventType deve ser um dos valores de message.WhatsAppSessionEvent* (connected,
+// disconnected, qr_generated, failed, deleted, starting).
+func IncWhatsappSessionEvent(eventType string) {
+	incEventCounter(&commWhatsappSessionEventsTotal, eventType)
+}
+
+// SetWhatsappSessionsConnected atualiza o gauge de sessões CONNECTED.
+// Chame com o snapshot atual do total de sessões conectadas no tenant.
+// delta=+1 ao conectar, delta=-1 ao desconectar.
+func SetWhatsappSessionsConnected(delta int64) {
+	commWhatsappSessionsConnected.Add(delta)
+}
+
+// normalizeResult — clampa resultado para {success, error} (similar a normalizeTickResult).
+func normalizeResult(result string) string {
+	if strings.EqualFold(strings.TrimSpace(result), "success") {
+		return "success"
+	}
+	return "error"
+}
+
 // normalizeTickResult mantém o rótulo com dois valores possíveis. Tudo que
 // não for "success" vira "error" de propósito (fail-safe): um valor novo ou
 // inválido não pode esconder uma falha do alerta.
@@ -560,6 +607,22 @@ func writeBusinessMetrics(write func(string)) {
 	// desde o boot do processo — sem ela o alerta de motor parado ficaria mudo.
 	writeEnumCounter(write, "financial_delinquency_tick_total", "Delinquency engine ticks by result (success|error).", "result", []string{"success", "error"}, &delinquencyTickTotal)
 	writeEnumCounter(write, "financial_delinquency_manual_runs_total", "Manual delinquency engine runs by result (success|error).", "result", []string{"success", "error"}, &delinquencyManualRunsTotal)
+
+	// ── OpenWA / WhatsApp metrics ─────────────────────────────────────────
+	writeEnumCounter(write, "comm_whatsapp_msg_sent_total", "WhatsApp outbound messages dispatched via OpenWA by result (success|error).", "result", []string{"success", "error"}, &commWhatsappMsgSentTotal)
+
+	write("# HELP comm_whatsapp_session_events_total WhatsApp session lifecycle events by type.\n")
+	write("# TYPE comm_whatsapp_session_events_total counter\n")
+	commWhatsappSessionEventsTotal.Range(func(k, v interface{}) bool {
+		n := v.(*atomic.Uint64).Load()
+		write(fmt.Sprintf("comm_whatsapp_session_events_total{event_type=\"%s\"} %d\n",
+			escapeLabelValue(k.(string)), n))
+		return true
+	})
+
+	write("# HELP comm_whatsapp_sessions_connected Current number of OpenWA sessions in CONNECTED state.\n")
+	write("# TYPE comm_whatsapp_sessions_connected gauge\n")
+	write(fmt.Sprintf("comm_whatsapp_sessions_connected %d\n", commWhatsappSessionsConnected.Load()))
 }
 
 // writeEnumCounter emite um counter de rótulo fechado, incluindo os valores

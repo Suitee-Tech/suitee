@@ -173,8 +173,11 @@ func main() {
 	// sessionRepo é criado sempre que há DB disponível, independente do OpenWA.
 	// Necessário para o webhook handler resolver sessionUUID→tenantID.
 	var sessionRepo repository.WhatsAppSessionRepository
+	// eventRepo registra o histórico de mudanças de estado das sessões (auditoria).
+	var eventRepo repository.WhatsAppSessionEventRepository
 	if pgDB != nil {
 		sessionRepo = repository.NewWhatsAppSessionPostgresRepository(pgDB)
+		eventRepo = repository.NewWhatsAppSessionEventPostgresRepository(pgDB)
 	}
 	if owaSvc, err := service.NewOpenWAServiceFromEnv(); err != nil {
 		log.Fatalf("Failed to initialize OpenWA service: %v", err)
@@ -183,6 +186,10 @@ func main() {
 		// Injetar repositório de sessões e Redis para persistência + cache.
 		if sessionRepo != nil {
 			openWASvc.WithSessionRepo(sessionRepo)
+		}
+		// Injetar repositório de eventos (histórico de auditoria).
+		if eventRepo != nil {
+			openWASvc.WithEventRepo(eventRepo)
 		}
 		if redisClient != nil {
 			openWASvc.WithRedis(redisClient)

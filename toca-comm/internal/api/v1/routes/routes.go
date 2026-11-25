@@ -206,9 +206,10 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// Requer JWT + permissão settings:manage_integrations. Não disponível para
 	// role "cliente" (RejectFunctionalRole).
 	//
-	//   GET    /api/v1/comm/whatsapp/session  → status da sessão OpenWA do tenant
-	//   POST   /api/v1/comm/whatsapp/session  → criar/conectar (retorna QR ou status)
-	//   DELETE /api/v1/comm/whatsapp/session  → desconectar número
+	//   GET    /api/v1/comm/whatsapp/session         → status da sessão OpenWA do tenant
+	//   POST   /api/v1/comm/whatsapp/session         → criar/conectar (retorna QR ou status)
+	//   DELETE /api/v1/comm/whatsapp/session         → desconectar número
+	//   GET    /api/v1/comm/whatsapp/session/events  → histórico de eventos (paginado)
 	if openwaSessionHandler != nil {
 		requireManageIntegrations := pkgauth.RequirePermission(permissionProvider, "settings:manage_integrations")
 		waSession := v1.Group("/comm/whatsapp/session",
@@ -220,6 +221,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 			waSession.GET("", openwaSessionHandler.GetSession)
 			waSession.POST("", openwaSessionHandler.CreateSession)
 			waSession.DELETE("", openwaSessionHandler.DeleteSession)
+			waSession.GET("/events", openwaSessionHandler.GetSessionEvents)
 		}
 	}
 

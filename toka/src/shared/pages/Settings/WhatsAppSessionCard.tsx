@@ -10,6 +10,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   Info,
+  History,
+  Link2,
+  Link2Off,
 } from "lucide-react";
 import { toast } from "sonner";
 import { clsx } from "clsx";
@@ -19,6 +22,7 @@ import {
   whatsAppSessionService,
   type WhatsAppSessionState,
   type WhatsAppSessionStatus,
+  type WhatsAppSessionEvent,
 } from "../../services/whatsapp-session.service";
 import { useWsSubscription } from "../../ws/useWsSubscription";
 
@@ -119,6 +123,104 @@ function StatusBadge({ status }: { status: WhatsAppSessionStatus }) {
   }
 }
 
+// ─── SessionEventHistory — sub-componente do histórico de eventos ─────────────
+
+const EVENT_ICONS: Record<string, React.ReactNode> = {
+  connected:    <Link2 className="w-3.5 h-3.5 text-status-success" />,
+  disconnected: <Link2Off className="w-3.5 h-3.5 text-status-danger" />,
+  deleted:      <Trash2 className="w-3.5 h-3.5 text-status-danger" />,
+  qr_generated: <QrCode className="w-3.5 h-3.5 text-status-warning" />,
+  failed:       <AlertTriangle className="w-3.5 h-3.5 text-status-danger" />,
+  starting:     <Loader2 className="w-3.5 h-3.5 text-status-warning animate-spin" />,
+};
+
+const EVENT_LABEL: Record<string, string> = {
+  connected:    "Conectado",
+  disconnected: "Desconectado",
+  deleted:      "Sessão removida",
+  qr_generated: "QR gerado",
+  failed:       "Falha na conexão",
+  starting:     "Iniciando",
+};
+
+function SessionEventHistory({
+  events,
+  loading,
+  onRefresh,
+}: {
+  events: WhatsAppSessionEvent[];
+  loading: boolean;
+  onRefresh: () => void;
+}) {
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground text-sm">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        Carregando histórico…
+      </div>
+    );
+  }
+
+  if (events.length === 0) {
+    return (
+      <div className="text-center py-8 text-muted-foreground text-sm space-y-2">
+        <History className="w-8 h-8 mx-auto opacity-30" />
+        <p>Nenhum evento registrado ainda.</p>
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="text-xs text-primary hover:underline"
+        >
+          Atualizar
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs text-muted-foreground">
+          {events.length} evento{events.length !== 1 ? "s" : ""} recentes
+        </span>
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="text-xs text-primary hover:underline"
+        >
+          Atualizar
+        </button>
+      </div>
+      {events.map((ev) => (
+        <div
+          key={ev.id}
+          className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-muted/50 transition-colors"
+        >
+          <span className="shrink-0">
+            {EVENT_ICONS[ev.event_type] ?? <Info className="w-3.5 h-3.5 text-muted-foreground" />}
+          </span>
+          <div className="flex-1 min-w-0">
+            <span className="text-xs font-medium text-foreground">
+              {EVENT_LABEL[ev.event_type] ?? ev.event_type}
+            </span>
+            {ev.phone && (
+              <span className="text-[11px] text-muted-foreground ml-1.5">
+                · {formatPhoneE164(ev.phone)}
+              </span>
+            )}
+          </div>
+          <span
+            className="text-[11px] text-muted-foreground shrink-0"
+            title={new Date(ev.occurred_at).toLocaleString("pt-BR")}
+          >
+            {formatRelativeDate(ev.occurred_at)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function WhatsAppSessionCard() {
@@ -133,6 +235,22 @@ export function WhatsAppSessionCard() {
   // P2-4: countdown do QR (60s a partir da geração)
   const [qrSecondsLeft, setQrSecondsLeft] = useState<number | null>(null);
   const qrGeneratedAt = useRef<number | null>(null);
+  // P3-3: aba ativa (session | history)
+  const [activeTab, setActiveTab] = useState<"session" | "history">("session");
+  const [events, setEvents] = useState<WhatsAppSessionEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+
+  const fetchEvents = useCallback(async () => {
+    setEventsLoading(true);
+    try {
+      const data = await whatsAppSessionService.getSessionEvents(50, 0);
+      setEvents(data);
+    } catch {
+      // silencioso — histórico é secundário
+    } finally {
+      setEventsLoading(false);
+    }
+  }, []);
 
   const fetchSession = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -236,6 +354,13 @@ export function WhatsAppSessionCard() {
   };
 
   const handleRefresh = () => fetchSession();
+
+  // P3-3: buscar eventos ao mudar para aba Histórico
+  useEffect(() => {
+    if (activeTab === "history") {
+      fetchEvents();
+    }
+  }, [activeTab, fetchEvents]);
 
   // ── Render ───────────────────────────────────────────────────────────────
 
@@ -446,6 +571,47 @@ export function WhatsAppSessionCard() {
                 <Trash2 className="w-4 h-4" />
                 Desconectar
               </Button>
+            )}
+          </div>
+        )}
+
+        {/* P3-3: Tabs de navegação — Sessão | Histórico */}
+        {!isNotConfigured && (
+          <div className="border-t border-border pt-4 mt-2">
+            <div className="flex gap-1 mb-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab("session")}
+                className={clsx(
+                  "text-xs px-3 py-1.5 rounded-lg font-medium transition-colors",
+                  activeTab === "session"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                )}
+              >
+                Sessão
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("history")}
+                className={clsx(
+                  "text-xs px-3 py-1.5 rounded-lg font-medium transition-colors",
+                  activeTab === "history"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                )}
+              >
+                Histórico
+              </button>
+            </div>
+
+            {/* Painel Histórico */}
+            {activeTab === "history" && (
+              <SessionEventHistory
+                events={events}
+                loading={eventsLoading}
+                onRefresh={fetchEvents}
+              />
             )}
           </div>
         )}
