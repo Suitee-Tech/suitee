@@ -10,7 +10,14 @@ import (
 
 func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	reportsAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "reports", cfg.PlanAccessEnabled, false)
+
+	// ── Webhooks (sem autenticação — verificação de assinatura no serviço) ──
+	// Mantido para retrocompatibilidade (assinatura SaaS AbacatePay).
 	r.POST("/webhooks/abacatepay", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	// Gateway de pagamento configurável pelo host (asaas, stripe, abacatepay, generic).
+	// A rota é pública — a verificação de assinatura HMAC acontece no toca-financial.
+	r.POST("/webhooks/payment", pxy.ReverseProxy(cfg.FinancialServiceURL))
+
 	r.Any("/api/v1/commissions", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/commissions/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/invoices", pxy.ReverseProxy(cfg.FinancialServiceURL))

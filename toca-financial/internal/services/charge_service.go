@@ -598,6 +598,13 @@ func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*char
 	return c, nil
 }
 
+// GetTenantByChargeID resolve o tenant_id de uma cobrança pelo UUID sem requerer
+// o tenant no contexto. Usado pelo PaymentWebhookHandler que recebe chamadas
+// externas (sem JWT). Propaga charge.ErrNotFound quando não encontrado.
+func (s *ChargeService) GetTenantByChargeID(ctx context.Context, chargeID string) (string, error) {
+	return s.repo.GetTenantByChargeID(ctx, chargeID)
+}
+
 // GetByIDForUpdate locks one canonical receivable inside the caller-owned SQL
 // transaction. InvoiceService uses this as the shared serialization point for
 // issuance reservations and cash application against the same Charge.
