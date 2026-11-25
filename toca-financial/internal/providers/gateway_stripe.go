@@ -1,12 +1,13 @@
 package providers
 
 import (
-	"bytes"
 	"context"
+	"crypto/hmac"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -46,20 +47,20 @@ func (g *StripeGateway) ProviderName() string { return "stripe" }
 // ou um Checkout Session URL dependendo do modo.
 func (g *StripeGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInput) (*PaymentLink, error) {
 	// Usamos Checkout Session para ter URL pronta (não requer integração JS).
-	body := strings.NewReader(fmt.Sprintf(
-		"payment_method_types[]=pix&payment_method_types[]=card"+
-			"&line_items[0][price_data][currency]=brl"+
-			"&line_items[0][price_data][unit_amount]=%d"+
-			"&line_items[0][price_data][product_data][name]=Cobrança%%20%s"+
-			"&line_items[0][quantity]=1"+
-			"&mode=payment"+
-			"&metadata[charge_id]=%s"+
-			"&metadata[tenant_id]=%s"+
-			"&customer_email=%s"+
-			"&success_url=https://app.placeholder.com/payment/success"+
-			"&cancel_url=https://app.placeholder.com/payment/cancel",
-		in.AmountCents, in.ChargeID, in.ChargeID, in.TenantID, in.CustomerEmail,
-	))
+	params := url.Values{}
+	params.Set("payment_method_types[]", "pix")
+	params.Add("payment_method_types[]", "card")
+	params.Set("line_items[0][price_data][currency]", "brl")
+	params.Set("line_items[0][price_data][unit_amount]", fmt.Sprintf("%d", in.AmountCents))
+	params.Set("line_items[0][price_data][product_data][name]", fmt.Sprintf("Cobrança %s", in.ChargeID))
+	params.Set("line_items[0][quantity]", "1")
+	params.Set("mode", "payment")
+	params.Set("metadata[charge_id]", in.ChargeID)
+	params.Set("metadata[tenant_id]", in.TenantID)
+	params.Set("customer_email", in.CustomerEmail)
+	params.Set("success_url", g.cfg.SuccessURL)
+	params.Set("cancel_url", g.cfg.CancelURL)
+	body := strings.NewReader(params.Encode())
 
 	resp, err := doHTTP(ctx, g.client, "POST",
 		g.cfg.BaseURL+"/checkout/sessions",
@@ -126,7 +127,7 @@ func (g *StripeGateway) VerifyWebhookSignature(header http.Header, body []byte) 
 	// payload = timestamp + "." + body
 	payload := append([]byte(ts+"."), body...)
 	expected := hmacSHA256Hex([]byte(g.cfg.WebhookSecret), payload)
-	if !hmacEqual(v1, expected) {
+	if !hmac.Equal([]byte(v1), []byte(expected)) {
 		return ErrGatewaySignatureInvalid
 	}
 	return nil
@@ -192,7 +193,3 @@ func (g *StripeGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, er
 	}, nil
 }
 
-// hmacEqual compara duas strings de forma time-safe.
-func hmacEqual(a, b string) bool {
-	return bytes.Equal([]byte(a), []byte(b))
-}
