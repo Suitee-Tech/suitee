@@ -1,6 +1,6 @@
 module github.com/oginoino/toca/pkg
 
-go 1.25.2
+go 1.26.0
 
 require (
 	github.com/MicahParks/keyfunc/v2 v2.1.0
