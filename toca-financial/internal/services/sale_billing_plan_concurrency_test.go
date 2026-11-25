@@ -218,6 +218,9 @@ func (r *concurrentSaleChargeRepo) AgingReport(_ context.Context, _ string) ([]c
 func (r *concurrentSaleChargeRepo) GetDelinquencyStats(_ context.Context, _ string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (r *concurrentSaleChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 
 func (r *concurrentSaleChargeRepo) charges() map[string]*charge.Charge {
 	r.mu.Lock()

@@ -88,6 +88,9 @@ func (r *billingChargeRepo) AgingReport(context.Context, string) ([]charge.Aging
 func (r *billingChargeRepo) GetDelinquencyStats(context.Context, string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (r *billingChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 func (r *billingChargeRepo) BulkUpdateStatus(context.Context, string, []string, charge.Status) error {
 	return nil
 }

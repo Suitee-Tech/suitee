@@ -36,6 +36,9 @@ func (r *staleDelinquencyChargeRepo) Update(_ context.Context, c *charge.Charge)
 	r.ch = c
 	return nil
 }
+func (r *staleDelinquencyChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 
 func TestDelinquencyEngineSkipsStaleReversedCharge(t *testing.T) {
 	c := makeChargeDue(t, "ch-reversed", time.Now().Add(-10*24*time.Hour), charge.StatusReversed)

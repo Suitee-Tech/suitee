@@ -887,7 +887,6 @@ func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.
 					float64(composition.adminFeeCents)/100,
 				)
 			}
-			changed = true
 		}
 		if err := composition.applyTo(existing); err != nil {
 			return false, err

@@ -71,6 +71,9 @@ func (f *fakeChargeRepo) AgingReport(context.Context, string) ([]charge.AgingBuc
 func (f *fakeChargeRepo) GetDelinquencyStats(context.Context, string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (f *fakeChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 
 type fakeConfigRepo struct {
 	cfg *rental_charge_config.RentalChargeConfig

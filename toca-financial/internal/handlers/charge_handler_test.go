@@ -91,6 +91,9 @@ func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]ch
 func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (m *mockChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 
 // seedCharge inserts a charge with the given status into the mock repo. Used
 // by Cancel tests to set up fixtures without going through the Create flow.

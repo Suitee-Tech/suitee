@@ -140,6 +140,9 @@ func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, tenantID, de
 func (m *mockChargeRepo) UpdateStatus(ctx context.Context, id string, status charge.Status, paidAt *time.Time, paidAmount *float64, paymentMethod string) error {
 	return nil
 }
+func (m *mockChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 
 type mockTransferRepo struct {
 	created *transfer.OwnerTransfer
@@ -252,6 +255,9 @@ func (r *recordingChargeRepo) AgingReport(_ context.Context, _ string) ([]charge
 }
 func (r *recordingChargeRepo) GetDelinquencyStats(_ context.Context, _ string) (*charge.DelinquencyStats, error) {
 	return nil, nil
+}
+func (r *recordingChargeRepo) GetTenantByChargeID(_ context.Context, _ string) (string, error) {
+	return "", nil
 }
 func (r *recordingChargeRepo) BulkUpdateStatus(_ context.Context, _ string, _ []string, _ charge.Status) error {
 	return nil
