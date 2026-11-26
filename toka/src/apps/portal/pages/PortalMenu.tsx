@@ -1,3 +1,13 @@
+/**
+ * PortalMenu — Menu do portal do cliente.
+ *
+ * Seções: MEU NEGÓCIO | IMÓVEIS | FINANCEIRO | SUPORTE | CONTA
+ *
+ * Correções aplicadas:
+ *  - Removida duplicata de "Falar com corretor" (mantida só em SUPORTE)
+ *  - Removida duplicata de "Financeiro" (mantida só na seção FINANCEIRO)
+ *  - Reorganizadas seções em ordem lógica: negócio → imóveis → financeiro → suporte → conta
+ */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useNavigate } from "react-router";
@@ -8,20 +18,20 @@ import {
   Bell,
   Lock,
   FileText,
-  CreditCard,
   Wrench,
   RefreshCw,
-  Wallet,
   FileSpreadsheet,
   FileBarChart,
   MessageSquare,
-  Phone,
   HelpCircle,
   Heart,
   Star,
   LogOut,
   ChevronRight,
   LifeBuoy,
+  Home,
+  Wallet,
+  Building2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Badge } from "../../../shared/ui/badge";
@@ -86,6 +96,7 @@ export function PortalMenu() {
         .toUpperCase()
     : "—";
 
+  /** Badge de chamados/manutenção em aberto */
   const maintenanceBadge = useMemo(() => {
     const total = openMaintenanceCount + openTicketsCount;
     if (!total) return null;
@@ -96,25 +107,21 @@ export function PortalMenu() {
     );
   }, [openMaintenanceCount, openTicketsCount]);
 
-  // Itens de locação (boletos, manutenção, reajuste) não são fluxo de compra e
-  // venda; e um locador não paga boleto do próprio imóvel — ele recebe repasse.
   const { persona, copy } = usePortalPersona();
   const isRentJourney = persona.isRent || persona.actor === "tenant" || persona.actor === "landlord";
   const isSeeker = persona.isSeeker || persona.isUnidentified;
+  const hasActiveDeal = Boolean(activeDeal);
 
+  /**
+   * Seções reorganizadas sem duplicatas:
+   *  1. MEU NEGÓCIO  — dados do contrato + (manutenção para locação)
+   *  2. IMÓVEIS      — imóveis do atendimento + busca (se for seeker)
+   *  3. FINANCEIRO   — entrada financeira + extrato + IR (sem duplicar em MEU NEGÓCIO)
+   *  4. SUPORTE      — apenas 1 opção de falar com corretor + chamados + ajuda
+   *  5. MINHA CONTA  — dados pessoais + atendimentos + notificações + segurança
+   */
   const rawSections: MenuSection[] = [
-    {
-      title: "MINHA CONTA",
-      items: [
-        { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
-        { label: "Meus atendimentos", icon: Heart, onClick: () => navigate("/portal/leads") },
-        ...(isSeeker
-          ? [{ label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") }]
-          : []),
-        { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
-        { label: "Segurança e senha", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca") },
-      ],
-    },
+    // ── 1. MEU NEGÓCIO / MEU IMÓVEL ─────────────────────────────────────
     {
       title: isRentJourney || persona.isOwnerSide ? "MEU IMÓVEL" : "MEU NEGÓCIO",
       items: [
@@ -122,8 +129,8 @@ export function PortalMenu() {
           label: "Dados do contrato",
           icon: FileText,
           onClick: () => (activeDeal ? navigate(`/portal/deals/${activeDeal.id}`) : navigate("/portal")),
+          disabled: !hasActiveDeal,
         },
-        { label: copy.financeEntryLabel, icon: CreditCard, onClick: () => navigate("/portal/finance") },
         ...(isRentJourney
           ? [
               {
@@ -137,55 +144,99 @@ export function PortalMenu() {
           : []),
       ],
     },
+
+    // ── 2. IMÓVEIS ───────────────────────────────────────────────────────
+    {
+      title: "IMÓVEIS",
+      items: [
+        ...(isSeeker
+          ? [{ label: "Buscar imóveis", icon: Home, onClick: () => navigate("/portal/buscar") }]
+          : []),
+        {
+          label: persona.isOwnerSide ? "Meus imóveis" : "Imóveis do atendimento",
+          icon: Building2,
+          onClick: () => navigate("/portal/imoveis"),
+        },
+        {
+          label: "Meus atendimentos",
+          icon: Heart,
+          onClick: () => navigate("/portal/leads"),
+        },
+      ],
+    },
+
+    // ── 3. FINANCEIRO ────────────────────────────────────────────────────
     {
       title: "FINANCEIRO",
       items: [
         { label: copy.financeEntryLabel, icon: Wallet, onClick: () => navigate("/portal/finance") },
         {
-          label: persona.isOwnerSide ? `Extrato de ${copy.financeEntryLabel.toLowerCase().replace("meus ", "")}` : "Extrato de pagamentos",
+          label: persona.isOwnerSide
+            ? `Extrato de ${copy.financeEntryLabel.toLowerCase().replace("meus ", "")}`
+            : "Extrato de pagamentos",
           icon: FileSpreadsheet,
           onClick: () => navigate("/portal/finance?tab=pagos"),
         },
         { label: "Declaração para IR", icon: FileBarChart, onClick: () => navigate("/portal/informe-rendimentos") },
       ],
     },
+
+    // ── 4. SUPORTE ───────────────────────────────────────────────────────
+    // Apenas 1 opção de contato com corretor (removida duplicata Phone/Chat)
     {
       title: "SUPORTE",
       items: [
-        { label: "Chat com meu corretor", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
-        { label: "Falar com o corretor", icon: Phone, onClick: () => navigate("/portal/mensagens?contact=1") },
+        { label: "Mensagens com meu corretor", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
         { label: "Chamados", icon: LifeBuoy, onClick: () => navigate("/portal/chamados"), badge: maintenanceBadge },
         { label: "Central de ajuda", icon: HelpCircle, onClick: () => navigate("/portal/suporte") },
         { label: "Avaliar o app", icon: Star, disabled: true },
       ],
     },
+
+    // ── 5. MINHA CONTA ───────────────────────────────────────────────────
+    {
+      title: "MINHA CONTA",
+      items: [
+        { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
+        ...(isSeeker
+          ? [{ label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") }]
+          : []),
+        { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
+        { label: "Segurança e senha", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca") },
+      ],
+    },
   ];
 
-  // Ações ainda não disponíveis continuam visíveis para não criar uma
-  // navegação inconsistente nem esconder capacidades previstas do portal.
-  const sections = rawSections;
+  // Filtra seções sem itens após a montagem condicional
+  const sections = rawSections.filter((s) => s.items.length > 0);
 
   return (
     <PortalPage>
       <PortalPageHeader title="Menu" />
-      <div className="px-5 pt-8 pb-4">
-        <div className="flex items-center gap-4 mb-10">
-          <div className="w-[52px] h-[52px] rounded-full bg-muted flex items-center justify-center">
-            <span className="text-title-lg font-bold text-foreground">{initials}</span>
+
+      <div className="px-5 pb-10">
+        {/* ── Perfil do usuário ── */}
+        <div className="flex items-center gap-4 py-6 border-b border-border mb-6">
+          <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center shrink-0">
+            <span className="text-xl font-bold text-foreground">{initials}</span>
           </div>
-          <div>
-            <p className="text-title-lg font-bold text-foreground">{user?.name || user?.email || "—"}</p>
-            <p className="text-label text-muted-foreground">{user?.role || "—"}</p>
+          <div className="min-w-0">
+            <p className="text-lg font-bold text-foreground truncate">{user?.name || user?.email || "—"}</p>
+            <p className="text-sm text-muted-foreground">{user?.role || "Cliente"}</p>
           </div>
         </div>
 
-        <div className="space-y-8">
+        {/* ── Seções do menu ── */}
+        <div className="space-y-6">
           {sections.map((section) => (
             <div key={section.title}>
-              <p className="text-caption font-semibold text-muted-foreground uppercase tracking-[0.05em] mb-3 px-1">
+              {/* Rótulo da seção */}
+              <p className="text-caption font-semibold text-muted-foreground uppercase tracking-[0.06em] mb-2 px-1">
                 {section.title}
               </p>
-              <div className="bg-card border border-border rounded-[20px] shadow-sm overflow-hidden">
+
+              {/* Card da seção */}
+              <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
                 {section.items.map((item, index) => {
                   const Icon = item.icon;
                   const isLast = index === section.items.length - 1;
@@ -196,26 +247,29 @@ export function PortalMenu() {
                       disabled={item.disabled}
                       aria-disabled={item.disabled}
                       className={clsx(
-                        "w-full flex items-center justify-between px-5 py-4 transition-colors",
-                        !item.disabled && "hover:bg-muted/50",
-                        item.disabled && "opacity-60 cursor-not-allowed",
+                        "w-full flex items-center justify-between px-4 py-3.5 transition-colors",
+                        !item.disabled && "hover:bg-muted/50 active:bg-muted/70",
+                        item.disabled && "opacity-50 cursor-not-allowed",
                         !isLast && "border-b border-border",
                       )}
                     >
-                      <div className="flex items-center gap-3.5">
-                        <Icon className="w-[18px] h-[18px] text-muted-foreground/70" />
-                        <span className="text-title font-medium text-foreground">{item.label}</span>
+                      <div className="flex items-center gap-3">
+                        {/* Ícone com fundo sutil */}
+                        <span className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                          <Icon className="w-4 h-4 text-muted-foreground" />
+                        </span>
+                        <span className="text-sm font-medium text-foreground">{item.label}</span>
                         {!item.disabled && item.badge}
                         {item.disabled && (
                           <Badge
                             variant="secondary"
-                            className="ml-2 bg-muted text-muted-foreground font-medium text-micro py-0 px-2 h-5"
+                            className="ml-1 bg-muted text-muted-foreground font-medium text-micro py-0 px-2 h-5"
                           >
                             Em breve
                           </Badge>
                         )}
                       </div>
-                      {!item.disabled && <ChevronRight className="w-4 h-4 text-muted-foreground/60" />}
+                      {!item.disabled && <ChevronRight className="w-4 h-4 text-muted-foreground/50 shrink-0" />}
                     </button>
                   );
                 })}
@@ -224,9 +278,14 @@ export function PortalMenu() {
           ))}
         </div>
 
-        <div className="text-center mt-12 mb-4 space-y-4">
-          <p className="text-caption font-medium text-muted-foreground/70">Suitee v1.0.0</p>
-          <Button variant="ghost" onClick={logout} className="text-title font-semibold text-status-critical hover:text-status-critical">
+        {/* ── Rodapé: versão + sair ── */}
+        <div className="text-center mt-10 mb-2 space-y-3">
+          <p className="text-caption font-medium text-muted-foreground/60">Suitee v1.0.0</p>
+          <Button
+            variant="ghost"
+            onClick={logout}
+            className="text-sm font-semibold text-status-critical hover:text-status-critical hover:bg-status-critical-soft"
+          >
             <LogOut className="w-4 h-4" />
             Sair da conta
           </Button>
