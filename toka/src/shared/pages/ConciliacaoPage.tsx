@@ -10,6 +10,7 @@ import { useFocusMode } from "../context/FocusModeContext";
 import { ExportReportModal, type ExportConfig } from "../components/ExportReportModal";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { ReconciliationReportSection } from "../components/finance/ReconciliationReportSection";
+import { BankStatementImportDrawer } from "./Finance/BankStatementImportDrawer";
 
 /**
  * Conferência operacional das baixas do ledger. Invoices não são adicionadas:
@@ -37,6 +38,7 @@ export default function ConciliacaoPage() {
 
   // Export.
   const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
+  const [bankStatementOpen, setBankStatementOpen] = useState(false);
 
   if (errors?.charges || errors?.transfers || errors?.transactions) return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError
     message="Conferência indisponível: não foi possível carregar todas as movimentações."
@@ -48,12 +50,23 @@ export default function ConciliacaoPage() {
     <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
       <FinanceAreaNav />
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
-          <Repeat className="w-6 h-6 text-primary-600" /> Conferência financeira
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Revise baixas, vencimentos e encerramentos sem confundir lançamentos internos com extrato bancário.
-        </p>
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
+              <Repeat className="w-6 h-6 text-primary-600" /> Conferência financeira
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Revise baixas, vencimentos e encerramentos sem confundir lançamentos internos com extrato bancário.
+            </p>
+          </div>
+          <button
+            onClick={() => setBankStatementOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted transition-colors"
+            aria-label="Importar extrato bancário OFX ou CSV"
+          >
+            <span>Importar Extrato</span>
+          </button>
+        </div>
       </div>
 
       <ConciliacaoSection
@@ -75,6 +88,7 @@ export default function ConciliacaoPage() {
       <ReconciliationReportSection />
 
       {exportConfig && <ExportReportModal config={exportConfig} onClose={() => setExportConfig(null)} />}
+      <BankStatementImportDrawer open={bankStatementOpen} onClose={() => setBankStatementOpen(false)} />
     </div>
   );
 }
