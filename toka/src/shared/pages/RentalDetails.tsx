@@ -203,8 +203,8 @@ export function RentalDetails() {
     : null;
 
   const monthlyValue = (rental.monthly_value_cents || 0) / 100;
-  const startFmt = rental.start_date ? new Date(rental.start_date).toLocaleDateString("pt-BR") : "—";
-  const endFmt = rental.end_date ? new Date(rental.end_date).toLocaleDateString("pt-BR") : "—";
+  const startFmt = rental.start_date ? formatISODateBR(rental.start_date) : "—";
+  const endFmt = rental.end_date ? formatISODateBR(rental.end_date) : "—";
 
   const handleRemoveUtility = (account: UtilityAccount) => {
     confirmAction(`Remover ${utilityTypeLabel(account.type)} (${account.provider})?`, () => deleteUtility.mutateAsync(account.id), { title: "Remover conta", confirmLabel: "Remover", variant: "danger" });

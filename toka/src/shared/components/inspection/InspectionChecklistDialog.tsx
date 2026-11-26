@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "../../ui/button";
 import { inspectionService, type Inspection, type Finding } from "../../services/inspection.service";
 import { compressImageFile } from "../../utils/imageCompression";
+import { formatISODateBR } from "../../utils/format";
 import { MediaImage } from "../MediaImage";
 import {
   CONDITION_VALUES,
@@ -318,7 +319,7 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
                 {" · "}
                 {inspection.inspector_name}
                 {" · "}
-                {new Date(inspection.scheduled_date).toLocaleDateString("pt-BR")}
+                {formatISODateBR(inspection.scheduled_date)}
               </span>
               {!isReadOnly && (
                 <AutosaveIndicator autosaving={autosaving} dirty={dirty} autoSavedAt={autoSavedAt} error={autosaveError} />

@@ -22,7 +22,7 @@ Lá você encontrará informações valiosas, como:
 ## 🛠️ Stack Tecnológico Principal
 
 - **Backend**: Go 1.25+, Gin Framework, Postgres (Supabase), RabbitMQ, Redis.
-- **Frontend**: React 18, Vite, Tailwind CSS, TypeScript, Shadcn UI.
+- **Frontend**: React 19, Vite, Tailwind CSS, TypeScript, Radix UI + Tailwind 4.
 - **Infraestrutura**: Docker, Docker Compose, Nginx/Gateway.
 
 ---

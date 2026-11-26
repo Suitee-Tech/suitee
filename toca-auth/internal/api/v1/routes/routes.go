@@ -6,7 +6,6 @@ import (
 	"github.com/gin-gonic/gin"
 	_ "github.com/oginoino/toca-auth/docs"
 	"github.com/oginoino/toca-auth/internal/api/v1/handlers"
-	"github.com/oginoino/toca-auth/internal/api/v1/middleware"
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca-auth/internal/infrastructure/supabase"
@@ -46,7 +45,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	// intentionally NOT applied here — the gateway terminates CORS for
 	// the whole platform.
 	r.Use(pkgmw.Setup(pkgmw.StackConfig{})...)
-	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
+	r.Use(pkgmw.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
 	r.Use(metrics.GinMiddleware("toca-auth"))
 
 	r.GET("/metrics", metrics.Handler())

@@ -56,7 +56,7 @@ const formatCurrency = (val: number) =>
 // olha; DATA DE VENCIMENTO não: ela é gravada como meia-noite UTC e significa um
 // dia do calendário, então quem formata é `formatISODateBR` — sem isso o Brasil
 // (UTC-3) via o vencimento de 10/10 como 09/10.
-const formatDate = (s?: string) => (s ? new Date(s).toLocaleDateString("pt-BR") : "—");
+const formatDate = (s?: string) => (s ? formatISODateBR(s) || "—" : "—");
 
 const UTILITY_ICONS: Record<UtilityAccountType, React.ComponentType<{ className?: string }>> = {
   AGUA: Droplet,

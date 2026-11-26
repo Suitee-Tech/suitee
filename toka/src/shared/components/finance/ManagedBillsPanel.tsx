@@ -128,14 +128,14 @@ type ManagedBillsPagination = {
   totalPages: number;
 };
 
+import { formatISODateBR } from "../../utils/format";
+
 const formatCents = (cents: number): string =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 
 const formatDate = (value: string): string => {
   if (!value) return "—";
-  const dateOnly = value.slice(0, 10);
-  const date = new Date(`${dateOnly}T12:00:00`);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("pt-BR");
+  return formatISODateBR(value) || value;
 };
 
 const formatCompetence = (value: string): string => {

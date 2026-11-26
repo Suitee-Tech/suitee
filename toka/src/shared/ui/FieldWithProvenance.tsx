@@ -2,6 +2,7 @@ import * as React from "react";
 import { AlertCircle, CheckCircle2, Pencil, Sparkles, UserRound } from "lucide-react";
 
 import { cn } from "./utils";
+import { formatISODateBR } from "../utils/format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 export type ProvenanceSource = "ocr" | "ai" | "manual" | "client" | "validated";
@@ -24,9 +25,7 @@ type Visual = {
 
 function formatDate(value?: string): string {
   if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("pt-BR");
+  return formatISODateBR(value);
 }
 
 function resolveVisual(p: FieldProvenanceLike): Visual {

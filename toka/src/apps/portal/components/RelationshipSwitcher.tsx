@@ -64,7 +64,7 @@ function DealRow({
           {location ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{location}</p> : null}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <AgencyIdentity tenantId={deal.tenant_id} compact />
-            <Badge variant="outline" className="text-[10px]">{stage}</Badge>
+            <Badge variant="outline" className="text-[11px]">{stage}</Badge>
             <span className="text-[11px] text-muted-foreground">{portalRoleLabel(deal.my_role)}</span>
           </div>
         </div>
@@ -102,7 +102,7 @@ function LeadRow({
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <AgencyIdentity tenantId={lead.tenant_id} compact />
-            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${toneClass(leadStatusTone(effectiveLeadStatus(lead)))}`}>
+            <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${toneClass(leadStatusTone(effectiveLeadStatus(lead)))}`}>
               {leadStatusLabel(effectiveLeadStatus(lead))}
             </span>
             {current ? (
