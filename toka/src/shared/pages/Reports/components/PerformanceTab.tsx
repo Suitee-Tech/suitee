@@ -142,15 +142,20 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
           columns={[
             {
               header: "#",
-              cell: (agent, i) => (
-                <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center text-micro font-bold ${
-                    i === 0 ? "bg-status-warning-soft text-status-warning" : i === 1 ? "bg-muted text-muted-foreground" : "bg-orange-100 text-orange-700"
-                  }`}
-                >
-                  {i + 1}
-                </span>
-              ),
+              // ResponsiveTable não passa índice no cell — calculamos a partir dos dados ordenados
+              cell: (agent) => {
+                const sorted = [...analytics.agentPerformance].sort((a: any, b: any) => b.dealsValue - a.dealsValue);
+                const i = sorted.findIndex((a: any) => a.id === agent.id);
+                return (
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-micro font-bold ${
+                      i === 0 ? "bg-status-warning-soft text-status-warning" : i === 1 ? "bg-muted text-muted-foreground" : "bg-orange-100 text-orange-700"
+                    }`}
+                  >
+                    {i + 1}
+                  </span>
+                );
+              },
             },
             {
               header: "Agente",
