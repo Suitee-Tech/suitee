@@ -75,7 +75,8 @@ export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings
             Revise os Termos de Uso e a Política de Privacidade
           </DialogTitle>
           <DialogDescription>
-            Para continuar usando o Suitee Inteligence, leia o resumo e os dois documentos. Os Termos regulam o uso do
+            {/* BUG 5 (P3-E2E-5): corrigido typo "Inteligence" → "Intelligence" */}
+            Para continuar usando o Suitee Intelligence, leia o resumo e os dois documentos. Os Termos regulam o uso do
             produto; a Política explica o tratamento de dados pessoais.
           </DialogDescription>
         </DialogHeader>

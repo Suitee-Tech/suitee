@@ -227,7 +227,12 @@ export function PropertiesProvider({
             description: property.description || property.title,
             status: propertyStatusToBackend[property.status] || "prospecting",
             property_type: backendType as any,
-            listing_type: "sale",
+            // BUG 3 (P0-E2E-2): `listing_type` era fixado como "sale"
+            // independente do campo "Operação" escolhido no formulário.
+            // Derivamos o valor primário de `availableFor`: se o imóvel é
+            // somente para locação, o backend recebe "rent"; caso contrário
+            // mantém "sale" como padrão (venda ou ambos).
+            listing_type: (property.availableFor?.length === 1 && property.availableFor[0] === "rent") ? "rent" : "sale",
             condition: "used",
             publication_status:
               property.publicationStatus ??
