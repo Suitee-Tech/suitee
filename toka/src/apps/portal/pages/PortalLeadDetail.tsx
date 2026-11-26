@@ -219,11 +219,11 @@ export function PortalLeadDetail() {
               const isLast = idx === journey.length - 1;
               return (
                 <li key={step.key} className="flex-1 flex flex-col items-center relative">
-                  {/* Linha conectora */}
+                  {/* Linha conectora — z-0 garante que fica atrás dos círculos */}
                   {!isLast && (
                     <span
                       aria-hidden="true"
-                      className={`absolute left-1/2 top-3.5 h-[2px] w-full ${
+                      className={`absolute left-1/2 top-3.5 z-0 h-[2px] w-full ${
                         step.state === "done" ? "bg-primary" : "bg-border"
                       }`}
                       style={{ left: "50%", width: "calc(100%)" }}
@@ -299,8 +299,8 @@ export function PortalLeadDetail() {
                 </p>
               ) : null}
 
-              {/* CTAs do imóvel */}
-              <div className="mt-4 flex flex-wrap gap-2">
+              {/* CTAs do imóvel — items-center alinha botões de alturas diferentes */}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Button asChild size="sm">
                   <Link
                     to={`/portal/imoveis/${recommendation.id}`}

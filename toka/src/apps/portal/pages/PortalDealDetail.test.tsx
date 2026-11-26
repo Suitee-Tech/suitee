@@ -211,7 +211,11 @@ describe("ações de visita durante a negociação", () => {
     mocks.getDealAppointments.mockResolvedValue([{ ...visit, can_manage: false }, { ...visit, id: "closed", status: "Concluido" }]);
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (2)" }));
-    expect(await screen.findByText("Concluido")).toBeInTheDocument();
+    // "Concluido" (sem acento) vem da API; após Bug 4 a UI exibe "Concluído".
+    // A palavra aparece em múltiplos lugares (badge de status e rótulo de etapa);
+    // usamos findAllByText para evitar erro de múltiplos elementos.
+    const concluidos = await screen.findAllByText("Concluído");
+    expect(concluidos.length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Alterar horário" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancelar visita" })).not.toBeInTheDocument();
     // Baixar o .ics é leitura: continua disponível para o compromisso marcado
