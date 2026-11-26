@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from "react";
-import { Upload, FileText, AlertCircle, CheckCircle2, X, Loader2 } from "lucide-react";
+import { Upload, FileText, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../../ui/sheet";
 import { Button } from "../../ui/button";
 import { formatISODateBR, formatCurrencyBRL } from "../../utils/format";
 import api from "../../services/api";
@@ -126,21 +126,19 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next) handleClose(); }}>
-      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
-        <div className="flex items-center justify-between mb-1">
-          <SheetTitle className="text-lg font-semibold">Importar Extrato Bancário</SheetTitle>
-          <button
-            onClick={handleClose}
-            aria-label="Fechar drawer"
-            className="rounded-md p-1.5 hover:bg-muted transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <SheetDescription className="text-label text-muted-foreground mb-6">
-          Importe um extrato OFX (Itaú, Bradesco, BB, etc.) ou CSV para visualizar os lançamentos
-          e cruzar manualmente com as cobranças do sistema.
-        </SheetDescription>
+      {/* Padrão UX: p-0 + gap-0 + overflow-hidden para controlar scroll apenas no body; expandable sempre ativo */}
+      <SheetContent side="right" expandable className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        {/* Cabeçalho com borda inferior separadora e espaço para os botões expand+close absolutos */}
+        <SheetHeader className="border-b border-border px-6 py-4 pr-14 space-y-0">
+          <SheetTitle className="text-lg font-semibold text-foreground">Importar Extrato Bancário</SheetTitle>
+          <SheetDescription className="text-label text-muted-foreground mt-0.5">
+            Importe um extrato OFX (Itaú, Bradesco, BB, etc.) ou CSV para visualizar os lançamentos
+            e cruzar manualmente com as cobranças do sistema.
+          </SheetDescription>
+        </SheetHeader>
+
+        {/* Corpo com scroll independente */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
 
         {/* Dropzone */}
         {!statement && (
@@ -273,15 +271,21 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="outline" onClick={reset}>
-                Importar outro
-              </Button>
-              <Button onClick={handleClose}>
-                Fechar
-              </Button>
-            </div>
           </div>
+        )}
+
+        </div>{/* fim do body scrollável */}
+
+        {/* Rodapé com ações principais quando o extrato está carregado */}
+        {statement && (
+          <SheetFooter className="flex-row justify-end gap-2 border-t border-border bg-background px-6 py-4">
+            <Button variant="outline" onClick={reset}>
+              Importar outro
+            </Button>
+            <Button onClick={handleClose}>
+              Fechar
+            </Button>
+          </SheetFooter>
         )}
       </SheetContent>
     </Sheet>

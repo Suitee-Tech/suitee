@@ -146,7 +146,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
       >
         {commission && (
           <>
-            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3 pr-20">
+            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3 pr-14">
               <div className="min-w-0">
                 <SheetTitle className="text-xl font-bold text-foreground flex items-center gap-2">
                   <Briefcase className="w-5 h-5 text-primary-600" />
