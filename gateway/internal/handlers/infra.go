@@ -9,12 +9,17 @@ import (
 
 // RegisterInfra monta os endpoints de infraestrutura da engine PÚBLICA.
 //
-// SECURITY (achado B1 da revisão de permissões de 2026-09-19): `/metrics` NÃO é
-// registrado aqui. Ele era servido na mesma engine que a borda publica, e em
-// beta o router do Traefik para `/metrics` ficava sem os middlewares de
-// basic-auth/IP-allowlist do stack de produção — as métricas respondiam 200
-// para qualquer um. O scrape acontece no listener interno
-// (RegisterMetrics / GATEWAY_METRICS_PORT), que não é publicado pela borda.
+// @Summary     Health check público
+// @Description Retorna o status de saúde básico do gateway (liveness).
+//
+//	SECURITY (achado B1/2026-09-19): /metrics NÃO é registrado aqui —
+//	o scrape ocorre no listener interno (GATEWAY_METRICS_PORT) que não
+//	é publicado pela borda.
+//
+// @Tags        infra
+// @Produce     json
+// @Success     200 {object} map[string]interface{} "gateway ok"
+// @Router      /health [get]
 func RegisterInfra(r *gin.Engine) {
 	r.Any("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -25,6 +30,17 @@ func RegisterInfra(r *gin.Engine) {
 }
 
 // RegisterMetrics monta o endpoint de scrape na engine interna de métricas.
+//
+// @Summary     Métricas Prometheus (interno)
+// @Description Expõe métricas no formato Prometheus para scrape interno.
+//
+//	Disponível apenas no listener interno (GATEWAY_METRICS_PORT) —
+//	não é publicado pela borda pública.
+//
+// @Tags        infra
+// @Produce     plain
+// @Success     200 "Métricas no formato Prometheus"
+// @Router      /metrics [get]
 func RegisterMetrics(r *gin.Engine) {
 	r.GET("/metrics", metrics.Handler())
 }

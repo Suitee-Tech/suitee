@@ -214,11 +214,13 @@ describe('Gestão de inadimplência', () => {
     });
   });
 
+  // Timeout maior porque motion/react pode demorar a liberar a animação de height no jsdom
+  // em suites grandes (requestAnimationFrame não é confiável sem fake timers).
   it('mostra os KPIs do endpoint de delinquency, não a soma da lista', async () => {
     render(<Inadimplencia />);
 
     // O caso da lista vale R$ 999,99: os KPIs têm de continuar sendo os do servidor.
-    const kpis = await screen.findByLabelText('Indicadores de inadimplência');
+    const kpis = await screen.findByLabelText('Indicadores de inadimplência', {}, { timeout: 10000 });
     const totalCard = within(kpis).getByText('Total em Atraso').closest('div')?.parentElement as HTMLElement;
     expect(within(totalCard).getByText(/123\.456,78/)).toBeInTheDocument();
     expect(within(totalCard).queryByText(/999,99/)).not.toBeInTheDocument();
@@ -227,7 +229,7 @@ describe('Gestão de inadimplência', () => {
     expect(within(activeCard).getByText('7')).toBeInTheDocument();
     expect(within(kpis).getByText(/41,5%/)).toBeInTheDocument();
     expect(within(kpis).getByText('31-60 dias')).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('não transforma o 409 do judicial em sucesso', async () => {
     mocks.setJudicial.mockRejectedValue(

@@ -32,7 +32,14 @@ beforeEach(() => {
   vi.mocked(tenantFinancialSettingsService.get).mockReset().mockResolvedValue(settings);
   vi.mocked(tenantFinancialSettingsService.update).mockReset();
   vi.mocked(commissionRulesService.get).mockReset().mockResolvedValue([]);
-  vi.mocked(financialReportService.chartOfAccounts).mockReset().mockResolvedValue({ version: '2026-09', accounts: [] });
+  // Precisa de pelo menos uma conta para que o ResponsiveTable renderize <table>
+  // (com accounts: [] ele renderiza o estado vazio sem tabela).
+  vi.mocked(financialReportService.chartOfAccounts).mockReset().mockResolvedValue({
+    version: '2026-09',
+    accounts: [
+      { code: '3.1.01', name: 'Receita de intermediação', description: 'Receita reconhecida na intermediação de vendas e locações.', nature: 'revenue', flows: ['sale', 'rent'] },
+    ],
+  });
 });
 
 afterEach(() => { vi.restoreAllMocks(); });

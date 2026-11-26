@@ -7,6 +7,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// RegisterCore registra as rotas do núcleo do sistema no gateway.
+//
+// @Summary     Rotas do core
+// @Description Encaminha requisições de imóveis, captação, parcerias, configurações
+//
+//	da empresa, permissões do usuário e health check para o serviço
+//	principal (toca-core). A rota /partnerships/shared/leads é uma exceção
+//	e é despachada ao toca-crm.
+//
+// @Tags        core
+// @Produce     json
+// @Success     200 {object} map[string]interface{}
+// @Failure     401 {object} map[string]interface{} "Não autenticado"
+// @Failure     502 {object} map[string]interface{} "Serviço core indisponível"
+// @Router      /api/v1/properties [get]
 func RegisterCore(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/properties", pxy.ReverseProxy(cfg.CoreServiceURL))
 	r.Any("/api/v1/properties/*path", pxy.ReverseProxy(cfg.CoreServiceURL))

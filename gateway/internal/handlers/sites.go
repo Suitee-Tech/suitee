@@ -9,10 +9,19 @@ import (
 
 // RegisterSites expõe o toca-sites na borda autenticada (`/api/v1/sites*`).
 //
-// O site público NÃO passa por aqui: `{marca}.imoveis.suitee.com.br` é roteado
-// pelo Traefik direto ao toca-web (Next), e o Next chama o toca-sites pela rede
-// interna. As rotas públicas de view/lead existem atrás deste gateway apenas
-// para o caso de o frontend público chamar a API diretamente.
+// @Summary     Rotas de sites de imobiliárias
+// @Description Encaminha requisições de gerenciamento de sites multi-tenant para o
+//
+//	serviço de sites (toca-sites). O site público ({marca}.imoveis.suitee.com.br)
+//	é roteado pelo Traefik diretamente ao toca-web (Next.js) — essas rotas
+//	existem aqui apenas para chamadas diretas do frontend público à API.
+//
+// @Tags        sites
+// @Produce     json
+// @Success     200 {object} map[string]interface{}
+// @Failure     401 {object} map[string]interface{} "Não autenticado"
+// @Failure     502 {object} map[string]interface{} "Serviço de sites indisponível"
+// @Router      /api/v1/sites [get]
 func RegisterSites(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/sites", pxy.ReverseProxy(cfg.SitesServiceURL))
 	r.Any("/api/v1/sites/*path", pxy.ReverseProxy(cfg.SitesServiceURL))

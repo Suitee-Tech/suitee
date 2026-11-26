@@ -23,8 +23,22 @@ type clientErrorDiagnostic struct {
 
 var diagnosticRelease = regexp.MustCompile(`^(unknown|v?\d+\.\d+\.\d+([-+][\w.-]+)?|[a-f0-9]{7,40})$`)
 
-// Anonymous, rate-limited by the gateway's existing IP middleware. Strict
-// allowlists keep URLs, exception messages, identities and form data out of logs.
+// RegisterClientErrors registra a rota de diagnóstico de erros do cliente (frontend).
+//
+// @Summary     Registrar erro de cliente
+// @Description Recebe diagnósticos de erro do frontend (erros de renderização e
+//
+//	falhas HTTP) e os registra de forma sanitizada nos logs do gateway.
+//	Anônimo e limitado por rate limit de IP. Listas de permissão estritas
+//	evitam que URLs, mensagens de exceção ou dados de formulário apareçam nos logs.
+//
+// @Tags        infra
+// @Accept      json
+// @Produce     json
+// @Param       body body clientErrorDiagnostic true "Diagnóstico de erro"
+// @Success     202 "Diagnóstico aceito"
+// @Failure     400 "Payload inválido"
+// @Router      /api/v1/client-errors [post]
 func RegisterClientErrors(r *gin.Engine) {
 	r.POST("/api/v1/client-errors", clientErrors)
 }

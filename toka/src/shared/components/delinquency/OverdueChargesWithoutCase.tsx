@@ -12,6 +12,7 @@ import { formatCurrencyBRL, formatISODateBR } from '../../utils/format';
 import { CHARGE_DUE_TONE_CLASS, chargeDueLabel } from '../../utils/chargeDueLabel';
 import { useIsMobile } from '../../ui/use-mobile';
 import { autoCreateThresholdNote } from './delinquencyUi';
+import { ResponsiveTable } from '../../ui/responsive-table';
 import {
   canOpenCaseFromCharge,
   chargeOutstandingAmount,
