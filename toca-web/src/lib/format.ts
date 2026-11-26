@@ -103,7 +103,12 @@ export function listingFeatureItems(
   const items: Array<{ label: string; value: string }> = []
   if (features.bedrooms) items.push({ label: 'Quartos', value: String(features.bedrooms) })
   if (features.suites) items.push({ label: 'Suítes', value: String(features.suites) })
-  if (features.bathrooms) items.push({ label: 'Banheiros', value: String(features.bathrooms) })
+  // BUG 6 (P3-E2E-6): pluralização correta — "1 Banheiro", "2 Banheiros".
+  if (features.bathrooms)
+    items.push({
+      label: features.bathrooms === 1 ? 'Banheiro' : 'Banheiros',
+      value: String(features.bathrooms),
+    })
   if (features.parkingSpaces) items.push({ label: 'Vagas', value: String(features.parkingSpaces) })
   if (features.areaBuilt) items.push({ label: 'Área construída', value: formatArea(features.areaBuilt) ?? '' })
   else if (features.areaTotal) items.push({ label: 'Área total', value: formatArea(features.areaTotal) ?? '' })
