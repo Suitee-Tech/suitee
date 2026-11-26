@@ -597,6 +597,13 @@ func SetupRouter(
 		reports.GET("/financial/reconciliation", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), reconciliationHandler.Run)
 	}
 
+	// P1-CONCILIACAO: importação de extrato bancário OFX/CSV para conciliação.
+	bankStatementHandler := NewBankStatementHandler()
+	bankStatement := secured.Group("/bank-statement")
+	{
+		bankStatement.POST("/import", auth.RequirePermission(permissionProvider, "finance:write"), bankStatementHandler.ImportBankStatement)
+	}
+
 	invoices := securedFast.Group("/invoices")
 	{
 		invoices.POST("", auth.RequirePermission(permissionProvider, "finance:write"), invHandler.Create)
