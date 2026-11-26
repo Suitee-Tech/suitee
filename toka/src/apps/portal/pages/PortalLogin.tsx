@@ -181,7 +181,7 @@ export function PortalLogin() {
 
                 <p className="text-xs text-muted-foreground text-center">Você receberá um código para verificar sua identidade.</p>
 
-                <p className="text-[11px] text-muted-foreground text-center">
+                <p className="text-caption text-muted-foreground text-center">
                   Antes de continuar, leia os{" "}
                   <a href="/portal/terms" className="underline text-primary-600 hover:text-primary-700">
                     Termos de Uso

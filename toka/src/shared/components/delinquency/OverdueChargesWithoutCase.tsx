@@ -160,40 +160,79 @@ export function OverdueChargesWithoutCase({
               ? 'Não foi possível listar as cobranças vencidas.'
               : 'Nenhuma cobrança vencida fora de um caso de cobrança.'}
         </p>
-      ) : isMobile ? (
-        <ul className="divide-y divide-border">
-          {rows.map(({ charge, due }) => (
-            <li key={charge.id} className="p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-foreground" title={charge.description}>
+      ) : (
+        <ResponsiveTable
+          data={rows}
+          getRowKey={({ charge }) => charge.id}
+          caption="Cobranças vencidas sem caso aberto"
+          columns={[
+            {
+              key: "cobranca",
+              header: "Cobrança",
+              primary: true,
+              cell: ({ charge }) => (
+                <div>
+                  <span className="block max-w-[260px] truncate text-sm font-bold text-foreground" title={charge.description}>
                     {charge.description || 'Cobrança'}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground" title={debtorLabel(charge)}>
-                    Inquilino {debtorLabel(charge)}
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground" title={charge.contract_id}>
-                    Contrato {charge.contract_id || '—'}
-                  </p>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-sm font-bold tabular-nums text-foreground">
-                    {formatCurrencyBRL(chargeOutstandingAmount(charge))}
-                  </p>
-                  {paidHint(charge) && <p className="text-xs text-muted-foreground">{paidHint(charge)}</p>}
-                  <p className="text-xs text-muted-foreground">{formatISODateBR(charge.due_date) || '—'}</p>
-                </div>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                <span
-                  className={clsx(
-                    'inline-flex rounded-full px-2.5 py-1 text-micro font-bold',
-                    CHARGE_DUE_TONE_CLASS[due.tone],
+                  </span>
+                  {charge.reference_month && (
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      Competência {charge.reference_month}
+                    </span>
                   )}
+                </div>
+              ),
+            },
+            {
+              key: "inquilino",
+              header: "Inquilino",
+              cell: ({ charge }) => (
+                <span
+                  className="block max-w-[180px] truncate text-sm text-foreground"
+                  title={charge.debtor_name?.trim() ? `${charge.debtor_name.trim()} (${charge.tenant_party_id})` : charge.tenant_party_id}
                 >
+                  {debtorLabel(charge)}
+                </span>
+              ),
+            },
+            {
+              key: "contrato",
+              header: "Contrato",
+              cell: ({ charge }) => (
+                <span className="block max-w-[180px] truncate text-sm text-foreground" title={charge.contract_id}>
+                  {charge.contract_id || '—'}
+                </span>
+              ),
+            },
+            {
+              key: "vencimento",
+              header: "Vencimento",
+              cell: ({ charge }) => <span className="text-sm tabular-nums text-muted-foreground">{formatISODateBR(charge.due_date) || '—'}</span>,
+            },
+            {
+              key: "valor",
+              header: "Valor",
+              cell: ({ charge }) => (
+                <div className="text-right">
+                  <span className="block text-sm font-bold tabular-nums text-foreground">{formatCurrencyBRL(chargeOutstandingAmount(charge))}</span>
+                  {paidHint(charge) && <span className="block text-xs font-normal text-muted-foreground">{paidHint(charge)}</span>}
+                </div>
+              ),
+            },
+            {
+              key: "situacao",
+              header: "Situação",
+              cell: ({ due }) => (
+                <span className={clsx('inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-micro font-bold', CHARGE_DUE_TONE_CLASS[due.tone])}>
                   {due.label}
                 </span>
-                {canOpenCase && canOpenCaseFromCharge(charge) && (
+              ),
+            },
+            ...(canOpenCase ? [{
+              key: "acao",
+              header: "Ação",
+              cell: ({ charge }: { charge: Charge; due: ReturnType<typeof chargeDueLabel> }) =>
+                canOpenCaseFromCharge(charge) ? (
                   <Button
                     variant="outline"
                     size="sm"
@@ -203,94 +242,10 @@ export function OverdueChargesWithoutCase({
                   >
                     <FolderPlus className="w-4 h-4" /> Abrir caso
                   </Button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className={clsx('w-full border-collapse text-left', canOpenCase ? 'min-w-[1000px]' : 'min-w-[880px]')}>
-            <thead>
-              <tr className="border-b border-border text-xs font-medium tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">Cobrança</th>
-                <th className="px-4 py-3">Inquilino</th>
-                <th className="px-4 py-3">Contrato</th>
-                <th className="px-4 py-3">Vencimento</th>
-                <th className="px-4 py-3 text-right">Valor</th>
-                <th className="px-4 py-3">Situação</th>
-                {canOpenCase && <th className="px-4 py-3 text-right">Ação</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map(({ charge, due }) => (
-                <tr key={charge.id} className="hover:bg-muted/60 transition-colors">
-                  <td className="px-4 py-3 text-sm font-bold text-foreground">
-                    <span className="block max-w-[260px] truncate" title={charge.description}>
-                      {charge.description || 'Cobrança'}
-                    </span>
-                    {charge.reference_month && (
-                      <span className="block text-xs font-normal text-muted-foreground">
-                        Competência {charge.reference_month}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-foreground">
-                    <span
-                      className="block max-w-[180px] truncate"
-                      title={
-                        charge.debtor_name?.trim()
-                          ? `${charge.debtor_name.trim()} (${charge.tenant_party_id})`
-                          : charge.tenant_party_id
-                      }
-                    >
-                      {debtorLabel(charge)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-sm text-foreground">
-                    <span className="block max-w-[180px] truncate" title={charge.contract_id}>
-                      {charge.contract_id || '—'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-sm tabular-nums text-muted-foreground">
-                    {formatISODateBR(charge.due_date) || '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right text-sm font-bold tabular-nums text-foreground">
-                    <span className="block">{formatCurrencyBRL(chargeOutstandingAmount(charge))}</span>
-                    {paidHint(charge) && (
-                      <span className="block text-xs font-normal text-muted-foreground">{paidHint(charge)}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={clsx(
-                        'inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-micro font-bold',
-                        CHARGE_DUE_TONE_CLASS[due.tone],
-                      )}
-                    >
-                      {due.label}
-                    </span>
-                  </td>
-                  {canOpenCase && (
-                    <td className="px-4 py-3 text-right">
-                      {canOpenCaseFromCharge(charge) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setConfirming(charge)}
-                          loading={openingId === charge.id}
-                          loadingText="Abrindo..."
-                        >
-                          <FolderPlus className="w-4 h-4" /> Abrir caso
-                        </Button>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                ) : null,
+            }] : []),
+          ]}
+        />
       )}
 
       <ConfirmDialog

@@ -419,7 +419,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                         {(li.id || li.rule_version_id) && (
                           <TooltipText
                             text={[li.id && `Item ${li.id}`, li.rule_version_id && `Regra ${li.rule_version_id}`].filter(Boolean).join(" · ")}
-                            className="mt-2 block truncate font-mono text-[11px] text-muted-foreground"
+                            className="mt-2 block truncate font-mono text-caption text-muted-foreground"
                           >
                             {li.id && `Item ${li.id}`}
                             {li.id && li.rule_version_id && " · "}
@@ -474,7 +474,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                                       {allocation.rule_version_id && (
                                         <TooltipText
                                           text={allocation.rule_version_id}
-                                          className="block truncate font-mono text-[11px] text-muted-foreground"
+                                          className="block truncate font-mono text-caption text-muted-foreground"
                                         >
                                           Regra {allocation.rule_version_id}
                                         </TooltipText>

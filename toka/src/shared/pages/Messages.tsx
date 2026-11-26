@@ -1,47 +1,8 @@
-import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { useConfirmAction } from "../hooks/useConfirmAction";
 import { useLongPress } from "../hooks/useLongPress";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation } from "react-router";
-import {
-  Search,
-  Send,
-  Paperclip,
-  Smile,
-  Phone,
-  Video,
-  Info,
-  Plus,
-  UserPlus,
-  X,
-  Trash2,
-  Lock,
-  Hash,
-  Users,
-  Reply,
-  Pin,
-  PinOff,
-  MoreHorizontal,
-  Check,
-  CheckCheck,
-  ChevronDown,
-  ChevronLeft,
-  ArrowDown,
-  File as FileIcon,
-  BellOff,
-  Bell,
-  Archive,
-  Edit3,
-  Copy,
-  MessageSquare,
-  Loader2,
-  Shield,
-  LayoutTemplate,
-  ActivitySquare,
-  AlertTriangle,
-  Clock,
-  ExternalLink,
-} from "lucide-react";
+import { MessageSquare, Plus } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -51,13 +12,7 @@ import {
   type Channel,
   type Message,
   type ChannelType,
-  type Participant,
-  type Reaction,
   type Attachment,
-  type MessageTemplate,
-  type ChannelInfo,
-  type ChannelInfoSection,
-  type ChannelInfoItem,
 } from "../services/message.service";
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
@@ -68,26 +23,16 @@ import { useAgentsContext } from "../context/AgentsContext";
 import { toast } from "sonner";
 import { useWsSubscription } from "../ws/useWsSubscription";
 import { getAccessToken, toGatewayUrl, withGatewayToken } from "../services/api";
-import { getImgproxyUrl } from "../services/imgproxy";
 import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
-
-import { getMediaUrl } from "../media";
-import { Avatar, AvatarImage, AvatarFallback } from "../ui/avatar";
 import { Button } from "../ui/button";
-import {
-  CHANNEL_TYPE_META,
-  EMOJI_CATEGORIES,
-  QUICK_REACTIONS,
-  avatarColor,
-  formatChannelTime,
-  formatDateSeparator,
-  formatFileSize,
-  formatMessageTime,
-  getInitials,
-  highlightText,
-} from "./Messages/presentation";
+
 import { ChannelSidebar } from "./Messages/ChannelSidebar";
 import { MetricsPanel, SearchResultsPanel } from "./Messages/StatusPanels";
+import { ChatHeader } from "./Messages/components/ChatHeader";
+import { MessageList } from "./Messages/components/MessageList";
+import { MessageInput } from "./Messages/components/MessageInput";
+import { ChannelDetailsPanel } from "./Messages/components/ChannelDetailsPanel";
+import { MessageContextMenu } from "./Messages/components/MessageContextMenu";
 
 export function Messages() {
   const { confirmAction, confirmationDialog } = useConfirmAction();
@@ -135,8 +80,6 @@ export function Messages() {
     agents.forEach((a) => map.set(a.id, { name: a.name, avatar: a.avatar }));
     leads.forEach((l) => {
       map.set(l.id, { name: l.name, avatar: (l as any).avatar });
-      // O cliente/lead conversando via portal aparece por account_id (a conta
-      // do convite/OTP) — resolve pelo account_id para mostrar o NOME em /mensagens.
       const acct = (l as any).account_id as string | undefined;
       if (acct) map.set(acct, { name: l.name, avatar: (l as any).avatar });
     });
@@ -216,9 +159,6 @@ export function Messages() {
   const [contextMenu, setContextMenu] = useState<Message | null>(null);
   const menuOpener = useRef<HTMLElement | null>(null);
   const menuFocusComposer = useRef(false);
-  // Long-press no mobile: cada linha grava a própria mensagem antes do toque, e
-  // o callback (um só, no topo — hooks não podem ser chamados dentro do .map)
-  // abre o mesmo menu de ações do clique-direito/hover do desktop.
   const longPressTarget = useRef<Message | null>(null);
   const longPress = useLongPress(() => {
     if (!longPressTarget.current) return;
@@ -309,8 +249,7 @@ export function Messages() {
   useEffect(() => {
     resolveParticipantNameRef.current = resolveParticipantName;
   }, [resolveParticipantName]);
-  // Label amigável de canal direto: resolve o OUTRO participante (o lead/cliente
-  // ou o corretor) em vez do nome genérico "Conversa".
+
   const channelDisplayName = useMemo(() => {
     if (!activeChannel) return "";
     if (activeChannel.type !== "direct") return activeChannel.name || "Conversa";
@@ -338,8 +277,6 @@ export function Messages() {
               newChannels[chIndex].unread_count = (newChannels[chIndex].unread_count || 0) + 1;
             }
           } else {
-            // Canal não está na lista (mensagem inbound de novo contato WhatsApp).
-            // Agenda uma recarga silenciosa da lista de canais para incluí-lo.
             setTimeout(() => fetchChannels(), 500);
           }
           return newChannels;
@@ -1211,633 +1148,77 @@ export function Messages() {
         />
       ) : activeChannel ? (
         <div className="flex-1 flex flex-col min-w-0 bg-muted h-full relative">
-          <div className="flex-none h-[60px] sm:h-[68px] flex items-center justify-between px-2 sm:px-3 md:px-5 border-b border-border bg-card z-10">
-            <div className="flex items-center gap-2 md:gap-3 min-w-0">
-              <Button variant="ghost" size="icon" onClick={() => setActiveChannelId(null)} className="md:hidden -ml-1 size-9 shrink-0 text-muted-foreground">
-                <ChevronLeft className="w-6 h-6" />
-              </Button>
-              {activeChannel.type === "direct" ? (
-                <Avatar className="w-10 h-10 flex-shrink-0">
-                  {activeChannelAvatar && (
-                    <AvatarImage src={getMediaUrl(activeChannelAvatar!)} alt="Avatar" />
-                  )}
-                  <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(activeChannel.id))}>
-                    {getInitials(channelDisplayName)}
-                  </AvatarFallback>
-                </Avatar>
-              ) : activeChannel.type === "whatsapp" ? (
-                <div className="w-10 h-10 rounded-full flex items-center justify-center bg-[#25D366]/15 text-[#25D366] flex-shrink-0">
-                  {(() => {
-                    const Icon = CHANNEL_TYPE_META["whatsapp"]?.icon;
-                    return <Icon className="w-5 h-5" />;
-                  })()}
-                </div>
-              ) : (
-                <div className={clsx("w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0", avatarColor(activeChannel.id))}>
-                  {(() => {
-                    const Icon = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash;
-                    return <Icon className="w-5 h-5" />;
-                  })()}
-                </div>
-              )}
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold text-foreground dark:text-white truncate">{channelDisplayName}</h2>
-                <p className="text-xs text-muted-foreground flex items-center gap-1.5 truncate">
-                  <span
-                    className={clsx(
-                      "px-1.5 py-0.5 rounded text-micro font-semibold flex-shrink-0",
-                      CHANNEL_TYPE_META[activeChannel.type]?.color || "text-muted-foreground bg-muted",
-                    )}
-                  >
-                    {CHANNEL_TYPE_META[activeChannel.type]?.label || activeChannel.type}
-                  </span>
-                  <span className="text-muted-foreground/60 flex-shrink-0">|</span>
-                  {activeChannel.type === "whatsapp" && activeChannel.external_phone ? (
-                    <span className="truncate font-mono text-[11px]">
-                      {activeChannel.external_phone.startsWith("+")
-                        ? activeChannel.external_phone
-                        : `+${activeChannel.external_phone}`}
-                    </span>
-                  ) : (
-                    <>
-                      <Users className="w-3 h-3 flex-shrink-0" />
-                      <span className="truncate">
-                        <span className="hidden sm:inline">{activeChannel.participants?.length || 1} participante(s)</span>
-                        <span className="sm:hidden">{activeChannel.participants?.length || 1}</span>
-                      </span>
-                    </>
-                  )}
-                </p>
-              </div>
-            </div>
+          <ChatHeader
+            activeChannel={activeChannel}
+            channelDisplayName={channelDisplayName}
+            activeChannelAvatar={activeChannelAvatar}
+            showDetails={showDetails}
+            setShowDetails={setShowDetails}
+            setActiveChannelId={setActiveChannelId}
+            isAddingParticipant={isAddingParticipant}
+            setIsAddingParticipant={setIsAddingParticipant}
+            participantSearch={participantSearch}
+            setParticipantSearch={setParticipantSearch}
+            participantResults={participantResults}
+            isSearchingParticipants={isSearchingParticipants}
+            participantSearchRef={participantSearchRef}
+            handleAddParticipant={handleAddParticipant}
+            resolveParticipantAvatar={resolveParticipantAvatar}
+            setParticipantResults={setParticipantResults}
+          />
 
-            <div className="flex items-center gap-1">
-              {isAddingParticipant ? (
-                <div className="flex items-center gap-2 mr-1">
-                  <div className="relative">
-                    <input
-                      type="text"
-                      placeholder="Buscar por nome..."
-                      value={participantSearch}
-                      onChange={(e) => setParticipantSearch(e.target.value)}
-                      className="px-3 py-1.5 text-sm border border-border rounded-lg bg-card text-foreground focus:ring-2 focus:ring-primary-500 outline-none w-52"
-                      ref={participantSearchRef}
-                      aria-label="Buscar participante por nome"
-                    />
-                    {participantSearch.trim() && (
-                      <div className="absolute top-full right-0 mt-1 w-64 bg-card rounded-lg shadow-xl border border-border z-50 overflow-hidden">
-                        {isSearchingParticipants ? (
-                          <div className="p-3 text-center text-sm text-muted-foreground">
-                            <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-                          </div>
-                        ) : participantResults.length > 0 ? (
-                          <ul className="max-h-60 overflow-y-auto">
-                            {participantResults.map((r) => (
-                              <li key={r.id}>
-                                <button onClick={() => handleAddParticipant(r.id)} className="w-full text-left px-4 py-2.5 hover:bg-muted flex items-center gap-3 transition-colors">
-                                  <Avatar className="w-8 h-8">
-                                    {resolveParticipantAvatar(r.id, r.avatar_url) && <AvatarImage src={getMediaUrl(resolveParticipantAvatar(r.id, r.avatar_url)!)} alt="Avatar" />}
-                                    <AvatarFallback className={clsx("text-white text-xs font-bold", avatarColor(r.id))}>{getInitials(r.name)}</AvatarFallback>
-                                  </Avatar>
-                                  <div>
-                                    <div className="text-sm font-medium text-foreground dark:text-white">{r.name}</div>
-                                    <div className="text-caption text-muted-foreground">{r.type}</div>
-                                  </div>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <div className="p-3 text-center text-sm text-muted-foreground">Nenhum resultado</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => {
-                      setIsAddingParticipant(false);
-                      setParticipantSearch("");
-                      setParticipantResults([]);
-                    }}
-                    className="size-8 text-muted-foreground"
-                  >
-                    <X className="w-4 h-4" />
-                  </Button>
-                </div>
-              ) : (
-                <Button variant="ghost" size="icon" onClick={() => setIsAddingParticipant(true)} className="size-9 text-muted-foreground hover:text-primary hover:bg-primary/10" title="Adicionar Participante">
-                  <UserPlus className="w-[18px] h-[18px]" />
-                </Button>
-              )}
-              <Button variant="ghost" size="icon" className="hidden size-9 text-muted-foreground hover:text-primary hover:bg-primary/10 sm:flex" title="Chamada de voz">
-                <Phone className="w-[18px] h-[18px]" />
-              </Button>
-              <Button variant="ghost" size="icon" className="hidden size-9 text-muted-foreground hover:text-primary hover:bg-primary/10 sm:flex" title="Chamada de vídeo">
-                <Video className="w-[18px] h-[18px]" />
-              </Button>
-              <div className="w-px h-5 bg-muted mx-0.5" />
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setShowDetails(!showDetails)}
-                className={clsx("size-9", showDetails ? "bg-primary/10 text-primary" : "text-muted-foreground")}
-                title="Detalhes do Canal"
-              >
-                <Info className="w-[18px] h-[18px]" />
-              </Button>
-            </div>
-          </div>
+          <MessageList
+            messages={messages}
+            messagesWithDates={messagesWithDates}
+            typingUsers={typingUsers}
+            userId={userId}
+            showScrollButton={showScrollButton}
+            messagesEndRef={messagesEndRef}
+            messagesContainerRef={messagesContainerRef}
+            handleScroll={handleScroll}
+            scrollToBottom={scrollToBottom}
+            resolveParticipantName={resolveParticipantName}
+            resolveParticipantAvatar={resolveParticipantAvatar}
+            resolveAttachmentUrl={resolveAttachmentUrl}
+            openAttachment={openAttachment}
+            handleReaction={handleReaction}
+            startReply={startReply}
+            setContextMenu={setContextMenu}
+            menuOpener={menuOpener}
+            menuFocusComposer={menuFocusComposer}
+            longPressTarget={longPressTarget}
+            longPress={longPress}
+          />
 
-          <div
-            ref={messagesContainerRef}
-            onScroll={handleScroll}
-            className="flex-1 overflow-y-auto overflow-x-hidden px-2 sm:px-4 md:px-6 py-4 space-y-1.5 md:space-y-2"
-            style={{ backgroundImage: "radial-gradient(circle at 1px 1px, rgb(226 232 240 / 0.3) 1px, transparent 0)", backgroundSize: "24px 24px" }}
-          >
-            {messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full text-center">
-                <div className="w-16 h-16 rounded-2xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center mb-4">
-                  <MessageSquare className="w-8 h-8 text-primary-400" />
-                </div>
-                <h3 className="text-sm font-bold text-foreground mb-1">Nenhuma mensagem ainda</h3>
-                <p className="text-xs text-muted-foreground max-w-[220px]">Envie a primeira mensagem para iniciar a conversa neste canal</p>
-              </div>
-            ) : (
-              messagesWithDates.map((item, idx) => {
-                if (item.type === "date") {
-                  return (
-                    <div key={`date-${idx}`} className="flex items-center justify-center py-3">
-                      <span className="px-3 py-1 bg-card text-caption font-semibold text-muted-foreground rounded-full shadow-sm border border-border ">{formatDateSeparator(item.date)}</span>
-                    </div>
-                  );
-                }
-
-                const msg = item.msg;
-                const isMe = msg.sender_id === userId;
-                const isSystem = msg.content_type === "system";
-                const isPinned = msg.is_pinned;
-
-                if (isSystem) {
-                  return (
-                    <div key={msg.id} className="flex justify-center py-2">
-                      <span className="px-3 py-1.5 bg-muted text-caption text-muted-foreground rounded-full italic">{msg.content}</span>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div
-                    key={msg.id}
-                    className={clsx(
-                      "flex flex-col group mb-1 select-none [-webkit-touch-callout:none]",
-                      isMe ? "items-end" : "items-start",
-                    )}
-                    onTouchStart={(event) => {
-                      longPressTarget.current = msg;
-                      longPress.onTouchStart(event);
-                    }}
-                    onTouchMove={longPress.onTouchMove}
-                    onTouchEnd={longPress.onTouchEnd}
-                    onTouchCancel={longPress.onTouchCancel}
-                    onClickCapture={longPress.onClickCapture}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      menuOpener.current = document.activeElement as HTMLElement | null;
-                      menuFocusComposer.current = false;
-                      setContextMenu(msg);
-                    }}
-                  >
-                    {isPinned && (
-                      <div className={clsx("flex items-center gap-1 text-micro text-status-warning font-medium mb-0.5 px-1", isMe ? "flex-row-reverse" : "")}>
-                        <Pin className="w-3 h-3" /> Fixada
-                      </div>
-                    )}
-
-                    <div className={clsx("flex items-end gap-1.5 sm:gap-2 max-w-[85%] sm:max-w-[75%] lg:max-w-[65%]", isMe ? "flex-row-reverse" : "")}>
-                      {!isMe && (
-                        <Avatar className="w-6 h-6 sm:w-8 sm:h-8 flex-shrink-0 mb-1" title={resolveParticipantName(msg.sender_id, msg.sender_name)}>
-                          {resolveParticipantAvatar(msg.sender_id, msg.sender_avatar_url || msg.sender_avatar) && (
-                            <AvatarImage src={getMediaUrl(resolveParticipantAvatar(msg.sender_id, msg.sender_avatar_url || msg.sender_avatar)!)} alt="Avatar" />
-                          )}
-                          <AvatarFallback className={clsx("text-white text-caption font-bold", avatarColor(msg.sender_id))}>{getInitials(resolveParticipantName(msg.sender_id, msg.sender_name))}</AvatarFallback>
-                        </Avatar>
-                      )}
-
-                      <div className="relative">
-                        {msg.reply_to && (
-                          <div
-                            className={clsx(
-                              "mx-1 mb-[-4px] pt-2 pb-3 px-3 rounded-t-xl text-caption border-l-2",
-                              isMe ? "bg-primary-700/50 text-primary-200 border-l-primary-300" : "bg-muted text-muted-foreground border-l-primary-400",
-                            )}
-                          >
-                            <span className="font-semibold">{msg.reply_to.sender_name}</span>
-                            <p className="truncate max-w-[250px]">{msg.reply_to.content}</p>
-                          </div>
-                        )}
-
-                        <div
-                          className={clsx(
-                            "px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl text-[13.5px] sm:text-sm leading-relaxed shadow-sm relative flow-root min-w-[60px]",
-                            isMe ? "bg-primary text-primary-foreground rounded-br-sm sm:rounded-br-md" : "bg-card border border-border text-foreground rounded-bl-sm sm:rounded-bl-md",
-                          )}
-                        >
-                          {!isMe && (
-                            <div className="text-caption font-bold text-primary-600 dark:text-primary-400 mb-0.5 capitalize">{resolveParticipantName(msg.sender_id, msg.sender_name)}</div>
-                          )}
-
-                          {msg.attachments && msg.attachments.length > 0 && (
-                            <div className="mb-2">
-                              {msg.attachments.map((att, i) =>
-                                att.type?.startsWith("image/") ? (
-                                  <button
-                                    key={i}
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openAttachment(att);
-                                    }}
-                                    className="block rounded-lg overflow-hidden"
-                                  >
-                                    <img
-                                      src={getImgproxyUrl(resolveAttachmentUrl(att), { width: 280, height: 200 })}
-                                      alt={att.name}
-                                      className="rounded-lg max-w-[280px] max-h-[200px] object-cover"
-                                      loading="lazy"
-                                      decoding="async"
-                                    />
-                                  </button>
-                                ) : (
-                                  <button
-                                    key={i}
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openAttachment(att);
-                                    }}
-                                    className={clsx("flex items-center gap-2 px-3 py-2 rounded-lg text-xs", isMe ? "bg-primary-700/40" : "bg-muted ")}
-                                  >
-                                    <FileIcon className="w-4 h-4 flex-shrink-0" />
-                                    <div className="min-w-0">
-                                      <div className="font-medium truncate">{att.name}</div>
-                                      <div className="text-micro opacity-70">{formatFileSize(att.size)}</div>
-                                    </div>
-                                  </button>
-                                ),
-                              )}
-                            </div>
-                          )}
-
-                          <span className="whitespace-pre-wrap break-words">{msg.content}</span>
-
-                          <span
-                            className={clsx(
-                              "inline-flex items-center gap-1 ml-2 text-micro float-right mt-1.5 relative top-1",
-                              isMe ? "text-primary-200" : "text-muted-foreground",
-                            )}
-                          >
-                            {msg.is_edited && <span className="italic">editada</span>}
-                            {formatMessageTime(msg.sent_at)}
-                            {isMe && (msg.read_by.length > 1 ? <CheckCheck className="w-3.5 h-3.5 text-sky-300" /> : <Check className="w-3.5 h-3.5" />)}
-                          </span>
-                        </div>
-
-                        {msg.reactions && msg.reactions.length > 0 && (
-                          <div className={clsx("flex flex-wrap gap-1 mt-1", isMe ? "justify-end" : "justify-start")}>
-                            {msg.reactions.map((r) => (
-                              <button
-                                key={r.emoji}
-                                onClick={() => handleReaction(msg, r.emoji)}
-                                className={clsx(
-                                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-caption border transition-colors",
-                                  r.user_ids.includes(userId)
-                                    ? "bg-primary-50 dark:bg-primary-900/30 border-primary-200 dark:border-primary-700 text-primary-600 dark:text-primary-400"
-                                    : "bg-card border-border text-muted-foreground hover:bg-muted",
-                                )}
-                              >
-                                {r.emoji} <span className="font-medium">{r.user_ids.length}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        <div
-                          className={clsx(
-                            "absolute top-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center bg-card rounded-lg shadow-md border border-border overflow-hidden",
-                            isMe ? "left-0 -translate-x-full ml-[-8px]" : "right-0 translate-x-full mr-[-8px]",
-                          )}
-                        >
-                          {QUICK_REACTIONS.slice(0, 3).map((emoji) => (
-                            <button key={emoji} onClick={(e) => { e.stopPropagation(); handleReaction(msg, emoji); }} className="p-1.5 hover:bg-muted text-sm transition-colors">
-                              {emoji}
-                            </button>
-                          ))}
-                          <button onClick={(e) => { e.stopPropagation(); startReply(msg); }} className="p-1.5 hover:bg-muted text-muted-foreground transition-colors" title="Responder">
-                            <Reply className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              menuOpener.current = e.currentTarget;
-                              menuFocusComposer.current = false;
-                              setContextMenu(msg);
-                            }}
-                            aria-label="Ações da mensagem"
-                            aria-haspopup="dialog"
-                            className="p-1.5 hover:bg-muted text-muted-foreground transition-colors"
-                          >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-            <div ref={messagesEndRef} />
-
-            {Object.keys(typingUsers).length > 0 && (
-              <div className="flex items-center gap-2 px-3 sm:px-4 py-1">
-                <div className="flex gap-1 items-center bg-card rounded-full px-3 py-1.5 shadow-sm border border-border ">
-                  <div className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
-                  <div className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
-                  <div className="w-1.5 h-1.5 bg-muted-foreground/40 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
-                </div>
-                <span className="text-xs text-muted-foreground font-medium">
-                  {Object.values(typingUsers)
-                    .map((u) => u.senderName)
-                    .join(", ")}{" "}
-                  {Object.keys(typingUsers).length > 1 ? "estão digitando..." : "está digitando..."}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <AnimatePresence>
-            {showScrollButton && (
-              <motion.button
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.8 }}
-                onClick={scrollToBottom}
-                className="absolute bottom-24 right-6 p-2.5 bg-card border border-border rounded-full shadow-lg text-muted-foreground hover:text-primary-600 transition-colors z-20"
-              >
-                <ArrowDown className="w-5 h-5" />
-              </motion.button>
-            )}
-          </AnimatePresence>
-
-          <div className="flex-none px-2 sm:px-4 md:px-6 py-2 sm:py-3 bg-card border-t border-border">
-            {activeChannel.status === "closed" || activeChannel.status === "archived" ? (
-              <div className="flex items-center justify-center p-3 bg-muted border border-border rounded-xl text-muted-foreground text-sm">
-                <Lock className="w-4 h-4 mr-2" />
-                {activeChannel.status === "closed" ? "Canal encerrado" : "Canal arquivado"}
-              </div>
-            ) : activeChannel.type === "whatsapp" && activeChannel.external_provider === "openwa" && (activeChannel as any).session_status && (activeChannel as any).session_status !== "CONNECTED" ? (
-              <div className="flex items-center gap-2 p-3 bg-status-warning/5 border border-status-warning/30 rounded-xl text-sm text-status-warning">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>
-                  Sessão WhatsApp desconectada — a mensagem não será entregue.{" "}
-                  <a href="/configuracoes?tab=integrations" className="underline font-medium hover:opacity-80">
-                    Reconectar em Configurações
-                  </a>
-                </span>
-              </div>
-            ) : (
-              <>
-                <AnimatePresence>
-                  {(replyTo || editingMessage) && (
-                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-                      <div className="flex items-center gap-3 px-3 py-2 mb-2 bg-muted rounded-lg border-l-[3px] border-l-primary-500">
-                        {editingMessage ? <Edit3 className="w-4 h-4 text-primary-500 flex-shrink-0" /> : <Reply className="w-4 h-4 text-primary-500 flex-shrink-0" />}
-                        <div className="flex-1 min-w-0">
-                          <div className="text-caption font-bold text-primary-600 dark:text-primary-400">{editingMessage ? "Editando mensagem" : replyTo?.sender_name}</div>
-                          <div className="text-xs text-muted-foreground truncate">{editingMessage?.content || replyTo?.content}</div>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            setReplyTo(null);
-                            setEditingMessage(null);
-                            setMessageText("");
-                          }}
-                          className="size-7 text-muted-foreground"
-                        >
-                          <X className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                <AnimatePresence>
-                  {attachments.length > 0 && (
-                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden mb-2">
-                      <div className="flex flex-wrap gap-2 px-1">
-                        {attachments.map((file, idx) => (
-                          <div key={idx} className="relative group flex items-center gap-2 px-3 py-2 bg-muted rounded-lg border border-border max-w-xs">
-                            {file.type.startsWith("image/") ? (
-                              <div className="w-8 h-8 rounded bg-muted overflow-hidden flex-shrink-0">
-                                <img src={URL.createObjectURL(file)} alt="preview" className="w-full h-full object-cover" />
-                              </div>
-                            ) : (
-                              <FileIcon className="w-5 h-5 text-primary-500 flex-shrink-0" />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <p className="text-caption font-medium text-foreground truncate">{file.name}</p>
-                              <p className="text-micro text-muted-foreground">{formatFileSize(file.size)}</p>
-                            </div>
-                            <Button
-                              variant="secondary"
-                              size="icon"
-                              onClick={() => removeAttachment(idx)}
-                              className="absolute -top-1.5 -right-1.5 size-5 rounded-full text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-status-critical group-hover:opacity-100"
-                            >
-                              <X className="w-3 h-3" />
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                <div className="flex items-end gap-1 md:gap-2 bg-muted border border-border rounded-2xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-primary-500 focus-within:border-transparent transition-all">
-                  <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
-                  <Button variant="ghost" size="icon" onClick={() => fileInputRef.current?.click()} className="size-9 shrink-0 text-muted-foreground hover:text-primary" title="Anexar arquivo">
-                    <Paperclip className="w-5 h-5" />
-                  </Button>
-
-                  <AnimatePresence>
-                    {autocomplete.type && autocomplete.results.length > 0 && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 10 }}
-                        className="absolute bottom-full left-4 mb-2 bg-card rounded-xl shadow-xl border border-border w-64 max-h-60 overflow-y-auto z-50"
-                      >
-                        <div className="p-2 border-b border-border bg-muted /50">
-                          <span className="text-xs font-semibold text-muted-foreground uppercase">
-                            {autocomplete.type === "mention" ? "Mencionar Usuário" : autocomplete.type === "hashtag" ? "Tags Populares" : "Comandos"}
-                          </span>
-                        </div>
-                        <ul className="p-1">
-                          {autocomplete.results.map((result) => (
-                            <li key={result.id}>
-                              <button
-                                onClick={() => handleAutocompleteSelect(result.id, result.name)}
-                                className="w-full text-left px-3 py-2 text-sm text-foreground hover:bg-primary-50 hover:text-primary-600 dark:hover:text-primary-400 rounded-lg flex items-center justify-between transition-colors"
-                              >
-                                <span className="font-medium">
-                                  {autocomplete.type === "mention" ? "@" : autocomplete.type === "hashtag" ? "#" : ""}
-                                  {result.name}
-                                </span>
-                                {result.desc && <span className="text-xs text-muted-foreground">{result.desc}</span>}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  <textarea
-                    ref={textareaRef}
-                    rows={1}
-                    placeholder="Digite sua mensagem..."
-                    value={messageText}
-                    onChange={(e) => {
-                      setMessageText(e.target.value);
-                      handleTyping();
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        editingMessage ? handleEditMessage() : handleSendMessage();
-                      }
-                      if (e.key === "Escape") {
-                        setReplyTo(null);
-                        setEditingMessage(null);
-                        setMessageText("");
-                      }
-                    }}
-                    className="flex-1 bg-transparent border-0 focus:ring-0 resize-none py-2 px-1 text-sm text-foreground placeholder:text-muted-foreground dark:placeholder:text-muted-foreground outline-none"
-                    style={{ minHeight: "40px", maxHeight: "160px" }}
-                  />
-
-                  <div className="w-px h-6 bg-border mx-1 self-center hidden md:block" />
-
-                  <div className="relative hidden md:block">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setShowTemplates(!showTemplates)}
-                      className={clsx("size-9 shrink-0", showTemplates ? "bg-primary/10 text-primary" : "text-muted-foreground")}
-                      title="Templates de Mensagem"
-                    >
-                      <LayoutTemplate className="w-5 h-5" />
-                    </Button>
-
-                    <AnimatePresence>
-                      {showTemplates && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: 8 }}
-                          className="absolute bottom-full right-0 mb-2 w-[320px] bg-card border border-border shadow-2xl rounded-xl z-50 overflow-hidden"
-                        >
-                          <div className="px-3 py-2 border-b border-border bg-muted /50">
-                            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Templates Rápidos</span>
-                          </div>
-                          <div className="max-h-[250px] overflow-y-auto p-2 space-y-1">
-                            {templates.map((t) => (
-                              <button key={t.id} onClick={() => handleTemplateSelect(t)} className="w-full text-left p-2 rounded-lg hover:bg-muted transition-colors">
-                                <div className="text-sm font-medium text-foreground mb-0.5">{t.name}</div>
-                                <div className="text-caption text-muted-foreground line-clamp-2 leading-relaxed">{t.content}</div>
-                              </button>
-                            ))}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  <div className="relative" ref={emojiPickerRef}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowEmojiPicker(!showEmojiPicker);
-                      }}
-                      aria-label="Emojis"
-                      aria-expanded={showEmojiPicker}
-                      className={clsx("size-9 shrink-0", showEmojiPicker ? "text-primary" : "text-muted-foreground")}
-                    >
-                      <Smile className="w-5 h-5" />
-                    </Button>
-
-                    <AnimatePresence>
-                      {showEmojiPicker && (
-                        <motion.div
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: 8 }}
-                          className="absolute bottom-full right-0 mb-2 w-[320px] bg-card border border-border shadow-2xl rounded-2xl z-50 overflow-hidden"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="flex border-b border-border px-2 pt-2">
-                            {EMOJI_CATEGORIES.map((cat, i) => (
-                              <button
-                                key={i}
-                                onClick={() => setEmojiCategory(i)}
-                                className={clsx(
-                                  "px-2.5 py-1.5 text-caption font-semibold rounded-t-lg transition-colors",
-                                  emojiCategory === i
-                                    ? "bg-primary-50 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400"
-                                    : "text-muted-foreground hover:text-foreground",
-                                )}
-                              >
-                                {cat.label}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="p-3 grid grid-cols-8 gap-1 max-h-[200px] overflow-y-auto">
-                            {EMOJI_CATEGORIES[emojiCategory].emojis.map((emoji) => (
-                              <button
-                                key={emoji}
-                                onClick={() => {
-                                  setMessageText((prev) => prev + emoji);
-                                  textareaRef.current?.focus();
-                                }}
-                                className="w-8 h-8 flex items-center justify-center text-lg hover:bg-muted rounded-lg transition-colors"
-                              >
-                                {emoji}
-                              </button>
-                            ))}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-
-                  <Button
-                    size="icon"
-                    onClick={editingMessage ? handleEditMessage : handleSendMessage}
-                    disabled={editingMessage ? !messageText.trim() : !messageText.trim() && attachments.length === 0}
-                    loading={isSending}
-                    className="shrink-0"
-                  >
-                    {editingMessage ? <Check className="w-5 h-5" /> : <Send className="w-5 h-5" />}
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
+          <MessageInput
+            activeChannel={activeChannel}
+            messageText={messageText}
+            setMessageText={setMessageText}
+            replyTo={replyTo}
+            setReplyTo={setReplyTo}
+            editingMessage={editingMessage}
+            setEditingMessage={setEditingMessage}
+            attachments={attachments}
+            removeAttachment={removeAttachment}
+            isSending={isSending}
+            showTemplates={showTemplates}
+            setShowTemplates={setShowTemplates}
+            templates={templates}
+            handleTemplateSelect={handleTemplateSelect}
+            showEmojiPicker={showEmojiPicker}
+            setShowEmojiPicker={setShowEmojiPicker}
+            emojiCategory={emojiCategory}
+            setEmojiCategory={setEmojiCategory}
+            autocomplete={autocomplete}
+            handleAutocompleteSelect={handleAutocompleteSelect}
+            handleTyping={handleTyping}
+            handleSendMessage={handleSendMessage}
+            handleEditMessage={handleEditMessage}
+            handleFileUpload={handleFileUpload}
+            textareaRef={textareaRef}
+            fileInputRef={fileInputRef}
+            emojiPickerRef={emojiPickerRef}
+          />
         </div>
       ) : (
         <div className="hidden md:flex flex-1 items-center justify-center bg-muted ">
@@ -1858,312 +1239,40 @@ export function Messages() {
 
       <AnimatePresence>
         {activeChannel && showDetails && (
-          <motion.div
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 320, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="absolute md:relative right-0 z-50 flex-shrink-0 border-l border-border bg-card flex flex-col h-full overflow-hidden shadow-2xl md:shadow-none"
-            style={{ maxWidth: "100vw" }}
-          >
-            <div className="h-[68px] flex items-center justify-between px-5 border-b border-border ">
-              <h3 className="font-bold text-foreground dark:text-white text-sm">Detalhes</h3>
-              <Button variant="ghost" size="icon" onClick={() => setShowDetails(false)} className="size-8 text-muted-foreground">
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto">
-              <div className="px-5 py-6 flex flex-col items-center text-center border-b border-border ">
-                <div className={clsx("w-20 h-20 rounded-2xl flex items-center justify-center text-white font-bold text-2xl mb-3", avatarColor(activeChannel.id))}>
-                  {activeChannel.type === "direct" ? (
-                    activeChannelAvatar ? (
-                      <img
-                        src={getMediaUrl(activeChannelAvatar!)}
-                        alt="Avatar"
-                        className="w-full h-full object-cover rounded-full shrink-0"
-                      />
-                    ) : (
-                      getInitials(channelDisplayName)
-                    )
-                  ) : (
-                    (() => {
-                      const I = CHANNEL_TYPE_META[activeChannel.type]?.icon || Hash;
-                      return <I className="w-8 h-8" />;
-                    })()
-                  )}
-                </div>
-                <h4 className="text-base font-bold text-foreground dark:text-white">
-                  {channelDisplayName}
-                </h4>
-                {activeChannel.description && <p className="text-xs text-muted-foreground mt-1">{activeChannel.description}</p>}
-                <div className="flex items-center gap-2 mt-3">
-                  <span className={clsx("px-2 py-1 rounded-md text-micro font-semibold", CHANNEL_TYPE_META[activeChannel.type]?.color)}>
-                    {CHANNEL_TYPE_META[activeChannel.type]?.label}
-                  </span>
-                  <span
-                    className={clsx(
-                      "px-2 py-1 rounded-md text-micro font-semibold",
-                      activeChannel.status === "open" ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {activeChannel.status === "open" ? "Ativo" : activeChannel.status === "archived" ? "Arquivado" : "Encerrado"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="px-5 py-4 border-b border-border grid grid-cols-3 gap-2">
-                <Button variant="ghost" onClick={handleToggleMuteChannel} className="h-auto flex-col gap-1.5 py-2">
-                  {activeChannel.is_muted ? <Bell className="w-4 h-4 text-muted-foreground" /> : <BellOff className="w-4 h-4 text-muted-foreground" />}
-                  <span className="text-micro font-medium text-muted-foreground">{activeChannel.is_muted ? "Ativar" : "Silenciar"}</span>
-                </Button>
-                <Button variant="ghost" onClick={handleTogglePinChannel} className="h-auto flex-col gap-1.5 py-2">
-                  {activeChannel.is_pinned ? <PinOff className="w-4 h-4 text-status-warning" /> : <Pin className="w-4 h-4 text-muted-foreground" />}
-                  <span className="text-micro font-medium text-muted-foreground">{activeChannel.is_pinned ? "Desafixar" : "Fixar"}</span>
-                </Button>
-                <Button variant="ghost" onClick={handleArchiveChannel} className="h-auto flex-col gap-1.5 py-2">
-                  <Archive className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-micro font-medium text-muted-foreground">Arquivar</span>
-                </Button>
-              </div>
-
-              <div className="px-5 py-4">
-                <h5 className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-3">
-                  Participantes ({activeChannel.participants?.length || 0})
-                </h5>
-                <div className="space-y-2">
-                  {activeChannel.participants?.map((p) => {
-                    const participant = typeof p === "string" ? { id: p, name: p, role: "member" as const, joined_at: "" } : p;
-                    const pId = participant.id;
-                    const fallbackName = typeof p === "string" ? pId : participant.name;
-                    const pName = resolveParticipantName(pId, fallbackName);
-                    const pRole = participant.role;
-                    const pEntityType = (participant as Participant).entity_type;
-
-                    return (
-                      <div key={pId} className="flex items-center justify-between group py-1">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <Avatar className="w-9 h-9 flex-shrink-0">
-                            {resolveParticipantAvatar(pId, (participant as any).avatar_url) && (
-                              <AvatarImage src={getMediaUrl(resolveParticipantAvatar(pId, (participant as any).avatar_url)!)} alt="Avatar" />
-                            )}
-                            <AvatarFallback className={clsx("text-white text-xs font-bold", avatarColor(pId))}>{getInitials(pName)}</AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium text-foreground truncate">{pName}</div>
-                            <div className="flex items-center gap-1.5">
-                              {pRole === "admin" && (
-                                <span className="text-caption font-bold text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/30 px-1.5 py-0.5 rounded">
-                                  Admin
-                                </span>
-                              )}
-                              {pEntityType && <span className="text-micro text-muted-foreground capitalize">{pEntityType}</span>}
-                            </div>
-                          </div>
-                        </div>
-                        {pId !== userId && activeChannel.status === "open" && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleRemoveParticipant(pId)}
-                            className="size-7 text-muted-foreground/60 opacity-0 transition-all hover:text-status-critical group-hover:opacity-100"
-                            title="Remover"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* --- Channel Info Panel (auto-populated, read-only) --- */}
-              {activeChannel.type === "deal" && (
-                <div className="px-5 py-4 border-b border-border">
-                  <h5 className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-3">
-                    Informações do Negócio
-                  </h5>
-
-                  {activeChannel.info?.sections?.length ? (
-                    <div className="space-y-3">
-                      {activeChannel.info.sections.map((section, si) => (
-                        <div key={si}>
-                          {section.label && (
-                            <h6 className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1.5">
-                              {section.label}
-                            </h6>
-                          )}
-                          <div className="space-y-1.5">
-                            {section.items.map((item, ii) => (
-                              <div key={ii} className="flex items-center justify-between gap-2 py-0.5">
-                                <div className="flex-1 min-w-0">
-                                  <div className="text-xs font-medium text-foreground truncate">{item.label}</div>
-                                  {item.value && (
-                                    <div className="text-micro text-muted-foreground truncate mt-0.5">{item.value}</div>
-                                  )}
-                                </div>
-                                {item.link && (
-                                  <a
-                                    href={item.link}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro font-medium bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 hover:bg-primary-100 dark:hover:bg-primary-900/30 transition-colors"
-                                  >
-                                    {item.link.startsWith("/esteira/deals/")
-                                      ? "Abrir negócio"
-                                      : item.link.startsWith("/imoveis/")
-                                        ? "Ver imóvel"
-                                        : item.link.startsWith("/leads/")
-                                          ? "Ver lead"
-                                          : "Abrir"}
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground italic">
-                      As informações do negócio serão carregadas automaticamente.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* --- WhatsApp Lead Info Panel --- */}
-              {activeChannel.type === "whatsapp" && (
-                <div className="px-5 py-4 border-b border-border">
-                  <h5 className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-3">
-                    Lead WhatsApp
-                  </h5>
-
-                  {activeChannel.info?.sections?.length ? (
-                    <div className="space-y-3">
-                      {activeChannel.info.sections.map((section, si) => (
-                        <div key={si}>
-                          {section.label && (
-                            <h6 className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1.5">
-                              {section.label}
-                            </h6>
-                          )}
-                          <div className="space-y-1.5">
-                            {section.items.map((item, ii) => (
-                              <div key={ii} className="flex items-center justify-between gap-2 py-0.5">
-                                <div className="flex-1 min-w-0">
-                                  <div className="text-xs font-medium text-foreground truncate">{item.label}</div>
-                                  {item.value && (
-                                    <div className="text-micro text-muted-foreground truncate mt-0.5">{item.value}</div>
-                                  )}
-                                </div>
-                                {item.link && (
-                                  <a
-                                    href={item.link}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro font-medium bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
-                                  >
-                                    {item.link.startsWith("/leads/") ? "Ver lead" : "Abrir"}
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground italic">
-                      As informações do lead serão carregadas automaticamente.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {activeChannel.status === "open" && (
-                <div className="px-5 py-4 border-t border-border ">
-                  <Button
-                    variant="ghost"
-                    onClick={handleCloseChannel}
-                    className="w-full bg-status-critical-soft text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
-                  >
-                    <Lock className="w-4 h-4" /> Encerrar Canal
-                  </Button>
-                </div>
-              )}
-            </div>
-          </motion.div>
+          <ChannelDetailsPanel
+            activeChannel={activeChannel}
+            channelDisplayName={channelDisplayName}
+            activeChannelAvatar={activeChannelAvatar}
+            userId={userId}
+            showDetails={showDetails}
+            setShowDetails={setShowDetails}
+            resolveParticipantName={resolveParticipantName}
+            resolveParticipantAvatar={resolveParticipantAvatar}
+            handleToggleMuteChannel={handleToggleMuteChannel}
+            handleTogglePinChannel={handleTogglePinChannel}
+            handleArchiveChannel={handleArchiveChannel}
+            handleRemoveParticipant={handleRemoveParticipant}
+            handleCloseChannel={handleCloseChannel}
+          />
         )}
       </AnimatePresence>
 
-        {contextMenu && (
-          <Dialog open onOpenChange={open => { if (!open) setContextMenu(null); }}>
-            <DialogContent aria-describedby={undefined} className="sm:max-w-sm gap-0 overflow-hidden p-0" onCloseAutoFocus={event => {
-              event.preventDefault();
-              const target = menuFocusComposer.current ? textareaRef.current : menuOpener.current;
-              if (target?.isConnected) target.focus();
-              else textareaRef.current?.focus();
-            }}>
-            <DialogTitle className="border-b border-border px-4 py-3 text-sm font-bold">Ações da mensagem</DialogTitle>
-            <div className="py-1">
-              <button onClick={() => startReply(contextMenu)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors">
-                <Reply className="w-4 h-4 text-muted-foreground" /> Responder
-              </button>
-
-              <div className="flex items-center gap-1 px-4 py-2 border-t border-b border-border ">
-                {QUICK_REACTIONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    aria-label={`Reagir ${emoji}`}
-                    onClick={() => {
-                      handleReaction(contextMenu, emoji);
-                      setContextMenu(null);
-                    }}
-                    className="p-1.5 hover:bg-muted rounded-lg text-base transition-colors"
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-
-              <button onClick={() => copyMessage(contextMenu)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors">
-                <Copy className="w-4 h-4 text-muted-foreground" /> Copiar
-              </button>
-
-              <button
-                onClick={() => {
-                  handleTogglePin(contextMenu);
-                  setContextMenu(null);
-                }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
-              >
-                {contextMenu.is_pinned ? <PinOff className="w-4 h-4 text-muted-foreground" /> : <Pin className="w-4 h-4 text-muted-foreground" />}
-                {contextMenu.is_pinned ? "Desafixar" : "Fixar"}
-              </button>
-
-              {contextMenu.sender_id === userId && (
-                <>
-                  <button onClick={() => startEdit(contextMenu)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors">
-                    <Edit3 className="w-4 h-4 text-muted-foreground" /> Editar
-                  </button>
-                  <button
-                    onClick={() => {
-                      handleDeleteMessage(contextMenu);
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-status-critical hover:bg-status-critical-soft dark:hover:bg-status-critical/20 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" /> Apagar
-                  </button>
-                </>
-              )}
-            </div>
-            </DialogContent>
-          </Dialog>
-        )}
+      {contextMenu && (
+        <MessageContextMenu
+          contextMenu={contextMenu}
+          userId={userId}
+          textareaRef={textareaRef}
+          menuOpener={menuOpener}
+          menuFocusComposer={menuFocusComposer}
+          onClose={() => setContextMenu(null)}
+          onReply={startReply}
+          onCopy={copyMessage}
+          onTogglePin={handleTogglePin}
+          onEdit={startEdit}
+          onDelete={handleDeleteMessage}
+          onReaction={handleReaction}
+        />
+      )}
 
       {confirmationDialog}
       {viewer && (

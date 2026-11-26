@@ -267,7 +267,7 @@ export function Badge({
     info: "bg-primary-50 text-primary-700 border-primary-200",
   };
   return (
-    <span className={clsx("inline-flex items-center px-2.5 py-1 text-[11px] font-bold rounded-lg border", colors[variant])}>
+    <span className={clsx("inline-flex items-center px-2.5 py-1 text-caption font-bold rounded-lg border", colors[variant])}>
       {text}
     </span>
   );

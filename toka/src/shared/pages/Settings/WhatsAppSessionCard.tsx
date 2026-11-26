@@ -204,13 +204,13 @@ function SessionEventHistory({
               {EVENT_LABEL[ev.event_type] ?? ev.event_type}
             </span>
             {ev.phone && (
-              <span className="text-[11px] text-muted-foreground ml-1.5">
+              <span className="text-caption text-muted-foreground ml-1.5">
                 · {formatPhoneE164(ev.phone)}
               </span>
             )}
           </div>
           <span
-            className="text-[11px] text-muted-foreground shrink-0"
+            className="text-caption text-muted-foreground shrink-0"
             title={new Date(ev.occurred_at).toLocaleString("pt-BR")}
           >
             {formatRelativeDate(ev.occurred_at)}
@@ -482,7 +482,7 @@ export function WhatsAppSessionCard() {
               Abra o WhatsApp → Configurações → Aparelhos conectados → Conectar
               um aparelho → escaneie o código acima.
             </p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               {qrSecondsLeft !== null
                 ? qrSecondsLeft > 0
                   ? `QR expira em ${qrSecondsLeft}s — atualizando automaticamente`
@@ -525,7 +525,7 @@ export function WhatsAppSessionCard() {
                 automaticamente no CRM e abrem um novo canal de suporte.
               </p>
               {(session?.connected_at || session?.updated_at) && (
-                <p className="text-[11px] text-status-success/70">
+                <p className="text-caption text-status-success/70">
                   Conectado {formatRelativeDate(session.connected_at ?? session.updated_at)}
                 </p>
               )}

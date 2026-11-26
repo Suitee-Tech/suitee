@@ -583,7 +583,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
             />
           </section>}
 
-          <p className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-[11px] leading-snug text-muted-foreground">
+          <p className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-caption leading-snug text-muted-foreground">
             Os signatários do contrato atual são copiados para o aditivo e precisam assinar novamente. Ao ser
             assinado, o contrato original passa para <em>expirado</em> e o aditivo se torna o vigente. O
             acompanhamento fica na aba <strong>Assinatura</strong> do aditivo.
@@ -591,7 +591,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
         </div>
 
         {editing && !podeEnviar && contract.status !== ContractStatus.DRAFT && (
-          <p className="border-t border-border bg-muted/30 px-6 pt-3 text-[11px] text-muted-foreground">
+          <p className="border-t border-border bg-muted/30 px-6 pt-3 text-caption text-muted-foreground">
             Este contrato não está em rascunho, então não é possível enviar para assinatura por aqui.
             {contract.signature_locked_at ? " O envio já foi feito — acompanhe na aba Assinatura." : ""}
           </p>

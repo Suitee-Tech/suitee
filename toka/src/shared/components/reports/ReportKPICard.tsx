@@ -101,7 +101,7 @@ export function ReportKPICard({
         </div>
       )}
 
-      {changeLabel && <p className={clsx("text-[11px]", "text-muted-foreground")}>{changeLabel}</p>}
+      {changeLabel && <p className={clsx("text-caption", "text-muted-foreground")}>{changeLabel}</p>}
     </motion.div>
   );
 }

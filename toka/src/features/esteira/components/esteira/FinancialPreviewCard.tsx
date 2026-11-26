@@ -195,7 +195,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <SummaryStat icon={TrendingUp} label={ownerSummary.label} value={fmt(ownerSummary.amountCents)} detail={ownerSummary.detail} />
  </div>
  {saleComposition && charges.length === 0 && (
- <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+ <p className="mt-3 text-caption leading-relaxed text-muted-foreground">
  O valor da venda e a obrigação ao vendedor são projeções econômicas. Os recebíveis contábeis serão distribuídos somente após a definição do plano de pagamento.
  </p>
  )}
@@ -266,7 +266,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </div>
  ))}
  </div>
- <p className="border-t border-border bg-muted/20 px-4 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+ <p className="border-t border-border bg-muted/20 px-4 py-2.5 text-caption leading-relaxed text-muted-foreground">
  As contas preservam a natureza econômica do valor. A classificação não altera contrato, cobrança ou beneficiário.
  </p>
  </Section>
@@ -344,7 +344,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </div>
  <div className="text-right">
  <span className="block font-bold text-status-ok whitespace-nowrap">{fmt(t.net_cents)}</span>
- {t.net_cents === 0 && <span className="text-[11px] text-muted-foreground">Sem repasse nesta competência</span>}
+ {t.net_cents === 0 && <span className="text-caption text-muted-foreground">Sem repasse nesta competência</span>}
  </div>
  </div>
  ))}

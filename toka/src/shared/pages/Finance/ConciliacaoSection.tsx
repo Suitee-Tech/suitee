@@ -23,6 +23,7 @@ import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
 import { normalizeStatus } from "../../lib/lancamentos/status";
 import { hasNoPayableBalance } from "../../lib/finance/ownerTransferFlow";
+import { ResponsiveTable } from "../../ui/responsive-table";
 
 /**
  * Estados de baixa desta conferência. "Sem saldo" é uma categoria própria: o
@@ -355,84 +356,109 @@ export function ConciliacaoSection({
  </div>
 
  <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide bg-muted/50">
- <th className="px-6 py-4">Data</th>
- <th className="px-6 py-4">Tipo</th>
- <th className="px-6 py-4">Descrição</th>
- <th className="px-6 py-4">Contrato</th>
- <th className="px-6 py-4">Valor</th>
- <th className="px-6 py-4">Status</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border">
- {conciliacaoItems.filter(item => {
- const matchesSearch = !conciliacaoSearch ||
- item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
- item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase());
- const matchesStatus = conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter;
- return matchesSearch && matchesStatus;
- }).map((item) => (
- <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-sm font-medium text-foreground">{formatISODateBR(item.data)}</td>
- <td className="px-6 py-4">
- <span className={clsx(
- "px-2.5 py-1 text-micro font-bold uppercase tracking-wider rounded-md border",
- item.tipo === 'Crédito' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-status-critical/20"
- )}>
- {item.tipo}
- </span>
- </td>
- <td className="px-6 py-4">
- <p className="text-sm font-medium text-foreground">{item.desc}</p>
- {item.subdesc && (
- <p className={clsx("text-xs mt-0.5", item.isAlert ? "text-status-critical font-medium" : "text-muted-foreground")}>
- {item.subdesc}
- </p>
- )}
- </td>
- <td className="px-6 py-4">
- <span className="px-2.5 py-1 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md">
- {item.contrato}
- </span>
- </td>
- <td className="px-6 py-4">
- <span className={clsx("text-sm font-bold", item.valor >= 0 ? "text-status-ok" : "text-status-critical")}>
- {item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`}
- </span>
- </td>
- <td className="px-6 py-4">
- {item.status === 'Baixado' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-full">
- <CheckCircle2 className="w-3.5 h-3.5" /> Baixado
- </span>
- )}
- {item.status === 'Aguardando baixa' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 rounded-full">
- <Clock className="w-3.5 h-3.5" /> Aguardando baixa
- </span>
- )}
- {item.status === 'Vencido' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-critical bg-status-critical-soft border border-status-critical/30 rounded-full">
- <AlertCircle className="w-3.5 h-3.5" /> Vencido
- </span>
- )}
- {item.status === 'Sem saldo' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-info bg-status-info-soft border border-status-info/30 rounded-full">
- <Clock className="w-3.5 h-3.5" /> Sem saldo
- </span>
- )}
- {item.status === 'Encerrado' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-full">
- Encerrado
- </span>
- )}
- </td>
- </tr>
- ))}
- </tbody>
- </table>
+ <ResponsiveTable<typeof conciliacaoItems[number]>
+  data={conciliacaoItems.filter(item => {
+  const matchesSearch = !conciliacaoSearch ||
+  item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
+  item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase());
+  const matchesStatus = conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter;
+  return matchesSearch && matchesStatus;
+  })}
+  caption="Movimentações por estado de baixa"
+  getRowKey={(item) => item.id}
+  forceLayout="table"
+  empty={
+   <EmptyState
+   icon={Search}
+   message="Nenhuma movimentação para conferir."
+   className="border-none bg-transparent my-6"
+   />
+  }
+  columns={[
+   {
+    key: "data",
+    header: "Data",
+    cell: (item) => <span className="text-sm font-medium text-foreground">{formatISODateBR(item.data)}</span>,
+   },
+   {
+    key: "tipo",
+    header: "Tipo",
+    cell: (item) => (
+     <span className={clsx(
+      "px-2.5 py-1 text-micro font-bold uppercase tracking-wider rounded-md border",
+      item.tipo === 'Crédito' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-status-critical/20"
+     )}>
+      {item.tipo}
+     </span>
+    ),
+   },
+   {
+    key: "descricao",
+    header: "Descrição",
+    cell: (item) => (
+     <>
+      <p className="text-sm font-medium text-foreground">{item.desc}</p>
+      {item.subdesc && (
+       <p className={clsx("text-xs mt-0.5", item.isAlert ? "text-status-critical font-medium" : "text-muted-foreground")}>
+        {item.subdesc}
+       </p>
+      )}
+     </>
+    ),
+   },
+   {
+    key: "contrato",
+    header: "Contrato",
+    cell: (item) => (
+     <span className="px-2.5 py-1 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md">
+      {item.contrato}
+     </span>
+    ),
+   },
+   {
+    key: "valor",
+    header: "Valor",
+    cell: (item) => (
+     <span className={clsx("text-sm font-bold", item.valor >= 0 ? "text-status-ok" : "text-status-critical")}>
+      {item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`}
+     </span>
+    ),
+   },
+   {
+    key: "status",
+    header: "Status",
+    cell: (item) => (
+     <>
+      {item.status === 'Baixado' && (
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-full">
+        <CheckCircle2 className="w-3.5 h-3.5" /> Baixado
+       </span>
+      )}
+      {item.status === 'Aguardando baixa' && (
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 rounded-full">
+        <Clock className="w-3.5 h-3.5" /> Aguardando baixa
+       </span>
+      )}
+      {item.status === 'Vencido' && (
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-critical bg-status-critical-soft border border-status-critical/30 rounded-full">
+        <AlertCircle className="w-3.5 h-3.5" /> Vencido
+       </span>
+      )}
+      {item.status === 'Sem saldo' && (
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-info bg-status-info-soft border border-status-info/30 rounded-full">
+        <Clock className="w-3.5 h-3.5" /> Sem saldo
+       </span>
+      )}
+      {item.status === 'Encerrado' && (
+       <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-full">
+        Encerrado
+       </span>
+      )}
+     </>
+    ),
+   },
+  ]}
+ />
  {conciliacaoItems.length === 0 && (
  <EmptyState
  icon={Search}

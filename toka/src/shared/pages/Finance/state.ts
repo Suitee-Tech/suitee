@@ -282,3 +282,8 @@ export function useLancamentoDraft(defaultCommissionPercent: number) {
     initialLancamentoDraft(defaultCommissionPercent),
   );
 }
+
+// Dispatch type aliases for use in component props
+import type { Dispatch } from "react";
+export type FinanceDraftDispatch = Dispatch<DraftAction>;
+export type FinanceFiltersDispatch = Dispatch<FilterAction>;

@@ -103,21 +103,21 @@ export function EconomicOperationsTable({
                     <p className="truncate text-sm font-bold text-foreground" title={operation.title}>{operation.title}</p>
                     <p className="mt-0.5 truncate text-xs text-muted-foreground" title={operation.subtitle}>{operation.subtitle || "Origem operacional identificada"}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                      <span className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-caption font-semibold text-muted-foreground">
                         {operation.items.length} {operation.items.length === 1 ? "linha" : "linhas"}
                       </span>
                       {operation.divergenceCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-[11px] font-bold text-status-warning">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-caption font-bold text-status-warning">
                           <AlertTriangle className="h-3 w-3" aria-hidden="true" /> {operation.divergenceCount} para revisar
                         </span>
                       ) : hasOverdue ? (
-                        <span className="rounded-full border border-status-critical/30 bg-status-critical-soft px-2 py-0.5 text-[11px] font-bold text-status-critical">Vencida</span>
+                        <span className="rounded-full border border-status-critical/30 bg-status-critical-soft px-2 py-0.5 text-caption font-bold text-status-critical">Vencida</span>
                       ) : operation.openCount > 0 ? (
-                        <span className="rounded-full border border-status-info/30 bg-status-info-soft px-2 py-0.5 text-[11px] font-bold text-status-info">
+                        <span className="rounded-full border border-status-info/30 bg-status-info-soft px-2 py-0.5 text-caption font-bold text-status-info">
                           {operation.openCount} {operation.openCount === 1 ? "pendência" : "pendências"}
                         </span>
                       ) : (
-                        <span className="rounded-full border border-status-ok/30 bg-status-ok-soft px-2 py-0.5 text-[11px] font-bold text-status-ok">Concluída</span>
+                        <span className="rounded-full border border-status-ok/30 bg-status-ok-soft px-2 py-0.5 text-caption font-bold text-status-ok">Concluída</span>
                       )}
                     </div>
                   </div>
@@ -125,7 +125,7 @@ export function EconomicOperationsTable({
 
                 <div className="flex shrink-0 items-center justify-between gap-4 lg:justify-end">
                   <div className="text-left lg:text-right">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <p className="text-caption font-semibold uppercase tracking-wide text-muted-foreground">
                       {rental ? rentalAmountLabel(rental) : operation.breakdown ? "Valor da operação" : "Valor do lançamento"}
                     </p>
                     <p className="text-lg font-bold tabular-nums text-foreground">{formatMoneyBR(operation.amount, { withSymbol: true })}</p>
@@ -134,7 +134,7 @@ export function EconomicOperationsTable({
                         Sem esta linha o cartão some com o valor que o filtro
                         "a pagar" acabou de trazer para a tela. */}
                     {rental && rental.intermediationOutstanding > 0 && (
-                      <p className="mt-0.5 text-[11px] font-bold text-status-warning">
+                      <p className="mt-0.5 text-caption font-bold text-status-warning">
                         + {formatMoneyBR(rental.intermediationOutstanding, { withSymbol: true })} de comissão a liberar
                       </p>
                     )}
@@ -170,7 +170,7 @@ export function EconomicOperationsTable({
 
             {expanded && operation.items.length > 1 && (
               <div className="border-t border-border bg-muted/15 px-3 py-2 sm:px-4">
-                <p className="px-2 pb-2 pt-1 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Linhas vinculadas</p>
+                <p className="px-2 pb-2 pt-1 text-caption font-bold uppercase tracking-wide text-muted-foreground">Linhas vinculadas</p>
                 <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
                   {operation.items.map((item) => <OperationLine key={`${item.kind}:${item.id}`} item={item} onSelect={onSelect} />)}
                 </div>
@@ -186,7 +186,7 @@ export function EconomicOperationsTable({
 function BreakdownValue({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
   return (
     <div className="min-w-0">
-      <p className="truncate text-[11px] text-muted-foreground">{label}</p>
+      <p className="truncate text-caption text-muted-foreground">{label}</p>
       <p className={clsx("truncate text-sm font-bold tabular-nums", accent ? "text-status-ok" : "text-foreground")}>
         {formatMoneyBR(value, { withSymbol: true })}
       </p>
@@ -212,7 +212,7 @@ function OperationLine({ item, onSelect }: { item: Lancamento; onSelect: (item: 
         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
           <Icon className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" /> {kind.label}
         </span>
-        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground" title={meaning}>{meaning}</span>
+        <span className="mt-0.5 block truncate text-caption text-muted-foreground" title={meaning}>{meaning}</span>
       </span>
       <span className="hidden min-w-0 truncate text-sm text-foreground sm:block" title={item.counterparty.label}>{item.counterparty.label}</span>
       <span className="text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyBR(item.amount, { withSymbol: true })}</span>
@@ -248,7 +248,7 @@ function RentalObligationRow({ item, onSelect }: { item: Lancamento; onSelect: (
       </span>
       <span className="hidden min-w-0 truncate text-sm text-foreground sm:block" title={item.counterparty.label}>
         {item.counterparty.label}
-        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{obligationPaymentCondition(item)}</span>
+        <span className="mt-0.5 block truncate text-caption text-muted-foreground">{obligationPaymentCondition(item)}</span>
       </span>
       <span className="text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyBR(item.amount, { withSymbol: true })}</span>
       <span className={clsx("hidden justify-self-start rounded-md border px-2 py-0.5 text-xs font-semibold sm:inline-flex", variant.bg, variant.text, variant.border)}>
@@ -344,7 +344,7 @@ function RentalOperationSummary({
           ) : (
             <div className="mt-3 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5">
               <p className="text-xs font-bold text-foreground">Nenhum aluguel cobrado ou recebido nesta competência</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-caption leading-relaxed text-muted-foreground">
                 {payableObligations.length > 0
                   ? "Esta operação está na lista pela obrigação de intermediação vinculada ao contrato — não por uma cobrança ao inquilino."
                   : "Ainda não há cobrança vinculada a esta operação."}
@@ -377,8 +377,8 @@ function RentalOperationSummary({
           <div className="flex items-start gap-2">
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-status-info" aria-hidden="true" />
             <div>
-              <p className="text-[11px] font-bold text-foreground">Intermediação é uma obrigação vinculada — não é uma segunda entrada</p>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
+              <p className="text-caption font-bold text-foreground">Intermediação é uma obrigação vinculada — não é uma segunda entrada</p>
+              <p className="text-caption leading-relaxed text-muted-foreground">
                 O valor integral permanece auditável; somente a parcela coberta por aluguéis recebidos pode seguir para pagamento.
               </p>
             </div>
@@ -396,7 +396,7 @@ function RentalOperationSummary({
         <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
           <div className="flex items-center justify-between gap-3 border-b border-border px-3.5 py-2.5">
             <p className="text-xs font-bold text-foreground">Obrigações desta operação</p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               {payableObligations.filter((item) => OPEN_STATUSES.has(item.status)).length} em aberto ·{" "}
               {formatMoneyBR(payableObligations.reduce((sum, item) => sum + item.amount, 0), { withSymbol: true })}
             </p>
@@ -413,7 +413,7 @@ function RentalOperationSummary({
         <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
           <div className="flex items-center justify-between gap-3 border-b border-border px-3.5 py-2.5">
             <p className="text-xs font-bold text-foreground">Despesas e encargos da competência</p>
-            <p className="text-[11px] text-muted-foreground">Inclusão e responsabilidade econômica</p>
+            <p className="text-caption text-muted-foreground">Inclusão e responsabilidade econômica</p>
           </div>
           <div className="divide-y divide-border">
             {extraComponents.map((component) => <RentalComponentRow key={component.id} component={component} />)}
@@ -427,7 +427,7 @@ function RentalOperationSummary({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
             <div>
               <p className="text-xs font-bold text-foreground">Recebimento sem composição mensal reconciliada</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">Repasse ao proprietário e receita efetiva ficam “a apurar” até a entrada estar vinculada à cobrança e às regras da locação.</p>
+              <p className="mt-0.5 text-caption text-muted-foreground">Repasse ao proprietário e receita efetiva ficam “a apurar” até a entrada estar vinculada à cobrança e às regras da locação.</p>
             </div>
           </div>
           {contractId && onOpenRentalPlan && (

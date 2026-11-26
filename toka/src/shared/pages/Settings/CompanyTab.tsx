@@ -463,7 +463,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
                 <Upload className="w-4 h-4" />
                 {company.logoPreview ? "Trocar Logo" : "Enviar Logo"}
               </Button>
-              <p className="text-[11px] text-muted-foreground">PNG ou SVG, max. 2MB. Fundo transparente recomendado.</p>
+              <p className="text-caption text-muted-foreground">PNG ou SVG, max. 2MB. Fundo transparente recomendado.</p>
               {company.logoPreview && (
                 <Button
                   variant="ghost"
@@ -472,7 +472,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
                     update("logoPreview", undefined);
                     updateTheme("logoUrl", undefined);
                   }}
-                  className="h-auto px-2 py-1 text-[11px] font-bold text-status-critical hover:text-status-critical"
+                  className="h-auto px-2 py-1 text-caption font-bold text-status-critical hover:text-status-critical"
                 >
                   Remover logo
                 </Button>

@@ -194,7 +194,7 @@ export function DocumentUnsupportedState({ url, detectedType }: { url: string; d
           <p className="text-xs text-muted-foreground mt-1 max-w-sm">
             Este formato não pode ser exibido aqui, mas você ainda pode abrir ou baixar o arquivo.
           </p>
-          {detectedType && <p className="text-[11px] text-muted-foreground mt-2 font-mono">tipo: {detectedType}</p>}
+          {detectedType && <p className="text-caption text-muted-foreground mt-2 font-mono">tipo: {detectedType}</p>}
         </div>
         <div className="flex items-center gap-2 pt-1">
           <Button size="sm" asChild className="gap-2">

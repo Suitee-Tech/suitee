@@ -294,12 +294,12 @@ export function PreviewVariableForm({
           </div>
         </div>
         <div className="flex items-center gap-2 mt-3">
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 px-2 py-0.5 rounded-full">
+          <span className="inline-flex items-center gap-1 text-caption font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 px-2 py-0.5 rounded-full">
             <CheckCircle className="w-3 h-3" />
             {filledCount} preenchidas
           </span>
           {missingCount > 0 && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-caption font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 px-2 py-0.5 rounded-full">
               <AlertTriangle className="w-3 h-3" />
               {missingCount} pendentes
             </span>
@@ -340,7 +340,7 @@ export function PreviewVariableForm({
                         <code className="text-xs font-mono text-foreground break-all">{`{{${key}}}`}</code>
                       </div>
                       {isCalculated && (
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-caption text-muted-foreground">
                           Calculada a partir de <code>{`{{${date.baseKey}}}`}</code>. Você pode editar o resultado.
                         </p>
                       )}
@@ -392,7 +392,7 @@ export function PreviewVariableForm({
                       )}
                       {date && !isNonScalar && (
                         <div className="space-y-1.5 pt-1">
-                          <label htmlFor={`contract-variable-format-${key}`} className="block text-[11px] font-medium text-muted-foreground">
+                          <label htmlFor={`contract-variable-format-${key}`} className="block text-caption font-medium text-muted-foreground">
                             Formato da data no contrato
                           </label>
                           <select
@@ -406,10 +406,10 @@ export function PreviewVariableForm({
                             <option value="written">Português brasileiro — por extenso</option>
                             <option value="iso">ISO — AAAA-MM-DD</option>
                           </select>
-                          <p className="text-[11px] text-muted-foreground">
+                          <p className="text-caption text-muted-foreground">
                             No contrato: <output aria-label={`Data no contrato: ${key}`} className="font-medium text-foreground">{dateOutputValue(key, dateFormats[key] || date.format) || 'A preencher'}</output>
                           </p>
-                          <p className="text-[11px] text-muted-foreground">Para editar a data, use DD/MM/AAAA ou AAAA-MM-DD.</p>
+                          <p className="text-caption text-muted-foreground">Para editar a data, use DD/MM/AAAA ou AAAA-MM-DD.</p>
                         </div>
                       )}
                     </div>

@@ -30,6 +30,7 @@ import {
 import { clsx } from "clsx";
 import { useDealsContext } from "../../context/DealsContext";
 import { useAgentsContext } from "../../context/AgentsContext";
+import { ResponsiveTable } from "../../ui/responsive-table";
 
 const STATUS_OPTIONS: { value: CommissionStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "Todos status" },
@@ -347,135 +348,160 @@ export function ComissoesTab() {
       {/* Tabela */}
       <div className="bg-card rounded-xl border border-border overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 border-b border-border">
-              <tr>
-                <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Contrato / Deal</th>
-                <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Corretor</th>
-                <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Role</th>
-                <th className="px-4 py-3 text-right font-bold text-xs text-muted-foreground uppercase tracking-wider">Bruto</th>
-                <th className="px-4 py-3 text-right font-bold text-xs text-muted-foreground uppercase tracking-wider">Descontos</th>
-                <th className="px-4 py-3 text-right font-bold text-xs text-muted-foreground uppercase tracking-wider">Líquido</th>
-                <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Criada</th>
-                <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-right font-bold text-xs text-muted-foreground uppercase tracking-wider">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {loading ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
-                    <Loader2 className="inline w-5 h-5 animate-spin mr-2" /> Carregando…
-                  </td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
-                    Nenhuma comissão atende aos filtros.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((c) => {
-                  const meta = STATUS_PILL[c.status];
+          <ResponsiveTable<Commission>
+            data={filtered}
+            caption="Comissões"
+            getRowKey={(c) => c.id}
+            forceLayout="table"
+            empty={
+              <p className="px-4 py-10 text-center text-muted-foreground">
+                Nenhuma comissão atende aos filtros.
+              </p>
+            }
+            columns={[
+              {
+                key: "contrato",
+                header: "Contrato / Deal",
+                cell: (c) => <span className="font-medium text-foreground">{dealLabel(c.deal_id)}</span>,
+              },
+              {
+                key: "corretor",
+                header: "Corretor",
+                cell: (c) => <span className="text-foreground">{brokerName(c.broker_id)}</span>,
+              },
+              {
+                key: "role",
+                header: "Role",
+                cell: (c) => <span className="text-muted-foreground">{c.role ? ROLE_LABEL[c.role] || c.role : "—"}</span>,
+              },
+              {
+                key: "bruto",
+                header: <span className="text-right block">Bruto</span>,
+                className: "text-right",
+                cell: (c) => {
+                  const gross = c.gross_amount ?? c.amount;
+                  return <span className="font-mono text-foreground">{formatBRL(gross)}</span>;
+                },
+              },
+              {
+                key: "descontos",
+                header: <span className="text-right block">Descontos</span>,
+                className: "text-right",
+                cell: (c) => {
                   const net = c.net_amount ?? c.gross_amount ?? c.amount;
                   const gross = c.gross_amount ?? c.amount;
-                  // Desconto é o que separa o bruto do líquido. A lista de
-                  // `deductions` é a origem; o total vem do próprio dinheiro
-                  // (bruto − líquido) para não divergir do valor que será pago.
                   const deductionsTotal = Math.max(0, gross - net);
+                  const deductionsCount = c.deductions?.length ?? 0;
+                  return (
+                    <span className="font-mono">
+                      <span className={deductionsTotal > 0 ? "font-bold text-status-critical" : "text-muted-foreground"}>
+                        {deductionsTotal > 0 ? `−${formatBRL(deductionsTotal)}` : formatBRL(0)}
+                      </span>
+                      {deductionsCount > 0 && (
+                        <span className="block text-xs text-muted-foreground">
+                          {deductionsCount} {deductionsCount === 1 ? "lançamento" : "lançamentos"}
+                        </span>
+                      )}
+                    </span>
+                  );
+                },
+              },
+              {
+                key: "liquido",
+                header: <span className="text-right block">Líquido</span>,
+                className: "text-right",
+                cell: (c) => {
+                  const net = c.net_amount ?? c.gross_amount ?? c.amount;
+                  return <span className="font-mono font-bold text-status-ok">{formatBRL(net)}</span>;
+                },
+              },
+              {
+                key: "criada",
+                header: "Criada",
+                cell: (c) => (
+                  <span className="text-muted-foreground flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" /> {formatDate(c.created_at)}
+                  </span>
+                ),
+              },
+              {
+                key: "status",
+                header: "Status",
+                cell: (c) => {
+                  const meta = STATUS_PILL[c.status];
+                  return (
+                    <span className={clsx("inline-flex px-2 py-0.5 rounded-full text-xs font-bold border", meta)}>
+                      {STATUS_LABEL[c.status] || c.status}
+                    </span>
+                  );
+                },
+              },
+              {
+                key: "acoes",
+                header: <span className="text-right block">Ações</span>,
+                className: "text-right",
+                cell: (c) => {
                   const deductionsCount = c.deductions?.length ?? 0;
                   const canLaunchDeduction = c.status === "PENDING" && deductionsCount === 0;
                   const requiresRentalReconciliation = isRentalCommission(c) && (c.funding_required_cents ?? 0) <= 0;
                   return (
-                    <tr key={c.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-3 font-medium text-foreground">{dealLabel(c.deal_id)}</td>
-                      <td className="px-4 py-3 text-foreground">{brokerName(c.broker_id)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{c.role ? ROLE_LABEL[c.role] || c.role : "—"}</td>
-                      <td className="px-4 py-3 text-right font-mono text-foreground">{formatBRL(gross)}</td>
-                      <td className="px-4 py-3 text-right font-mono">
-                        <span className={deductionsTotal > 0 ? "font-bold text-status-critical" : "text-muted-foreground"}>
-                          {deductionsTotal > 0 ? `−${formatBRL(deductionsTotal)}` : formatBRL(0)}
-                        </span>
-                        {deductionsCount > 0 && (
-                          <span className="block text-xs text-muted-foreground">
-                            {deductionsCount} {deductionsCount === 1 ? "lançamento" : "lançamentos"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-status-ok">{formatBRL(net)}</td>
-                      <td className="px-4 py-3 text-muted-foreground flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5" /> {formatDate(c.created_at)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={clsx("inline-flex px-2 py-0.5 rounded-full text-xs font-bold border", meta)}>
-                          {STATUS_LABEL[c.status] || c.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {/* Caminho explícito para o desconto: o editor vive no
-                              drawer de detalhe e, sem esta ação na linha, lançar
-                              IRRF/INSS/ISS dependia de adivinhar o ícone do olho. */}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setSelectedId(c.id)}
-                            aria-label={
-                              canLaunchDeduction
-                                ? `Lançar desconto na comissão ${c.id}`
-                                : `Ver descontos da comissão ${c.id}`
-                            }
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedId(c.id)}
+                        aria-label={
+                          canLaunchDeduction
+                            ? `Lançar desconto na comissão ${c.id}`
+                            : `Ver descontos da comissão ${c.id}`
+                        }
+                      >
+                        {canLaunchDeduction ? "Lançar desconto" : "Descontos"}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedId(c.id)}
+                        aria-label={`Ver detalhe da comissão ${c.id}`}
+                      >
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                      {!c.payout_order_id && (c.status === "PENDING" || c.status === "APPROVED") && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            type="button"
+                            className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                            aria-label="Mais ações"
                           >
-                            {canLaunchDeduction ? "Lançar desconto" : "Descontos"}
-                          </Button>
-                          {/* Nome acessível próprio: o `title` não é lido por
-                              leitor de tela e não aparece no foco do teclado. */}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setSelectedId(c.id)}
-                            aria-label={`Ver detalhe da comissão ${c.id}`}
-                          >
-                            <Eye className="w-4 h-4" aria-hidden="true" />
-                          </Button>
-                          {!c.payout_order_id && (c.status === "PENDING" || c.status === "APPROVED") && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger
-                                type="button"
-                                className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                                aria-label="Mais ações"
-                              >
-                                <MoreHorizontal className="w-4 h-4" />
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48">
-                                {c.status === "PENDING" && !requiresRentalReconciliation && (
-                                  <DropdownMenuItem onSelect={() => handleAction("approve", c)}>
-                                    <CheckCircle2 className="w-4 h-4 mr-2" /> Aprovar
-                                  </DropdownMenuItem>
-                                )}
-                                {!requiresRentalReconciliation && (
-                                  <DropdownMenuItem onSelect={() => handleAction("pay", c)}>
-                                    <DollarSign className="w-4 h-4 mr-2" /> Marcar Paga
-                                  </DropdownMenuItem>
-                                )}
-                                {!requiresRentalReconciliation && <DropdownMenuSeparator />}
-                                <DropdownMenuItem
-                                  onSelect={() => handleAction("cancel", c)}
-                                  className="text-status-critical focus:bg-status-critical-soft focus:text-status-critical"
-                                >
-                                  <XCircle className="w-4 h-4 mr-2" /> Cancelar
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                            <MoreHorizontal className="w-4 h-4" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-48">
+                            {c.status === "PENDING" && !requiresRentalReconciliation && (
+                              <DropdownMenuItem onSelect={() => handleAction("approve", c)}>
+                                <CheckCircle2 className="w-4 h-4 mr-2" /> Aprovar
+                              </DropdownMenuItem>
+                            )}
+                            {!requiresRentalReconciliation && (
+                              <DropdownMenuItem onSelect={() => handleAction("pay", c)}>
+                                <DollarSign className="w-4 h-4 mr-2" /> Marcar Paga
+                              </DropdownMenuItem>
+                            )}
+                            {!requiresRentalReconciliation && <DropdownMenuSeparator />}
+                            <DropdownMenuItem
+                              onSelect={() => handleAction("cancel", c)}
+                              className="text-status-critical focus:bg-status-critical-soft focus:text-status-critical"
+                            >
+                              <XCircle className="w-4 h-4 mr-2" /> Cancelar
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
                   );
-                })
-              )}
-            </tbody>
-          </table>
+                },
+              },
+            ]}
+          />
         </div>
       </div>
 

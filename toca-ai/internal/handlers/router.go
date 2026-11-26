@@ -74,6 +74,14 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 		}
 	}
 
+	// P3-CORS-DUP: o toca-ai NÃO usa pkg/middleware/cors.go intencionalmente.
+	// pkg/middleware.SetupCORS aceita um config.CORSConfig genérico e não
+	// conhece o critério isRelease do AI (exit-on-wildcard em produção, negação
+	// de localhost). Extrair essa lógica para o pacote compartilhado exigiria
+	// expor o critério de release ali — aumentando o acoplamento sem ganho real.
+	// A implementação inline foi revisada em M16 (Sprint 2026-09) e é a fonte
+	// canônica para o serviço de IA; qualquer alteração aqui deve ser refletida
+	// no CHANGELOG de segurança (docs/reviews/evidence/).
 	corsConfig := cors.DefaultConfig()
 	corsConfig.AllowOrigins = parsedOrigins
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}

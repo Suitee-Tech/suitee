@@ -67,7 +67,7 @@ export function StatusPill({
   return (
     <span
       className={clsx(
-        "inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border",
+        "inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded-full border",
         TONE_PILL[tone],
         className
       )}

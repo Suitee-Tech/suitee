@@ -237,7 +237,7 @@ export function NovaTransacaoModal({
             <div className="min-h-[76px]">
               <label htmlFor={dateId} className="mb-1 block text-xs font-bold text-foreground">Data do fato gerador *</label>
               <Input id={dateId} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              <p className="mt-1 text-[11px] text-muted-foreground">Quando a receita ou despesa passou a existir.</p>
+              <p className="mt-1 text-caption text-muted-foreground">Quando a receita ou despesa passou a existir.</p>
             </div>
           </div>
 
@@ -315,7 +315,7 @@ export function NovaTransacaoModal({
             <div className="min-h-[76px]">
               <label htmlFor={dueDateId} className="mb-1 block text-xs font-bold text-foreground">Vencimento</label>
               <Input id={dueDateId} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-              <p className="mt-1 text-[11px] text-muted-foreground">Prazo esperado para receber ou pagar.</p>
+              <p className="mt-1 text-caption text-muted-foreground">Prazo esperado para receber ou pagar.</p>
             </div>
             <div className="min-h-[76px]">
               <label className="mb-1 block text-xs font-bold text-foreground">Tipo de conta / categoria *</label>
@@ -337,7 +337,7 @@ export function NovaTransacaoModal({
                 aria-label="Tipo de conta / categoria"
                 className={selectClassName}
               />
-              {!category && <p className="mt-1 text-[11px] text-muted-foreground">Obrigatória para classificação financeira e relatórios.</p>}
+              {!category && <p className="mt-1 text-caption text-muted-foreground">Obrigatória para classificação financeira e relatórios.</p>}
             </div>
           </div>
 

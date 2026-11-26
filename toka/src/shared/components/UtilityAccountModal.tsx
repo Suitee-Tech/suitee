@@ -301,7 +301,7 @@ export function UtilityAccountModal({
                       placeholder="Selecione o item já configurado…"
                       searchPlaceholder="Buscar na composição…"
                     />
-                    <p className="mt-1 text-[11px] text-muted-foreground">O valor mensal vem deste item; a estimativa abaixo não é somada novamente.</p>
+                    <p className="mt-1 text-caption text-muted-foreground">O valor mensal vem deste item; a estimativa abaixo não é somada novamente.</p>
                   </>
                 ) : (
                   <div className="flex flex-col gap-3 rounded-lg border border-status-warning/30 bg-status-warning-soft p-3 sm:flex-row sm:items-center sm:justify-between">

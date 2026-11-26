@@ -978,7 +978,7 @@ function StageDetails({
                 </div>
                 <span
                   className={clsx(
-                    "col-start-2 justify-self-start px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap sm:col-start-3 sm:row-start-1",
+                    "col-start-2 justify-self-start px-2 py-1 rounded-lg text-caption font-bold whitespace-nowrap sm:col-start-3 sm:row-start-1",
                     statusConfig[appt.status] || "bg-muted text-muted-foreground",
                   )}
                 >
@@ -1407,7 +1407,7 @@ function ChecklistRow({
               {isFormOnly ? "Preencha os dados para enviar (sem anexo)" : "Preencha os dados antes de enviar"}
             </p>
             {hasRequired && (
-              <p className="text-[11px] text-muted-foreground mt-0.5">
+              <p className="text-caption text-muted-foreground mt-0.5">
                 Campos com <span className="text-status-critical">*</span> são obrigatórios.
               </p>
             )}

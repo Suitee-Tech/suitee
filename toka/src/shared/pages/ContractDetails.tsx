@@ -66,6 +66,7 @@ import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
 import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
+import { ResponsiveTable } from "../ui/responsive-table";
 
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
@@ -803,51 +804,50 @@ export function ContractDetails() {
                   )
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm whitespace-nowrap">
-                      <thead className="bg-card text-muted-foreground border-b border-border">
-                        <tr>
-                          <th className="px-6 py-4 font-medium">{isRentalContract ? "Competência" : "Parcela"}</th>
-                          <th className="px-6 py-4 font-medium">Vencimento</th>
-                          <th className="px-6 py-4 font-medium">Valor</th>
-                          <th className="px-6 py-4 font-medium">Status</th>
-                          <th className="px-6 py-4 font-medium text-right">
-                            <span className="sr-only">Abrir</span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border bg-card">
-                        {planRows.map((row) => {
-                          const meta = planStatusMeta(row.status);
-                          const StatusIcon = meta.icon;
-                          return (
-                            <tr
-                              key={row.id}
-                              onClick={() => navigate("/financeiro/cobrancas")}
-                              className="cursor-pointer hover:bg-muted/50 transition-colors"
-                              title="Abrir em Cobranças"
-                            >
-                              <td className="px-6 py-4 font-medium text-foreground">{row.label}</td>
-                              <td className="px-6 py-4 text-muted-foreground">{formatPlanDate(row.dueDate)}</td>
-                              <td className="px-6 py-4 font-medium text-foreground">{formatCurrency(row.amount)}</td>
-                              <td className="px-6 py-4">
-                                <span
-                                  className={clsx(
-                                    "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
-                                    meta.className,
-                                  )}
-                                >
-                                  <StatusIcon className="w-3 h-3" />
-                                  {meta.label}
-                                </span>
-                              </td>
-                              <td className="px-6 py-4 text-right">
-                                <ChevronRight className="w-4 h-4 text-muted-foreground inline" aria-hidden="true" />
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                    <ResponsiveTable<ContractPlanRow>
+                      data={planRows}
+                      caption={isRentalContract ? "Plano financeiro da locação" : "Condições de Pagamento"}
+                      getRowKey={(row) => row.id}
+                      forceLayout="table"
+                      onRowClick={() => navigate("/financeiro/cobrancas")}
+                      columns={[
+                        {
+                          key: "label",
+                          header: isRentalContract ? "Competência" : "Parcela",
+                          cell: (row) => <span className="font-medium text-foreground whitespace-nowrap">{row.label}</span>,
+                        },
+                        {
+                          key: "dueDate",
+                          header: "Vencimento",
+                          cell: (row) => <span className="text-muted-foreground whitespace-nowrap">{formatPlanDate(row.dueDate)}</span>,
+                        },
+                        {
+                          key: "amount",
+                          header: "Valor",
+                          cell: (row) => <span className="font-medium text-foreground whitespace-nowrap">{formatCurrency(row.amount)}</span>,
+                        },
+                        {
+                          key: "status",
+                          header: "Status",
+                          cell: (row) => {
+                            const meta = planStatusMeta(row.status);
+                            const StatusIcon = meta.icon;
+                            return (
+                              <span className={clsx("inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border", meta.className)}>
+                                <StatusIcon className="w-3 h-3" />
+                                {meta.label}
+                              </span>
+                            );
+                          },
+                        },
+                        {
+                          key: "action",
+                          header: <span className="sr-only">Abrir</span>,
+                          cell: () => <ChevronRight className="w-4 h-4 text-muted-foreground inline" aria-hidden="true" />,
+                          className: "text-right",
+                        },
+                      ]}
+                    />
                   </div>
                 )}
               </div>

@@ -164,7 +164,7 @@ export function PortalImoveis() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <AgencyIdentity tenantId={lead?.tenant_id} showSiteLink />
                     {lead ? (
-                      <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-[11px] font-bold text-muted-foreground">
+                      <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-caption font-bold text-muted-foreground">
                         {leadStatusLabel(lead.status)}
                       </span>
                     ) : null}

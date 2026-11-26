@@ -248,3 +248,11 @@ docs/.build/
 
 # Postman local-only (collection, environment and credentials).
 /postman/
+
+# Dev artifacts — P3-GIT-LIXO: arquivos de desenvolvimento que não devem ser rastreados no git.
+ig.html
+coverage-summary.txt
+patch_routes.py
+html.txt
+current_welcome.json
+api_types.ts

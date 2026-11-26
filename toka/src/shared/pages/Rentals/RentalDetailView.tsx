@@ -332,9 +332,9 @@ export function RentalDetailView({
  <div><p className="text-xs text-muted-foreground mb-1">Valor Depositado</p><p className="text-sm font-bold text-foreground">{selectedContract.guarantee_value ? formatCurrency(selectedContract.guarantee_value) : 'N/A'}</p></div>
  <div><p className="text-xs text-muted-foreground mb-1">Status</p>
  {selectedContract.guarantee_type ? (
- <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Ativa</span>
+ <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-caption font-bold uppercase tracking-wider rounded-md border border-status-ok/20 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Ativa</span>
  ) : (
- <span className="px-2.5 py-1 bg-muted text-muted-foreground text-[11px] font-bold uppercase tracking-wider rounded-md border border-border inline-flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Pendente</span>
+ <span className="px-2.5 py-1 bg-muted text-muted-foreground text-caption font-bold uppercase tracking-wider rounded-md border border-border inline-flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Pendente</span>
  )}
  </div>
  </div>
@@ -645,7 +645,7 @@ export function RentalDetailView({
  <option value="value_desc">Valor (maior)</option>
  <option value="value_asc">Valor (menor)</option>
  </select>
- <div className="text-[11px] text-muted-foreground font-medium">
+ <div className="text-caption text-muted-foreground font-medium">
  {filteredCharges.length} de {charges.length}
  </div>
  </div>
@@ -750,7 +750,7 @@ export function RentalDetailView({
  <td className="px-6 py-4 font-bold text-foreground">{formatCurrency(charge.value)}</td>
  <td className="px-6 py-4">
  <span className={clsx(
- "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[11px] font-bold border uppercase tracking-wider",
+ "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-caption font-bold border uppercase tracking-wider",
  chargeStatusTone(charge.status)
  )}>
  {charge.status === 'Pago' && <CheckCircle2 className="w-3 h-3" />}
@@ -889,7 +889,7 @@ export function RentalDetailView({
  <div className="p-4 border-b border-border bg-muted/50 space-y-3">
  <div className="flex items-center justify-between gap-3 flex-wrap">
  <h4 className="text-sm font-bold text-foreground flex items-center gap-2"><Wallet className="w-4 h-4 text-primary-600" /> Histórico de Repasses</h4>
- <div className="text-[11px] text-muted-foreground font-medium">{filteredRepasses.length} de {repasses.length}</div>
+ <div className="text-caption text-muted-foreground font-medium">{filteredRepasses.length} de {repasses.length}</div>
  </div>
  <div className="flex flex-wrap items-center gap-2">
  {(['Todos', 'Pendente', 'Aprovado', 'Processado', 'Sem saldo', 'Liquidado sem saldo', 'Cancelado', 'A apurar'] as const).map((opt) => (
@@ -1032,7 +1032,7 @@ export function RentalDetailView({
  <td className="px-6 py-4 font-bold text-status-ok">{formatCurrency(rep.netRepasse)}</td>
  <td className="px-6 py-4">
  <span className={clsx(
- "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[11px] font-bold border uppercase tracking-wider",
+ "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-caption font-bold border uppercase tracking-wider",
  repasseStatusTone(rep.status)
  )}>
  {rep.status === 'Processado' ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
@@ -1129,7 +1129,7 @@ export function RentalDetailView({
  <Button variant="ghost" size="sm" onClick={() => setView('list')} className="mb-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Voltar</Button>
  <div className="flex items-center gap-3">
  <h1 className="text-2xl font-bold text-foreground">{selectedContract.display_id || "Contrato de locação"}</h1>
- <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
+ <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-caption font-bold uppercase tracking-wider rounded-md border border-status-ok/20 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
  </div>
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
  </div>

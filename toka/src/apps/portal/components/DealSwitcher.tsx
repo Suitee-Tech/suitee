@@ -83,7 +83,7 @@ export function DealSwitcher({
                           </span>
                         )}
                       </div>
-                      <div className="text-[12px] text-muted-foreground mt-0.5">{stage}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">{stage}</div>
                     </div>
                     {selected && <Check className="w-4 h-4 text-status-ok mt-0.5 flex-shrink-0" />}
                   </div>

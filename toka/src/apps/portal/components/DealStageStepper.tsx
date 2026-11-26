@@ -53,7 +53,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
               >
                 <span
                   className={clsx(
-                    "w-7 h-7 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0",
+                    "w-7 h-7 rounded-full flex items-center justify-center text-white text-caption font-bold flex-shrink-0",
                     accent,
                     current && "ring-4 ring-offset-0",
                     current && ringClass,
@@ -83,7 +83,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
       {cancelled && (
         <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-lg bg-status-critical-soft border border-status-critical/20 text-status-critical">
           <X className="w-4 h-4" aria-hidden="true" />
-          <span className="text-[12px] font-bold">Negócio cancelado</span>
+          <span className="text-xs font-bold">Negócio cancelado</span>
         </div>
       )}
     </nav>

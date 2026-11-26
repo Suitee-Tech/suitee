@@ -114,7 +114,7 @@ export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings
             </Link>
           </div>
 
-          <p className="text-[11px] text-muted-foreground border-t border-border pt-3">
+          <p className="text-caption text-muted-foreground border-t border-border pt-3">
             Ao clicar em <span className="font-bold">"Aceitar Termos e continuar"</span>, você aceita os Termos de Uso
             e confirma que teve acesso à Política de Privacidade. Isso não substitui consentimentos específicos, que
             podem ser revogados nas preferências quando aplicável.
