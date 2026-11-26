@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CircleUser, Info, Play, X } from "lucide-react";
+import { PageHeader } from "../ui/page-header";
 
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -117,11 +118,7 @@ export default function Chamados() {
 
   return (
     <div className="p-6">
-      <div className="flex items-start justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold">Chamados</h1>
-          <p className="text-sm text-muted-foreground mt-1">Acompanhe e responda chamados do portal em tempo real.</p>
-        </div>
+      <PageHeader title="Chamados" description="Gerencie chamados e suporte interno.">
         <div className="flex items-center gap-2">
           <Select value={status} onValueChange={setStatus}>
             <SelectTrigger className="w-[220px]">
@@ -153,7 +150,7 @@ export default function Chamados() {
           </Select>
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar..." className="w-56" />
         </div>
-      </div>
+      </PageHeader>
 
       <div className="grid grid-cols-12 gap-4">
         <Card className="col-span-12 xl:col-span-7 overflow-hidden">
