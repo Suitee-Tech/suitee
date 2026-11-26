@@ -22,6 +22,7 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
 };
 
 const LoginPage = withSuspense(lazy(() => import("./pages/Login").then((m) => ({ default: m.Login }))));
+const NotRegisteredPage = withSuspense(lazy(() => import("./pages/NotRegistered").then((m) => ({ default: m.NotRegistered }))));
 const ForgotPasswordPage = withSuspense(lazy(() => import("./pages/ForgotPassword").then((m) => ({ default: m.ForgotPassword }))));
 const ResetPasswordPage = withSuspense(lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ResetPassword }))));
 const AcceptInvitePage = withSuspense(lazy(() => import("./pages/AcceptInvite").then((m) => ({ default: m.AcceptInvite }))));
@@ -38,6 +39,11 @@ export const router = createBrowserRouter([
     Component: AdminRoot,
     errorElement: routeError,
     children: [
+      // Rotas de auto-cadastro não existem — acesso é por convite.
+      // Redireciona para a página explicativa antes de qualquer ProtectedRoute.
+      { path: "/signup", Component: NotRegisteredPage },
+      { path: "/cadastro", Component: NotRegisteredPage },
+      { path: "/register", Component: NotRegisteredPage },
       { path: "/login", Component: LoginPage },
       { path: "/forgot-password", Component: ForgotPasswordPage },
       { path: "/reset-password", Component: ResetPasswordPage },

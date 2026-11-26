@@ -17,6 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { EmptyState } from "../ui/EmptyState";
 import { PageState } from "../ui/page-state";
 import { PageHeader } from "../ui/page-header";
+import { Button } from "../ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { contractService } from "../services/contract.service";
 import { Contract, ContractStatus } from "../contracts/types";
@@ -198,10 +199,15 @@ export function Contracts() {
                 icon={FileSignature}
                 message={
                   contracts.length === 0
-                    ? "Nenhum contrato cadastrado ainda."
+                    ? "Os contratos são gerados a partir da Esteira Digital. Acesse a Esteira para criar sua primeira proposta."
                     : "Nenhum contrato corresponde aos filtros."
                 }
                 className="border-dashed"
+                action={
+                  contracts.length === 0 ? (
+                    <Button onClick={() => navigate("/esteira")}>Ir para Esteira Digital</Button>
+                  ) : undefined
+                }
               />
             ) : (
               <div className="space-y-3">

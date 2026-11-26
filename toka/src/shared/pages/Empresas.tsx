@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, AnimatePresence } from "motion/react";
@@ -95,6 +95,13 @@ export function Empresas() {
   const sizeValue = form.watch("size");
 
   const currentCompanyId = user?.current_company_id;
+
+  // Deduplica empresas por id para evitar cards duplicados quando o contexto
+  // de autenticação emite o mesmo registro mais de uma vez
+  const uniqueCompanies = useMemo(
+    () => Array.from(new Map(companies.map((c) => [c.id, c])).values()),
+    [companies]
+  );
 
   const handleSwitch = async (companyId: string) => {
     if (companyId === currentCompanyId) return;
@@ -249,7 +256,7 @@ export function Empresas() {
       })()}
 
       <div className="grid gap-4">
-        {companies.map((company, index) => {
+        {uniqueCompanies.map((company, index) => {
           const isActive = company.id === currentCompanyId;
           return (
             <motion.div

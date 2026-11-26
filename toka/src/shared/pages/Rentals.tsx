@@ -1029,7 +1029,7 @@ export function Rentals() {
  };
 
  const handleHeaderNovoContrato = () => {
-   navigate('/negocios');
+   navigate('/esteira');
  };
 
  // Reajuste form state. Initialised when the reajuste panel opens for a

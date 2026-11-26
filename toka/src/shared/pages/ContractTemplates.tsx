@@ -30,6 +30,8 @@ const EDITOR_USER = { name: "Admin", email: "admin@suitee.com" };
 
 const formatUpdatedAt = (value?: string): string => {
   if (!value) return "—";
+  // Guard against zero/sentinel dates like "0001-01-01..." returned by the backend
+  if (value.startsWith("0001-") || value.startsWith("0000-")) return "—";
   return formatISODateBR(value) || "—";
 };
 

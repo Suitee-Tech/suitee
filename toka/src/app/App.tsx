@@ -14,7 +14,8 @@ export default function App() {
      e os toasts ficariam claros no modo noturno. */}
  <ThemeProvider>
  <RouterProvider router={router} />
- <Toaster position="bottom-right" richColors closeButton mobileOffset={{ bottom: "calc(4rem + env(safe-area-inset-bottom) + 16px)" }} />
+        {/* Posição top-right evita sobreposição com o compositor de mensagens no rodapé da rota /mensagens */}
+        <Toaster position="top-right" richColors closeButton mobileOffset={{ bottom: "calc(4rem + env(safe-area-inset-bottom) + 16px)" }} />
  </ThemeProvider>
  </ReactQueryProvider>
  </ErrorBoundary>
