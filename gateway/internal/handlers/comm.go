@@ -7,6 +7,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// RegisterComm registra as rotas de comunicação no gateway.
+//
+// @Summary     Rotas de comunicação
+// @Description Encaminha requisições de mensagens, canais, templates, métricas,
+//
+//	notificações, WebSocket, uploads, sessão WhatsApp (OpenWA) e
+//	webhooks inbound do OpenWA para o serviço de comunicação (toca-comm).
+//	O webhook do OpenWA é autenticado por HMAC-SHA256 (X-OpenWA-Signature).
+//
+// @Tags        comm
+// @Produce     json
+// @Success     200 {object} map[string]interface{}
+// @Failure     401 {object} map[string]interface{} "Não autenticado"
+// @Failure     502 {object} map[string]interface{} "Serviço de comunicação indisponível"
+// @Router      /api/v1/messages [get]
 func RegisterComm(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/messages", pxy.ReverseProxy(cfg.CommServiceURL))
 	r.Any("/api/v1/messages/*path", pxy.ReverseProxy(cfg.CommServiceURL))

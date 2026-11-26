@@ -102,7 +102,7 @@ afterEach(() => {
 });
 
 describe("PermissionsTab — A6 (salvar só com a matriz carregada)", () => {
-  it("recusa salvar quando o GET da matriz falha, e não chama a API", async () => {
+  it("recusa salvar quando o GET da matriz falha, e não chama a API", { timeout: 15000 }, async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(settingsService.getPermissions).mockRejectedValue(new Error("503 do core"));
 

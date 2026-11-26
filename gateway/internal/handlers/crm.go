@@ -9,6 +9,22 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// RegisterCRM registra as rotas de CRM no gateway.
+//
+// @Summary     Rotas de CRM
+// @Description Encaminha requisições de leads, corretores, clientes e exportações
+//
+//	para o serviço de CRM (toca-crm).
+//	O envio de convite de portal do cliente em /leads/:id/invite requer
+//	a feature "client_portal" no plano.
+//
+// @Tags        crm
+// @Produce     json
+// @Success     200 {object} map[string]interface{}
+// @Failure     401 {object} map[string]interface{} "Não autenticado"
+// @Failure     402 {object} map[string]interface{} "Plano não inclui a feature"
+// @Failure     502 {object} map[string]interface{} "Serviço de CRM indisponível"
+// @Router      /api/v1/leads [get]
 func RegisterCRM(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/leads", pxy.ReverseProxy(cfg.CRMServiceURL))
 	leadsProxy := pxy.ReverseProxy(cfg.CRMServiceURL)

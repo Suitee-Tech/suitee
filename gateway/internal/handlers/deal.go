@@ -9,6 +9,26 @@ import (
 	"github.com/oginoino/toca/gateway/internal/services/proxy"
 )
 
+// RegisterDeal registra as rotas de negócios (deals) e contratos no gateway.
+//
+// @Summary     Rotas de negócios e contratos
+// @Description Encaminha requisições de negócios, contratos, templates de contrato,
+//
+//	checklists, documentos e portal do cliente para o serviço de negócios
+//	(toca-deal). Algumas sub-rotas requerem features do plano:
+//	  - Envio para assinatura e assinatura: "electronic_signature"
+//	  - Convite de portal: "client_portal"
+//	O saldo de depósito de segurança (/contracts/:id/security-deposit-balance)
+//	é despachado ao toca-financial. O portal do cliente roteia para financial,
+//	crm ou deal conforme o caminho.
+//
+// @Tags        deal
+// @Produce     json
+// @Success     200 {object} map[string]interface{}
+// @Failure     401 {object} map[string]interface{} "Não autenticado"
+// @Failure     402 {object} map[string]interface{} "Plano não inclui a feature"
+// @Failure     502 {object} map[string]interface{} "Serviço de negócios indisponível"
+// @Router      /api/v1/deals [get]
 func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	signatureAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "electronic_signature", cfg.PlanAccessEnabled, false)
 	portalAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "client_portal", cfg.PlanAccessEnabled, false)
