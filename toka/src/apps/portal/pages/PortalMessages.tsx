@@ -410,14 +410,15 @@ export function PortalMessages() {
         <PortalContactChooser onOpened={() => setShowMobileChannels(false)} />
         {isLoadingChannels && channels.length === 0 ? (
           <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary-500" /></div>
-        ) : filteredChannels.length === 0 ? (
+        ) : filteredChannels.length === 0 && channelSearch ? (
+          // Busca sem resultado: empty state apenas na barra lateral (canal principal mostra o placeholder)
           <PortalEmpty
             icon={MessageSquare}
-            title={channelSearch ? 'Nenhuma conversa encontrada' : 'Nenhuma conversa disponível'}
-            description={channelSearch ? 'Tente buscar por outro termo.' : 'Use Falar com a imobiliária para iniciar uma conversa.'}
+            title="Nenhuma conversa encontrada"
+            description="Tente buscar por outro termo."
             className="border-0 py-14 shadow-none"
           />
-        ) : (
+        ) : filteredChannels.length === 0 ? null : (
           filteredChannels.map((channel) => {
             const name = getPortalChannelName(channel, myAccountId, brokerInfo?.name);
             const avatar = getPortalChannelAvatar(channel, myAccountId);

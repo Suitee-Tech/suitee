@@ -86,6 +86,7 @@ export function PortalMenu() {
     })();
   }, [activeDeal?.id]);
 
+  // Inicial do nome ou, quando ausente, inicial do e-mail como fallback
   const initials = user?.name
     ? user.name
         .split(" ")
@@ -94,7 +95,7 @@ export function PortalMenu() {
         .slice(0, 2)
         .join("")
         .toUpperCase()
-    : "—";
+    : (user?.email?.[0] ?? "?").toUpperCase();
 
   /** Badge de chamados/manutenção em aberto */
   const maintenanceBadge = useMemo(() => {

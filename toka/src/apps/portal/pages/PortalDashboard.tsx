@@ -498,8 +498,8 @@ export function PortalDashboard() {
               return (
                 /* Card Hero: imóvel recomendado com bordas de destaque */
                 <div className="rounded-2xl border-2 border-primary/30 bg-card overflow-hidden shadow-sm">
-                  {/* Imagem full-width */}
-                  <div className="relative w-full h-52 bg-muted">
+                  {/* Imagem full-width — overflow-hidden impede que a imagem empurre o conteúdo abaixo */}
+                  <div className="relative w-full h-52 bg-muted overflow-hidden">
                     {(rec as any)?.media_images?.length > 0 ? (
                       <PropertyMediaCarousel
                         images={(rec as any).media_images.map((u: string) => ({ url: u }))}
