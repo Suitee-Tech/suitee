@@ -1,3 +1,10 @@
+/**
+ * PortalDashboard — Home principal do Portal do Cliente.
+ *
+ * Dois layouts distintos por persona:
+ *   • Lead (sem deal ativo): foco no imóvel recomendado + status do atendimento + visita
+ *   • Negócio ativo (NEGOTIATION→CONTRACT): foco no progresso + próxima ação + documentos
+ */
 import { usePortalContact } from "../hooks/usePortalContact";
 import { PortalVisitActions } from "../components/PortalVisitActions";
 import { supportErrorMessage } from "../../../shared/lib/errorDiagnostics";
@@ -31,6 +38,9 @@ import {
   Loader2,
   Eye,
   Sparkles,
+  ArrowRight,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NotificationCenter } from "../components/NotificationCenter";
@@ -116,12 +126,19 @@ function matchReason(property: PortalPropertySummary) {
   return best ? `Combina com seu ${best.label}` : "Escolhido com base no seu interesse";
 }
 
-
 function buildPropertyTitle(p: PortalPropertySummary) {
   const parts: string[] = [];
   if (p.bedrooms) parts.push(`${p.bedrooms} quartos`);
   if (p.total_area_m2) parts.push(`${Math.round(p.total_area_m2)}m²`);
   return parts.join(" • ") || p.title || "Imóvel";
+}
+
+/** Saudação por horário do dia */
+function timeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Bom dia";
+  if (hour < 18) return "Boa tarde";
+  return "Boa noite";
 }
 
 export function PortalDashboard() {
@@ -174,12 +191,11 @@ export function PortalDashboard() {
     () => overview.find((lead) => lead.id === visitLeadId) ?? activeOverviewLead,
     [activeOverviewLead, overview, visitLeadId],
   );
+
   /**
    * Negócio de cada lead. Esta jornada (sem negócio ativo) é a única que mostra
    * a visita do lead, mas o `.ics` do portal é servido por NEGÓCIO — a agenda do
-   * negócio também devolve as visitas anteriores do lead. Quando o cliente já
-   * tem negócio para o lead, o botão "Adicionar ao calendário (.ics)" aparece;
-   * sem negócio não existe rota do cliente que entregue o arquivo.
+   * negócio também devolve as visitas anteriores do lead.
    */
   const dealIdByLead = useMemo(() => {
     const map = new Map<string, string>();
@@ -189,8 +205,8 @@ export function PortalDashboard() {
     }
     return map;
   }, [deals]);
-  // Vocabulário do cliente: o papel vem do negócio ativo; antes do negócio,
-  // vale o papel do lead no atendimento (comprador, locatário, proprietário...).
+
+  // Vocabulário do cliente por persona
   const { persona, copy } = usePortalPersona({ leadRole: activeOverviewLead?.role ?? null });
   const openVisitPicker = (lead: PortalOverviewLead) => {
     setVisitLeadId(lead.id);
@@ -270,7 +286,7 @@ export function PortalDashboard() {
   }, [activeDeal?.id, checklistQuery.data, updateDeal]);
 
   const firstName = user?.firstname || user?.name?.split(" ")[0] || "";
-  const greeting = firstName ? `Olá ${firstName}` : "Olá";
+  const greeting = `${timeGreeting()}${firstName ? `, ${firstName}` : ""}`;
 
   if (isLoading) {
     return <PortalLoading rows={4} />;
@@ -287,85 +303,102 @@ export function PortalDashboard() {
     );
   }
 
+  /* ─────────────────────────────────────────────────────────────────────
+     PERSONA: LEAD (sem deal ativo na esteira)
+     Layout: imóvel recomendado hero + status atendimento + visita + atalhos
+  ───────────────────────────────────────────────────────────────────────*/
   if (!activeDeal) {
-    // Jornada pré-negócio: cliente convidado ao portal ainda sem negócio na
-    // esteira. Em vez de um estado vazio, apresentamos a jornada (imóveis +
-    // contato) e deixamos claro que, quando um negócio for aberto, ele aparece
-    // aqui — sem perder o contexto do convite.
     return (
-      <PortalPage width="xl" className="px-5 pt-8 overflow-x-hidden">
-        <header className="max-w-2xl">
-          <p className="text-sm font-semibold text-primary">{copy.journeyEyebrow}</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{greeting}</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">{copy.journeyBody}</p>
+      <PortalPage width="xl" className="px-5 pt-6 pb-10 overflow-x-hidden">
+        {/* ── Cabeçalho ── */}
+        <header className="flex items-start justify-between gap-3 mb-6">
+          <div>
+            <p className="text-xs font-semibold text-primary uppercase tracking-wide mb-1">
+              {copy.journeyEyebrow}
+            </p>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground leading-tight">
+              {greeting} 👋
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+              {copy.journeyBody}
+            </p>
+          </div>
+          <div className="relative mt-1 shrink-0">
+            <NotificationCenter />
+            <SystemNotificationPermissionPrompt />
+          </div>
         </header>
-        <div className="mt-6 space-y-4">
+
+        <div className="space-y-4">
+          {/* ── Card: status do atendimento ── */}
           {activeOverviewLead ? (
-            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-2 mb-3">
                 <AgencyIdentity tenantId={activeOverviewLead.tenant_id} showSiteLink />
-                <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-caption font-bold text-muted-foreground">
+                <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-caption font-bold text-muted-foreground shrink-0">
                   {leadStatusLabel(effectiveLeadStatus(activeOverviewLead))}
                 </span>
               </div>
-              <p className="mt-3 text-sm font-semibold text-foreground">
-                Próxima ação: {nextLeadAction(activeOverviewLead).title}
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {nextLeadAction(activeOverviewLead).description}
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                <span>{roleLabelForLead(activeOverviewLead)}</span>
-                {leadRelationDate(activeOverviewLead) ? <span>· Atualizado em {relationshipDateLabel(leadRelationDate(activeOverviewLead))}</span> : null}
-                {activeOverviewLead.broker_name ? <span>· Corretor {activeOverviewLead.broker_name}</span> : null}
+
+              {/* Próxima ação em destaque */}
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 mb-3">
+                <p className="text-caption font-bold uppercase tracking-wide text-primary mb-1">
+                  Próxima ação
+                </p>
+                <p className="text-sm font-bold text-foreground">{nextLeadAction(activeOverviewLead).title}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+                  {nextLeadAction(activeOverviewLead).description}
+                </p>
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
+
+              {/* Metadados */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground mb-3">
+                <span>{roleLabelForLead(activeOverviewLead)}</span>
+                {leadRelationDate(activeOverviewLead) ? (
+                  <span>· Atualizado em {relationshipDateLabel(leadRelationDate(activeOverviewLead))}</span>
+                ) : null}
+                {activeOverviewLead.broker_name ? <span>· {activeOverviewLead.broker_name}</span> : null}
+              </div>
+
+              {/* Stepper de jornada do lead */}
+              <div className="flex items-center gap-2 flex-wrap mb-3">
                 {leadJourney(effectiveLeadStatus(activeOverviewLead)).map((step) => (
-                  <span key={step.key} className={`inline-flex items-center gap-1 text-caption font-semibold ${
-                    step.state === "done" ? "text-status-ok" : step.state === "current" ? "text-primary-700" : "text-muted-foreground"
-                  }`}>
-                    <span className={`size-1.5 rounded-full ${step.state === "todo" ? "bg-border" : step.state === "current" ? "bg-primary" : "bg-status-ok"}`} />
+                  <span
+                    key={step.key}
+                    className={`inline-flex items-center gap-1.5 text-caption font-semibold ${
+                      step.state === "done"
+                        ? "text-status-ok"
+                        : step.state === "current"
+                          ? "text-primary"
+                          : "text-muted-foreground/60"
+                    }`}
+                  >
+                    <span
+                      className={`size-2 rounded-full ${
+                        step.state === "todo"
+                          ? "bg-border"
+                          : step.state === "current"
+                            ? "bg-primary"
+                            : "bg-status-ok"
+                      }`}
+                    />
                     {step.label}
                   </span>
                 ))}
               </div>
+
               <Link
                 to={`/portal/atendimentos/${activeOverviewLead.id}`}
-                className="mt-3 inline-flex min-h-9 items-center gap-1 text-xs font-bold text-primary-700 underline underline-offset-4"
+                className="inline-flex items-center gap-1 text-xs font-bold text-primary underline underline-offset-4"
               >
                 Ver atendimento completo
                 <ChevronRight className="size-3.5" aria-hidden="true" />
               </Link>
             </div>
           ) : null}
-          <div className="rounded-2xl border border-border bg-card p-5">
-            <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Home className="w-4 h-4 text-primary-600" /> Bem-vindo(a) à sua jornada
-            </h2>
-            <p className="text-sm text-muted-foreground mt-2">
-              {firstName ? `${firstName}, ` : ""}{copy.recommendationsIntro || copy.journeyBody}
-            </p>
-            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Link
-                to={copy.journeyPrimaryCta.to}
-                className="rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground flex items-center gap-2 transition-colors"
-              >
-                {copy.journeyPrimaryCta.to === "/portal/buscar" ? (
-                  <Search className="w-4 h-4 text-muted-foreground" />
-                ) : (
-                  <MessageSquareText className="w-4 h-4 text-muted-foreground" />
-                )}
-                {copy.journeyPrimaryCta.label}
-              </Link>
-              <Link
-                to={copy.journeySecondaryCta.to}
-                className="rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground flex items-center gap-2 transition-colors"
-              >
-                <MessageSquareText className="w-4 h-4 text-muted-foreground" /> {copy.journeySecondaryCta.label}
-              </Link>
-            </div>
-          </div>
-          {overview.length > 0 && (
+
+          {/* ── Card: Switcher de atendimentos ── */}
+          {overview.length > 1 && (
             <RelationshipSwitcher
               deals={deals}
               leads={overview}
@@ -384,6 +417,8 @@ export function PortalDashboard() {
               className="py-8"
             />
           )}
+
+          {/* ── Card Hero: Imóvel recomendado ── */}
           {!overviewLoading &&
             (() => {
               const lead = activeOverviewLead;
@@ -391,63 +426,80 @@ export function PortalDashboard() {
               const recId = lead.recommended_property_id;
               const recMatch = recId ? lead.matched_properties?.find((m) => m.property.id === recId) : undefined;
               const rec = lead.recommended_property || recMatch?.property;
-              // Lead SEM imóvel recomendado (ou com recomendação que sumiu do
-              // portfólio): a visita agendada pelo OPERADOR continua acessível
-              // aqui — o visit_request é sincronizado pelo backend a partir do
-              // evento appointment.created. Antes este card retornava null e o
-              // agendamento ficava invisível até existir recomendação/contrato.
+
+              // Lead sem imóvel recomendado: exibe card de visita/contato
               if (!recId || !rec) {
                 return (
-                  <div className="rounded-2xl border border-border bg-card p-5">
-                    <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                      <CalendarDays className="w-4 h-4 text-primary-600" /> {copy.visitsTitle}
-                    </h2>
-                    <p className="text-sm text-muted-foreground mt-2">
+                  <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+                    <div className="flex items-center gap-2 mb-3">
+                      <CalendarDays className="w-4 h-4 text-primary" />
+                      <h2 className="text-base font-bold text-foreground">{copy.visitsTitle}</h2>
+                    </div>
+                    <p className="text-sm text-muted-foreground mb-4">
                       {copy.propertyVisitCta
                         ? "Visitas agendadas pela imobiliária aparecem aqui. Você pode alterar o horário ou cancelar quando precisar."
                         : copy.visitsEmptyBody}
                     </p>
-                    <div className="mt-4 flex flex-wrap items-center gap-2">
-                      {lead.broker_name && (
-                        <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                          {lead.broker_avatar ? (
-                            <img src={lead.broker_avatar} alt={lead.broker_name} className="w-6 h-6 rounded-full object-cover" />
-                          ) : (
-                            <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-micro font-bold flex items-center justify-center"><UserRound className="w-3 h-3" /></div>
-                          )}
-                          Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
-                        </span>
-                      )}
+
+                    {/* Corretor */}
+                    {lead.broker_name && (
+                      <div className="flex items-center gap-2 mb-3 p-3 rounded-xl border border-border bg-muted/50">
+                        {lead.broker_avatar ? (
+                          <img src={lead.broker_avatar} alt={lead.broker_name} className="w-8 h-8 rounded-full object-cover" />
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center">
+                            <UserRound className="w-4 h-4 text-primary" />
+                          </div>
+                        )}
+                        <div>
+                          <p className="text-caption text-muted-foreground">Seu corretor</p>
+                          <p className="text-sm font-semibold text-foreground">{lead.broker_name}</p>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => handleOpenChat(lead)}
                         disabled={chatOpening}
-                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
+                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-2.5 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
                       >
-                        {chatOpening ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
+                        {chatOpening ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                        ) : (
+                          <MessageSquareText className="w-4 h-4 text-muted-foreground" />
+                        )}
+                        Falar com meu corretor
                       </button>
                       {lead.visit_request?.status ? (
-                        <PortalVisitActions lead={lead} dealId={dealIdByLead.get(lead.id)} loadCalendar={() => portalService.downloadLeadVisitCalendar(lead.id)} cancelLoading={cancelLoading === lead.id}
-                          onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
+                        <PortalVisitActions
+                          lead={lead}
+                          dealId={dealIdByLead.get(lead.id)}
+                          loadCalendar={() => portalService.downloadLeadVisitCalendar(lead.id)}
+                          cancelLoading={cancelLoading === lead.id}
+                          onReschedule={openVisitPicker}
+                          onCancel={handleCancelVisit}
+                        />
                       ) : (
-                        <p className="text-sm text-muted-foreground">{copy.visitsEmptyBody}</p>
+                        <p className="text-sm text-muted-foreground self-center">{copy.visitsEmptyBody}</p>
                       )}
                     </div>
                   </div>
                 );
               }
-              // O overview pode trazer o ID da recomendação SEM o objeto (imóvel
-              // excluído depois, ou snapshot que não foi gravado). Sem esta
-              // guarda o card lê `rec.title` de undefined e derruba a tela.
+
               const valor = describeListingPrice(
                 rec ? (isRentListing((rec as any).listing_type) ? (rec as any).rent_price : (rec as any).sale_price) : 0,
                 (rec as any)?.listing_type,
               );
               const recScore = recMatch?.score;
+
               return (
-                <div className="rounded-2xl border-2 border-primary/40 bg-card overflow-hidden shadow-sm">
-                  {/* Imagem em destaque — COVER full-width com carrossel */}
-                  <div className="relative w-full h-48 bg-muted overflow-hidden">
+                /* Card Hero: imóvel recomendado com bordas de destaque */
+                <div className="rounded-2xl border-2 border-primary/30 bg-card overflow-hidden shadow-sm">
+                  {/* Imagem full-width */}
+                  <div className="relative w-full h-52 bg-muted">
                     {(rec as any)?.media_images?.length > 0 ? (
                       <PropertyMediaCarousel
                         images={(rec as any).media_images.map((u: string) => ({ url: u }))}
@@ -459,25 +511,36 @@ export function PortalDashboard() {
                     ) : (rec as any)?.thumbnail_url ? (
                       <img src={(rec as any).thumbnail_url} alt={rec?.title || "Imóvel"} className="w-full h-full object-cover" />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-muted-foreground"><Home className="w-8 h-8" /></div>
+                      <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                        <Home className="w-10 h-10 opacity-30" />
+                      </div>
                     )}
+
+                    {/* Badge de compatibilidade */}
                     {typeof recScore === "number" && (
                       <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-caption font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
                         {recScore.toFixed(0)}% compatível
                       </span>
                     )}
+
+                    {/* Badge "Sugestão do corretor" */}
+                    <span className="absolute top-3 left-3 inline-flex items-center gap-1 bg-card/95 text-foreground/80 text-caption font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm shadow-sm">
+                      <Heart className="w-3 h-3 text-primary" />
+                      Sugestão do seu corretor
+                    </span>
                   </div>
-                  <div className="p-4">
-                    <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                      <Heart className="w-4 h-4 text-primary-600" /> {copy.recommendationsTitle ?? "Sugestão do seu corretor"}
-                    </h2>
+
+                  <div className="p-5">
                     {rec ? (
-                      <div className="mt-2">
-                        <p className="text-lg font-bold text-foreground truncate">{rec.title}</p>
-                        <p className="text-sm text-muted-foreground truncate">
+                      <>
+                        {/* Título e localização */}
+                        <h2 className="text-lg font-bold text-foreground leading-snug truncate">{rec.title}</h2>
+                        <p className="mt-0.5 text-sm text-muted-foreground truncate">
                           {[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}
                         </p>
-                        <div className="flex items-center justify-between mt-2">
+
+                        {/* Preço e match */}
+                        <div className="flex items-baseline justify-between mt-3 mb-1">
                           <p className="flex items-baseline gap-1.5 text-xl font-bold text-foreground tabular-nums">
                             {valor.label && (
                               <span className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
@@ -489,61 +552,90 @@ export function PortalDashboard() {
                             <span className="text-xs font-bold text-status-ok">{matchLabel(recScore)}</span>
                           )}
                         </div>
+
                         {rec && (
-                          <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-primary-600" />
+                          <p className="text-xs text-muted-foreground flex items-center gap-1.5 mb-4">
+                            <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
                             {matchReason(rec as any)}
                           </p>
                         )}
-                      </div>
+                      </>
                     ) : (
-                      <p className="text-sm text-muted-foreground mt-2">{copy.recommendationsIntro}</p>
+                      <p className="text-sm text-muted-foreground mb-4">{copy.recommendationsIntro}</p>
                     )}
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
+
+                    {/* Corretor compacto */}
                     {lead?.broker_name && (
-                      <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                      <div className="flex items-center gap-2 mb-4 p-3 rounded-xl border border-border bg-muted/40">
                         {lead.broker_avatar ? (
-                          <img src={lead.broker_avatar} alt={lead.broker_name} className="w-6 h-6 rounded-full object-cover" />
+                          <img src={lead.broker_avatar} alt={lead.broker_name} className="w-8 h-8 rounded-full object-cover" />
                         ) : (
-                          <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-caption font-bold flex items-center justify-center"><UserRound className="w-3 h-3" /></div>
+                          <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center">
+                            <UserRound className="w-4 h-4 text-primary" />
+                          </div>
                         )}
-                        Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
-                      </span>
+                        <div className="min-w-0">
+                          <p className="text-caption text-muted-foreground">Seu corretor</p>
+                          <p className="text-sm font-semibold text-foreground truncate">{lead.broker_name}</p>
+                        </div>
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleOpenChat(lead)}
-                      disabled={chatOpening}
-                      className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
-                    >
-                      {chatOpening ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
-                    </button>
-                    <Link
-                      to={`/portal/imoveis/${recId}`}
-                      state={{ property: lead?.recommended_property, leadId: lead?.id }}
-                      className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
-                    >
-                      <Eye className="w-4 h-4 text-muted-foreground" /> Ver imóvel
-                    </Link>
-                    {/* Quem anuncia o imóvel não agenda visita ao próprio imóvel:
-                        as visitas são conduzidas pela imobiliária. */}
-                    {copy.propertyVisitCta && (lead?.visit_request?.status ? (
-                      <PortalVisitActions lead={lead} dealId={dealIdByLead.get(lead.id)} loadCalendar={() => portalService.downloadLeadVisitCalendar(lead.id)} cancelLoading={cancelLoading === lead.id}
-                        onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openVisitPicker(lead)}
-                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
+
+                    {/* CTAs primários */}
+                    <div className="flex flex-col gap-2">
+                      <Link
+                        to={`/portal/imoveis/${recId}`}
+                        state={{ property: lead?.recommended_property, leadId: lead?.id }}
+                        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                       >
-                        <CalendarDays className="w-4 h-4 text-muted-foreground" /> {copy.propertyVisitCta}
-                      </button>
-                    ))}
-                  </div>
+                        <Eye className="w-4 h-4" />
+                        Ver imóvel
+                      </Link>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenChat(lead)}
+                          disabled={chatOpening}
+                          className="flex-1 flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 py-2.5 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
+                        >
+                          {chatOpening ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                          ) : (
+                            <MessageSquareText className="w-4 h-4 text-muted-foreground" />
+                          )}
+                          Falar com corretor
+                        </button>
+
+                        {/* Botão de agendamento — só para perfis que podem marcar visita */}
+                        {copy.propertyVisitCta && (
+                          lead?.visit_request?.status ? (
+                            <PortalVisitActions
+                              lead={lead}
+                              dealId={dealIdByLead.get(lead.id)}
+                              loadCalendar={() => portalService.downloadLeadVisitCalendar(lead.id)}
+                              cancelLoading={cancelLoading === lead.id}
+                              onReschedule={openVisitPicker}
+                              onCancel={handleCancelVisit}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openVisitPicker(lead)}
+                              className="flex-1 flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 py-2.5 text-sm font-semibold text-foreground transition-colors"
+                            >
+                              <CalendarDays className="w-4 h-4 text-muted-foreground" />
+                              {copy.propertyVisitCta}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
             })()}
+
           <AppointmentPickerDialog
             open={visitOpen}
             onOpenChange={setVisitOpen}
@@ -552,13 +644,18 @@ export function PortalDashboard() {
             mode={visitLead?.visit_request && !isVisitClosed(visitLead.visit_request) ? "reschedule" : "create"}
             defaultValues={visitPickerDefaults(visitLead?.visit_request)}
           />
-          {!overviewLoading && activeOverviewLead?.matched_properties?.length > 0 && (
-            <div className="rounded-2xl border border-border bg-card p-5">
-              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                <Heart className="w-4 h-4 text-primary-600" /> Imóveis que combinam com você
-              </h2>
-              <div className="mt-3 space-y-2">
-                {activeOverviewLead.matched_properties.slice(0, 3).map((mp, i) => {
+
+          {/* ── Imóveis que combinam com você ── */}
+          {!overviewLoading && (activeOverviewLead?.matched_properties?.length ?? 0) > 0 && (
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <Heart className="w-4 h-4 text-primary" />
+                  Imóveis que combinam com você
+                </h2>
+              </div>
+              <div className="space-y-2">
+                {activeOverviewLead!.matched_properties.slice(0, 3).map((mp, i) => {
                   const p = mp.property;
                   const valor = describeListingPrice(
                     isRentListing(p.listing_type) ? p.rent_price : p.sale_price,
@@ -568,8 +665,8 @@ export function PortalDashboard() {
                     <Link
                       key={p.id || i}
                       to={`/portal/imoveis/${p.id}`}
-                      state={{ property: p, leadId: activeOverviewLead.id }}
-                      className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2.5"
+                      state={{ property: p, leadId: activeOverviewLead!.id }}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5 hover:bg-muted/70 transition-colors"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-foreground truncate">{p.title}</p>
@@ -595,7 +692,29 @@ export function PortalDashboard() {
               </div>
             </div>
           )}
-          <p className="text-xs text-muted-foreground text-center">
+
+          {/* ── Atalhos rápidos (grid 2×2) ── */}
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <h2 className="text-base font-bold text-foreground mb-3">Acesso rápido</h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              {copy.quickActions.map((action) => {
+                const Icon = QUICK_ACTION_ICONS[action.key];
+                return (
+                  <Link
+                    key={action.key}
+                    to={action.to}
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/70 p-3.5 text-left transition-colors"
+                  >
+                    <Icon className="w-5 h-5 text-primary" />
+                    <span className="text-sm font-medium text-foreground leading-tight">{action.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Texto informativo de quando vai aparecer o negócio */}
+          <p className="text-xs text-muted-foreground text-center px-4 pb-2">
             Assim que um negócio for aberto para você, ele aparece aqui — acompanhe propostas,
             imóveis, financeiro e documentos.
           </p>
@@ -604,6 +723,10 @@ export function PortalDashboard() {
     );
   }
 
+  /* ─────────────────────────────────────────────────────────────────────
+     PERSONA: NEGÓCIO ATIVO (NEGOTIATION → CONTRACT → CONVERTED)
+     Layout: progresso → próxima ação → imóvel → atalhos
+  ───────────────────────────────────────────────────────────────────────*/
   const progress = getStageProgress(activeDeal.status);
   const pendingDocs = checklist.filter((c) => c.status === "PENDING" || c.status === "REJECTED").length;
   const cityLine = activeProperty
@@ -629,23 +752,27 @@ export function PortalDashboard() {
 
   return (
     <PortalPage width="xl" className="overflow-x-hidden">
-      <header className="relative flex items-start justify-between gap-4 px-5 pb-6 pt-8 sm:px-8">
+      {/* ── Cabeçalho com saudação ── */}
+      <header className="relative flex items-start justify-between gap-4 px-5 pb-5 pt-6 sm:px-8">
         <div className="max-w-2xl">
-          <p className="text-sm font-semibold text-primary">{copy.overviewEyebrow}</p>
-          <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">
+          <p className="text-xs font-semibold text-primary uppercase tracking-wide mb-1">{copy.overviewEyebrow}</p>
+          <h1 className="text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">
             {greeting}
           </h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">{copy.stageHeadline[activeDeal.status] ?? "Acompanhe aqui as etapas do seu negócio."}</p>
+          <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+            {copy.stageHeadline[activeDeal.status] ?? "Acompanhe aqui as etapas do seu negócio."}
+          </p>
           <div className="mt-3">
             <AgencyIdentity tenantId={activeDeal.tenant_id} showSiteLink />
           </div>
         </div>
-        <div className="relative mt-1">
+        <div className="relative mt-1 shrink-0">
           <NotificationCenter />
           <SystemNotificationPermissionPrompt />
         </div>
       </header>
 
+      {/* ── Switcher de relações ── */}
       <div className="mb-4 px-5 sm:px-8">
         <RelationshipSwitcher
           deals={deals}
@@ -658,20 +785,91 @@ export function PortalDashboard() {
         />
       </div>
 
+      {/* ── Alerta de erro parcial ── */}
       {(propertyQuery.isError || recommendationsQuery.isError || checklistQuery.isError) && (
-        <div role="status" className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning/25 bg-status-warning-soft/60 p-4 sm:mx-8">
+        <div
+          role="status"
+          className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning/25 bg-status-warning-soft/60 p-4 sm:mx-8"
+        >
           <p className="text-sm text-muted-foreground">Algumas informações não foram atualizadas. Tente novamente.</p>
-          <Button type="button" variant="outline" size="sm" onClick={retryOverview}>Tentar novamente</Button>
+          <Button type="button" variant="outline" size="sm" onClick={retryOverview}>
+            Tentar novamente
+          </Button>
         </div>
       )}
 
-      <div className="mb-4 px-5 sm:px-8">
+      <div className="px-5 sm:px-8 space-y-4 pb-6">
+        {/* ── Card Progresso: stepper horizontal ── */}
         <DealStageStepper status={activeDeal.status} />
-      </div>
 
-      <section className="px-5 sm:px-8">
-        <div className="bg-card rounded-3xl border border-border overflow-hidden shadow-sm">
-          <div className="relative h-52 bg-border sm:h-72">
+        {/* ── Card Próxima Ação ── */}
+        {pendingDocs > 0 || activeDeal.status === "CONTRACT" ? (
+          <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
+            <div className="flex items-center justify-between p-4 pb-3 border-b border-border">
+              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-status-warning" />
+                Sua próxima ação
+              </h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  if (!activeDeal?.id) return;
+                  refreshChecklist(activeDeal.id).catch(() => {});
+                }}
+                disabled={isChecklistLoading}
+                className="text-xs font-semibold text-muted-foreground h-7 px-2"
+              >
+                <RefreshCw className="w-3 h-3 mr-1" />
+                {isChecklistLoading ? "Atualizando..." : "Atualizar"}
+              </Button>
+            </div>
+            <div className="divide-y divide-border">
+              {pendingDocs > 0 && (
+                <Link
+                  to={`/portal/deals/${activeDeal.id}`}
+                  className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-status-warning-soft flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4 text-status-warning" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">
+                        {pendingDocs} documento{pendingDocs > 1 ? "s" : ""} pendente{pendingDocs > 1 ? "s" : ""}
+                      </p>
+                      <p className="text-xs text-muted-foreground">Envie para avançar</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground/60 shrink-0" />
+                </Link>
+              )}
+
+              {activeDeal.status === "CONTRACT" && (
+                <Link
+                  to={`/portal/deals/${activeDeal.id}`}
+                  className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                      <Clock className="w-4 h-4 text-primary" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-foreground">Contrato disponível</p>
+                      <p className="text-xs text-muted-foreground">Pronto para assinatura</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground/60 shrink-0" />
+                </Link>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {/* ── Card Imóvel do negócio ── */}
+        <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
+          {/* Foto */}
+          <div className="relative h-48 bg-muted">
             {isPropertyLoading ? (
               <Skeleton className="w-full h-full rounded-none" />
             ) : propertyError ? (
@@ -690,46 +888,71 @@ export function PortalDashboard() {
                 imgClassName="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
+              <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100 flex items-center justify-center">
+                <Home className="w-10 h-10 text-muted-foreground/30" />
+              </div>
             )}
-            <div className="absolute top-4 left-4">
+
+            {/* Badge de estágio */}
+            <div className="absolute top-3 left-3">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-card/95 px-3 py-1.5 text-caption font-semibold text-foreground/80 shadow-sm backdrop-blur-sm">
-                <span className={`h-1.5 w-1.5 rounded-full ${activeDeal.status === "CANCELLED" ? "bg-status-critical" : activeDeal.status === "CONVERTED" ? "bg-status-ok" : "bg-primary"}`} />
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    activeDeal.status === "CANCELLED"
+                      ? "bg-status-critical"
+                      : activeDeal.status === "CONVERTED"
+                        ? "bg-status-ok"
+                        : "bg-primary"
+                  }`}
+                />
                 {stageMeta.label}
               </span>
+            </div>
+
+            {/* Barra de progresso sobreposta */}
+            <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/20">
+              <div
+                className="h-full bg-primary transition-all"
+                style={{ width: `${progress.pct}%` }}
+              />
             </div>
           </div>
 
           <div className="p-5">
+            {/* Nome do imóvel */}
             <div className="mb-4">
-              <h3 className="text-lg font-bold text-foreground">{activeProperty?.address || activeProperty?.title || "Imóvel"}</h3>
+              <h3 className="text-lg font-bold text-foreground leading-snug">
+                {activeProperty?.address || activeProperty?.title || "Imóvel"}
+              </h3>
               {cityLine && <p className="text-sm text-muted-foreground mt-0.5">{cityLine}</p>}
             </div>
 
-            <div className="mb-5 rounded-2xl bg-muted/50 p-4">
-              <p className="mb-1 text-caption font-medium text-muted-foreground">Etapa atual</p>
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-bold text-foreground">{STAGE_LABELS[activeDeal.status] || activeDeal.status}</p>
-                <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-card text-foreground/80 border border-border">
+            {/* Etapa + papel + progresso */}
+            <div className="rounded-xl border border-border bg-muted/40 p-3 mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <p className="text-caption text-muted-foreground mb-0.5">Etapa atual</p>
+                  <p className="text-sm font-bold text-foreground">{STAGE_LABELS[activeDeal.status] || activeDeal.status}</p>
+                </div>
+                <span className="text-caption font-bold px-2 py-0.5 rounded-full bg-card text-foreground/80 border border-border">
                   {persona.label}
                 </span>
               </div>
-              <p className="mt-1 text-caption leading-5 text-muted-foreground">{stageMeta.description}</p>
-            </div>
-
-            <div className="mb-6">
-              <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden mb-2">
-                <div className="h-full bg-status-ok rounded-full" style={{ width: `${progress.pct}%` }} />
+              <p className="text-xs text-muted-foreground leading-relaxed mb-2">{stageMeta.description}</p>
+              {/* Barra de progresso */}
+              <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
+                <div className="h-full bg-status-ok rounded-full transition-all" style={{ width: `${progress.pct}%` }} />
               </div>
-              <p className="text-caption text-muted-foreground font-medium">
+              <p className="mt-1.5 text-caption text-muted-foreground">
                 Etapa {progress.current} de {progress.total} — {progress.pct}% concluído
               </p>
             </div>
 
+            {/* CTAs primários */}
             <div className="grid gap-2 sm:grid-cols-2">
               <Link
                 to={`/portal/deals/${activeDeal.id}`}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 <FileText className="h-4 w-4" />
                 {copy.primaryAction[activeDeal.status] ?? "Acompanhar"}
@@ -737,7 +960,7 @@ export function PortalDashboard() {
               {activeProperty?.id && (
                 <Link
                   to={`/portal/imoveis/${activeProperty.id}`}
-                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card py-3.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   <Eye className="h-4 w-4" />
                   Ver detalhes do imóvel
@@ -746,201 +969,162 @@ export function PortalDashboard() {
             </div>
           </div>
         </div>
-      </section>
 
-      {(pendingDocs > 0 || activeDeal.status === "CONTRACT") && (
-        <section className="mt-8 px-5 sm:px-8">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-title-lg font-bold text-foreground">Lembretes</h2>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (!activeDeal?.id) return;
-                refreshChecklist(activeDeal.id).catch(() => {});
-              }}
-              disabled={isChecklistLoading}
-              className="text-xs font-semibold text-muted-foreground"
-            >
-              <RefreshCw className="w-3.5 h-3.5 mr-1" />
-              {isChecklistLoading ? "Atualizando..." : "Atualizar"}
-            </Button>
+        {/* ── Atalhos rápidos (grid 2×2) ── */}
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+          <h2 className="text-base font-bold text-foreground mb-3">Acesso rápido</h2>
+          <div className="grid grid-cols-2 gap-2.5">
+            {copy.quickActions.map((action) => {
+              const Icon = QUICK_ACTION_ICONS[action.key];
+              return (
+                <Link
+                  key={action.key}
+                  to={action.to}
+                  className="flex flex-col gap-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/70 p-3.5 text-left transition-colors"
+                >
+                  <Icon className="w-5 h-5 text-primary" />
+                  <span className="text-sm font-medium text-foreground leading-tight">{action.label}</span>
+                </Link>
+              );
+            })}
           </div>
-          <div className="space-y-3">
-            {pendingDocs > 0 && (
-              <Link
-                to={`/portal/deals/${activeDeal.id}`}
-                className="flex items-center justify-between bg-card rounded-2xl border border-border p-4 shadow-sm"
-              >
-                <div className="flex items-center gap-3">
-                  <FileText className="w-5 h-5 text-muted-foreground/70" />
-                  <span className="text-sm font-medium text-foreground/80">
-                    {pendingDocs} documento{pendingDocs > 1 ? "s" : ""} pendente{pendingDocs > 1 ? "s" : ""}
-                  </span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
-              </Link>
-            )}
-
-            {activeDeal.status === "CONTRACT" && (
-              <Link
-                to={`/portal/deals/${activeDeal.id}`}
-                className="flex items-center justify-between bg-card rounded-2xl border border-border p-4 shadow-sm"
-              >
-                <div className="flex items-center gap-3">
-                  <Clock className="w-5 h-5 text-muted-foreground/70" />
-                  <span className="text-sm font-medium text-foreground/80">Contrato disponível para assinatura</span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground/60" />
-              </Link>
-            )}
-          </div>
-        </section>
-      )}
-
-      <section className="mt-8 px-5 sm:px-8">
-        <h2 className="text-title-lg font-bold text-foreground mb-4">Acesso rápido</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {copy.quickActions.map((action) => {
-            const Icon = QUICK_ACTION_ICONS[action.key];
-            return (
-              <Link key={action.key} to={action.to} className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-                <Icon className="w-5 h-5 text-muted-foreground mb-3" />
-                <span className="text-sm font-medium text-foreground">{action.label}</span>
-              </Link>
-            );
-          })}
         </div>
-      </section>
 
-      {standaloneLeads.length > 0 && (
-        <section className="mt-10 px-5 sm:px-8">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-title-lg font-bold text-foreground">Seus outros atendimentos</h2>
-              <p className="mt-1 text-xs text-muted-foreground">Conversas que ainda não viraram negócio.</p>
-            </div>
-            <Button asChild variant="link" className="h-auto p-0 text-sm font-medium text-status-ok">
-              <Link to="/portal/leads">Ver todos</Link>
-            </Button>
-          </div>
-          <div className="space-y-2">
-            {standaloneLeads.slice(0, 3).map((lead) => (
-              <Link
-                key={lead.id}
-                to={`/portal/atendimentos/${lead.id}`}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors hover:bg-muted/50"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-foreground">{leadPropertyLabel(lead)}</p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">{leadStatusLabel(lead.status)}</p>
-                  <div className="mt-2"><AgencyIdentity tenantId={lead.tenant_id} compact /></div>
-                </div>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {copy.recommendationsTitle && (isRecommendationsLoading || recommendationsError || recommendations.length > 0) && (
-        <section className="mt-10 px-5 sm:px-8">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-title-lg font-bold text-foreground">{copy.recommendationsTitle}</h2>
-            {!recommendationsError && !isRecommendationsLoading && (
-              <Button asChild variant="link" className="h-auto p-0 text-sm font-medium text-status-ok hover:text-status-ok">
-                <Link to="/portal/buscar">Ver todos</Link>
+        {/* ── Outros atendimentos (leads sem deal) ── */}
+        {standaloneLeads.length > 0 && (
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-base font-bold text-foreground">Outros atendimentos</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">Conversas que ainda não viraram negócio.</p>
+              </div>
+              <Button asChild variant="link" className="h-auto p-0 text-xs font-semibold text-status-ok">
+                <Link to="/portal/leads">Ver todos</Link>
               </Button>
-            )}
-          </div>
-
-          {isRecommendationsLoading ? (
-            <div className="flex gap-4 overflow-hidden -mx-5 px-5" aria-busy="true">
-              {[0, 1].map((index) => (
-                <Skeleton key={index} className="min-w-[240px] h-64 rounded-2xl" />
+            </div>
+            <div className="space-y-2">
+              {standaloneLeads.slice(0, 3).map((lead) => (
+                <Link
+                  key={lead.id}
+                  to={`/portal/atendimentos/${lead.id}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3.5 hover:bg-muted/70 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-foreground">{leadPropertyLabel(lead)}</p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{leadStatusLabel(lead.status)}</p>
+                    <div className="mt-1.5"><AgencyIdentity tenantId={lead.tenant_id} compact /></div>
+                  </div>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </Link>
               ))}
             </div>
-          ) : recommendationsError ? (
-            <PortalError
-              title="Não foi possível carregar as recomendações"
-              description="Você ainda pode falar com seu corretor e tentar novamente."
-              onRetry={retryOverview}
-              className="py-8"
-            />
-          ) : (
-            <div className="flex gap-4 overflow-x-auto pb-4 -mx-5 px-5 snap-x">
-            {recommendations.map((prop) => (
-              <div
-                key={prop.id}
-                className="min-w-[240px] w-[240px] bg-card rounded-2xl border border-border shadow-sm overflow-hidden snap-start"
-              >
-                <div className="relative h-32 bg-border">
-                  {(prop as any)?.media?.images?.length || prop.image_url ? (
-                    <PropertyMediaCarousel
-                      images={(prop as any)?.media?.images}
-                      fallbackUrl={prop.image_url}
-                      alt={prop.title}
-                      className="w-full h-full"
-                      imgClassName="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-muted" />
-                  )}
-                  <span className="absolute top-2 left-2 bg-card/95 backdrop-blur-sm px-2 py-1 rounded text-micro font-bold text-foreground/80">
-                    {typeof prop.match_score === "number" ? `${Math.round(prop.match_score)}% match` : "Selecionado"}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={favoriteIds.has(prop.id) ? "Remover dos favoritos" : "Salvar nos favoritos"}
-                    onClick={() => void toggleFavorite(prop.id)}
-                    disabled={toggleFavoriteMutation.isPending}
-                    className="absolute top-2 right-2 w-7 h-7 bg-card/90 backdrop-blur-sm rounded-full flex items-center justify-center disabled:opacity-60"
-                  >
-                    <Heart
-                      className={
-                        favoriteIds.has(prop.id)
-                          ? "w-3.5 h-3.5 text-status-ok fill-emerald-600"
-                          : "w-3.5 h-3.5 text-muted-foreground/70"
-                      }
-                    />
-                  </button>
-                </div>
-                <div className="p-3">
-                  <p className="text-micro text-muted-foreground mb-1">
-                    {prop.neighborhood} · {prop.city}
-                  </p>
-                  <h4 className="text-sm font-bold text-foreground mb-1 truncate">{buildPropertyTitle(prop)}</h4>
-                  <p className="text-micro text-status-ok font-semibold mb-2 truncate">{matchLabel(prop.match_score)} · {matchReason(prop)}</p>
-                  {(() => {
-                    const valor = describeListingPrice(prop.price, prop.listing_type);
-                    return (
-                      <p className="mb-3 flex items-baseline gap-1.5 text-sm font-bold text-foreground">
-                        {valor.label && (
-                          <span className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
-                        )}
-                        <span>{valor.amount}</span>
-                        {valor.period && <span className="text-micro font-normal text-muted-foreground">{valor.period}</span>}
-                      </p>
-                    );
-                  })()}
-                  <div className="flex items-center gap-3 text-caption text-muted-foreground font-medium">
-                    <span className="flex items-center gap-1">🛏 {prop.bedrooms ?? 0}</span>
-                    <span className="flex items-center gap-1">🚿 {prop.bathrooms ?? 0}</span>
-                    <span className="flex items-center gap-1">🚗 {prop.parking_spaces ?? 0}</span>
-                  </div>
-                  <Link
-                    to={`/portal/imoveis/${prop.id}`}
-                    className="mt-3 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    Ver detalhes
-                  </Link>
-                </div>
-              </div>
-            ))}
+          </div>
+        )}
+
+        {/* ── Recomendações do deal (carousel horizontal) ── */}
+        {copy.recommendationsTitle && (isRecommendationsLoading || recommendationsError || recommendations.length > 0) && (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base font-bold text-foreground">{copy.recommendationsTitle}</h2>
+              {!recommendationsError && !isRecommendationsLoading && (
+                <Button asChild variant="link" className="h-auto p-0 text-xs font-semibold text-status-ok hover:text-status-ok">
+                  <Link to="/portal/buscar">Ver todos</Link>
+                </Button>
+              )}
             </div>
-          )}
-        </section>
-      )}
+
+            {isRecommendationsLoading ? (
+              <div className="flex gap-3 overflow-hidden -mx-5 px-5" aria-busy="true">
+                {[0, 1].map((index) => (
+                  <Skeleton key={index} className="min-w-[220px] h-60 rounded-2xl" />
+                ))}
+              </div>
+            ) : recommendationsError ? (
+              <PortalError
+                title="Não foi possível carregar as recomendações"
+                description="Você ainda pode falar com seu corretor e tentar novamente."
+                onRetry={retryOverview}
+                className="py-6"
+              />
+            ) : (
+              <div className="flex gap-3 overflow-x-auto pb-3 -mx-5 px-5 snap-x scrollbar-hide">
+                {recommendations.map((prop) => (
+                  <div
+                    key={prop.id}
+                    className="min-w-[220px] w-[220px] bg-card rounded-2xl border border-border shadow-sm overflow-hidden snap-start shrink-0"
+                  >
+                    <div className="relative h-32 bg-muted">
+                      {(prop as any)?.media?.images?.length || prop.image_url ? (
+                        <PropertyMediaCarousel
+                          images={(prop as any)?.media?.images}
+                          fallbackUrl={prop.image_url}
+                          alt={prop.title}
+                          className="w-full h-full"
+                          imgClassName="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-muted flex items-center justify-center">
+                          <Home className="w-6 h-6 text-muted-foreground/30" />
+                        </div>
+                      )}
+                      <span className="absolute top-2 left-2 bg-card/95 backdrop-blur-sm px-2 py-1 rounded text-micro font-bold text-foreground/80">
+                        {typeof prop.match_score === "number" ? `${Math.round(prop.match_score)}% match` : "Selecionado"}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={favoriteIds.has(prop.id) ? "Remover dos favoritos" : "Salvar nos favoritos"}
+                        onClick={() => void toggleFavorite(prop.id)}
+                        disabled={toggleFavoriteMutation.isPending}
+                        className="absolute top-2 right-2 w-7 h-7 bg-card/90 backdrop-blur-sm rounded-full flex items-center justify-center disabled:opacity-60"
+                      >
+                        <Heart
+                          className={
+                            favoriteIds.has(prop.id)
+                              ? "w-3.5 h-3.5 text-status-ok fill-emerald-600"
+                              : "w-3.5 h-3.5 text-muted-foreground/70"
+                          }
+                        />
+                      </button>
+                    </div>
+                    <div className="p-3">
+                      <p className="text-micro text-muted-foreground mb-1 truncate">
+                        {prop.neighborhood} · {prop.city}
+                      </p>
+                      <h4 className="text-sm font-bold text-foreground mb-1 truncate">{buildPropertyTitle(prop)}</h4>
+                      <p className="text-micro text-status-ok font-semibold mb-2 truncate">
+                        {matchLabel(prop.match_score)} · {matchReason(prop)}
+                      </p>
+                      {(() => {
+                        const valor = describeListingPrice(prop.price, prop.listing_type);
+                        return (
+                          <p className="mb-3 flex items-baseline gap-1.5 text-sm font-bold text-foreground">
+                            {valor.label && (
+                              <span className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                            )}
+                            <span>{valor.amount}</span>
+                            {valor.period && <span className="text-micro font-normal text-muted-foreground">{valor.period}</span>}
+                          </p>
+                        );
+                      })()}
+                      <div className="flex items-center gap-3 text-caption text-muted-foreground font-medium mb-3">
+                        <span className="flex items-center gap-1">🛏 {prop.bedrooms ?? 0}</span>
+                        <span className="flex items-center gap-1">🚿 {prop.bathrooms ?? 0}</span>
+                        <span className="flex items-center gap-1">🚗 {prop.parking_spaces ?? 0}</span>
+                      </div>
+                      <Link
+                        to={`/portal/imoveis/${prop.id}`}
+                        className="inline-flex min-h-9 w-full items-center justify-center rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        Ver detalhes
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </PortalPage>
   );
 }
