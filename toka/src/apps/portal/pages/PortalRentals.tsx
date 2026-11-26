@@ -107,7 +107,7 @@ function RentalSection({
             <div className="flex items-center justify-between gap-3 mb-3">
               <div className="min-w-0 flex-1">
                 <p className="text-base font-bold text-foreground truncate">Locação #{r.id.slice(0, 8)}</p>
-                <p className="text-[11px] text-muted-foreground uppercase tracking-wide font-bold mt-0.5">{roleLabel}</p>
+                <p className="text-caption text-muted-foreground uppercase tracking-wide font-bold mt-0.5">{roleLabel}</p>
                 <div className="mt-2"><AgencyIdentity tenantId={r.tenant_id} compact /></div>
               </div>
               <span

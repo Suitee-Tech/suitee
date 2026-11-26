@@ -29,7 +29,7 @@ export function PortalBottomNav() {
             >
               {isActive && <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary" aria-hidden="true" />}
               <Icon className="h-5 w-5" strokeWidth={isActive ? 2.5 : 2} aria-hidden="true" />
-              <span className="max-w-full truncate text-[11px] font-semibold">{item.label}</span>
+              <span className="max-w-full truncate text-caption font-semibold">{item.label}</span>
             </Link>
           );
         })}

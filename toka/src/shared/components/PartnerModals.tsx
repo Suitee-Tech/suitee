@@ -275,7 +275,7 @@ export function NovoParceiroModal({
               </Button>
             </div>
             {cnpj.length > 0 && !cnpjValid && (
-              <p className="text-[11px] text-status-critical mt-1">
+              <p className="text-caption text-status-critical mt-1">
                 CNPJ inválido.
               </p>
             )}
@@ -402,14 +402,14 @@ export function NovoParceiroModal({
                   />
                 )}
                 {commissionSum !== 100 && (
-                  <p className="text-[11px] text-status-warning mt-1.5">
+                  <p className="text-caption text-status-warning mt-1.5">
                     A soma das comissões é {commissionSum}%. O ideal é que somem
                     100%.
                   </p>
                 )}
               </div>
 
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 Um convite será enviado ao administrador da empresa. A{" "}
                 {typeNoun} é criada quando o convite for aceito.
               </p>

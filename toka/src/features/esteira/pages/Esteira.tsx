@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { ResponsiveTable } from "../../../shared/ui/responsive-table";
 import { matchesDealDate } from "../utils/dealDateFilter";
 import { getMediaUrl } from "../../../shared/media";
 import {
@@ -386,145 +387,115 @@ function EsteiraBoard() {
  ) : (
  <div className="flex-1 overflow-y-auto p-6 lg:p-8">
  <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
- <table className="w-full text-left border-collapse min-w-[800px]">
- <thead>
- <tr className="bg-muted border-b border-border text-xs font-bold text-muted-foreground uppercase tracking-wider">
- <th className="px-6 py-4">Negócio</th>
- <th className="px-6 py-4">Cliente</th>
- <th className="px-6 py-4">Estágio</th>
- <th className="px-6 py-4">Valor</th>
- <th className="px-6 py-4 text-right">Ações</th>
- </tr>
- </thead>
- </table>
- {filteredDeals.length === 0 ? (
- <EmptyState
- icon={Search}
- title="Nenhum negócio encontrado"
- message="Tente ajustar os filtros ou os termos de busca."
- className="border-none bg-transparent my-12"
+ <ResponsiveTable<EsteiraDeal>
+   data={filteredDeals}
+   caption="Lista de negócios na esteira digital"
+   columns={[
+     {
+       header: "Negócio",
+       cell: (deal) => (
+         <div className="flex items-center gap-3">
+           <div className="w-10 h-10 rounded-xl bg-muted border border-border flex items-center justify-center flex-shrink-0">
+             <FileText className="w-4 h-4 text-muted-foreground" />
+           </div>
+           <div>
+             <div className="font-bold text-foreground">{deal.property}</div>
+             <div className="flex items-center gap-2 mt-0.5">
+               <span className="text-micro font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+                 {deal.displayId || deal.id.substring(0, 8)}
+               </span>
+               <span className={clsx(
+                 "text-micro font-bold px-1.5 py-0.5 rounded",
+                 deal.type === 'Venda' ? "bg-status-ok-soft text-status-ok" : "bg-primary-100 text-primary-700"
+               )}>
+                 {deal.type}
+               </span>
+             </div>
+           </div>
+         </div>
+       ),
+     },
+     {
+       header: "Cliente",
+       cell: (deal) => (
+         <div className="flex items-center gap-3">
+           {deal.avatarUrl ? (
+             <img src={getMediaUrl(deal.avatarUrl)} alt={deal.client} className="w-8 h-8 rounded-full object-cover shrink-0" />
+           ) : (
+             <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
+               {deal.client?.charAt(0).toUpperCase() || 'C'}
+             </div>
+           )}
+           <div className="font-medium text-sm text-foreground">{deal.client}</div>
+         </div>
+       ),
+     },
+     {
+       header: "Estágio",
+       cell: (deal) => {
+         const stageInfo = ALL_STAGES.find(s => s.id === deal.stage);
+         const StageIcon = stageInfo?.icon || ArrowRightLeft;
+         return (
+           <div className="flex flex-col gap-1.5 items-start">
+             <div className={clsx("flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold w-fit", stageInfo?.bgClass, stageInfo?.colorClass)}>
+               <StageIcon className="w-3.5 h-3.5" />
+               {deal.stage}
+             </div>
+             <div className="flex items-center gap-1 text-micro text-muted-foreground font-medium">
+               <Clock className="w-3 h-3" /> Atualizado {deal.date.toLowerCase()}
+             </div>
+           </div>
+         );
+       },
+     },
+     {
+       header: "Valor",
+       cell: (deal) => (
+         <div className="font-bold text-foreground">{deal.type === 'Locação' ? `${formatCurrency(deal.value)}/mês` : formatCurrency(deal.value)}</div>
+       ),
+     },
+     {
+       header: "Ações",
+       cell: (deal) => (
+         <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+           <Can permission="deals:write">
+             <Button variant="ghost" size="icon" onClick={() => handleOpenEdit(deal)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" aria-label="Editar Negócio" title="Editar Negócio">
+               <PenTool className="w-4 h-4" />
+             </Button>
+           </Can>
+           <Can permission="system:view_audit_trail">
+             <Button variant="ghost" size="icon" onClick={() => setAuditDealId(deal.id)} className="size-9 text-muted-foreground hover:text-violet-600 hover:bg-violet-50" aria-label="Histórico de Alterações" title="Histórico de Alterações">
+               <History className="w-4 h-4" />
+             </Button>
+           </Can>
+           {deal.stage !== 'Perdido' ? (
+             <Can permission="deals:write">
+               <Button variant="ghost" size="icon" onClick={() => moveDeal(deal.id, 'Perdido')} className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" aria-label="Marcar como Perdido" title="Marcar como Perdido">
+                 <XCircle className="w-4 h-4" />
+               </Button>
+             </Can>
+           ) : (
+             <Can permission="deals:delete">
+               <Button variant="ghost" size="icon" onClick={() => requestDelete(deal.id)} className="size-9 text-status-critical hover:text-white hover:bg-status-critical" aria-label="Excluir Definitivamente" title="Excluir Definitivamente">
+                 <XCircle className="w-4 h-4" />
+               </Button>
+             </Can>
+           )}
+         </div>
+       ),
+     },
+   ]}
+   getRowKey={(deal) => deal.id}
+   onRowClick={(deal) => setSelectedDeal(deal)}
+   empty={
+     <EmptyState
+       icon={Search}
+       title="Nenhum negócio encontrado"
+       message="Tente ajustar os filtros ou os termos de busca."
+       className="border-none bg-transparent my-12"
+     />
+   }
  />
- ) : (
- <table className="w-full text-left text-sm whitespace-nowrap">
- <tbody className="divide-y divide-border">
- {filteredDeals.map((deal) => {
- const stageInfo = ALL_STAGES.find(s => s.id === deal.stage);
- const StageIcon = stageInfo?.icon || ArrowRightLeft;
-
- return (
- <tr 
- key={deal.id} 
- className="hover:bg-muted/50 transition-colors cursor-pointer"
- onClick={() => setSelectedDeal(deal)}
- >
- <td className="px-6 py-4">
- <div className="flex items-center gap-3">
- <div className="w-10 h-10 rounded-xl bg-muted border border-border flex items-center justify-center flex-shrink-0">
- <FileText className="w-4 h-4 text-muted-foreground" />
- </div>
- <div>
- <div className="font-bold text-foreground">{deal.property}</div>
- <div className="flex items-center gap-2 mt-0.5">
- <span className="text-micro font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
- {deal.displayId || deal.id.substring(0, 8)}
- </span>
- <span className={clsx(
- "text-micro font-bold px-1.5 py-0.5 rounded",
- deal.type === 'Venda' ? "bg-status-ok-soft text-status-ok" : "bg-primary-100 text-primary-700"
- )}>
- {deal.type}
- </span>
- </div>
- </div>
- </div>
- </td>
- <td className="px-6 py-4">
- <div className="flex items-center gap-3">
- {deal.avatarUrl ? (
- <img src={getMediaUrl(deal.avatarUrl)} alt={deal.client} className="w-8 h-8 rounded-full object-cover shrink-0" />
- ) : (
- <div className="w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold text-xs">
- {deal.client?.charAt(0).toUpperCase() || 'C'}
- </div>
- )}
- <div className="font-medium text-sm text-foreground">{deal.client}</div>
- </div>
- </td>
- <td className="px-6 py-4">
- <div className="flex flex-col gap-1.5 items-start">
- <div className={clsx("flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold w-fit", stageInfo?.bgClass, stageInfo?.colorClass)}>
- <StageIcon className="w-3.5 h-3.5" />
- {deal.stage}
- </div>
- <div className="flex items-center gap-1 text-micro text-muted-foreground font-medium">
- <Clock className="w-3 h-3" /> Atualizado {deal.date.toLowerCase()}
- </div>
- </div>
- </td>
- <td className="px-6 py-4">
- <div className="font-bold text-foreground">{deal.type === 'Locação' ? `${formatCurrency(deal.value)}/mês` : formatCurrency(deal.value)}</div>
- </td>
- <td className="px-6 py-4 text-right">
- <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
- <Can permission="deals:write">
- <Button
- variant="ghost"
- size="icon"
- onClick={() => handleOpenEdit(deal)}
- className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- aria-label="Editar Negócio"
- title="Editar Negócio"
- >
- <PenTool className="w-4 h-4" />
- </Button>
- </Can>
- <Can permission="system:view_audit_trail">
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setAuditDealId(deal.id)}
- className="size-9 text-muted-foreground hover:text-violet-600 hover:bg-violet-50"
- aria-label="Histórico de Alterações"
- title="Histórico de Alterações"
- >
- <History className="w-4 h-4" />
- </Button>
- </Can>
- {deal.stage !== 'Perdido' ? (
- <Can permission="deals:write">
- <Button
- variant="ghost"
- size="icon"
- onClick={() => moveDeal(deal.id, 'Perdido')}
- className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
- aria-label="Marcar como Perdido"
- title="Marcar como Perdido"
- >
- <XCircle className="w-4 h-4" />
- </Button>
- </Can>
- ) : (
- <Can permission="deals:delete">
- <Button
- variant="ghost"
- size="icon"
- onClick={() => requestDelete(deal.id)}
- className="size-9 text-status-critical hover:text-white hover:bg-status-critical"
- aria-label="Excluir Definitivamente"
- title="Excluir Definitivamente"
- >
- <XCircle className="w-4 h-4" />
- </Button>
- </Can>
- )}
- </div>
- </td>
- </tr>
- );
- })}
- </tbody>
- </table>
- )}
  </div>
  </div>
  )

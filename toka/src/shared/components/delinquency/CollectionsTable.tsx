@@ -4,6 +4,7 @@ import type { Collection } from '../../services/collection.service';
 import { Button } from '../../ui/button';
 import { formatCurrencyBRL } from '../../utils/format';
 import { DELINQUENCY_TABS, GUARANTEE_STATUS_LABEL, GUARANTEE_TYPE_LABEL, JUDICIAL_STATUS_LABEL, STATUS_LABEL, statusBadgeClass, tabStatus, type DelinquencyTab } from './delinquencyUi';
+import { ResponsiveTable } from '../../ui/responsive-table';
 
 export type CasePanelKind = 'procedimento' | 'acordo' | 'garantia' | 'judicial' | 'rescisao';
 
@@ -249,42 +250,29 @@ export function CollectionsTable({
             ))}
           </div>
         ) : (
-          <table className="w-full text-left border-collapse min-w-[1000px]">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
-                <th className="px-6 py-4">Contrato</th>
-                <th className="px-6 py-4">Inquilino</th>
-                <th className="px-6 py-4">Valor em Atraso</th>
-                <th className="px-6 py-4">Dias Atraso</th>
-                <th className="px-6 py-4">Status</th>
-                {showDetail && <th className="px-6 py-4">Detalhe</th>}
-                <th className="px-6 py-4 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((item) => (
-                <tr key={item.id} className="hover:bg-muted/80 transition-colors">
-                  <td className="px-6 py-4 text-sm font-bold text-foreground">{item.contract_id}</td>
-                  <td className="px-6 py-4 text-sm font-medium text-foreground">{item.debtor_name}</td>
-                  <td className="px-6 py-4 text-sm font-bold text-status-critical">{formatCurrencyBRL(item.total_debt)}</td>
-                  <td className="px-6 py-4">
-                    <span className="px-2 py-0.5 bg-status-critical/90 text-white text-micro font-bold rounded-full">
-                      {item.days_overdue} dias
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <span className={clsx('px-3 py-1 text-caption font-bold rounded-full', statusBadgeClass(item.status))}>
-                      {STATUS_LABEL[item.status] ?? item.status}
-                    </span>
-                  </td>
-                  {showDetail && (
-                    <td className="px-6 py-4 text-xs text-muted-foreground max-w-[280px]">{detailFor(item)}</td>
-                  )}
-                  <td className="px-6 py-4 text-right">{renderActions(item)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ResponsiveTable<Collection>
+            data={rows}
+            caption="Casos de inadimplência"
+            getRowKey={(item) => item.id}
+            forceLayout="table"
+            columns={[
+              { key: 'contrato', header: 'Contrato', cell: (item) => <span className="text-sm font-bold text-foreground">{item.contract_id}</span> },
+              { key: 'inquilino', header: 'Inquilino', cell: (item) => <span className="text-sm font-medium text-foreground">{item.debtor_name}</span> },
+              { key: 'valor', header: 'Valor em Atraso', cell: (item) => <span className="text-sm font-bold text-status-critical">{formatCurrencyBRL(item.total_debt)}</span> },
+              { key: 'dias', header: 'Dias Atraso', cell: (item) => (
+                <span className="px-2 py-0.5 bg-status-critical/90 text-white text-micro font-bold rounded-full">
+                  {item.days_overdue} dias
+                </span>
+              )},
+              { key: 'status', header: 'Status', cell: (item) => (
+                <span className={clsx('px-3 py-1 text-caption font-bold rounded-full', statusBadgeClass(item.status))}>
+                  {STATUS_LABEL[item.status] ?? item.status}
+                </span>
+              )},
+              ...(showDetail ? [{ key: 'detalhe', header: 'Detalhe', cell: (item: Collection) => <span className="text-xs text-muted-foreground max-w-[280px] block">{detailFor(item)}</span> }] : []),
+              { key: 'acoes', header: <span className="text-right block">Ações</span>, className: 'text-right', cell: (item) => renderActions(item) },
+            ]}
+          />
         )}
       </div>
 

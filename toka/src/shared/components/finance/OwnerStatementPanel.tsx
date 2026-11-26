@@ -2,6 +2,7 @@ import { FinanceLoadError } from "./FinanceLoadError";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, Loader2, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
+import { ResponsiveTable } from "../../ui/responsive-table";
 
 import { Card } from "../../ui/card";
 import { Button } from "../../ui/button";
@@ -314,7 +315,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
             <div>
               <label htmlFor="owner-statement-owner-id" className="mb-1 block text-xs font-bold text-foreground">ID do proprietário (lead)</label>
               <Input id="owner-statement-owner-id" value={ownerLeadId} onChange={(e) => setOwnerLeadId(e.target.value)} placeholder="Cole o ID do lead" />
-              {ownerOptions.length > 0 && <p className="mt-1 text-[11px] text-muted-foreground">Use apenas quando o proprietário ainda não estiver disponível no cadastro.</p>}
+              {ownerOptions.length > 0 && <p className="mt-1 text-caption text-muted-foreground">Use apenas quando o proprietário ainda não estiver disponível no cadastro.</p>}
             </div>
           )}
         </div>
@@ -491,34 +492,19 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
               <p className="text-xs text-muted-foreground">
                 Consumo do reservado do proprietário na competência; o total considera todas as linhas, independentemente do status.
               </p>
-              <div className="overflow-hidden rounded-xl border border-border">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/40 text-xs text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-bold">Componente</th>
-                      <th className="px-3 py-2 text-left font-bold">Credor</th>
-                      <th className="px-3 py-2 text-left font-bold">Descrição</th>
-                      <th className="px-3 py-2 text-right font-bold">Valor</th>
-                      <th className="px-3 py-2 text-right font-bold">Vencimento</th>
-                      <th className="px-3 py-2 text-left font-bold">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {managedBills.map((bill) => (
-                      <tr key={bill.id} className="border-t border-border">
-                        <td className="px-3 py-2 font-bold capitalize">{bill.component}</td>
-                        <td className="px-3 py-2">{bill.creditor_name || "—"}</td>
-                        <td className="px-3 py-2 text-muted-foreground">{bill.description || "—"}</td>
-                        <td className="px-3 py-2 text-right">{formatMoneyBR(bill.amount, { withSymbol: true })}</td>
-                        <td className="px-3 py-2 text-right">
-                          {bill.due_date ? (formatISODateBR(bill.due_date) || "—") : "—"}
-                        </td>
-                        <td className="px-3 py-2">{MANAGED_BILL_STATUS_LABELS[bill.status] ?? bill.status}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable
+                data={managedBills}
+                getRowKey={(bill) => bill.id}
+                caption="Contas administradas no período"
+                columns={[
+                  { key: "component", header: "Componente", primary: true, cell: (bill) => <span className="font-bold capitalize">{bill.component}</span> },
+                  { key: "creditor", header: "Credor", cell: (bill) => bill.creditor_name || "—" },
+                  { key: "description", header: "Descrição", cell: (bill) => <span className="text-muted-foreground">{bill.description || "—"}</span> },
+                  { key: "amount", header: "Valor", cell: (bill) => formatMoneyBR(bill.amount, { withSymbol: true }) },
+                  { key: "due_date", header: "Vencimento", cell: (bill) => bill.due_date ? (formatISODateBR(bill.due_date) || "—") : "—" },
+                  { key: "status", header: "Status", cell: (bill) => MANAGED_BILL_STATUS_LABELS[bill.status] ?? bill.status },
+                ]}
+              />
             </div>
           )}
 
@@ -549,78 +535,62 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
               <p className="text-xs text-muted-foreground">
                 Cada desconto aplicado ao repasse, com a origem. Manutenções lançadas no chamado aparecem aqui com o serviço e a OS.
               </p>
-              <div className="overflow-hidden rounded-xl border border-border">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/40 text-xs text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-bold">Competência</th>
-                      <th className="px-3 py-2 text-left font-bold">Origem</th>
-                      <th className="px-3 py-2 text-left font-bold">Descrição</th>
-                      <th className="px-3 py-2 text-left font-bold">Referência</th>
-                      <th className="px-3 py-2 text-right font-bold">Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {deductionLines.map((line, index) => (
-                      <tr key={`${line.referenceMonth}-${line.reference_id ?? index}`} className="border-t border-border">
-                        <td className="px-3 py-2">{formatCompetencia(line.referenceMonth)}</td>
-                        <td className="px-3 py-2 font-bold">{DEDUCTION_TYPE_LABELS[line.type] ?? line.type}</td>
-                        <td className="px-3 py-2 text-muted-foreground">{line.description || "—"}</td>
-                        <td className="px-3 py-2 text-muted-foreground">{line.reference_id || "—"}</td>
-                        <td className="px-3 py-2 text-right text-status-critical">
-                          − {formatMoneyBR(line.amount, { withSymbol: true })}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ResponsiveTable
+                data={deductionLines}
+                getRowKey={(line) => `${line.referenceMonth}-${line.reference_id ?? ""}-${line.description ?? ""}-${line.amount}`}
+                caption="Deduções do período"
+                columns={[
+                  { key: "competencia", header: "Competência", primary: true, cell: (line) => formatCompetencia(line.referenceMonth) },
+                  { key: "origem", header: "Origem", cell: (line) => <span className="font-bold">{DEDUCTION_TYPE_LABELS[line.type] ?? line.type}</span> },
+                  { key: "descricao", header: "Descrição", cell: (line) => <span className="text-muted-foreground">{line.description || "—"}</span> },
+                  { key: "referencia", header: "Referência", cell: (line) => <span className="text-muted-foreground">{line.reference_id || "—"}</span> },
+                  { key: "valor", header: "Valor", cell: (line) => <span className="text-status-critical">− {formatMoneyBR(line.amount, { withSymbol: true })}</span> },
+                ]}
+              />
             </div>
           )}
 
           {(statement.transfers?.length ?? 0) > 0 && (
-            <div className="overflow-hidden rounded-xl border border-border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-bold">Modalidade</th>
-                    <th className="px-3 py-2 text-left font-bold">Mês ref.</th>
-                    <th className="px-3 py-2 text-right font-bold">Bruto</th>
-                    <th className="px-3 py-2 text-right font-bold">Taxa / corretagem</th>
-                    <th className="px-3 py-2 text-right font-bold">Intermediação</th>
-                    <th className="px-3 py-2 text-right font-bold">Deduções</th>
-                    <th className="px-3 py-2 text-right font-bold">Líquido</th>
-                    <th className="px-3 py-2 text-left font-bold">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {statement.transfers.map((t) => (
-                    <tr key={t.id} className="border-t border-border">
-                      <td className="px-3 py-2 font-bold">{LINE_FLOW_LABELS[transferFlow(t)]}</td>
-                      <td className="px-3 py-2">{formatCompetencia(t.reference_month)}</td>
-                      <td className="px-3 py-2 text-right">{formatMoneyBR(t.gross_rent, { withSymbol: true })}</td>
-                      <td className="px-3 py-2 text-right">{transferFlow(t) === "sale" ? (brokerageAmount(t) != null ? formatMoneyBR(brokerageAmount(t)!, { withSymbol: true }) : "A apurar") : formatMoneyBR(t.admin_fee_amount, { withSymbol: true })}</td>
-                      <td className="px-3 py-2 text-right">
-                        {intermediationAmount(t) > 0 ? (
-                          <span className="text-status-critical" title={`Comissões de corretor: ${formatMoneyBR(intermediationCommissionFunded(t), { withSymbol: true })}`}>
-                            − {formatMoneyBR(intermediationAmount(t), { withSymbol: true })}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right text-status-critical">
-                        {(t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0) > 0
-                          ? `− ${formatMoneyBR((t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0), { withSymbol: true })}`
-                          : "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right">{formatMoneyBR(t.net_amount, { withSymbol: true })}</td>
-                      <td className="px-3 py-2 text-muted-foreground">{t.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              data={statement.transfers}
+              getRowKey={(t) => t.id}
+              caption="Repasses do período"
+              columns={[
+                { key: "modalidade", header: "Modalidade", primary: true, cell: (t) => <span className="font-bold">{LINE_FLOW_LABELS[transferFlow(t)]}</span> },
+                { key: "mes_ref", header: "Mês ref.", cell: (t) => formatCompetencia(t.reference_month) },
+                { key: "bruto", header: "Bruto", cell: (t) => formatMoneyBR(t.gross_rent, { withSymbol: true }) },
+                {
+                  key: "taxa",
+                  header: "Taxa / corretagem",
+                  cell: (t) =>
+                    transferFlow(t) === "sale"
+                      ? (brokerageAmount(t) != null ? formatMoneyBR(brokerageAmount(t)!, { withSymbol: true }) : "A apurar")
+                      : formatMoneyBR(t.admin_fee_amount, { withSymbol: true }),
+                },
+                {
+                  key: "intermediacao",
+                  header: "Intermediação",
+                  cell: (t) =>
+                    intermediationAmount(t) > 0 ? (
+                      <span className="text-status-critical" title={`Comissões de corretor: ${formatMoneyBR(intermediationCommissionFunded(t), { withSymbol: true })}`}>
+                        − {formatMoneyBR(intermediationAmount(t), { withSymbol: true })}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    ),
+                },
+                {
+                  key: "deducoes",
+                  header: "Deduções",
+                  cell: (t) =>
+                    (t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0) > 0
+                      ? <span className="text-status-critical">{`− ${formatMoneyBR((t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0), { withSymbol: true })}`}</span>
+                      : "—",
+                },
+                { key: "liquido", header: "Líquido", cell: (t) => formatMoneyBR(t.net_amount, { withSymbol: true }) },
+                { key: "status", header: "Status", cell: (t) => <span className="text-muted-foreground">{t.status}</span> },
+              ]}
+            />
           )}
         </div>
       )}

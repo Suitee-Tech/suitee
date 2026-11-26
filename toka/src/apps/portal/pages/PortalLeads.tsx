@@ -73,7 +73,7 @@ export function PortalLeads() {
                           {leadLocationLabel(lead) || "Atendimento imobiliário"}
                         </p>
                       </div>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-caption font-bold ${
                         leadStatusTone(effectiveLeadStatus(lead)) === "critical"
                           ? "border-status-critical/30 bg-status-critical-soft text-status-critical"
                           : leadStatusTone(effectiveLeadStatus(lead)) === "positive"
@@ -85,9 +85,9 @@ export function PortalLeads() {
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <AgencyIdentity tenantId={lead.tenant_id} compact />
-                      <span className="text-[11px] text-muted-foreground">{roleLabelForLead(lead)}</span>
+                      <span className="text-caption text-muted-foreground">{roleLabelForLead(lead)}</span>
                       {leadRelationDate(lead) ? (
-                        <span className="text-[11px] text-muted-foreground">· {relationshipDateLabel(leadRelationDate(lead))}</span>
+                        <span className="text-caption text-muted-foreground">· {relationshipDateLabel(leadRelationDate(lead))}</span>
                       ) : null}
                     </div>
                   </div>

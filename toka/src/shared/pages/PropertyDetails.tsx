@@ -443,7 +443,7 @@ export function PropertyDetails() {
                     <div className="flex items-center justify-between gap-3 px-1 py-1">
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-foreground">Publicar no site</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-caption text-muted-foreground">
                           {property.status === "Anunciado"
                             ? "Visível na vitrine quando o site está ativo."
                             : "Mude o status para Anunciado para liberar."}

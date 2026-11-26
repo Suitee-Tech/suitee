@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import { useState, useMemo, useCallback } from "react";
 import {
   BarChart3,
   Users,
@@ -10,10 +10,6 @@ import {
   ChevronDown,
   DollarSign,
   Target,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  AlertCircle,
   Home,
   Key,
   Percent,
@@ -24,28 +20,11 @@ import {
   Award,
   Activity,
   GitCompareArrows,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Clock,
 } from "lucide-react";
-import {
-  BarChart,
-  Bar,
-  LineChart,
-  Line,
-  AreaChart,
-  Area,
-  PieChart as RechartsPie,
-  Pie,
-  Cell,
-  RadarChart,
-  Radar,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-} from "recharts";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
@@ -102,138 +81,11 @@ import {
   resolveReportWindow,
   type ReportTab,
 } from "./Reports/helpers";
-
-/**
- * Donut em SVG próprio.
- *
- * Duas pizzas da aba Vendas & Locações não geravam geometria com o Recharts —
- * mesmo dado e mesmo componente renderizam em outras abas, e não foi a medição,
- * a animação, os Cells nem o conteúdo dos dados (tudo verificado no navegador).
- * Em vez de continuar contornando a biblioteca, estes dois cards usam um donut
- * próprio: o desenho é determinístico e não depende de estado interno dela.
- */
-function Donut({
-  data,
-  colors,
-  size = 190,
-  thickness = 34,
-  centerLabel,
-  centerValue,
-  onSliceClick,
-}: {
-  data: { name: string; value: number }[];
-  colors: string[];
-  size?: number;
-  thickness?: number;
-  centerLabel?: string;
-  centerValue?: string;
-  onSliceClick?: (name: string) => void;
-}) {
-  const total = data.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
-  const radius = (size - thickness) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const center = size / 2;
-
-  if (total <= 0) {
-    return (
-      <div className="flex items-center justify-center text-sm text-muted-foreground" style={{ height: size }}>
-        Sem dados no período
-      </div>
-    );
-  }
-
-  let offset = 0;
-  return (
-    <div className="flex flex-wrap items-center justify-center gap-6">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Distribuição">
-        <g transform={`rotate(-90 ${center} ${center})`}>
-          {data.map((item, index) => {
-            const value = Number(item.value) || 0;
-            const fraction = value / total;
-            const dash = fraction * circumference;
-            const slice = (
-              <circle
-                key={item.name}
-                cx={center}
-                cy={center}
-                r={radius}
-                fill="none"
-                stroke={colors[index % colors.length]}
-                strokeWidth={thickness}
-                strokeDasharray={`${dash} ${circumference - dash}`}
-                strokeDashoffset={-offset}
-                className={onSliceClick ? "cursor-pointer" : undefined}
-                onClick={onSliceClick ? () => onSliceClick(item.name) : undefined}
-              />
-            );
-            offset += dash;
-            return slice;
-          })}
-        </g>
-        {(centerValue || centerLabel) && (
-          <>
-            <text x={center} y={center} textAnchor="middle" dominantBaseline="middle" className="fill-foreground text-lg font-bold">
-              {centerValue ?? ""}
-            </text>
-            <text x={center} y={center + 18} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground text-caption">
-              {centerLabel ?? ""}
-            </text>
-          </>
-        )}
-      </svg>
-      <ul className="space-y-1.5">
-        {data.map((item, index) => (
-          <li key={item.name} className="flex items-center gap-2 text-xs">
-            <span className="inline-block h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colors[index % colors.length] }} />
-            <span className="text-muted-foreground">{item.name}</span>
-            <span className="font-bold text-foreground">
-              {total > 0 ? `${Math.round(((Number(item.value) || 0) / total) * 100)}%` : "—"}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function RC({ height, children }: { height: number; children: React.ReactElement<Record<string, unknown>> }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-
-    const measure = () => {
-      const { width: w, height: h } = el.getBoundingClientRect();
-      if (w > 0 && h > 0) {
-        setDims((prev) => (prev && prev.w === Math.round(w) && prev.h === Math.round(h) ? prev : { w: Math.round(w), h: Math.round(h) }));
-      }
-    };
-
-    const raf = requestAnimationFrame(measure);
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, []);
-
-  const chart =
-    dims && dims.w > 0 && dims.h > 0
-      ? (() => {
-        const { type: Chart, props } = children;
-        return <Chart {...props} width={dims.w} height={dims.h} />;
-      })()
-      : null;
-
-  return (
-    <div ref={ref} style={{ width: "100%", height, minHeight: 1, minWidth: 1, position: "relative" }}>
-      {chart}
-    </div>
-  );
-}
+import { OverviewTab } from "./Reports/components/OverviewTab";
+import { SalesTab } from "./Reports/components/SalesTab";
+import { LeadsTab } from "./Reports/components/LeadsTab";
+import { FinanceTab } from "./Reports/components/FinanceTab";
+import { PerformanceTab } from "./Reports/components/PerformanceTab";
 
 /**
  * Percentual formatado. `null` significa "sem base de cálculo" (por exemplo,
@@ -381,9 +233,6 @@ export function Reports() {
       finance: FinancePeriodTotals,
     ) => {
       const totalProperties = props.length;
-      // O status chega CRU da API ("rented"/"sold") e precisa do rótulo do
-      // domínio ("Alugado"/"Vendido"): sem isso o gráfico mostra a chave interna,
-      // que não é o que o operador lê no resto do sistema.
       const propertiesByStatus = props.reduce<Record<string, number>>((acc, p) => {
         const raw = String(p.status ?? "").trim();
         const label = propertyStatusFromBackend[raw] ?? raw ?? "";
@@ -392,8 +241,6 @@ export function Reports() {
         return acc;
       }, {});
       const propertiesByType = props.reduce<Record<string, number>>((acc, p) => {
-        // `propertyTypeLabel` devolve string vazia quando o tipo não vem; um
-        // balde com chave vazia não é legível e vira um setor sem nome.
         const key = propertyTypeLabel(p.type) || "Não informado";
         acc[key] = (acc[key] || 0) + 1;
         return acc;
@@ -406,10 +253,6 @@ export function Reports() {
       const rentalContracts = contr.filter((c) => c.type === "locacao");
       const totalSalesValue = salesContracts.reduce((s, c) => s + (c.value || 0), 0);
       const totalRentalValue = rentalContracts.reduce((s, c) => s + (c.value || 0), 0);
-      // Comissão gerada vem do registro de COMISSÕES — a entidade que carrega o
-      // valor. As duas tentativas anteriores liam campos que chegam nulos
-      // (`contract.commission_pct`) ou vazios (`deal.commission`), e o cartão
-      // exibia R$ 0 com comissões registradas no sistema.
       const totalCommissions = kms.reduce((sum, c) => sum + commissionPaidValue(c), 0);
       const commissionCount = kms.length;
 
@@ -422,9 +265,6 @@ export function Reports() {
       const lostLeads = leadsByStatus["Perdido"] || 0;
       const conversionRate = totalLeads > 0 ? (convertedLeads / totalLeads) * 100 : 0;
 
-      // Fronteira econômica (não arrecadação): os valores vêm dos totais
-      // financeiros computados sobre charges/transfers/comissões — recursos de
-      // proprietários e corretores não são receita da imobiliária.
       const totalRevenue = finance.revenue;
       const totalExpenses = finance.commissionExpense;
       const totalRepasses = finance.transfers;
@@ -448,11 +288,6 @@ export function Reports() {
       const completedAppointments = appointments.filter((a) => a.status === "Concluido").length;
       const cancelledAppointments = appointments.filter((a) => a.status === "Cancelado").length;
 
-      // Vínculo REAL, não rodízio. A distribuição por índice (i % agentes) dava a
-      // todo corretor a mesma fatia da carteira: todos apareciam com 1 lead e
-      // 100% de conversão, inclusive quem não tinha lead nenhum. Negócio tem
-      // broker_id e lead tem agentId — usar os dois é o que torna a métrica
-      // verificável.
       const agentPerformance = agents.map((agent) => {
         const agentDeals = dls.filter((d) => d.brokerId === agent.id);
         const agentLeads = lds.filter((l) => l.agentId === agent.id);
@@ -465,16 +300,11 @@ export function Reports() {
           avatar: agent.avatar,
           deals: agentDeals.length,
           dealsValue: agentDeals.reduce((s, d) => s + d.value, 0),
-          // Comissão dos negócios do corretor: campo próprio do negócio, que o
-          // contrato não carrega (commission_pct vem nulo).
           dealsCommission: agentDeals.reduce((s, d) => s + (d.commission || 0), 0),
           leads: agentLeads.length,
           convertedLeads,
           appointments: agentAppointments.length,
           completedAppointments: agentAppointments.filter((a) => a.status === "Concluido").length,
-          // Sem lead não há taxa: 0% afirmaria "nenhuma conversão" e 100%
-          // afirmaria "converteu tudo". `null` é a resposta honesta e a interface
-          // mostra N/D.
           conversionRate: agentLeads.length > 0 ? (convertedLeads / agentLeads.length) * 100 : null,
           avgResponseTime: null as number | null,
           satisfaction: null as string | null,
@@ -587,8 +417,6 @@ export function Reports() {
     };
   }, [properties, contracts, leads, transactions, deals, filters, period, computeAnalytics, financePrevious]);
 
-  // Série mensal da fronteira econômica (receita própria × comissões pagas),
-  // com o mês no rótulo brasileiro que os gráficos esperam.
   const monthlyRevenueData = useMemo(
     () =>
       financeMonthly.map((bucket) => ({
@@ -623,20 +451,14 @@ export function Reports() {
     return stages;
   }, [analytics.dealsByStage]);
 
-  // Valor numérico garantido e entradas vazias fora: o Recharts desenha um setor
-  // sem geometria quando o valor não é um número válido, e o gráfico fica em
-  // branco com a legenda presente.
   const toPieData = (buckets: Record<string, number>) =>
     Object.entries(buckets)
       .map(([name, value]) => ({ name: name || "Não informado", value: Number(value) || 0 }))
       .filter((item) => item.value > 0);
 
   const propertyTypeData = useMemo(() => toPieData(analytics.propertiesByType), [analytics.propertiesByType]);
-
   const propertyStatusData = useMemo(() => toPieData(analytics.propertiesByStatus), [analytics.propertiesByStatus]);
 
-  // O gráfico é da CARTEIRA DE COBRANÇAS: valores brutos arrecadados, a
-  // receber e vencidos — não a fronteira econômica da agência.
   const revenueByStatusData = useMemo(
     () => [
       { name: "Pago", value: financeCurrent.grossReceived, fill: COLORS.emerald },
@@ -659,10 +481,6 @@ export function Reports() {
     [analytics.agentPerformance],
   );
 
-  // Agrupamento por mês dos negócios da esteira. Fica fora do componente (e
-  // testado) porque o `date` do negócio é a data EXIBIDA em pt-BR
-  // ("30/09/2026"): `new Date(deal.date)` devolve Invalid Date e o mês vira NaN,
-  // o que zerava os gráficos de Vendas & Locações.
   const monthlySalesData = useMemo(() => buildMonthlySalesData(filteredData.deals), [filteredData.deals]);
 
   const leadSourceData = useMemo(() => {
@@ -676,8 +494,6 @@ export function Reports() {
       .sort((a, b) => b.value - a.value);
   }, [filteredData.leads]);
 
-  // Fluxo de caixa vem do servidor (entradas e saídas reais do journal), não
-  // de lançamentos de tipo: a fronteira de caixa é a mesma da Conferência.
   const cashFlowData = useMemo(
     () =>
       (cashflow?.entries ?? []).map((entry) => ({
@@ -760,9 +576,6 @@ export function Reports() {
 
   const handleDrillDownRevenueStatus = useCallback(
     (status: string) => {
-      // Drill-down sobre a MESMA carteira do gráfico (já filtrada por imóvel e
-      // corretor): abrir um painel com cobranças fora do filtro contradiria o
-      // número clicado.
       const matched = financeLists.charges.filter((c) => chargeStatusLabel(c) === status);
       setDrillDown({
         title: `Cobranças: ${status}`,
@@ -839,9 +652,6 @@ export function Reports() {
         { key: "status", label: "Status" },
         { key: "date", label: "Data" },
       ],
-      // Exportação das três fontes econômicas: cobranças (carteira), repasses
-      // (proprietários) e comissões pagas. Lançamentos do ledger ficam fora:
-      // são espelho contábil, não fato econômico primário.
       data: [
         ...charges.map((c) => ({
           id: c.id,
@@ -1072,937 +882,6 @@ export function Reports() {
       <DrillDownPanel data={drillDown} onClose={() => setDrillDown(null)} />
 
       {exportConfig && <ExportReportModal config={exportConfig} onClose={() => setExportConfig(null)} />}
-    </div>
-  );
-}
-
-function OverviewTab({
-  analytics,
-  prevAnalytics,
-  showComparison,
-  monthlyRevenueData,
-  dealsPipelineData,
-  propertyTypeData,
-  leadFunnelData,
-  onDrillDownLeadStatus,
-  onDrillDownDealStage,
-  onDrillDownPropertyType,
-  dre,
-}: any) {
-  // Receita = soma dos buckets de receita da DRE. net_cents é receita −
-  // despesa e não cabe no cartão de receita (a despesa tem cartão próprio).
-  const revenueTotal = dre
-    ? dre.revenue.reduce((sum: number, bucket: { total_cents: number }) => sum + bucket.total_cents, 0) / 100
-    : analytics.totalRevenue;
-  const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
-  const { focusMode } = useFocusMode();
-
-  return (
-    <div className="space-y-6">
-      <AnimatePresence>
-        {!focusMode && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-          >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <ReportKPICard
-                label="Valor do Portfólio"
-                value={currency(analytics.portfolioValue)}
-                change={compChange(analytics.portfolioValue, prevAnalytics.portfolioValue)}
-                changeLabel="vs. periodo anterior"
-                icon={Building2}
-                iconBg="bg-primary-50"
-                iconColor="text-primary-600"
-                delay={0}
-                sparkData={[45, 52, 48, 61, 55, 70, 68, 82]}
-              />
-              <ReportKPICard
-                label="Receita Total"
-                value={currency(revenueTotal)}
-                change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
-                changeLabel="vs. periodo anterior"
-                icon={DollarSign}
-                iconBg="bg-status-ok-soft"
-                iconColor="text-status-ok"
-                delay={0.05}
-                sparkData={[30, 42, 35, 55, 48, 62, 58, 72]}
-              />
-              <ReportKPICard
-                label="Taxa de Conversão"
-                value={pct(analytics.conversionRate)}
-                change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)}
-                changeLabel="vs. periodo anterior"
-                icon={Target}
-                iconBg="bg-status-warning-soft"
-                iconColor="text-status-warning"
-                delay={0.1}
-                sparkData={[18, 22, 20, 15, 14, 16, 12, 14]}
-              />
-              <ReportKPICard
-                label="Pipeline Ativo"
-                value={currency(analytics.pipelineValue)}
-                change={compChange(analytics.pipelineValue, prevAnalytics.pipelineValue)}
-                changeLabel={`${analytics.totalDeals} negócios ativos`}
-                icon={Activity}
-                iconBg="bg-violet-50"
-                iconColor="text-violet-600"
-                delay={0.15}
-                sparkData={[25, 32, 28, 40, 38, 52, 48, 60]}
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {!focusMode && showComparison && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-        >
-          <ComparisonIndicator currentValue={analytics.portfolioValue} previousValue={prevAnalytics.portfolioValue} format={currency} label="Atual" previousLabel="Anterior" />
-          <ComparisonIndicator currentValue={revenueTotal} previousValue={prevAnalytics.totalRevenue} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
-          <ComparisonIndicator currentValue={analytics.totalLeads} previousValue={prevAnalytics.totalLeads} format={(v) => String(v)} label="Leads Atual" previousLabel="Leads Ant." />
-          <ComparisonIndicator currentValue={analytics.pipelineValue} previousValue={prevAnalytics.pipelineValue} format={currency} label="Pipeline Atual" previousLabel="Pipeline Ant." />
-        </motion.div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <ChartCard title="Receita Mensal" subtitle="Receitas vs despesas -- clique para detalhes" className="lg:col-span-2" delay={0.1}>
-          <RC height={280}>
-            <BarChart data={monthlyRevenueData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(value) => currency(Number(value))} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer" isAnimationActive={false} />
-              <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer" isAnimationActive={false} />
-            </BarChart>
-          </RC>
-        </ChartCard>
-
-        <ChartCard title="Portfólio por tipo" subtitle="Clique para detalhes" delay={0.15}>
-          <RC height={280}>
-            <RechartsPie>
-              <Pie
-                data={propertyTypeData}
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={90}
-                paddingAngle={3}
-                dataKey="value"
-                onClick={(entry: any) => onDrillDownPropertyType(entry.name)}
-                className="cursor-pointer"
-                isAnimationActive={false}>
-                {propertyTypeData.map((_: any, i: number) => (
-                  <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-            </RechartsPie>
-          </RC>
-        </ChartCard>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <ChartCard title="Pipeline de Negócios" subtitle="Clique na barra para detalhes" delay={0.2}>
-          <RC height={260}>
-            <BarChart
-              data={dealsPipelineData}
-              layout="vertical"
-              onClick={(state: any) => {
-                if (state?.activePayload?.[0]?.payload?.stage) {
-                  onDrillDownDealStage(state.activePayload[0].payload.stage);
-                }
-              }}
-              className="cursor-pointer"
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-              <XAxis type="number" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis dataKey="stage" type="category" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={100} />
-              <Tooltip
-                contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
-                formatter={(value, name) => [name === "valor" ? currency(Number(value)) : value, name === "valor" ? "Valor" : "Quantidade"]}
-              />
-              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} isAnimationActive={false} />
-            </BarChart>
-          </RC>
-        </ChartCard>
-
-        <ChartCard title="Funil de Leads" subtitle="Clique na barra para detalhes" delay={0.25}>
-          <RC height={260}>
-            <BarChart
-              data={leadFunnelData}
-              onClick={(state: any) => {
-                if (state?.activePayload?.[0]?.payload?.name) {
-                  onDrillDownLeadStatus(state.activePayload[0].payload.name);
-                }
-              }}
-              className="cursor-pointer"
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-              <Bar dataKey="value" name="Leads" radius={[4, 4, 0, 0]}>
-                {leadFunnelData.map((entry: any, i: number) => (
-                  <Cell key={i} fill={entry.fill} />
-                ))}
-              </Bar>
-            </BarChart>
-          </RC>
-        </ChartCard>
-      </div>
-
-      <AnimatePresence>
-        {!focusMode && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-          >
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-              {[
-                { label: "Imóveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
-                { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-status-ok", bg: "bg-status-ok-soft" },
-                { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-status-info", bg: "bg-sky-50" },
-                { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-status-warning", bg: "bg-status-warning-soft" },
-                { label: "Compromissos", value: analytics.totalAppointments, icon: Clock, color: "text-violet-600", bg: "bg-violet-50" },
-              ].map((item, i) => (
-                <motion.div
-                  key={item.label}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.3 + i * 0.04 }}
-                  className="bg-card rounded-xl border border-border p-4 flex items-center gap-3"
-                >
-                  <div className={clsx("w-9 h-9 rounded-lg flex items-center justify-center", item.bg)}>
-                    <item.icon className={clsx("w-4.5 h-4.5", item.color)} />
-                  </div>
-                  <div>
-                    <p className="text-lg font-bold text-foreground">{item.value}</p>
-                    <p className="text-caption text-muted-foreground">{item.label}</p>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, propertyStatusData, propertyTypeData }: any) {
-  const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
-  const { focusMode } = useFocusMode();
-
-  return (
-    <div className="space-y-6">
-      <AnimatePresence>
-        {!focusMode && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-          >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <ReportKPICard
-                label="Total Vendas"
-                value={currency(analytics.totalSalesValue)}
-                change={compChange(analytics.totalSalesValue, prevAnalytics.totalSalesValue)}
-                icon={Home}
-                iconBg="bg-primary-50"
-                iconColor="text-primary-600"
-                delay={0}
-                sparkData={[20, 35, 28, 42, 55, 60, 72, 80]}
-              />
-              <ReportKPICard
-                label="Total Locações (mensal)"
-                value={currency(analytics.totalRentalValue)}
-                change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)}
-                icon={Key}
-                iconBg="bg-status-ok-soft"
-                iconColor="text-status-ok"
-                delay={0.05}
-                sparkData={[30, 32, 35, 33, 38, 40, 42, 45]}
-              />
-              <ReportKPICard
-                label="Contratos de Venda"
-                value={String(analytics.salesContracts)}
-                change={10}
-                icon={FileText}
-                iconBg="bg-status-warning-soft"
-                iconColor="text-status-warning"
-                delay={0.1}
-              />
-              <ReportKPICard
-                label="Contratos de Locação"
-                value={String(analytics.rentalContracts)}
-                change={20}
-                icon={FileText}
-                iconBg="bg-sky-50"
-                iconColor="text-status-info"
-                delay={0.15}
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {!focusMode && showComparison && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-        >
-          <ComparisonIndicator currentValue={analytics.totalSalesValue} previousValue={prevAnalytics.totalSalesValue} format={currency} label="Vendas Atual" previousLabel="Vendas Ant." />
-          <ComparisonIndicator currentValue={analytics.totalRentalValue} previousValue={prevAnalytics.totalRentalValue} format={currency} label="Locações Atual" previousLabel="Locações Ant." />
-          <ComparisonIndicator currentValue={analytics.totalCommissions} previousValue={prevAnalytics.totalCommissions} format={currency} label="Comissões Atual" previousLabel="Comissões Ant." />
-        </motion.div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <ChartCard title="Vendas & Locações Mensais" subtitle="Quantidade de contratos por mês" className="lg:col-span-2" delay={0.1}>
-          <RC height={300}>
-            <AreaChart data={monthlySalesData}>
-              <defs>
-                <linearGradient id="gradVendas" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={COLORS.primary} stopOpacity={0.3} />
-                  <stop offset="100%" stopColor={COLORS.primary} stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id="gradLocacoes" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={COLORS.emerald} stopOpacity={0.3} />
-                  <stop offset="100%" stopColor={COLORS.emerald} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2} isAnimationActive={false} />
-              <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} isAnimationActive={false} />
-            </AreaChart>
-          </RC>
-        </ChartCard>
-
-        <ChartCard title="Imóveis por Status" subtitle="Distribuição do portfolio" delay={0.15}>
-          <div className="flex h-75 items-center justify-center">
-            <Donut data={propertyStatusData} colors={PIE_COLORS} />
-          </div>
-        </ChartCard>
-      </div>
-
-      <ChartCard title="Valor por Tipo de Transacao" subtitle="Vendas vs locacoes - volume financeiro" delay={0.2}>
-        <RC height={280}>
-          <BarChart data={monthlySalesData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-            <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
-            <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
-            <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]} isAnimationActive={false} />
-            <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]} isAnimationActive={false} />
-          </BarChart>
-        </RC>
-      </ChartCard>
-
-      <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-violet-50 flex items-center justify-center">
-            <Percent className="w-5 h-5 text-violet-600" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-foreground">Comissões Geradas</h3>
-            <p className="text-caption text-muted-foreground">
-              {"Soma das comissões registradas"}{analytics.commissionCount > 0 ? ` (${analytics.commissionCount})` : ""}
-            </p>
-          </div>
-        </div>
-        <p className="text-3xl font-bold text-foreground">{currency(analytics.totalCommissions)}</p>
-      </div>
-
-      <ChartCard title="Distribuição por Tipo de Imóvel" subtitle="Segmentação do portfólio" delay={0.25}>
-        <div className="flex h-70 items-center justify-center">
-          <Donut data={propertyTypeData} colors={PIE_COLORS} />
-        </div>
-      </ChartCard>
-    </div>
-  );
-}
-
-function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, leadSourceData, dealsPipelineData, onDrillDownLeadStatus, onDrillDownDealStage }: any) {
-  const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
-  const { focusMode } = useFocusMode();
-
-  return (
-    <div className="space-y-6">
-      <AnimatePresence>
-        {!focusMode && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-          >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <ReportKPICard
-                label="Total de Leads"
-                value={String(analytics.totalLeads)}
-                change={compChange(analytics.totalLeads, prevAnalytics.totalLeads)}
-                icon={Users}
-                iconBg="bg-primary-50"
-                iconColor="text-primary-600"
-                delay={0}
-                sparkData={[5, 8, 6, 10, 9, 12, 11, 14]}
-              />
-              <ReportKPICard
-                label="Taxa de Conversão"
-                value={pct(analytics.conversionRate)}
-                change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)}
-                icon={Target}
-                iconBg="bg-status-ok-soft"
-                iconColor="text-status-ok"
-                delay={0.05}
-                sparkData={[18, 22, 20, 15, 14, 16, 12, 14]}
-              />
-              <ReportKPICard
-                label="Leads Convertidos"
-                value={String(analytics.convertedLeads)}
-                change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)}
-                icon={CheckCircle2}
-                iconBg="bg-teal-50"
-                iconColor="text-status-info"
-                delay={0.1}
-              />
-              <ReportKPICard
-                label="Leads Perdidos"
-                value={String(analytics.lostLeads)}
-                change={compChange(analytics.lostLeads, prevAnalytics.lostLeads)}
-                icon={XCircle}
-                iconBg="bg-status-critical-soft"
-                iconColor="text-status-critical"
-                delay={0.15}
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {!focusMode && showComparison && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-        >
-          <ComparisonIndicator currentValue={analytics.totalLeads} previousValue={prevAnalytics.totalLeads} format={(v) => String(v)} label="Leads Atual" previousLabel="Leads Ant." />
-          <ComparisonIndicator currentValue={analytics.convertedLeads} previousValue={prevAnalytics.convertedLeads} format={(v) => String(v)} label="Convertidos" previousLabel="Conv. Ant." />
-          <ComparisonIndicator currentValue={analytics.lostLeads} previousValue={prevAnalytics.lostLeads} format={(v) => String(v)} label="Perdidos" previousLabel="Perd. Ant." />
-          <ComparisonIndicator currentValue={analytics.totalDeals} previousValue={prevAnalytics.totalDeals} format={(v) => String(v)} label="Negócios" previousLabel="Neg. Ant." />
-        </motion.div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <ChartCard title="Funil de Conversão" subtitle="Clique na barra para detalhes" delay={0.1}>
-          <RC height={300}>
-            <BarChart
-              data={leadFunnelData}
-              onClick={(state: any) => {
-                if (state?.activePayload?.[0]?.payload?.name) {
-                  onDrillDownLeadStatus(state.activePayload[0].payload.name);
-                }
-              }}
-              className="cursor-pointer"
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} angle={-20} textAnchor="end" height={50} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-              <Bar dataKey="value" name="Leads" radius={[6, 6, 0, 0]}>
-                {leadFunnelData.map((entry: any, i: number) => (
-                  <Cell key={i} fill={entry.fill} />
-                ))}
-              </Bar>
-            </BarChart>
-          </RC>
-        </ChartCard>
-
-        <ChartCard title="Origem dos Leads" subtitle="Distribuição por canal de captacao" delay={0.15}>
-          <RC height={300}>
-            <RechartsPie>
-              <Pie
-                data={leadSourceData}
-                cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={95}
-                paddingAngle={3}
-                dataKey="value"
-                label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
-                isAnimationActive={false}>
-                {leadSourceData.map((_: any, i: number) => (
-                  <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-            </RechartsPie>
-          </RC>
-        </ChartCard>
-      </div>
-
-      <ChartCard title="Pipeline por Etapa da Esteira" subtitle="Clique para detalhes" delay={0.2}>
-        <RC height={260}>
-          <BarChart
-            data={dealsPipelineData}
-            layout="vertical"
-            onClick={(state: any) => {
-              if (state?.activePayload?.[0]?.payload?.stage) {
-                onDrillDownDealStage(state.activePayload[0].payload.stage);
-              }
-            }}
-            className="cursor-pointer"
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-            <XAxis type="number" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
-            <YAxis dataKey="stage" type="category" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={110} />
-            <Tooltip
-              contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
-              formatter={(v, name) => [name === "valor" ? currency(Number(v)) : v, name === "valor" ? "Valor" : "Quantidade"]}
-            />
-            <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} isAnimationActive={false} />
-            <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]} isAnimationActive={false} />
-          </BarChart>
-        </RC>
-      </ChartCard>
-
-      <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-border">
-          <h3 className="text-sm font-bold text-foreground">Detalhamento por Status</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-muted border-b border-border">
-                <th className="text-left px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Status</th>
-                <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Quantidade</th>
-                <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">% do Total</th>
-                <th className="px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Distribuição</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(analytics.leadsByStatus).map(([status, count]: [string, any]) => {
-                const pctVal = analytics.totalLeads > 0 ? (count / analytics.totalLeads) * 100 : 0;
-                return (
-                  <tr key={status} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
-                    <td className="px-5 py-3 font-bold text-foreground">{status}</td>
-                    <td className="px-5 py-3 text-right text-foreground">{count}</td>
-                    <td className="px-5 py-3 text-right text-foreground">{pctVal.toFixed(1)}%</td>
-                    <td className="px-5 py-3">
-                      <div className="h-2 bg-muted rounded-full overflow-hidden max-w-50">
-                        <div className="h-full bg-primary-500 rounded-full" style={{ width: `${pctVal}%` }} />
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus, dre, prevDre, financeCurrent, dimensionFilterActive }: any) {
-  // Procedência dos números. O agregado do servidor (DRE) é autoritativo, mas
-  // não sabe filtrar por imóvel nem corretor; com esses filtros ativos o total
-  // passa a ser calculado localmente sobre as listas já filtradas.
-  const origem = dimensionFilterActive ? "filtro de imóvel/corretor aplicado" : "consolidado do período";
-  // Totais autoritativos do servidor quando presentes; a fronteira local é o
-  // fallback para antes da resposta chegar.
-  // Receita = soma dos buckets de receita da DRE. net_cents é receita −
-  // despesa e não cabe no cartão de receita (a despesa tem cartão próprio).
-  const revenueTotal = dre
-    ? dre.revenue.reduce((sum: number, bucket: { total_cents: number }) => sum + bucket.total_cents, 0) / 100
-    : analytics.totalRevenue;
-  const expensesTotal = dre ? dre.expense.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100 : analytics.totalExpenses;
-  const prevRevenueTotal = prevDre
-    ? prevDre.revenue.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100
-    : prevAnalytics.totalRevenue;
-  const prevExpensesTotal = prevDre
-    ? prevDre.expense.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100
-    : prevAnalytics.totalExpenses;
-  const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
-  const { focusMode } = useFocusMode();
-
-  return (
-    <div className="space-y-6">
-      <AnimatePresence>
-        {!focusMode && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-          >
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <ReportKPICard
-                label="Receita Total"
-                value={currency(revenueTotal)}
-                change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
-                icon={ArrowUpRight}
-                iconBg="bg-status-ok-soft"
-                iconColor="text-status-ok"
-                delay={0}
-                sparkData={[30, 42, 35, 55, 48, 62, 58, 72]}
-              />
-              <ReportKPICard
-                label="Despesas Totais"
-                value={currency(expensesTotal)}
-                change={compChange(expensesTotal, prevAnalytics.totalExpenses)}
-                icon={ArrowDownRight}
-                iconBg="bg-status-critical-soft"
-                iconColor="text-status-critical"
-                delay={0.05}
-                sparkData={[10, 12, 15, 11, 18, 14, 16, 15]}
-              />
-              <ReportKPICard
-                label="Repasses"
-                value={currency(analytics.totalRepasses)}
-                change={compChange(analytics.totalRepasses, prevAnalytics.totalRepasses)}
-                icon={Wallet}
-                iconBg="bg-status-warning-soft"
-                iconColor="text-status-warning"
-                delay={0.1}
-              />
-              <ReportKPICard
-                label="Inadimplência"
-                value={currency(analytics.overdueRevenue)}
-                change={compChange(analytics.overdueRevenue, prevAnalytics.overdueRevenue)}
-                icon={AlertCircle}
-                iconBg="bg-status-critical-soft"
-                iconColor="text-status-critical"
-                delay={0.15}
-              />
-            </div>
-            {/* Sem isto, o operador não saberia se o número é o consolidado
-                do período ou o recorte por imóvel/corretor. */}
-            <p className="mt-3 text-xs text-muted-foreground">
-              Origem dos totais: {origem}.
-            </p>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {!focusMode && showComparison && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-        >
-          <ComparisonIndicator currentValue={revenueTotal} previousValue={prevRevenueTotal} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
-          <ComparisonIndicator currentValue={expensesTotal} previousValue={prevExpensesTotal} format={currency} label="Despesas Atual" previousLabel="Despesas Ant." />
-          <ComparisonIndicator currentValue={analytics.paidRevenue} previousValue={prevAnalytics.paidRevenue} format={currency} label="Recebido" previousLabel="Receb. Ant." />
-          <ComparisonIndicator currentValue={analytics.overdueRevenue} previousValue={prevAnalytics.overdueRevenue} format={currency} label="Inadimplência" previousLabel="Inadimp. Ant." />
-        </motion.div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <ChartCard title="Fluxo de Caixa" subtitle="Entradas, saidas e saldo" className="lg:col-span-2" delay={0.1}>
-          <RC height={300}>
-            <AreaChart data={cashFlowData}>
-              <defs>
-                <linearGradient id="gradEntrada" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={COLORS.emerald} stopOpacity={0.25} />
-                  <stop offset="100%" stopColor={COLORS.emerald} stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id="gradSaida" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={COLORS.rose} stopOpacity={0.15} />
-                  <stop offset="100%" stopColor={COLORS.rose} stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2} isAnimationActive={false} />
-              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} isAnimationActive={false} />
-              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }} isAnimationActive={false} />
-            </AreaChart>
-          </RC>
-        </ChartCard>
-
-        <ChartCard title="Cobranças por Status" subtitle="Carteira arrecadada, pendente e vencida -- clique para detalhes" delay={0.15}>
-          <RC height={300}>
-            <RechartsPie>
-              <Pie
-                data={revenueByStatusData}
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={90}
-                paddingAngle={4}
-                dataKey="value"
-                label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
-                onClick={(entry: any) => onDrillDownRevenueStatus(entry.name)}
-                className="cursor-pointer"
-                isAnimationActive={false}>
-                {revenueByStatusData.map((entry: any, i: number) => (
-                  <Cell key={i} fill={entry.fill} />
-                ))}
-              </Pie>
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
-            </RechartsPie>
-          </RC>
-        </ChartCard>
-      </div>
-
-      <ChartCard title="Receita vs Despesa Mensal" subtitle="Evolucao ao longo do ano" delay={0.2}>
-        <RC height={280}>
-          <LineChart data={monthlyRevenueData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-            <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
-            <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
-            <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
-            <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
-            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
-          </LineChart>
-        </RC>
-      </ChartCard>
-
-      <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-          <h3 className="text-sm font-bold text-foreground">Resumo Financeiro</h3>
-        </div>
-        <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-6">
-          {[
-            { label: "Receita Recebida", value: financeCurrent.received, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
-            { label: "A Receber (Pendente)", value: financeCurrent.pending, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
-            { label: "Em Atraso", value: financeCurrent.overdue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
-          ].map((item) => (
-            <div key={item.label} className="flex items-center gap-4">
-              <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center", item.bg)}>
-                <item.icon className={clsx("w-6 h-6", item.color)} />
-              </div>
-              <div>
-                <p className={clsx("text-xl font-bold", item.color)}>{currency(item.value)}</p>
-                <p className="text-xs text-muted-foreground">{item.label}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function PerformanceTab({ analytics, agentRadarData }: any) {
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {analytics.agentPerformance.map((agent: any, i: number) => (
-          <motion.div
-            key={agent.id}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.08 }}
-            className="bg-card rounded-2xl border border-border shadow-sm p-5"
-          >
-            <div className="flex items-center gap-3 mb-4">
-              {agent.avatar ? (
-                <MediaImage src={agent.avatar} alt={agent.name} className="w-11 h-11 rounded-full object-cover border border-border shrink-0" />
-              ) : (
-                <div className="w-11 h-11 rounded-full bg-linear-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm shrink-0">
-                  {agent.name
-                    .split(" ")
-                    .map((n: string) => n[0])
-                    .join("")
-                    .slice(0, 2)}
-                </div>
-              )}
-              <div>
-                <h3 className="text-sm font-bold text-foreground">{agent.name}</h3>
-                <p className="text-caption text-muted-foreground">{agent.role}</p>
-              </div>
-              {i === 0 && (
-                <span className="ml-auto px-2 py-1 bg-status-warning-soft text-status-warning text-micro font-bold rounded-full border border-status-warning/30 flex items-center gap-1">
-                  <Star className="w-3 h-3" /> Top
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { label: "Negócios", value: agent.deals, icon: Briefcase },
-                { label: "Leads", value: agent.leads, icon: Users },
-                { label: "Conversão", value: pct(agent.conversionRate), icon: Target },
-                { label: "Agendamentos", value: agent.appointments, icon: Calendar },
-              ].map((metric) => (
-                <div key={metric.label} className="bg-muted rounded-lg p-2.5 flex items-center gap-2">
-                  <metric.icon className="w-3.5 h-3.5 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs font-bold text-foreground">{metric.value}</p>
-                    <p className="text-micro text-muted-foreground">{metric.label}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Tempo medio de resposta</span>
-              <span className="font-bold text-muted-foreground">{agent.avgResponseTime != null ? `${agent.avgResponseTime}min` : "N/D"}</span>
-            </div>
-            <div className="mt-1 flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Satisfacao</span>
-              <span className="font-bold text-muted-foreground flex items-center gap-1">
-                {agent.satisfaction != null ? (
-                  <>
-                    <Star className="w-3 h-3 fill-amber-400 text-status-warning" />{" "}
-                    <span className="text-status-warning">{agent.satisfaction}/5.0</span>
-                  </>
-                ) : (
-                  "N/D"
-                )}
-              </span>
-            </div>
-
-            <div className="mt-3 h-1.5 bg-muted rounded-full overflow-hidden">
-              <div className="h-full rounded-full bg-linear-to-r from-primary-500 to-emerald-500" style={{ width: `${Math.min(agent.conversionRate * 4, 100)}%` }} />
-            </div>
-          </motion.div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <ChartCard title="Comparativo de Desempenho" subtitle="Radar multi-dimensional" delay={0.15}>
-          <RC height={320}>
-            <RadarChart data={agentRadarData}>
-              <PolarGrid stroke="#e2e8f0" />
-              <PolarAngleAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
-              <PolarRadiusAxis tick={{ fontSize: 9, fill: "#94a3b8" }} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-              <Radar name="Negócios" dataKey="negocios" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.15} strokeWidth={2} />
-              <Radar name="Leads" dataKey="leads" stroke={COLORS.emerald} fill={COLORS.emerald} fillOpacity={0.1} strokeWidth={2} />
-              <Radar name="Conversão" dataKey="conversao" stroke={COLORS.amber} fill={COLORS.amber} fillOpacity={0.1} strokeWidth={2} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-            </RadarChart>
-          </RC>
-        </ChartCard>
-
-        <ChartCard title="Volume de Negócios por Agente" subtitle="Valor total em negócios" delay={0.2}>
-          <RC height={320}>
-            <BarChart data={analytics.agentPerformance.map((a: any) => ({ name: a.name.split(" ")[0], valor: a.dealsValue, qtd: a.deals }))}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
-              <Bar dataKey="valor" name="Valor" fill={COLORS.primary} radius={[6, 6, 0, 0]}>
-                {analytics.agentPerformance.map((_: any, i: number) => (
-                  <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                ))}
-              </Bar>
-            </BarChart>
-          </RC>
-        </ChartCard>
-      </div>
-
-      <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-border">
-          <h3 className="text-sm font-bold text-foreground">Ranking de Agentes</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-muted border-b border-border">
-                <th className="text-left px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">#</th>
-                <th className="text-left px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Agente</th>
-                <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Negócios</th>
-                <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Valor</th>
-                <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Leads</th>
-                <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Conversão</th>
-                <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Satisfacao</th>
-              </tr>
-            </thead>
-            <tbody>
-              {analytics.agentPerformance
-                .sort((a: any, b: any) => b.dealsValue - a.dealsValue)
-                .map((agent: any, i: number) => (
-                  <tr key={agent.id} className="border-b border-border/50 hover:bg-muted/50 transition-colors">
-                    <td className="px-5 py-3">
-                      <span
-                        className={clsx(
-                          "w-6 h-6 rounded-full flex items-center justify-center text-micro font-bold",
-                          i === 0 ? "bg-status-warning-soft text-status-warning" : i === 1 ? "bg-muted text-muted-foreground" : "bg-orange-100 text-orange-700",
-                        )}
-                      >
-                        {i + 1}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        {agent.avatar ? (
-                          <MediaImage src={agent.avatar} alt={agent.name} className="w-8 h-8 rounded-full object-cover border border-border shrink-0" />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-linear-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-xs shrink-0">
-                            {agent.name
-                              .split(" ")
-                              .map((n: string) => n[0])
-                              .join("")
-                              .slice(0, 2)}
-                          </div>
-                        )}
-                        <div>
-                          <p className="font-bold text-foreground">{agent.name}</p>
-                          <p className="text-caption text-muted-foreground">{agent.role}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3 text-right font-bold text-foreground">{agent.deals}</td>
-                    <td className="px-5 py-3 text-right font-bold text-foreground">{currency(agent.dealsValue)}</td>
-                    <td className="px-5 py-3 text-right text-foreground">{agent.leads}</td>
-                    <td className="px-5 py-3 text-right">
-                      <span
-                        className={clsx(
-                          "font-bold",
-                          agent.conversionRate > 15 ? "text-status-ok" : agent.conversionRate > 10 ? "text-status-warning" : "text-status-critical",
-                        )}
-                      >
-                        {pct(agent.conversionRate)}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      {agent.satisfaction != null ? (
-                        <span className="flex items-center justify-end gap-1 font-bold text-status-warning">
-                          <Star className="w-3 h-3 fill-amber-400 text-status-warning" />
-                          {agent.satisfaction}
-                        </span>
-                      ) : (
-                        <span className="font-bold text-muted-foreground">N/D</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }

@@ -704,9 +704,9 @@ function ManagedBillAuditDetails({ bill }: { bill: ManagedBill }) {
                     <p className="text-xs font-medium text-foreground">
                       {HISTORY_ACTION_LABELS[entry.action] ?? entry.action} · v{entry.version}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">{entry.actor || "Ator não informado"} · {formatDateTime(entry.at)}</p>
-                    {entry.reference && <p className="break-all text-[11px] text-muted-foreground">Ref: {entry.reference}</p>}
-                    {entry.reason && <p className="break-words text-[11px] text-muted-foreground">Motivo: {entry.reason}</p>}
+                    <p className="text-caption text-muted-foreground">{entry.actor || "Ator não informado"} · {formatDateTime(entry.at)}</p>
+                    {entry.reference && <p className="break-all text-caption text-muted-foreground">Ref: {entry.reference}</p>}
+                    {entry.reason && <p className="break-words text-caption text-muted-foreground">Motivo: {entry.reason}</p>}
                   </div>
                 </li>
               ))}

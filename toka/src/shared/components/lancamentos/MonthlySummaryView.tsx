@@ -64,7 +64,7 @@ export function MonthlySummaryView({ buckets, selectedMonth, onSelectMonth }: Mo
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
           {summaryRows.map((r) => (
             <div key={r.label} className="rounded-xl border border-border bg-muted/30 px-3 py-2">
-              <p className="text-[11px] text-muted-foreground font-bold">{r.label}</p>
+              <p className="text-caption text-muted-foreground font-bold">{r.label}</p>
               <p className={clsx("text-sm font-mono font-bold tabular-nums", r.color)}>
                 {r.value < 0 ? "− " : ""}
                 {formatCurrencyBRL0(Math.abs(r.value))}
@@ -123,7 +123,7 @@ export function MonthlySummaryView({ buckets, selectedMonth, onSelectMonth }: Mo
               {open && (
                 <div className="px-4 pb-4 pt-1">
                   <div className="rounded-xl border border-border bg-muted/20 p-3">
-                    <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wide mb-2">Composição do mês</p>
+                    <p className="text-caption font-bold text-muted-foreground uppercase tracking-wide mb-2">Composição do mês</p>
                     {kindRows.length === 0 ? (
                       <p className="text-xs text-muted-foreground">Sem valores neste mês.</p>
                     ) : (

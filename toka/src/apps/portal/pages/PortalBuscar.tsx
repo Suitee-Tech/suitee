@@ -433,7 +433,7 @@ export function PortalBuscar() {
                     </Link>
 
                     {entry.recommended && (
-                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-primary/95 px-2.5 py-1 text-[11px] font-bold text-primary-foreground shadow-sm">
+                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-primary/95 px-2.5 py-1 text-caption font-bold text-primary-foreground shadow-sm">
                         <Sparkles className="size-3" aria-hidden="true" /> Sugestão do corretor
                       </span>
                     )}
@@ -469,7 +469,7 @@ export function PortalBuscar() {
                       return (
                         <p className="mt-2 flex items-baseline gap-1.5 text-lg font-bold tabular-nums text-foreground">
                           {valor.label && (
-                            <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                            <span className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
                           )}
                           <span>{valor.amount}</span>
                           {valor.period && <span className="text-xs font-normal text-muted-foreground">{valor.period}</span>}
@@ -480,7 +480,7 @@ export function PortalBuscar() {
                     {/* Fora do negócio do cliente, o resultado é do outro mercado:
                         dizer isso evita ler um aluguel como se fosse preço de compra. */}
                     {dealListingType && listingType !== dealListingType && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-caption text-muted-foreground">
                         Fora do seu negócio de {dealListingType === "rent" ? "locação" : "compra"} — mostrando{" "}
                         {listingType === "rent" ? "locação" : "compra"}.
                       </p>

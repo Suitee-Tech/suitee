@@ -56,7 +56,7 @@ export function AdvancedDateVariableBuilder({
             <option key={key} value={key}>{key} — {getVariableByKey(key)?.label || key}</option>
           ))}
         </select>
-        <code className="block break-all font-mono text-[11px] text-primary-700">{`{{${baseKey}}}`}</code>
+        <code className="block break-all font-mono text-caption text-primary-700">{`{{${baseKey}}}`}</code>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">

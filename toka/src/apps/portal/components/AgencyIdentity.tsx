@@ -21,7 +21,7 @@ export function AgencyIdentity({
   return (
     <div className="flex min-w-0 items-center gap-2">
       <span
-        className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-[11px] font-bold text-foreground"
+        className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-caption font-bold text-foreground"
         style={agency.color ? { backgroundColor: `${agency.color}1a`, color: agency.color } : undefined}
         aria-hidden="true"
       >
@@ -30,7 +30,7 @@ export function AgencyIdentity({
       <span className="min-w-0">
         <span className="block truncate text-xs font-semibold text-foreground">{name}</span>
         {!compact && (
-          <span className="block text-[11px] text-muted-foreground">Imobiliária responsável</span>
+          <span className="block text-caption text-muted-foreground">Imobiliária responsável</span>
         )}
       </span>
       {showSiteLink && agency.publicUrl ? (
@@ -38,7 +38,7 @@ export function AgencyIdentity({
           href={agency.publicUrl}
           target="_blank"
           rel="noreferrer"
-          className="ml-1 inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-primary-700 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="ml-1 inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-caption font-semibold text-primary-700 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           aria-label={`Abrir site de ${name}`}
         >
           Site

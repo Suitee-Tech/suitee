@@ -441,14 +441,14 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                       </div>
                       <div>
                         <h4 className="text-sm font-bold text-foreground">{int.name}</h4>
-                        <p className="text-[11px] text-muted-foreground">{int.category}</p>
+                        <p className="text-caption text-muted-foreground">{int.category}</p>
                       </div>
                     </div>
                     <Badge text={int.status === "connected" ? "Ativo" : int.status === "pending" ? "Aguardando homologação" : int.status === "error" ? "Erro" : "Inativo"} variant={int.status === "connected" ? "success" : int.status === "pending" ? "warning" : int.status === "error" ? "danger" : "default"} />
                   </div>
                   <p className="text-xs text-muted-foreground line-clamp-2">{int.description}</p>
                   {int.lastSync && (
-                    <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                    <p className="text-caption text-muted-foreground flex items-center gap-1">
                       <RefreshCw className="w-3 h-3" />
                       Sincronizado: {int.lastSync}
                     </p>
@@ -516,7 +516,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                   <Badge key={e} text={e} variant="info" />
                 ))}
               </div>
-              {wh.lastTriggered && <p className="text-[11px] text-muted-foreground">Último disparo: {wh.lastTriggered}</p>}
+              {wh.lastTriggered && <p className="text-caption text-muted-foreground">Último disparo: {wh.lastTriggered}</p>}
             </div>
           ))}
           {webhooks.length === 0 && <p className="text-sm text-muted-foreground text-center py-6">Nenhum webhook configurado.</p>}
@@ -539,7 +539,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                         key={event}
                         onClick={() => toggleWebhookEvent(event)}
                         className={clsx(
-                          "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                          "px-2.5 py-1.5 rounded-lg text-caption font-bold border transition-colors",
                           newWebhookEvents.includes(event) ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:border-border",
                         )}
                       >

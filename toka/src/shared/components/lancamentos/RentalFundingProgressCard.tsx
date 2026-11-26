@@ -89,7 +89,7 @@ export function RentalFundingProgressCard({
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-bold text-foreground">{title}</h3>
               {awaitingFirstRent && (
-                <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
+                <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-caption font-bold text-muted-foreground">
                   {emptyBadge}
                 </span>
               )}
@@ -122,7 +122,7 @@ export function RentalFundingProgressCard({
 
       {!compact && entries.length > 0 && (
         <div className="mt-4 border-t border-border/60 pt-3">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Recebimentos que deram cobertura</p>
+          <p className="mb-2 text-caption font-bold uppercase tracking-wider text-muted-foreground">Recebimentos que deram cobertura</p>
           <ul className="space-y-2">
             {entries.slice().reverse().map((entry) => (
               <li key={`${entry.payment_id}:${entry.amount_cents}`} className="flex items-center justify-between gap-3 rounded-lg bg-background/70 px-3 py-2 text-xs">
@@ -154,7 +154,7 @@ function FundingMetric({
   const Icon = tone === "warning" ? Clock3 : tone === "ok" ? CheckCircle2 : WalletCards;
   return (
     <div className="rounded-lg border border-border/60 bg-background/75 p-3">
-      <p className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+      <p className="flex items-center gap-1.5 text-caption font-semibold text-muted-foreground">
         <Icon className="size-3.5" /> {label}
       </p>
       <p className="mt-1 font-mono text-sm font-bold text-foreground">{formatMoneyBR(cents / 100)}</p>

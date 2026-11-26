@@ -1,0 +1,454 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
+)
+
+// fakeBrokerRepo implementa broker.Repository como fake para testes de handler.
+type fakeBrokerRepo struct {
+	broker.Repository
+	createFunc      func(ctx context.Context, b *broker.Broker) error
+	getByIDFunc     func(ctx context.Context, tenantID, id string) (*broker.Broker, error)
+	updateFunc      func(ctx context.Context, b *broker.Broker) error
+	deleteFunc      func(ctx context.Context, id, tenantID string) error
+	searchFunc      func(ctx context.Context, tenantID string, filter broker.BrokerFilter) ([]*broker.Broker, int64, error)
+	getPerformFunc  func(ctx context.Context, brokerID, tenantID string) (*broker.BrokerPerformance, error)
+}
+
+func (f *fakeBrokerRepo) Create(ctx context.Context, b *broker.Broker) error {
+	return f.createFunc(ctx, b)
+}
+func (f *fakeBrokerRepo) GetByID(ctx context.Context, tenantID, id string) (*broker.Broker, error) {
+	return f.getByIDFunc(ctx, tenantID, id)
+}
+func (f *fakeBrokerRepo) Update(ctx context.Context, b *broker.Broker) error {
+	return f.updateFunc(ctx, b)
+}
+func (f *fakeBrokerRepo) Delete(ctx context.Context, id, tenantID string) error {
+	return f.deleteFunc(ctx, id, tenantID)
+}
+func (f *fakeBrokerRepo) Search(ctx context.Context, tenantID string, filter broker.BrokerFilter) ([]*broker.Broker, int64, error) {
+	return f.searchFunc(ctx, tenantID, filter)
+}
+func (f *fakeBrokerRepo) GetPerformance(ctx context.Context, brokerID, tenantID string) (*broker.BrokerPerformance, error) {
+	return f.getPerformFunc(ctx, brokerID, tenantID)
+}
+
+// configura um gin.Engine de teste com as rotas do BrokerHandler.
+func newBrokerTestRouter(repo broker.Repository) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	h := NewBrokerHandler(repo)
+	r.POST("/brokers", h.Create)
+	r.GET("/brokers", h.List)
+	r.GET("/brokers/:id", h.GetByID)
+	r.PUT("/brokers/:id", h.Update)
+	r.DELETE("/brokers/:id", h.Delete)
+	r.GET("/brokers/:id/performance", h.GetPerformance)
+	r.PUT("/brokers/me/qualification", h.UpdateMyQualification)
+	return r
+}
+
+func doRequest(r *gin.Engine, method, path string, body interface{}, tenantID, accountID string) *httptest.ResponseRecorder {
+	var buf *bytes.Buffer
+	if body != nil {
+		b, _ := json.Marshal(body)
+		buf = bytes.NewBuffer(b)
+	} else {
+		buf = bytes.NewBuffer(nil)
+	}
+	req := httptest.NewRequest(method, path, buf)
+	req.Header.Set("Content-Type", "application/json")
+	ctx := req.Context()
+	if tenantID != "" {
+		ctx = pkgcontext.WithTenantID(ctx, tenantID)
+	}
+	if accountID != "" {
+		ctx = pkgcontext.WithAccountID(ctx, accountID)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req.WithContext(ctx))
+	return w
+}
+
+// --- Create ---
+
+func TestBrokerCreate_Sucesso(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		createFunc: func(_ context.Context, b *broker.Broker) error { return nil },
+	}
+	r := newBrokerTestRouter(repo)
+
+	w := doRequest(r, http.MethodPost, "/brokers", map[string]interface{}{
+		"name": "João Silva",
+		"role": "corretor",
+	}, "tenant-1", "")
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("esperado 201, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerCreate_SemTenant_403(t *testing.T) {
+	repo := &fakeBrokerRepo{}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPost, "/brokers", map[string]interface{}{
+		"name": "Teste",
+		"role": "corretor",
+	}, "", "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, got %d", w.Code)
+	}
+}
+
+func TestBrokerCreate_PayloadInvalido_400(t *testing.T) {
+	repo := &fakeBrokerRepo{}
+	r := newBrokerTestRouter(repo)
+	// payload sem campo "name" obrigatório
+	w := doRequest(r, http.MethodPost, "/brokers", map[string]interface{}{
+		"role": "corretor",
+	}, "tenant-1", "")
+	if w.Code != http.StatusBadRequest && w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("esperado 4xx, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerCreate_ErroServidor_500(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		createFunc: func(_ context.Context, b *broker.Broker) error {
+			return errors.New("db offline")
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPost, "/brokers", map[string]interface{}{
+		"name": "Maria",
+		"role": "gerente",
+	}, "tenant-1", "")
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("esperado 500, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// --- List ---
+
+func TestBrokerList_Sucesso(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		searchFunc: func(_ context.Context, tenantID string, f broker.BrokerFilter) ([]*broker.Broker, int64, error) {
+			return []*broker.Broker{{ID: "b1", Name: "Ana", TenantID: tenantID}}, 1, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers", nil, "tenant-1", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerList_SemTenant_403(t *testing.T) {
+	repo := &fakeBrokerRepo{}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers", nil, "", "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, got %d", w.Code)
+	}
+}
+
+func TestBrokerList_Erro500(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		searchFunc: func(_ context.Context, _ string, _ broker.BrokerFilter) ([]*broker.Broker, int64, error) {
+			return nil, 0, errors.New("falha crítica")
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers", nil, "tenant-1", "")
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("esperado 500, got %d", w.Code)
+	}
+}
+
+func TestBrokerList_NotImplemented_RetornaVazio(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		searchFunc: func(_ context.Context, _ string, _ broker.BrokerFilter) ([]*broker.Broker, int64, error) {
+			// isNotImplemented verifica: "not implemented" + "postgres" + "pilot"
+			return nil, 0, errors.New("not implemented: postgres pilot")
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers", nil, "tenant-1", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200 (vazio), got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// --- GetByID ---
+
+func TestBrokerGetByID_Sucesso(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return &broker.Broker{ID: id, TenantID: tenantID, Name: "Corretor X"}, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers/abc", nil, "tenant-1", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerGetByID_NaoEncontrado_404(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, _, _ string) (*broker.Broker, error) {
+			return nil, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers/nao-existe", nil, "tenant-1", "")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("esperado 404, got %d", w.Code)
+	}
+}
+
+// --- Update ---
+
+func TestBrokerUpdate_Sucesso(t *testing.T) {
+	b := &broker.Broker{ID: "b1", TenantID: "tenant-1", Name: "Original", Role: "corretor"}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return b, nil
+		},
+		updateFunc: func(_ context.Context, up *broker.Broker) error { return nil },
+	}
+	r := newBrokerTestRouter(repo)
+	novoNome := "Atualizado"
+	w := doRequest(r, http.MethodPut, "/brokers/b1", map[string]interface{}{
+		"name": novoNome,
+	}, "tenant-1", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerUpdate_SemTenant_403(t *testing.T) {
+	r := newBrokerTestRouter(&fakeBrokerRepo{})
+	w := doRequest(r, http.MethodPut, "/brokers/b1", map[string]interface{}{"name": "X"}, "", "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, got %d", w.Code)
+	}
+}
+
+func TestBrokerUpdate_NaoEncontrado_404(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, _, _ string) (*broker.Broker, error) {
+			return nil, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPut, "/brokers/x", map[string]interface{}{"name": "Y"}, "tenant-1", "")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("esperado 404, got %d", w.Code)
+	}
+}
+
+func TestBrokerUpdate_SemCampos_400(t *testing.T) {
+	b := &broker.Broker{ID: "b1", TenantID: "tenant-1", Name: "X", Role: "corretor"}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return b, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	// payload vazio — nenhum campo para atualizar
+	w := doRequest(r, http.MethodPut, "/brokers/b1", map[string]interface{}{}, "tenant-1", "")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("esperado 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerUpdate_ErroRepo_500(t *testing.T) {
+	b := &broker.Broker{ID: "b1", TenantID: "tenant-1", Name: "X", Role: "corretor"}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return b, nil
+		},
+		updateFunc: func(_ context.Context, _ *broker.Broker) error {
+			return errors.New("disco cheio")
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPut, "/brokers/b1", map[string]interface{}{"name": "novo"}, "tenant-1", "")
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("esperado 500, got %d", w.Code)
+	}
+}
+
+// --- Delete ---
+
+func TestBrokerDelete_Sucesso(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return &broker.Broker{ID: id, TenantID: tenantID}, nil
+		},
+		deleteFunc: func(_ context.Context, id, tenantID string) error { return nil },
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodDelete, "/brokers/b1", nil, "tenant-1", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerDelete_SemTenant_403(t *testing.T) {
+	r := newBrokerTestRouter(&fakeBrokerRepo{})
+	w := doRequest(r, http.MethodDelete, "/brokers/b1", nil, "", "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, got %d", w.Code)
+	}
+}
+
+func TestBrokerDelete_Erro500(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return &broker.Broker{ID: id, TenantID: tenantID}, nil
+		},
+		deleteFunc: func(_ context.Context, _, _ string) error {
+			return errors.New("violação de FK")
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodDelete, "/brokers/b1", nil, "tenant-1", "")
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("esperado 500, got %d", w.Code)
+	}
+}
+
+// --- GetPerformance ---
+
+func TestBrokerGetPerformance_Sucesso(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return &broker.Broker{ID: id, TenantID: tenantID}, nil
+		},
+		getPerformFunc: func(_ context.Context, brokerID, tenantID string) (*broker.BrokerPerformance, error) {
+			return &broker.BrokerPerformance{ActiveLeads: 3}, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers/b1/performance", nil, "tenant-1", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerGetPerformance_SemTenant_403(t *testing.T) {
+	r := newBrokerTestRouter(&fakeBrokerRepo{})
+	w := doRequest(r, http.MethodGet, "/brokers/b1/performance", nil, "", "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, got %d", w.Code)
+	}
+}
+
+func TestBrokerGetPerformance_NaoEncontrado_404(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, _, _ string) (*broker.Broker, error) {
+			return nil, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers/x/performance", nil, "tenant-1", "")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("esperado 404, got %d", w.Code)
+	}
+}
+
+func TestBrokerGetPerformance_Erro500(t *testing.T) {
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return &broker.Broker{ID: id, TenantID: tenantID}, nil
+		},
+		getPerformFunc: func(_ context.Context, _, _ string) (*broker.BrokerPerformance, error) {
+			return nil, errors.New("timeout")
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodGet, "/brokers/b1/performance", nil, "tenant-1", "")
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("esperado 500, got %d", w.Code)
+	}
+}
+
+// --- UpdateMyQualification ---
+
+func TestBrokerUpdateMyQualification_Sucesso(t *testing.T) {
+	b := &broker.Broker{ID: "account-1", TenantID: "tenant-1", Name: "Eu", Role: "corretor"}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return b, nil
+		},
+		updateFunc: func(_ context.Context, _ *broker.Broker) error { return nil },
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPut, "/brokers/me/qualification", map[string]interface{}{
+		"specialties": []string{"apartamentos"},
+	}, "tenant-1", "account-1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBrokerUpdateMyQualification_SemTenant_403(t *testing.T) {
+	r := newBrokerTestRouter(&fakeBrokerRepo{})
+	w := doRequest(r, http.MethodPut, "/brokers/me/qualification",
+		map[string]interface{}{"specialties": []string{"x"}}, "", "acc1")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, got %d", w.Code)
+	}
+}
+
+func TestBrokerUpdateMyQualification_SemAccount_403(t *testing.T) {
+	r := newBrokerTestRouter(&fakeBrokerRepo{})
+	w := doRequest(r, http.MethodPut, "/brokers/me/qualification",
+		map[string]interface{}{"specialties": []string{"x"}}, "tenant-1", "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403, got %d", w.Code)
+	}
+}
+
+func TestBrokerUpdateMyQualification_SemCampos_400(t *testing.T) {
+	b := &broker.Broker{ID: "acc1", TenantID: "tenant-1", Name: "X", Role: "corretor"}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return b, nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPut, "/brokers/me/qualification",
+		map[string]interface{}{}, "tenant-1", "acc1")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("esperado 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// --- brokerLabelChanged ---
+
+func TestBrokerLabelChanged(t *testing.T) {
+	b := &broker.Broker{Name: "novo", Role: "r", Email: "e", Avatar: "a"}
+	if !brokerLabelChanged("antigo", "r", "e", "a", b) {
+		t.Fatal("esperado true quando Name muda")
+	}
+	if brokerLabelChanged("novo", "r", "e", "a", b) {
+		t.Fatal("esperado false quando nada muda")
+	}
+	if brokerLabelChanged("x", "y", "z", "w", nil) {
+		t.Fatal("nil broker deve retornar false")
+	}
+}

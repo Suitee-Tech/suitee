@@ -304,7 +304,7 @@ export function PortalDashboard() {
             <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <AgencyIdentity tenantId={activeOverviewLead.tenant_id} showSiteLink />
-                <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-[11px] font-bold text-muted-foreground">
+                <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-caption font-bold text-muted-foreground">
                   {leadStatusLabel(effectiveLeadStatus(activeOverviewLead))}
                 </span>
               </div>
@@ -314,14 +314,14 @@ export function PortalDashboard() {
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {nextLeadAction(activeOverviewLead).description}
               </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                 <span>{roleLabelForLead(activeOverviewLead)}</span>
                 {leadRelationDate(activeOverviewLead) ? <span>· Atualizado em {relationshipDateLabel(leadRelationDate(activeOverviewLead))}</span> : null}
                 {activeOverviewLead.broker_name ? <span>· Corretor {activeOverviewLead.broker_name}</span> : null}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {leadJourney(effectiveLeadStatus(activeOverviewLead)).map((step) => (
-                  <span key={step.key} className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                  <span key={step.key} className={`inline-flex items-center gap-1 text-caption font-semibold ${
                     step.state === "done" ? "text-status-ok" : step.state === "current" ? "text-primary-700" : "text-muted-foreground"
                   }`}>
                     <span className={`size-1.5 rounded-full ${step.state === "todo" ? "bg-border" : step.state === "current" ? "bg-primary" : "bg-status-ok"}`} />
@@ -462,7 +462,7 @@ export function PortalDashboard() {
                       <div className="w-full h-full flex items-center justify-center text-muted-foreground"><Home className="w-8 h-8" /></div>
                     )}
                     {typeof recScore === "number" && (
-                      <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
+                      <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-caption font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
                         {recScore.toFixed(0)}% compatível
                       </span>
                     )}

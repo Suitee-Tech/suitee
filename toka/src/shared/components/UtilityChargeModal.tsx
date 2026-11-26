@@ -152,7 +152,7 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
                 onChange={(event) => setReferenceMonth(event.target.value)}
                 className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
               />
-              <p className="mt-1 text-[11px] text-muted-foreground">Também impede duplicidade para a mesma conta e mês.</p>
+              <p className="mt-1 text-caption text-muted-foreground">Também impede duplicidade para a mesma conta e mês.</p>
             </div>
             <div>
               <label htmlFor={`${fieldId}-due-date`} className="mb-1 block text-xs font-medium text-foreground">Vencimento <span aria-hidden="true" className="text-status-critical">*</span></label>
@@ -179,7 +179,7 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
                 placeholder="R$ 0,00"
                 className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
               />
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-caption text-muted-foreground">
                 Estimativa cadastrada: {formatMoneyBR((account.estimated_amount_cents || 0) / 100)}. Informe o valor da fatura do mês.
               </p>
             </div>

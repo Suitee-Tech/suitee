@@ -191,7 +191,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
                 >
                   Sugerir {formatCurrency(suggestedFee)}
                 </button>
-                {previewExplanation && <p className="mt-0.5 text-[11px] text-muted-foreground">{previewExplanation}</p>}
+                {previewExplanation && <p className="mt-0.5 text-caption text-muted-foreground">{previewExplanation}</p>}
               </>
             ) : previewExplanation ? (
               <p className="mt-1 text-xs text-status-ok">{previewExplanation}</p>

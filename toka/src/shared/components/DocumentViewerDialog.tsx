@@ -1074,15 +1074,15 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   return (
     <div role="dialog" aria-label="Atalhos de teclado" className="mt-3 rounded-xl border border-border bg-muted/40 p-3">
       <div className="flex items-center justify-between mb-2">
-        <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-[0.06em]">Atalhos</p>
-        <button onClick={onClose} className="text-[11px] text-muted-foreground hover:text-foreground" aria-label="Fechar atalhos">
+        <p className="text-caption font-bold text-muted-foreground uppercase tracking-[0.06em]">Atalhos</p>
+        <button onClick={onClose} className="text-caption text-muted-foreground hover:text-foreground" aria-label="Fechar atalhos">
           fechar
         </button>
       </div>
       <ul className="grid grid-cols-2 gap-x-6 gap-y-1.5">
         {items.map(([key, label]) => (
           <li key={key} className="flex items-center justify-between text-xs gap-3">
-            <kbd className="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-card border border-border text-foreground">{key}</kbd>
+            <kbd className="text-caption font-mono font-semibold px-1.5 py-0.5 rounded bg-card border border-border text-foreground">{key}</kbd>
             <span className="text-muted-foreground text-right truncate">{label}</span>
           </li>
         ))}

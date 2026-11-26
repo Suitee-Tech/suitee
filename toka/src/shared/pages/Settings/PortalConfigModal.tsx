@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useId } from "react";
+import { ResponsiveTable } from "../../ui/responsive-table";
 import {
   Building2,
   Globe,
@@ -353,7 +354,7 @@ export function PortalConfigModal({
                   <SettingsInput id={providerAccountIdId} ariaLabel="Identificador da conta no portal" value={externalAccountId} onChange={setExternalAccountId} placeholder="Opcional até a homologação" icon={<LinkIcon className="w-4 h-4" />} />
                   <label htmlFor={webhookSecretId} className="text-xs font-bold text-foreground">Secret do webhook (write-only)</label>
                   <SettingsInput id={webhookSecretId} ariaLabel="Secret do webhook" value={webhookSecret} onChange={setWebhookSecret} placeholder="Informe somente para configurar ou trocar" type="password" icon={<Settings2 className="w-4 h-4" />} />
-                  <p className="text-[11px] text-muted-foreground">Use o código fornecido pelo portal quando o contrato de integração estiver disponível.</p>
+                  <p className="text-caption text-muted-foreground">Use o código fornecido pelo portal quando o contrato de integração estiver disponível.</p>
                 </div>
               )}
 
@@ -409,7 +410,7 @@ export function PortalConfigModal({
                           key={opt.value}
                           onClick={() => toggleChip(filterStatuses, setFilterStatuses, opt.value)}
                           className={clsx(
-                            "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                            "px-2.5 py-1.5 rounded-lg text-caption font-bold border transition-colors",
                             filterStatuses.includes(opt.value)
                               ? "bg-primary text-primary-foreground border-primary"
                               : "bg-card text-muted-foreground border-border hover:border-border",
@@ -429,7 +430,7 @@ export function PortalConfigModal({
                           key={opt.value}
                           onClick={() => toggleChip(filterPropertyTypes, setFilterPropertyTypes, opt.value)}
                           className={clsx(
-                            "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                            "px-2.5 py-1.5 rounded-lg text-caption font-bold border transition-colors",
                             filterPropertyTypes.includes(opt.value)
                               ? "bg-primary text-primary-foreground border-primary"
                               : "bg-card text-muted-foreground border-border hover:border-border",
@@ -449,7 +450,7 @@ export function PortalConfigModal({
                           key={opt.value}
                           onClick={() => toggleChip(filterListingTypes, setFilterListingTypes, opt.value)}
                           className={clsx(
-                            "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
+                            "px-2.5 py-1.5 rounded-lg text-caption font-bold border transition-colors",
                             filterListingTypes.includes(opt.value)
                               ? "bg-primary text-primary-foreground border-primary"
                               : "bg-card text-muted-foreground border-border hover:border-border",
@@ -548,34 +549,18 @@ export function PortalConfigModal({
                     {syncHistoryTotal} sincronização{syncHistoryTotal !== 1 ? "es" : ""} no total
                   </p>
                   <div className="overflow-x-auto rounded-xl border border-border">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="bg-muted text-left">
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">Status</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">Iniciado em</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">Concluido em</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase text-right">Sincronizados</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase text-right">Falhas</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {syncHistory.map((sync) => (
-                          <tr key={sync.id} className="border-t border-border">
-                            <td className="px-4 py-2.5">
-                              <Badge text={syncStatusLabel(sync.status)} variant={syncStatusVariant(sync.status)} />
-                            </td>
-                            <td className="px-4 py-2.5 text-xs text-muted-foreground">{formatDate(sync.started_at)}</td>
-                            <td className="px-4 py-2.5 text-xs text-muted-foreground">{formatDate(sync.completed_at)}</td>
-                            <td className="px-4 py-2.5 text-xs text-foreground font-bold text-right">{sync.properties_synced}</td>
-                            <td className="px-4 py-2.5 text-xs text-right">
-                              <span className={sync.properties_failed > 0 ? "text-status-critical font-bold" : "text-muted-foreground"}>
-                                {sync.properties_failed}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <ResponsiveTable<typeof syncHistory[0]>
+                      data={syncHistory}
+                      caption="Histórico de sincronizações com o portal"
+                      columns={[
+                        { header: "Status", cell: (sync) => <Badge text={syncStatusLabel(sync.status)} variant={syncStatusVariant(sync.status)} /> },
+                        { header: "Iniciado em", cell: (sync) => <span className="text-xs text-muted-foreground">{formatDate(sync.started_at)}</span> },
+                        { header: "Concluido em", cell: (sync) => <span className="text-xs text-muted-foreground">{formatDate(sync.completed_at)}</span> },
+                        { header: "Sincronizados", cell: (sync) => <span className="text-xs text-foreground font-bold text-right block">{sync.properties_synced}</span> },
+                        { header: "Falhas", cell: (sync) => <span className={`text-xs text-right block ${sync.properties_failed > 0 ? "text-status-critical font-bold" : "text-muted-foreground"}`}>{sync.properties_failed}</span> },
+                      ]}
+                      getRowKey={(sync) => sync.id}
+                    />
                   </div>
                 </>
               )}
@@ -599,30 +584,18 @@ export function PortalConfigModal({
                     {leadsTotal} lead{leadsTotal !== 1 ? "s" : ""} no total
                   </p>
                   <div className="overflow-x-auto rounded-xl border border-border">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="bg-muted text-left">
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">Nome</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">E-mail</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">Telefone</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">Status</th>
-                          <th className="px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase">Recebido em</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {leads.map((lead) => (
-                          <tr key={lead.id} className="border-t border-border">
-                            <td className="px-4 py-2.5 text-xs text-foreground font-bold">{lead.name}</td>
-                            <td className="px-4 py-2.5 text-xs text-muted-foreground">{lead.email}</td>
-                            <td className="px-4 py-2.5 text-xs text-muted-foreground">{formatPhoneBR(lead.phone)}</td>
-                            <td className="px-4 py-2.5">
-                              <Badge text={leadStatusLabel(lead.status)} variant={leadStatusVariant(lead.status)} />
-                            </td>
-                            <td className="px-4 py-2.5 text-xs text-muted-foreground">{formatDate(lead.received_at)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                    <ResponsiveTable<typeof leads[0]>
+                      data={leads}
+                      caption="Leads recebidos deste portal"
+                      columns={[
+                        { header: "Nome", cell: (lead) => <span className="text-xs text-foreground font-bold">{lead.name}</span> },
+                        { header: "E-mail", cell: (lead) => <span className="text-xs text-muted-foreground">{lead.email}</span> },
+                        { header: "Telefone", cell: (lead) => <span className="text-xs text-muted-foreground">{formatPhoneBR(lead.phone)}</span> },
+                        { header: "Status", cell: (lead) => <Badge text={leadStatusLabel(lead.status)} variant={leadStatusVariant(lead.status)} /> },
+                        { header: "Recebido em", cell: (lead) => <span className="text-xs text-muted-foreground">{formatDate(lead.received_at)}</span> },
+                      ]}
+                      getRowKey={(lead) => lead.id}
+                    />
                   </div>
                 </>
               )}

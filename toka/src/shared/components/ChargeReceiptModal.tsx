@@ -189,12 +189,12 @@ export function ChargeReceiptModal({
         <div
           ref={receiptRef}
           role="document"
-          className="receipt-printable flex-1 overflow-y-auto bg-white px-6 py-5 font-mono text-[13px] leading-relaxed text-zinc-900 print:overflow-visible print:px-2 print:py-3"
+          className="receipt-printable flex-1 overflow-y-auto bg-white px-6 py-5 font-mono text-label leading-relaxed text-zinc-900 print:overflow-visible print:px-2 print:py-3"
         >
           {/* Header */}
           <div className="text-center">
             <div className="text-base font-bold uppercase tracking-wider">{agencyName}</div>
-            <div className="mt-0.5 text-[11px] text-zinc-500">
+            <div className="mt-0.5 text-caption text-zinc-500">
               CUPOM NÃO FISCAL — DEMONSTRATIVO DE COBRANÇA
             </div>
           </div>
@@ -202,7 +202,7 @@ export function ChargeReceiptModal({
           <DashedRule />
 
           {/* Identifiers */}
-          <div className="space-y-0.5 text-[12px]">
+          <div className="space-y-0.5 text-xs">
             <KeyValue label="N° da cobrança" value={charge.id.slice(0, 8).toUpperCase()} />
             {contractDisplayID && <KeyValue label="Contrato" value={contractDisplayID} />}
             <KeyValue label="Tipo" value={typeLabel} />
@@ -216,10 +216,10 @@ export function ChargeReceiptModal({
           {/* Payer */}
           {(payerName || payerDocument) && (
             <>
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              <div className="text-caption font-bold uppercase tracking-wider text-zinc-500">
                 Pagador
               </div>
-              <div className="mt-1 space-y-0.5 text-[12px]">
+              <div className="mt-1 space-y-0.5 text-xs">
                 {payerName && <div>{payerName}</div>}
                 {payerDocument && <div className="text-zinc-600">{payerDocument}</div>}
               </div>
@@ -228,10 +228,10 @@ export function ChargeReceiptModal({
           )}
 
           {/* Items */}
-          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+          <div className="text-caption font-bold uppercase tracking-wider text-zinc-500">
             Discriminação
           </div>
-          <div className="mt-2 space-y-1 text-[12px]">
+          <div className="mt-2 space-y-1 text-xs">
             {hasLineItems ? (
               lineItems.map((item) => (
                 <ItemLine
@@ -246,7 +246,7 @@ export function ChargeReceiptModal({
           </div>
 
           {rentalSplit && (
-            <div className="mt-3 border-t border-dashed border-zinc-300 pt-2 text-[11px] text-zinc-600">
+            <div className="mt-3 border-t border-dashed border-zinc-300 pt-2 text-caption text-zinc-600">
               <p className="mb-1">Administração deduzida do aluguel, incluída no valor acima:</p>
               <ItemLine label="Taxa de administração" value={formatMoneyBR(rentalSplit.administrationCents / 100)} />
               <ItemLine label="Aluguel líquido do proprietário" value={formatMoneyBR(rentalSplit.ownerRentCents / 100)} />
@@ -256,7 +256,7 @@ export function ChargeReceiptModal({
           <DashedRule />
 
           {/* Totals */}
-          <div className="space-y-0.5 text-[12px]">
+          <div className="space-y-0.5 text-xs">
             <KeyValue label="Subtotal" value={formatMoneyBR(charge.amount)} />
             {charge.discount > 0 && (
               <KeyValue label="Desconto" value={`- ${formatMoneyBR(charge.discount)}`} />
@@ -281,10 +281,10 @@ export function ChargeReceiptModal({
           {charge.status === "PAID" && (
             <>
               <DashedRule />
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              <div className="text-caption font-bold uppercase tracking-wider text-zinc-500">
                 Pagamento
               </div>
-              <div className="mt-1 space-y-0.5 text-[12px]">
+              <div className="mt-1 space-y-0.5 text-xs">
                 <KeyValue label="Pago em" value={formatDateTimeBR(charge.paid_at)} />
                 {methodLabel && <KeyValue label="Método" value={methodLabel} />}
                 {charge.paid_amount !== undefined && (
@@ -308,7 +308,7 @@ export function ChargeReceiptModal({
 
           {/* Footer */}
           <DashedRule />
-          <div className="text-center text-[11px] text-zinc-500">
+          <div className="text-center text-caption text-zinc-500">
             Documento de uso interno, sem valor fiscal.
             <br />
             Emitido por {agencyName} em {formatDateTimeBR(new Date().toISOString())}.

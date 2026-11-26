@@ -135,7 +135,7 @@ export function PortalLeadDetail() {
         <section className="rounded-3xl border border-border bg-card p-5 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <AgencyIdentity tenantId={lead.tenant_id} showSiteLink />
-            <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+            <span className={`rounded-full border px-2.5 py-1 text-caption font-bold ${
               leadStatusTone(effectiveLeadStatus(lead)) === "positive"
                 ? "border-status-ok/30 bg-status-ok-soft text-status-ok"
                 : leadStatusTone(effectiveLeadStatus(lead)) === "warning"
@@ -162,7 +162,7 @@ export function PortalLeadDetail() {
             {journey.map((step) => (
               <li key={step.key} className="text-center">
                 <span
-                  className={`mx-auto flex size-7 items-center justify-center rounded-full border text-[11px] font-bold ${
+                  className={`mx-auto flex size-7 items-center justify-center rounded-full border text-caption font-bold ${
                     step.state === "done"
                       ? "border-primary bg-primary text-primary-foreground"
                       : step.state === "current"
@@ -173,7 +173,7 @@ export function PortalLeadDetail() {
                 >
                   {step.state === "done" ? <CheckCircle2 className="size-4" aria-hidden="true" /> : null}
                 </span>
-                <span className={`mt-1 block text-[11px] font-semibold ${step.state === "todo" ? "text-muted-foreground" : "text-foreground"}`}>
+                <span className={`mt-1 block text-caption font-semibold ${step.state === "todo" ? "text-muted-foreground" : "text-foreground"}`}>
                   {step.label}
                 </span>
               </li>

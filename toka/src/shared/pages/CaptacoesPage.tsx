@@ -18,6 +18,7 @@ import { CaptacaoWizard } from "../components/CaptacaoWizard";
 import { Can } from "../../lib/permissions/Can";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { ResponsiveTable } from "../ui/responsive-table";
 
 const CAPTURE_STAGES = [
   {
@@ -188,78 +189,77 @@ export function CaptacoesPage() {
           />
         ) : view === "list" ? (
           <div className="bg-card rounded-2xl border border-border overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-muted/50 text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                <tr>
-                  <th className="px-6 py-3 text-left">Imóvel</th>
-                  <th className="px-6 py-3 text-left">Proprietário</th>
-                  <th className="px-6 py-3 text-left">Captador</th>
-                  <th className="px-6 py-3 text-left">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filtered.map((p) => {
-                  const owner = ownerOf(p.id);
-                  const captador = captadorOf(p.id);
-                  const stage = CAPTURE_STAGES.find((s) => s.id === p.status);
-                  return (
-                    <tr
-                      key={p.id}
-                      className="hover:bg-muted/30 transition-colors"
-                    >
-                      <td className="px-6 py-4">
-                        <Link to={`/imoveis/${p.id}`} className="block">
-                          <p className="text-sm font-bold text-foreground hover:text-primary-700 transition-colors truncate max-w-[280px]">
-                            {p.title}
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            #{p.id.slice(0, 8)}
-                          </p>
-                        </Link>
-                      </td>
-                      <td className="px-6 py-4">
-                        {owner ? (
-                          <Link
-                            to={`/leads/${owner.id}`}
-                            className="text-sm text-foreground hover:text-primary-700 inline-flex items-center gap-1.5"
-                          >
-                            <User className="w-3.5 h-3.5 text-muted-foreground" />
-                            {owner.name}
-                          </Link>
-                        ) : (
-                          <span className="text-xs text-muted-foreground italic">
-                            —
-                          </span>
+            <ResponsiveTable<(typeof filtered)[number]>
+              data={filtered}
+              caption="Captações"
+              getRowKey={(p) => p.id}
+              forceLayout="table"
+              columns={[
+                {
+                  key: "imovel",
+                  header: "Imóvel",
+                  cell: (p) => (
+                    <Link to={`/imoveis/${p.id}`} className="block">
+                      <p className="text-sm font-bold text-foreground hover:text-primary-700 transition-colors truncate max-w-[280px]">
+                        {p.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        #{p.id.slice(0, 8)}
+                      </p>
+                    </Link>
+                  ),
+                },
+                {
+                  key: "proprietario",
+                  header: "Proprietário",
+                  cell: (p) => {
+                    const owner = ownerOf(p.id);
+                    return owner ? (
+                      <Link
+                        to={`/leads/${owner.id}`}
+                        className="text-sm text-foreground hover:text-primary-700 inline-flex items-center gap-1.5"
+                      >
+                        <User className="w-3.5 h-3.5 text-muted-foreground" />
+                        {owner.name}
+                      </Link>
+                    ) : (
+                      <span className="text-xs text-muted-foreground italic">—</span>
+                    );
+                  },
+                },
+                {
+                  key: "captador",
+                  header: "Captador",
+                  cell: (p) => {
+                    const captador = captadorOf(p.id);
+                    return captador ? (
+                      <span className="text-sm text-foreground">{captador.name}</span>
+                    ) : (
+                      <span className="text-xs text-muted-foreground italic">—</span>
+                    );
+                  },
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  cell: (p) => {
+                    const stage = CAPTURE_STAGES.find((s) => s.id === p.status);
+                    return (
+                      <span
+                        className={clsx(
+                          "px-2.5 py-1 text-xs font-bold rounded-full border",
+                          stage?.colorBg,
+                          stage?.colorText,
+                          stage?.colorBorder,
                         )}
-                      </td>
-                      <td className="px-6 py-4">
-                        {captador ? (
-                          <span className="text-sm text-foreground">
-                            {captador.name}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground italic">
-                            —
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span
-                          className={clsx(
-                            "px-2.5 py-1 text-xs font-bold rounded-full border",
-                            stage?.colorBg,
-                            stage?.colorText,
-                            stage?.colorBorder,
-                          )}
-                        >
-                          {stage?.label || p.status}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      >
+                        {stage?.label || p.status}
+                      </span>
+                    );
+                  },
+                },
+              ]}
+            />
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

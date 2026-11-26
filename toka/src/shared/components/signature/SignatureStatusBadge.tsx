@@ -68,7 +68,7 @@ const TONE_CLASS: Record<StatusTone, string> = {
 
 type Size = "sm" | "md";
 const SIZE_CLASS: Record<Size, string> = {
-  sm: "text-[11px] font-bold px-2 py-0.5 gap-1",
+  sm: "text-caption font-bold px-2 py-0.5 gap-1",
   md: "text-xs font-bold px-2.5 py-1 gap-1.5",
 };
 const ICON_SIZE: Record<Size, string> = {

@@ -155,7 +155,7 @@ func TestAuthorizeToolCall_FailsClosed(t *testing.T) {
 // silenciosamente.
 func TestEveryWriteToolHasAPermission(t *testing.T) {
 	root := aiRepoRoot(t)
-	src, err := os.ReadFile(filepath.Join(root, "toca-mcp", "main.go"))
+	src, err := os.ReadFile(filepath.Join(root, "toca-mcp", "cmd", "toca-mcp", "main.go"))
 	if err != nil {
 		t.Fatalf("ler toca-mcp/main.go: %v", err)
 	}
