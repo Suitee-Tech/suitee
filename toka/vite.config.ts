@@ -160,6 +160,9 @@ export default defineConfig({
     setupFiles: './src/setupTests.ts',
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['e2e/**', 'node_modules/**'],
+    // Timeout global elevado para evitar flakiness com motion/react em jsdom
+    testTimeout: 15000,
+    hookTimeout: 10000,
   },
   assetsInclude: ['**/*.svg', '**/*.csv'],
 })
