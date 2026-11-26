@@ -76,6 +76,7 @@ const PATTERN_TITLES: Array<[RegExp, string]> = [
   [/^\/locacao\/[^/]+$/, "Detalhes da locação"],
   [/^\/esteira\/deals\/[^/]+$/, "Detalhes do negócio"],
   [/^\/portal\/deals\/[^/]+$/, "Detalhes do negócio"],
+  [/^\/portal\/atendimentos\/[^/]+$/, "Detalhes do atendimento"],
   [/^\/portal\/imoveis\/[^/]+$/, "Detalhes do imóvel"],
   [/^\/portal\/locacao\/[^/]+$/, "Detalhes da locação"],
   [/^\/financeiro\/[^/]+$/, "Financeiro"],
