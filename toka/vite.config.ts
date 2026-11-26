@@ -7,6 +7,7 @@ import path from 'path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { ViteImageOptimizer } from 'vite-plugin-image-optimizer'
+import { VitePWA } from 'vite-plugin-pwa'
 
 const buildMinifier = process.env.BUILD_MINIFY === 'terser' ? 'terser' : 'esbuild'
 
@@ -20,6 +21,79 @@ export default defineConfig({
       jpeg: { quality: 80 },
       webp: { lossless: false, quality: 80 },
       logStats: true,
+    }),
+    // PWA — Service Worker para o Portal do Cliente (/portal)
+    // Estratégia: NetworkFirst para navegação, CacheFirst para assets estáticos.
+    // Apenas ativo em builds de produção (não interfere no dev server).
+    VitePWA({
+      registerType: 'autoUpdate',
+      // Arquivo gerado automaticamente pelo plugin (workbox-powered)
+      filename: 'sw.js',
+      // Inclui apenas assets estáticos do build no precache
+      includeAssets: ['favicon.ico', 'icon-192x192.png', 'icon-512x512.png', 'apple-touch-icon.png'],
+      manifest: {
+        name: 'Suitee — Portal do Cliente',
+        short_name: 'Suitee Portal',
+        description: 'Portal de acesso do inquilino: boletos, documentos e comunicados',
+        start_url: '/portal',
+        scope: '/portal',
+        display: 'standalone',
+        background_color: '#f8fafc',
+        theme_color: '#4f46e5',
+        icons: [
+          { src: '/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+        ],
+      },
+      workbox: {
+        // Aumenta o limite para 5 MiB — necessário pois chunks de PDF.js, Konva e
+        // editores de texto ricos ultrapassam o default de 2 MiB do workbox.
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // NetworkFirst para rotas de navegação (HTML) — garante dados frescos quando online
+        navigateFallback: '/portal',
+        navigateFallbackDenylist: [
+          /^\/api\//,       // Nunca intercepta chamadas à API
+          /^\/uploads\//,   // Assets de mídia servidos pelo backend
+          /^\/__/,          // Rotas internas do Vite/HMR
+        ],
+        runtimeCaching: [
+          {
+            // API do portal — NetworkFirst com fallback em cache por 5min
+            urlPattern: /^https?:\/\/[^/]+\/api\/v1\/portal\//,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'suitee-portal-api',
+              networkTimeoutSeconds: 5,
+              expiration: { maxEntries: 50, maxAgeSeconds: 300 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            // Assets estáticos (JS, CSS, fontes) — CacheFirst com longa TTL
+            urlPattern: /\.(?:js|css|woff2?|ttf|otf)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'suitee-static-assets',
+              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 }, // 30 dias
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            // Imagens — CacheFirst com 7 dias
+            urlPattern: /\.(?:png|jpg|jpeg|webp|svg|gif|ico)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'suitee-images',
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 7 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
+      devOptions: {
+        // Habilitar no dev só para inspeção manual no DevTools (desligado por padrão)
+        enabled: false,
+      },
     }),
   ],
   server: {
