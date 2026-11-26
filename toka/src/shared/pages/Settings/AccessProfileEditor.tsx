@@ -160,7 +160,7 @@ export function AccessProfileEditor({
         if (!next) onClose();
       }}
     >
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-3xl">
+      <SheetContent side="right" expandable className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <SheetHeader className="border-b border-border px-6 py-4 pr-14">
           <SheetTitle className="flex items-center gap-2 font-bold text-foreground">
             <ShieldCheck className="w-4 h-4 text-primary" />
