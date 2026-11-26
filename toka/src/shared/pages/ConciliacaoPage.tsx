@@ -1,6 +1,6 @@
 import { FinanceLoadError } from "../components/finance/FinanceLoadError";
 import { useCallback, useState, type Dispatch } from "react";
-import { Repeat } from "lucide-react";
+import { Upload } from "lucide-react";
 
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
 import type { FilterAction } from "./Finance/state";
@@ -11,6 +11,8 @@ import { ExportReportModal, type ExportConfig } from "../components/ExportReport
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { ReconciliationReportSection } from "../components/finance/ReconciliationReportSection";
 import { BankStatementImportDrawer } from "./Finance/BankStatementImportDrawer";
+import { PageHeader } from "../ui/page-header";
+import { Button } from "../ui/button";
 
 /**
  * Conferência operacional das baixas do ledger. Invoices não são adicionadas:
@@ -49,25 +51,20 @@ export default function ConciliacaoPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
       <FinanceAreaNav />
-      <div>
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
-              <Repeat className="w-6 h-6 text-primary-600" /> Conferência financeira
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Revise baixas, vencimentos e encerramentos sem confundir lançamentos internos com extrato bancário.
-            </p>
-          </div>
-          <button
-            onClick={() => setBankStatementOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-muted transition-colors"
-            aria-label="Importar extrato bancário OFX ou CSV"
-          >
-            <span>Importar Extrato</span>
-          </button>
-        </div>
-      </div>
+      {/* PageHeader padronizado com ação "Importar Extrato" no lado direito */}
+      <PageHeader
+        title="Conferência financeira"
+        description="Revise baixas, vencimentos e encerramentos."
+      >
+        <Button
+          variant="outline"
+          onClick={() => setBankStatementOpen(true)}
+          aria-label="Importar extrato bancário OFX ou CSV"
+        >
+          <Upload className="w-4 h-4" />
+          Importar Extrato
+        </Button>
+      </PageHeader>
 
       <ConciliacaoSection
         contracts={contracts}
