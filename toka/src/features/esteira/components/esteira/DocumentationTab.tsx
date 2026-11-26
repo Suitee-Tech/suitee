@@ -1985,7 +1985,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     <div className="flex items-center justify-between gap-3 mb-2">
                       <p className="text-xs font-bold text-foreground/80">Campos personalizados</p>
                       <div className="flex items-center gap-3">
-                        <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer">
+                        <label className="flex items-center gap-1.5 text-caption font-medium text-muted-foreground cursor-pointer">
                           <input
                             type="checkbox"
                             checked={showAdvancedKey}
@@ -2066,7 +2066,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   </div>
 
                   <div className="rounded-xl border border-border bg-muted/40 p-3">
-                    <p className="text-[11px] font-bold text-foreground/70 mb-1">O cliente verá no Portal:</p>
+                    <p className="text-caption font-bold text-foreground/70 mb-1">O cliente verá no Portal:</p>
                     {(() => {
                       const preview = [
                         requestedBase.full_name.enabled ? { label: "Nome completo", required: requestedBase.full_name.required } : null,

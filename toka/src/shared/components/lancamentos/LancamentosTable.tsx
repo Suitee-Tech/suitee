@@ -206,7 +206,7 @@ function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamen
       <td className="px-4 py-3 text-right font-bold tabular-nums text-foreground">{formatMoneyBR(l.amount, { withSymbol: true })}</td>
       <td className="px-4 py-3 text-muted-foreground tabular-nums">
         <span className="block text-foreground">{formatDate(relevantDate(l).date)}</span>
-        <span className="block text-[11px]">{relevantDate(l).label}</span>
+        <span className="block text-caption">{relevantDate(l).label}</span>
       </td>
       <td className="px-4 py-3">
         <div className="flex items-center gap-1.5 flex-wrap">

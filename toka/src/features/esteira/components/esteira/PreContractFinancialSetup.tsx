@@ -275,13 +275,13 @@ export function PreContractFinancialSetup({
                     {account.group}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{account.description}</p>
+                <p className="mt-1 text-caption leading-relaxed text-muted-foreground">{account.description}</p>
                 <code className="mt-2 block text-caption font-semibold text-primary-700">{allocationTypeLabel(account.code)}</code>
               </div>
             ))}
           </div>
 
-          <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-4 text-caption leading-relaxed text-muted-foreground">
             O código da conta não altera o valor contratual. Ele preserva a origem econômica para conciliação,
             auditoria e eventual reclassificação contábil posterior.
           </p>
@@ -653,7 +653,7 @@ function InlineNotice({
       <AlertCircle className="mt-0.5 size-4 shrink-0" />
       <div>
         <p className="text-xs font-bold">{title}</p>
-        <p className="mt-1 text-[11px] leading-relaxed">{children}</p>
+        <p className="mt-1 text-caption leading-relaxed">{children}</p>
       </div>
     </div>
   );

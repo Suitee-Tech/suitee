@@ -432,7 +432,7 @@ export function RentalSettingsPanel({
  <Layers3 className="size-4" /> {bundledTotal > 0 ? 'Editar composição' : 'Configurar composição'}
  </Button>
  </div>
- {!rentalChargeConfig && <p className="mt-3 text-[11px] text-status-warning">Salve o plano-base para liberar a composição mensal.</p>}
+ {!rentalChargeConfig && <p className="mt-3 text-caption text-status-warning">Salve o plano-base para liberar a composição mensal.</p>}
  </section>
  <div className="flex justify-between items-center pt-4 gap-3">
  <Button
@@ -507,9 +507,9 @@ export function RentalSettingsPanel({
  <p className="text-xs text-muted-foreground mt-0.5">
  {account.provider} — {formatCurrency((account.estimated_amount_cents || 0) / 100)} · Responsável: {account.responsible_party === 'TENANT' ? 'Inquilino' : account.responsible_party === 'OWNER' ? 'Proprietário' : 'Imobiliária'}
  </p>
- {account.billing_mode === 'BUNDLED' && account.bundled_item_key && <p className="mt-1 text-[11px] text-muted-foreground">Item da composição: <span className="font-medium text-foreground">{account.bundled_item_key}</span></p>}
+ {account.billing_mode === 'BUNDLED' && account.bundled_item_key && <p className="mt-1 text-caption text-muted-foreground">Item da composição: <span className="font-medium text-foreground">{account.bundled_item_key}</span></p>}
  {account.payment_method && !isEditing && (
- <p className="text-[11px] text-muted-foreground mt-1">Forma de pagamento: <span className="font-medium text-foreground">{account.payment_method}</span></p>
+ <p className="text-caption text-muted-foreground mt-1">Forma de pagamento: <span className="font-medium text-foreground">{account.payment_method}</span></p>
  )}
  </div>
  </div>
@@ -666,7 +666,7 @@ export function RentalSettingsPanel({
  {!rule.enabled && <span className="text-caption font-semibold text-status-critical bg-status-critical-soft px-2 py-0.5 rounded-full border border-status-critical/20">Pausada</span>}
  </div>
  {rule.description && (
- <p className="text-[11px] text-muted-foreground italic mb-1">{rule.description}</p>
+ <p className="text-caption text-muted-foreground italic mb-1">{rule.description}</p>
  )}
  <p className="text-xs text-muted-foreground leading-relaxed pr-4 whitespace-pre-wrap">{rule.template}</p>
  </div>

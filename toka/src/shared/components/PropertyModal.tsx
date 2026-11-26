@@ -925,7 +925,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                       )}
                     >
                       <span className="block text-sm font-bold text-foreground">{opt.label}</span>
-                      <span className="block text-[11px] text-muted-foreground mt-0.5">
+                      <span className="block text-caption text-muted-foreground mt-0.5">
                         {opt.hint}
                       </span>
                     </button>
@@ -944,7 +944,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                     <label htmlFor="partnership-portfolio-toggle" className="text-sm font-bold text-foreground">
                       Compartilhar com parceiros
                     </label>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                    <p className="text-caption text-muted-foreground mt-0.5">
                       {exclusivityLocksSharing
                         ? "Indisponível: imóveis com captação exclusiva não podem ser compartilhados."
                         : "Exibe este imóvel no portfólio compartilhado das imobiliárias parceiras."}

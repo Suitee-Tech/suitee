@@ -380,6 +380,10 @@ func requireVerifiedTenant() gin.HandlerFunc {
 // filtrarToolsPorRank remove da listagem as tools que o rank VERIFICADO da
 // sessão não alcança (o hook OnAfterListTools não tem acesso ao request, então
 // usa o rank gravado no contexto da mensagem).
+//
+// Além do filtro por rank, aplica o RBAC por ferramenta (toolPermissions):
+// tools com restrição de papel funcional são ocultadas para sessões que não
+// satisfazem os requisitos — evitando que o modelo sugira ações impossíveis.
 func filtrarToolsPorRank(ctx context.Context, result *mcp.ListToolsResult) {
 	rank := sessionRank(ctx)
 	if rank <= 0 || result == nil {
@@ -396,9 +400,144 @@ func filtrarToolsPorRank(ctx context.Context, result *mcp.ListToolsResult) {
 		if minRole != "" && rank < roleRank(minRole) {
 			continue
 		}
+		// Filtro RBAC por ferramenta: oculta tools que a sessão não alcança.
+		if req, hasReq := toolPermissions[t.Name]; hasReq {
+			if err := checkToolPermission(ctx, t.Name, req); err != nil {
+				continue
+			}
+		}
 		filtered = append(filtered, t)
 	}
 	result.Tools = filtered
+}
+
+// ==========================================
+// RBAC POR FERRAMENTA (P3-AI-RBAC-TOOL)
+// ==========================================
+//
+// toolPermReq descreve o requisito de permissão de uma ferramenta específica.
+// minRank é o rank mínimo (0 = sem restrição extra além de ai:use).
+// allowedFunctionalRoles, quando não-vazio, lista os papéis funcionais que
+// também têm acesso independentemente do rank (ex: "financeiro" para reads
+// financeiros). Root profiles (IsRootProfile) sempre passam.
+type toolPermReq struct {
+	minRank               int
+	allowedFunctionalRoles []string
+}
+
+// toolPermissions mapeia nome da ferramenta → requisito de permissão.
+// Ferramentas ausentes do mapa requerem apenas rank ≥ 1 (ai:use — padrão).
+//
+// Categorias:
+//   - Financeiro (leitura): minRank=1 mas somente roles financeiro/gestor/admin
+//   - Financeiro (escrita futura): minRank=3 (gestor)
+//   - CRM escrita avançada (gestor): minRank=3
+//   - Admin: minRank=4
+var toolPermissions = map[string]toolPermReq{
+	// ── Financeiro leitura ─────────────────────────────────────────────────
+	// Requerem papel funcional "financeiro" OU rank ≥ 3 (gestor/admin).
+	// Um corretor (rank=2) não deve ver dados financeiros brutos da imobiliária.
+	"search_charges":            {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"search_transactions":       {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"search_transfers":          {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"search_invoices":           {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_financial_transactions":{minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_financial_charges":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_financial_transfers":   {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_financial_dashboard":   {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_financial_invoices":    {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_fiscal_reports":        {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_delinquency_aging":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+
+	// ── CRM operações sensíveis (gestor ou superior) ───────────────────────
+	// create_contract e create_deal geram compromissos financeiros/jurídicos.
+	"create_contract": {minRank: 3, allowedFunctionalRoles: nil},
+	"create_deal":     {minRank: 3, allowedFunctionalRoles: nil},
+	"create_deal_from_lead_and_property": {minRank: 3, allowedFunctionalRoles: nil},
+
+	// ── Operações destrutivas (gestor ou superior) ─────────────────────────
+	"remove_deal_checklist_item": {minRank: 3, allowedFunctionalRoles: nil},
+	"unlink_lead_from_property":  {minRank: 3, allowedFunctionalRoles: nil},
+
+	// ── Configurações e dados de desempenho de corretores (gestor) ─────────
+	"get_broker_performance": {minRank: 3, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"get_company_settings":   {minRank: 3, allowedFunctionalRoles: nil},
+}
+
+// sessionFunctionalRole devolve o papel funcional VERIFICADO da sessão
+// (gravado por verifiedSessionContext a partir de app_metadata.functional_role).
+func sessionFunctionalRole(ctx context.Context) string {
+	role, _ := ctx.Value(userRoleKey).(string)
+	return strings.ToLower(strings.TrimSpace(role))
+}
+
+// sessionPermission devolve o campo permission VERIFICADO da sessão
+// (usado para detectar root profiles via pkgAuth.IsRootProfile).
+func sessionPermission(ctx context.Context) string {
+	perm, _ := ctx.Value(userPermKey).(string)
+	return perm
+}
+
+// checkToolPermission verifica se a sessão atual satisfaz o requisito da
+// ferramenta. Devolve nil quando o acesso é permitido, ou um erro descritivo
+// quando negado.
+//
+// Lógica:
+//  1. Root profiles (IsRootProfile) sempre passam.
+//  2. Se o rank da sessão ≥ req.minRank E não há allowedFunctionalRoles →
+//     acesso permitido (rank sozinho é suficiente, como nas write tools).
+//  3. Se há allowedFunctionalRoles: o papel funcional deve estar na lista OU
+//     o rank deve ser ≥ 3 (gestor/admin supera qualquer restrição funcional).
+func checkToolPermission(ctx context.Context, toolName string, req toolPermReq) error {
+	// Root profiles passam sem restrição.
+	if pkgAuth.IsRootProfile(sessionPermission(ctx)) {
+		return nil
+	}
+
+	rank := sessionRank(ctx)
+
+	// Rank mínimo não alcançado → negar independentemente do papel funcional.
+	if rank < req.minRank {
+		return fmt.Errorf("rank insuficiente para a ferramenta %q", toolName)
+	}
+
+	// Sem restrição de papel funcional: rank é suficiente.
+	if len(req.allowedFunctionalRoles) == 0 {
+		return nil
+	}
+
+	// Rank alto (gestor/admin = ≥ 3) supera restrições de papel funcional.
+	if rank >= 3 {
+		return nil
+	}
+
+	// Verifica se o papel funcional está na lista de permitidos.
+	funcRole := sessionFunctionalRole(ctx)
+	for _, allowed := range req.allowedFunctionalRoles {
+		if funcRole == allowed {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("papel funcional %q não autorizado para a ferramenta %q", funcRole, toolName)
+}
+
+// wrapWithRBAC envolve um handler com verificação RBAC por ferramenta.
+// Deve ser aplicado ANTES de instrumentarFerramenta para que o log de timing
+// não seja emitido quando o acesso for negado antes mesmo de chamar o backend.
+func wrapWithRBAC(toolName string, h server.ToolHandlerFunc) server.ToolHandlerFunc {
+	req, hasReq := toolPermissions[toolName]
+	if !hasReq {
+		// Sem requisito específico: handler passa direto.
+		return h
+	}
+	return func(ctx context.Context, mcpReq mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := checkToolPermission(ctx, toolName, req); err != nil {
+			logger.Warn("RBAC negou ferramenta", "tool", toolName, "motivo", err.Error())
+			return mcp.NewToolResultError(fmt.Sprintf("acesso negado: %s", err.Error())), nil
+		}
+		return h(ctx, mcpReq)
+	}
 }
 
 // instrumentarFerramenta registra o ciclo de cada chamada de ferramenta.
@@ -2112,7 +2251,7 @@ func main() {
 		nome := nome
 		s.AddTools(server.ServerTool{
 			Tool:    st.Tool,
-			Handler: instrumentarFerramenta(nome, handlerOriginal),
+			Handler: instrumentarFerramenta(nome, wrapWithRBAC(nome, handlerOriginal)),
 		})
 	}
 

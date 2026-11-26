@@ -437,8 +437,8 @@ export function RepassesSection({
  cell: (item) => (
  <div className="text-muted-foreground">
  <span className="block">{item.imovel}</span>
- <span className="mt-1 block text-[11px] font-semibold text-foreground">{item.modalidade}</span>
- {item._automatic && <span className="mt-1 block text-[11px]">Gerado pelo recebimento</span>}
+ <span className="mt-1 block text-caption font-semibold text-foreground">{item.modalidade}</span>
+ {item._automatic && <span className="mt-1 block text-caption">Gerado pelo recebimento</span>}
  <span className="mt-1 block max-w-56 break-all text-caption" title={item.origem}>{item.origem}</span>
  </div>
  ),
@@ -452,7 +452,7 @@ export function RepassesSection({
  <div className="text-status-critical">
  -{formatCurrency(item.taxa)}
  {item._economicBreakdown && (
- <span className="mt-1 block text-[11px] font-normal leading-relaxed text-muted-foreground">
+ <span className="mt-1 block text-caption font-normal leading-relaxed text-muted-foreground">
  {item._flow === 'rent' && <>Adm. {formatCurrency((item._economicBreakdown.admin_fee_cents ?? 0) / 100)}</>}
  {(item._economicBreakdown.intermediation_revenue_cents ?? 0) > 0 && `${item._flow === 'rent' ? ' • ' : ''}Intermediação ${formatCurrency((item._economicBreakdown.intermediation_revenue_cents ?? 0) / 100)}`}
  {item._economicBreakdown.commission_payable_cents > 0 && <span className="block">Corretores a pagar {formatCurrency(item._economicBreakdown.commission_payable_cents / 100)}</span>}
@@ -467,7 +467,7 @@ export function RepassesSection({
  cell: (item) => (
  <div className="font-bold">
  {formatCurrency(item.liquido)}
- {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
+ {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-caption font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
  </div>
  ),
  },

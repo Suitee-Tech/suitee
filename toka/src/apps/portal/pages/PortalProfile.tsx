@@ -335,7 +335,7 @@ export function PortalProfile() {
 
               <div className="mb-2">
                 <h4 className="text-xs font-bold text-foreground/80 mb-2">Titular da conta</h4>
-                <p className="text-[11px] text-muted-foreground mb-2">
+                <p className="text-caption text-muted-foreground mb-2">
                   Deixe em branco para usar seus dados de cadastro. Preencha apenas se a conta for de outra pessoa ou
                   empresa.
                 </p>

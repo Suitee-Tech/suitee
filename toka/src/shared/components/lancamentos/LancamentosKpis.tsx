@@ -140,11 +140,11 @@ function KpiCard({ icon: Icon, label, bucket, tone, hint, amountCaption, detail,
       <div className="min-w-0">
         <div className="text-xs font-bold uppercase tracking-wide opacity-80">{label}</div>
         <div className="text-lg font-bold tabular-nums mt-0.5 text-foreground">{formatCurrencyBRL0(bucket.amount)}</div>
-        {amountCaption && <div className="text-[11px] text-muted-foreground">{amountCaption}</div>}
+        {amountCaption && <div className="text-caption text-muted-foreground">{amountCaption}</div>}
         <div className="text-xs text-muted-foreground mt-0.5">
           {bucket.count} {bucket.count === 1 ? "lançamento" : "lançamentos"}
         </div>
-        {detail && <div className="mt-1 text-[11px] font-semibold text-foreground/75">{detail}</div>}
+        {detail && <div className="mt-1 text-caption font-semibold text-foreground/75">{detail}</div>}
       </div>
     </button>
   );

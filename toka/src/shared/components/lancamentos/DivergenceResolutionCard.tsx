@@ -82,7 +82,7 @@ export function DivergenceResolutionCard({
         </div>
       ) : (
         <div className="mt-4 rounded-lg border border-border/70 bg-background/70 px-3 py-2">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Valor sob revisão</p>
+          <p className="text-caption font-bold uppercase tracking-wide text-muted-foreground">Valor sob revisão</p>
           <p className="mt-0.5 text-base font-bold tabular-nums text-foreground">{formatCurrency(lancamento.amount)}</p>
         </div>
       )}
@@ -110,7 +110,7 @@ export function DivergenceResolutionCard({
 function Metric({ label, value, critical }: { label: string; value: string; critical?: boolean }) {
   return (
     <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-caption font-bold uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className={critical ? "mt-0.5 font-bold tabular-nums text-status-critical" : "mt-0.5 font-bold tabular-nums text-foreground"}>
         {value}
       </p>

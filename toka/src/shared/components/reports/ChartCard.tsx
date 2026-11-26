@@ -42,7 +42,7 @@ export function ChartCard({
       <div className={clsx("px-5 py-4 border-b flex items-center justify-between gap-3", "border-border")}>
         <div className="min-w-0">
           <h3 className={clsx("text-sm font-bold truncate", "text-foreground")}>{title}</h3>
-          {subtitle && <p className={clsx("text-[11px] mt-0.5 truncate", "text-muted-foreground")}>{subtitle}</p>}
+          {subtitle && <p className={clsx("text-caption mt-0.5 truncate", "text-muted-foreground")}>{subtitle}</p>}
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           {actions}

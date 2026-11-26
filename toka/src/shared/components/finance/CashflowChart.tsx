@@ -95,7 +95,7 @@ function CashSummary({
   const prefix = signed && cents > 0 ? '+' : '';
   return (
     <div className="rounded-xl border border-border bg-muted/20 px-3 py-2">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-caption font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className={`mt-0.5 text-sm font-bold ${toneClass}`}>{prefix}{formatMoneyBR(centsToReais(cents))}</p>
     </div>
   );

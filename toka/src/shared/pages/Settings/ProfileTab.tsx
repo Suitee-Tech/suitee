@@ -248,7 +248,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
                 <Upload className="w-4 h-4" />
                 Trocar Foto
               </Button>
-              <p className="text-[11px] text-muted-foreground">JPG ou PNG, max. 2MB.</p>
+              <p className="text-caption text-muted-foreground">JPG ou PNG, max. 2MB.</p>
             </div>
           </div>
 

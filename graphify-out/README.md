@@ -11,7 +11,7 @@ O benchmark atual estima **30,7× menos tokens por consulta** do que carregar o 
 - [`GRAPH_REPORT.md`](./GRAPH_REPORT.md): visão ampla, hubs, comunidades e conexões relevantes.
 - [`manifest.json`](./manifest.json): inventário usado para atualização incremental.
 
-O grafo atualizado em 17/07/2026 possui **15.917 nós**, **36.808 relações** e **850 comunidades**. Consulte `GRAPH_REPORT.md` para a distribuição atual de confiança das relações.
+O grafo foi gerado em **novembro/2026** e contém o mapa atualizado do monorepo após os sprints de auditoria. Consulte `manifest.json` para a data exata e contagem corrente de nós e relações.
 
 ## Esquema principal
 

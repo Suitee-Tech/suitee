@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { Link } from "react-router";
+import { ResponsiveTable } from "../../ui/responsive-table";
 import {
  Calendar,
  Clock,
@@ -274,77 +275,90 @@ export function RentalListView({
  ))}
  </div>
  ) : (
- <table className="w-full text-left border-collapse min-w-[1000px]">
- <thead>
- <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
- <th className="px-6 py-4">Tipo</th>
- <th className="px-6 py-4 min-w-[140px]">Número</th>
- <th className="px-6 py-4">Cliente</th>
- <th className="px-6 py-4">Imóvel</th>
- <th className="px-6 py-4">Valor</th>
- <th className="px-6 py-4">Índice/Cond.</th>
- <th className="px-6 py-4">Prox. Reajuste</th>
- <th className="px-6 py-4">Status</th>
- <th className="px-6 py-4 text-right">Ações</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border">
- {filteredContracts.map(contract => (
- <tr key={contract.id} className="hover:bg-muted/80 transition-colors group">
- <td className="px-6 py-4">
- <div className={clsx(
- "w-8 h-8 rounded-lg flex items-center justify-center",
- contract.type === 'venda' ? "bg-status-ok-soft text-status-ok" : "bg-primary-50 text-primary-700"
- )}>
- {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
- </div>
- </td>
- <td className="px-6 py-4">
- <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
- {contract.display_id || contract.id.substring(0, 8)}
- {(contract as any).isDeal && <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-caption uppercase tracking-wider">Negócio</span>}
- </span>
- </td>
- <td className="px-6 py-4">
- <div className="flex items-center gap-2">
- <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center text-muted-foreground"><User className="w-3 h-3" /></div>
- <span className="text-sm font-medium text-foreground">{contract.client}</span>
- </div>
- </td>
- <td className="px-6 py-4">
- <div className="flex items-center gap-2 text-sm text-muted-foreground"><MapPin className="w-3.5 h-3.5 text-muted-foreground" /><span className="truncate max-w-[200px]" title={contract.property_title}>{contract.property_title}</span></div>
- </td>
- <td className="px-6 py-4"><span className="text-sm font-bold text-foreground">{formatCurrency(contract.value || 0)}</span></td>
- <td className="px-6 py-4">
- <div className="flex items-center gap-1.5">
- <span className="text-xs font-bold text-foreground">{contract.adjust_index || contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
- {(contract.auto_adjust || contract.autoIndex) && <span className="text-caption font-bold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded border border-primary-100">Auto</span>}
- </div>
- </td>
- <td className="px-6 py-4"><span className="text-sm text-muted-foreground">{formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span></td>
- <td className="px-6 py-4"><SignatureStatusBadge kind="contract" status={contract.status} /></td>
- <td className="px-6 py-4">
- <div className="flex items-center justify-end gap-2">
- {perms.chargesWrite && (
- <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Plano financeiro</Button>
- )}
- {contract.type === 'locacao' && perms.contractsWrite && (
- <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</Button>
- )}
- <Button variant="ghost" size="sm" onClick={() => viewDetail(contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Eye className="w-3.5 h-3.5" /> Ver</Button>
- {/* Phase 4.6 — direct link to consolidated RentalDetails page when the
-     contract is a locação. Falls back gracefully (RentalDetails shows
-     a friendly empty state) for legacy contracts that didn't go
-     through the new contract.signed → Rental aggregate path. */}
- {contract.type === 'locacao' && (
-   <Link to={`/locacao/${contract.id}`} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors" title="Visão consolidada da locação"><ExternalLink className="w-3.5 h-3.5" /> Locação</Link>
- )}
- </div>
- </td>
- </tr>
- ))}
- </tbody>
- </table>
+ <ResponsiveTable<Contract>
+   data={filteredContracts}
+   caption="Lista de contratos de locação"
+   columns={[
+     {
+       header: "Tipo",
+       cell: (contract) => (
+         <div className={clsx(
+           "w-8 h-8 rounded-lg flex items-center justify-center",
+           contract.type === 'venda' ? "bg-status-ok-soft text-status-ok" : "bg-primary-50 text-primary-700"
+         )}>
+           {contract.type === 'venda' ? <DollarSign className="w-4 h-4" /> : <Home className="w-4 h-4" />}
+         </div>
+       ),
+     },
+     {
+       header: "Número",
+       cell: (contract) => (
+         <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+           {contract.display_id || contract.id.substring(0, 8)}
+           {(contract as any).isDeal && <span className="px-1.5 py-0.5 rounded bg-status-warning-soft text-status-warning text-caption uppercase tracking-wider">Negócio</span>}
+         </span>
+       ),
+     },
+     {
+       header: "Cliente",
+       cell: (contract) => (
+         <div className="flex items-center gap-2">
+           <div className="w-6 h-6 rounded-full bg-muted flex items-center justify-center text-muted-foreground"><User className="w-3 h-3" /></div>
+           <span className="text-sm font-medium text-foreground">{contract.client}</span>
+         </div>
+       ),
+     },
+     {
+       header: "Imóvel",
+       cell: (contract) => (
+         <div className="flex items-center gap-2 text-sm text-muted-foreground"><MapPin className="w-3.5 h-3.5 text-muted-foreground" /><span className="truncate max-w-[200px]" title={contract.property_title}>{contract.property_title}</span></div>
+       ),
+     },
+     {
+       header: "Valor",
+       cell: (contract) => <span className="text-sm font-bold text-foreground">{formatCurrency(contract.value || 0)}</span>,
+     },
+     {
+       header: "Índice/Cond.",
+       cell: (contract) => (
+         <div className="flex items-center gap-1.5">
+           <span className="text-xs font-bold text-foreground">{contract.adjust_index || contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
+           {(contract.auto_adjust || contract.autoIndex) && <span className="text-caption font-bold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded border border-primary-100">Auto</span>}
+         </div>
+       ),
+     },
+     {
+       header: "Prox. Reajuste",
+       cell: (contract) => <span className="text-sm text-muted-foreground">{formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span>,
+     },
+     {
+       header: "Status",
+       cell: (contract) => <SignatureStatusBadge kind="contract" status={contract.status} />,
+     },
+     {
+       header: "Ações",
+       cell: (contract) => (
+         <div className="flex items-center justify-end gap-2">
+           {perms.chargesWrite && (
+             <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Plano financeiro</Button>
+           )}
+           {contract.type === 'locacao' && perms.contractsWrite && (
+             <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</Button>
+           )}
+           <Button variant="ghost" size="sm" onClick={() => viewDetail(contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Eye className="w-3.5 h-3.5" /> Ver</Button>
+           {/* Phase 4.6 — direct link to consolidated RentalDetails page when the
+               contract is a locação. Falls back gracefully (RentalDetails shows
+               a friendly empty state) for legacy contracts that didn't go
+               through the new contract.signed → Rental aggregate path. */}
+           {contract.type === 'locacao' && (
+             <Link to={`/locacao/${contract.id}`} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors" title="Visão consolidada da locação"><ExternalLink className="w-3.5 h-3.5" /> Locação</Link>
+           )}
+         </div>
+       ),
+     },
+   ]}
+   getRowKey={(contract) => contract.id}
+ />
  )}
  </div>
  </div>

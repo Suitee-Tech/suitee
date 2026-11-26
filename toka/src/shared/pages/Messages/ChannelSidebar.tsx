@@ -212,7 +212,7 @@ export function ChannelSidebar({
                         key={key}
                         onClick={() => setNewChannelType(key)}
                         className={clsx(
-                          "flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors",
+                          "flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-caption font-semibold transition-colors",
                           newChannelType === key ? "bg-primary text-primary-foreground" : "bg-card border border-border text-muted-foreground hover:border-primary-300",
                         )}
                       >
@@ -300,7 +300,7 @@ export function ChannelSidebar({
                       </h3>
                       <span
                         className={clsx(
-                          "text-[11px] whitespace-nowrap ml-2 flex-shrink-0",
+                          "text-caption whitespace-nowrap ml-2 flex-shrink-0",
                           hasUnread ? "text-primary-600 dark:text-primary-400 font-semibold" : "text-muted-foreground",
                         )}
                       >
@@ -308,7 +308,7 @@ export function ChannelSidebar({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <p className={clsx("text-[13px] truncate", hasUnread ? "text-foreground font-medium" : "text-muted-foreground")}>
+                      <p className={clsx("text-label truncate", hasUnread ? "text-foreground font-medium" : "text-muted-foreground")}>
                         {channel.last_message ? (
                           <>
                             {channel.last_message.sender_id === userId && <CheckCheck className="w-3.5 h-3.5 inline mr-1 text-primary-500" />}

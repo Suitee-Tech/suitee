@@ -299,7 +299,7 @@ export function Properties() {
                       return (
                         <span
                           key={t}
-                          className={"px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wide " + (BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "bg-status-info-soft text-status-info border-status-info/30")}
+                          className={"px-2 py-0.5 rounded-md text-caption font-bold uppercase tracking-wide " + (BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "bg-status-info-soft text-status-info border-status-info/30")}
                         >
                           {BUSINESS_TYPE_LABEL[String(t).toLowerCase()] || t}
                         </span>

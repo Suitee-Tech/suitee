@@ -229,7 +229,7 @@ export function VariableMappingDialog({
                   return (
                     <div key={cat} className="mb-4 last:mb-0">
                       <div className="px-5 pb-2">
-                        <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                        <span className="text-caption font-bold text-muted-foreground uppercase tracking-wider">
                           {cat}
                         </span>
                       </div>
@@ -248,7 +248,7 @@ export function VariableMappingDialog({
                               <span className="text-xs text-muted-foreground group-hover:text-muted-foreground">
                                 {v.label}
                               </span>
-                              {v.description && <span className="text-[11px] text-muted-foreground leading-relaxed">{v.description}</span>}
+                              {v.description && <span className="text-caption text-muted-foreground leading-relaxed">{v.description}</span>}
                             </div>
                             {v.key === variableKey ? (
                               <CheckCircle className="w-4 h-4 text-status-ok shrink-0 ml-2" />

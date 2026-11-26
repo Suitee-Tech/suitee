@@ -247,7 +247,12 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				// para que a frota saia do formato antigo — sem isso, todo cliente
 				// logado no momento do deploy veria "account not found".
 				accountID = claims.AppMetadata.TenantID
-				logger.Warn("auth.legacy_cliente_account_claim", map[string]interface{}{
+				// P2/M9 migration completed: tokens in the old format (account stored in
+				// tenant_id) expire in ≤1h and are vanishingly rare in production.
+				// Demoted from Warn→Debug so the transition path no longer pollutes
+				// boot/runtime logs. Remove this entire else-if branch when confident
+				// no old-format tokens remain in the wild.
+				logger.Debug("auth.legacy_cliente_account_claim", map[string]interface{}{
 					"event":      "auth.legacy_cliente_account_claim",
 					"account_id": accountID,
 					"path":       path,

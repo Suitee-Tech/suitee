@@ -9,6 +9,7 @@ import {
 import { Button } from '../../ui/button';
 import { Card } from '../../ui/card';
 import { FinancialFlowSummary } from './FinancialFlowSummary';
+import { ResponsiveTable } from '../../ui/responsive-table';
 
 const NATURE_LABELS: Record<FinancialAccountNature, string> = {
   asset: 'Ativo',
@@ -83,25 +84,40 @@ export function ChartOfAccountsSection() {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <caption className="sr-only">Contas financeiras aplicáveis a {flow === 'all' ? 'vendas e locações' : FLOW_LABELS[flow]}</caption>
-                <thead className="border-y border-border bg-muted/40 text-xs text-muted-foreground">
-                  <tr><th scope="col" className="px-5 py-3">Código</th><th scope="col" className="px-5 py-3">Conta e aplicação</th><th scope="col" className="px-5 py-3">Natureza</th><th scope="col" className="px-5 py-3">Modalidade</th></tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {accounts.map((account) => (
-                    <tr key={account.code}>
-                      <td className="whitespace-nowrap px-5 py-4 align-top font-mono text-xs">{account.code}</td>
-                      <td className="min-w-56 px-5 py-4 align-top"><span className="font-medium">{account.name}</span><p className="mt-1 text-xs leading-relaxed text-muted-foreground">{account.description}</p></td>
-                      <td className="whitespace-nowrap px-5 py-4 align-top text-xs">{NATURE_LABELS[account.nature]}</td>
-                      <td className="px-5 py-4 align-top text-xs">{account.flows.map((item) => FLOW_LABELS[item]).join(' e ')}</td>
-                    </tr>
-                  ))}
-                  {accounts.length === 0 && <tr><td colSpan={4} className="p-8 text-center text-muted-foreground">Nenhuma conta encontrada para os filtros selecionados.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable
+              data={accounts}
+              getRowKey={(account) => account.code}
+              caption={`Contas financeiras aplicáveis a ${flow === 'all' ? 'vendas e locações' : FLOW_LABELS[flow]}`}
+              empty={<p className="p-8 text-center text-muted-foreground">Nenhuma conta encontrada para os filtros selecionados.</p>}
+              columns={[
+                {
+                  key: "code",
+                  header: "Código",
+                  primary: true,
+                  cell: (account) => <span className="whitespace-nowrap font-mono text-xs">{account.code}</span>,
+                },
+                {
+                  key: "name",
+                  header: "Conta e aplicação",
+                  cell: (account) => (
+                    <div className="min-w-56">
+                      <span className="font-medium">{account.name}</span>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{account.description}</p>
+                    </div>
+                  ),
+                },
+                {
+                  key: "nature",
+                  header: "Natureza",
+                  cell: (account) => <span className="whitespace-nowrap text-xs">{NATURE_LABELS[account.nature]}</span>,
+                },
+                {
+                  key: "flows",
+                  header: "Modalidade",
+                  cell: (account) => <span className="text-xs">{account.flows.map((item) => FLOW_LABELS[item]).join(' e ')}</span>,
+                },
+              ]}
+            />
             <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">{accounts.length} de {catalogue?.accounts.length ?? 0} contas · Catálogo versão {catalogue?.version}</p>
           </>
         )}

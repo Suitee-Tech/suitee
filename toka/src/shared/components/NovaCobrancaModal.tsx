@@ -583,7 +583,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                             />
                           )}
                           {item?.rule_version_id && (
-                            <p className="text-[11px] text-muted-foreground">Regra preservada: {item.rule_version_id}</p>
+                            <p className="text-caption text-muted-foreground">Regra preservada: {item.rule_version_id}</p>
                           )}
                         </div>
                       );

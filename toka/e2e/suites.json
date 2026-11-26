@@ -13,8 +13,6 @@
     "runtime-smoke.spec.ts",
     "settings-consistency.spec.ts",
     "signup-step1.spec.ts",
-    "signup-step2.spec.ts",
-    "signup-step3.spec.ts",
     "signup-step4.spec.ts",
     "inspection-suppliers.spec.ts",
     "partnership-agreements.spec.ts",
@@ -24,7 +22,9 @@
     "portal-deal-tracking.spec.ts",
     "portal-persona-copy.spec.ts",
     "properties-header.spec.ts",
-    "a11y-navigation.spec.ts"
+    "a11y-navigation.spec.ts",
+    "portal-relationship.spec.ts",
+    "whatsapp-session.spec.ts"
   ],
   "mockedUiDeferred": [
     "help-screenshots.spec.ts"
@@ -34,6 +34,8 @@
     "contract-financial.spec.ts",
     "deal-pipeline.spec.ts",
     "health.spec.ts",
-    "roulette-pipeline.spec.ts"
+    "roulette-pipeline.spec.ts",
+    "signup-step2.spec.ts",
+    "signup-step3.spec.ts"
   ]
 }

@@ -259,7 +259,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   mono
                   className="w-36"
                 />
-                <p className="text-[11px] text-muted-foreground">Botoes, links e destaques</p>
+                <p className="text-caption text-muted-foreground">Botoes, links e destaques</p>
                 <p className="text-caption text-muted-foreground">Clique no quadrado para escolher a cor</p>
               </div>
             </div>
@@ -303,7 +303,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   mono
                   className="w-36"
                 />
-                <p className="text-[11px] text-muted-foreground">Sucesso, confirmacoes e badges</p>
+                <p className="text-caption text-muted-foreground">Sucesso, confirmacoes e badges</p>
                 <p className="text-caption text-muted-foreground">Clique no quadrado para escolher a cor</p>
               </div>
             </div>
@@ -578,7 +578,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                   Pré-visualização no desktop
                 </p>
-                <span className="text-[11px] font-medium text-muted-foreground">{previewSourceLabel}</span>
+                <span className="text-caption font-medium text-muted-foreground">{previewSourceLabel}</span>
               </div>
               {/* Espelha o painel esquerdo de `Login.tsx`: mesma imagem, mesmo
                   gradiente e mesmos textos, para a previa não mentir. */}
@@ -628,7 +628,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 )}
               >
                 {failedTileSrc === settings.loginBannerUrl ? (
-                  <span className="flex h-full w-full items-center justify-center bg-muted text-[11px] font-medium text-muted-foreground">
+                  <span className="flex h-full w-full items-center justify-center bg-muted text-caption font-medium text-muted-foreground">
                     Imagem indisponivel
                   </span>
                 ) : (
@@ -644,7 +644,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                     <CheckCircle2 className="w-3.5 h-3.5" />
                   </span>
                 )}
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-[11px] font-medium text-white">
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-caption font-medium text-white">
                   Sua imagem
                 </span>
               </button>
@@ -674,7 +674,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                       <CheckCircle2 className="w-3.5 h-3.5" />
                     </span>
                   )}
-                  <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-[11px] font-medium text-white">
+                  <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-caption font-medium text-white">
                     {banner.label}
                   </span>
                 </button>
@@ -722,7 +722,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
             )}
           </div>
 
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {hasUploadedBanner
               ? "Clique em qualquer imagem para trocar a que aparece no login. A sua imagem continua guardada — nada e apagado sem clicar em Remover imagem."
               : "Escolha um dos modelos do sistema ou envie a imagem da sua imobiliária."}

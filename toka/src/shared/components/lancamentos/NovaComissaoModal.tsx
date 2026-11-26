@@ -376,7 +376,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                         placeholder="ID do corretor (broker_id)"
                         className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
                       />
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-caption text-muted-foreground">
                         {agents.length > 0 ? "Exceção: informe um ID que não está no cadastro de corretores." : "Cadastro de corretores indisponível; informe o ID para continuar."}
                       </p>
                     </div>
@@ -419,7 +419,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                       className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
                     />
                     {commissionPool !== undefined && row.percentage !== undefined && row.amount !== undefined && Math.abs(row.amount - (commissionPool * row.percentage) / 100) > 0.01 && (
-                      <p className="mt-1 text-[11px] text-status-warning">Esperado pelo percentual: {formatMoneyBR((commissionPool * row.percentage) / 100, { withSymbol: true })}</p>
+                      <p className="mt-1 text-caption text-status-warning">Esperado pelo percentual: {formatMoneyBR((commissionPool * row.percentage) / 100, { withSymbol: true })}</p>
                     )}
                   </div>
                   <div>

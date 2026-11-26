@@ -252,7 +252,7 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
                         {isMobile ? (
                           <div className="p-4 space-y-3">
                             <div className="flex items-center justify-between gap-3">
-                              <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                              <div className="text-caption font-bold text-muted-foreground uppercase tracking-wider">
                                 Editar perfil
                               </div>
                               <div className="w-44">
@@ -298,13 +298,13 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
                           <table className="w-full text-sm min-w-[800px]">
                             <thead>
                               <tr className="border-b border-border bg-card">
-                                <th className="text-left px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-10">
+                                <th className="text-left px-4 py-2.5 text-caption font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-10">
                                   Permissão
                                 </th>
                                 {FUNCTIONAL_ROLES.map((role) => (
                                   <th
                                     key={role}
-                                    className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider min-w-[100px]"
+                                    className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider min-w-[100px]"
                                   >
                                     {ROLE_LABELS[role]}
                                   </th>
@@ -389,12 +389,12 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
                   <div className="w-3 h-3 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: role.color }} />
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-foreground truncate">{role.name}</p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-caption text-muted-foreground">
                       Baseado em: {ROLE_LABELS[role.baseRole as FunctionalRole] || role.baseRole} ·{" "}
                       {grantedQty} de {PERMISSION_CATALOG.length} permissões
                       {role.description ? ` · ${role.description}` : ""}
                     </p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                    <p className="text-caption text-muted-foreground mt-0.5 flex items-center gap-1">
                       <Users className="w-3 h-3" />
                       {usage.members.length === 0 && usage.groups.length === 0
                         ? "Ninguém usa este perfil ainda — atribua-o em um Grupo de Usuários"

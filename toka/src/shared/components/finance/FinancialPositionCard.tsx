@@ -133,7 +133,7 @@ export function FinancialPositionCard({ data, loading }: FinancialPositionCardPr
         </div>
       )}
 
-      <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-4 text-caption leading-relaxed text-muted-foreground">
         Posição derivada do journal auditável. Não representa saldo bancário conciliado enquanto não houver integração com extrato ou PSP.
       </p>
     </Card>
@@ -160,7 +160,7 @@ function PositionMetric({
         : 'text-foreground';
   return (
     <div className={`rounded-xl border px-3 py-3 ${emphasis ? 'border-status-success/30 bg-status-success-soft/40' : 'border-border bg-card'}`}>
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-caption font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className={`mt-1 text-lg font-bold ${toneClass}`}>{formatMoneyBR(centsToReais(cents))}</p>
     </div>
   );

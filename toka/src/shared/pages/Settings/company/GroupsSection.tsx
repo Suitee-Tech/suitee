@@ -288,7 +288,7 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
                 )}
               </select>
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   {editingGroup?.is_default
                     ? "Grupo padrão do sistema: o perfil é a identidade dele."
                     : `Os membros deste grupo passam a ter: ${roleDisplayName(groupRole, customProfiles)}`}
@@ -297,7 +297,7 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
                   <button
                     type="button"
                     onClick={() => setProfileEditorOpen(true)}
-                    className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-1 shrink-0"
+                    className="text-caption font-bold text-primary hover:underline inline-flex items-center gap-1 shrink-0"
                   >
                     <Plus className="w-3 h-3" />
                     Novo perfil
