@@ -330,7 +330,7 @@ export function FiscalReports() {
 
   return (
     <div className="flex flex-col h-full bg-muted/50 font-sans overflow-hidden">
-      <PageHeader title="Relatórios Fiscais" description="DIMOB, IR e informes de rendimentos.">
+      <PageHeader title="Relatórios Fiscais" description="DIMOB, IR e informes de rendimentos." className="px-6 py-4 lg:px-8 border-b border-border bg-background">
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             <span className="hidden sm:inline">Ano-calendário</span>
