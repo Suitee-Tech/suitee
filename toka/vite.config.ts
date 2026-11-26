@@ -46,9 +46,31 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Aumenta o limite para 5 MiB — necessário pois chunks de PDF.js, Konva e
-        // editores de texto ricos ultrapassam o default de 2 MiB do workbox.
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        // Exclui do precache workers pesados (superdoc, docx, PDF.js) que ultrapassam
+        // qualquer limite razoável (16 MB, 8.6 MB) — esses assets são servidos via
+        // CacheFirst em runtimeCaching quando o usuário realmente os acessa.
+        // O padrão default inclui todos os assets do build; aqui restringimos ao
+        // subconjunto leve da SPA (HTML, CSS, ícones, chunks de código da app).
+        globPatterns: [
+          // HTML e CSS da app
+          '**/*.{html,css}',
+          // Chunks JS leves (< 2 MiB) — workers pesados do editor são excluídos
+          // via globIgnores abaixo
+          '**/*.{js,mjs}',
+          // Assets estáticos pequenos
+          '**/*.{png,jpg,jpeg,webp,svg,ico,woff,woff2}',
+        ],
+        globIgnores: [
+          // Workers pesados do superdoc/docx/PDF.js — são grandes demais para
+          // precache (8–16 MB cada). O CacheFirst em runtimeCaching os cobre.
+          '**/*worker*',
+          '**/*-worker-*',
+          '**/*.worker.*',
+          '**/docx-engine*',
+          '**/superdoc*',
+          '**/pdf*',
+          '**/pdf.worker*',
+        ],
         // NetworkFirst para rotas de navegação (HTML) — garante dados frescos quando online
         navigateFallback: '/portal',
         navigateFallbackDenylist: [
