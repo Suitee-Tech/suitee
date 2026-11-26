@@ -108,10 +108,12 @@ export const PRIORITY_CONFIG: Record<AppointmentPriority, { color: string; bg: s
     },
   };
 
+// BUG 4 (P2-E2E-4): "Reuniao" (sem acento) e "Reunião" (com acento) são o
+// mesmo tipo visualmente, mas ambos apareciam no dropdown — duplicando
+// "Reunião". Mantemos apenas a variante com acento, que é o valor persistido.
 export const ALL_TYPES: AppointmentType[] = [
   "Entrega",
   "Visita",
-  "Reuniao",
   "Reunião",
   "Ligacao",
   "Assinatura",

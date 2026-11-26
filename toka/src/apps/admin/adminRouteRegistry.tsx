@@ -112,6 +112,10 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "financeiro/payouts", Component: PayoutOrderTablePage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/payouts-lista", Component: PayoutsPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/regua", Component: ReguaPage, permissions: ["module:finance", "charges:write"] },
+  // BUG 1 (P0-E2E-1): `/financeiro/inadimplencia` caia no wildcard abaixo e
+  // causava ReferenceError porque `FinancePage` não reconhece o módulo. A rota
+  // canônica é `/inadimplencia`; este redirect intercepta o deep-link antigo.
+  { path: "financeiro/inadimplencia", Component: () => <Navigate to="/inadimplencia" replace /> },
   { path: "financeiro/:module", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
   { path: "configuracoes/financeiro", Component: FinancialSettingsPage, permissions: ["module:finance", "finance:write"] },
   { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", "charges:read"] },
@@ -142,6 +146,10 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // Central de Ajuda: aberta a todos os usuários autenticados (sem permissão).
   { path: "ajuda", Component: HelpPage },
   { path: "access-denied", Component: AccessDeniedPage },
+  // BUG 2 (P0-E2E-4): `/negocios` não existe como rota — a tela real é
+  // `/esteira` ("Esteira Digital"). Redirect garante que links antigos não
+  // retornem "Página não encontrada".
+  { path: "negocios", Component: () => <Navigate to="/esteira" replace /> },
 ];
 
 export function getAdminLayoutRoutes(): RouteObject[] {
