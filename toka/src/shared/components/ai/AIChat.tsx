@@ -79,6 +79,19 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const isPage = mode === "page";
   const open = isPage ? true : isOpen;
   const abortRef = useRef<AbortController | null>(null);
+
+  // Fecha o drawer de IA ao pressionar Escape (o <aside> não é um componente Radix,
+  // então o comportamento nativo não está disponível — precisamos de handler manual)
+  useEffect(() => {
+    if (isPage) return; // modo página não tem drawer para fechar
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && open) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose, isPage]);
   const gotAssistantMessageRef = useRef(false);
   const limiteAtingidoRef = useRef(false);
   const isToolingRef = useRef(false);
