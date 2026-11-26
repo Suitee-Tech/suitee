@@ -982,7 +982,8 @@ function StageDetails({
                     statusConfig[appt.status] || "bg-muted text-muted-foreground",
                   )}
                 >
-                  {appt.status === "Pendente" ? "Aguardando confirmação" : appt.status}
+                  {/* "Concluido" (sem acento) vem da API; exibimos sempre com acento */}
+                  {appt.status === "Pendente" ? "Aguardando confirmação" : appt.status === "Concluido" ? "Concluído" : appt.status}
                 </span>
                   {showsAppointmentActions(appt) && (
                     <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-1 sm:col-start-2">

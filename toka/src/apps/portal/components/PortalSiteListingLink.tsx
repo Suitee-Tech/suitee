@@ -34,7 +34,7 @@ export function PortalSiteListingLink({
       href={data.public_url}
       target="_blank"
       rel="noreferrer"
-      className="mt-3 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
     >
       <ExternalLink className="h-4 w-4" aria-hidden="true" />
       Ver anúncio no site
