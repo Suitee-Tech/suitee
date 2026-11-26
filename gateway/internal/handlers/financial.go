@@ -8,6 +8,25 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// RegisterFinancial registra as rotas financeiras no gateway.
+//
+// @Summary     Rotas financeiras
+// @Description Encaminha requisições financeiras (comissões, faturas, transações,
+//
+//	cobranças, aluguéis, repasses, devedores, fiscal, relatórios,
+//	assinaturas da plataforma, extratos e preview financeiro) para o
+//	serviço financeiro (toca-financial).
+//	Webhooks do AbacatePay e do gateway de pagamento configurável são
+//	públicos — a verificação de assinatura HMAC acontece no serviço.
+//	Relatórios requerem a feature "reports" no plano.
+//
+// @Tags        financial
+// @Produce     json
+// @Success     200 {object} map[string]interface{}
+// @Failure     401 {object} map[string]interface{} "Não autenticado"
+// @Failure     402 {object} map[string]interface{} "Plano não inclui a feature"
+// @Failure     502 {object} map[string]interface{} "Serviço financeiro indisponível"
+// @Router      /api/v1/commissions [get]
 func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	reportsAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "reports", cfg.PlanAccessEnabled, false)
 

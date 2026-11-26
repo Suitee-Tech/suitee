@@ -495,7 +495,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
               <ResponsiveTable
                 data={managedBills}
                 getRowKey={(bill) => bill.id}
-                caption="Contas administradas no período"
+                caption="Tabela de contas administradas no período"
                 columns={[
                   { key: "component", header: "Componente", primary: true, cell: (bill) => <span className="font-bold capitalize">{bill.component}</span> },
                   { key: "creditor", header: "Credor", cell: (bill) => bill.creditor_name || "—" },
@@ -538,7 +538,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
               <ResponsiveTable
                 data={deductionLines}
                 getRowKey={(line) => `${line.referenceMonth}-${line.reference_id ?? ""}-${line.description ?? ""}-${line.amount}`}
-                caption="Deduções do período"
+                caption="Tabela de deduções do período"
                 columns={[
                   { key: "competencia", header: "Competência", primary: true, cell: (line) => formatCompetencia(line.referenceMonth) },
                   { key: "origem", header: "Origem", cell: (line) => <span className="font-bold">{DEDUCTION_TYPE_LABELS[line.type] ?? line.type}</span> },

@@ -8,6 +8,20 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// RegisterAI registra as rotas de Inteligência Artificial no gateway.
+//
+// @Summary     Rotas de IA
+// @Description Encaminha requisições para o serviço de IA (chat, conversas, sugestões e ferramentas MCP).
+//
+//	Requer feature "intelligence" no plano para a maioria das rotas;
+//	a rota de ferramentas MCP requer a feature "mcp".
+//
+// @Tags        ai
+// @Produce     json
+// @Success     200 {object} map[string]interface{}
+// @Failure     402 {object} map[string]interface{} "Plano não inclui a feature"
+// @Failure     502 {object} map[string]interface{} "Serviço de IA indisponível"
+// @Router      /api/v1/ai/chat [get]
 func RegisterAI(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	access := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "intelligence", cfg.PlanAccessEnabled, false)
 	mcpAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "mcp", cfg.PlanAccessEnabled, false)

@@ -1,0 +1,410 @@
+basePath: /
+definitions:
+  handlers.clientErrorDiagnostic:
+    properties:
+      code:
+        type: string
+      kind:
+        type: string
+      operation:
+        type: string
+      release:
+        type: string
+      request_id:
+        type: string
+      status:
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact:
+    email: dev@suitee.com.br
+    name: Equipe Toca
+  description: API Gateway do monorepo Toca — encaminha requisições para os serviços
+    internos.
+  termsOfService: https://suitee.com.br/terms
+  title: Gateway API
+  version: "1.0"
+paths:
+  /api/v1/ai/chat:
+    get:
+      description: Encaminha requisições para o serviço de IA (chat, conversas, sugestões
+        e ferramentas MCP).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "402":
+          description: Plano não inclui a feature
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de IA indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de IA
+      tags:
+      - ai
+  /api/v1/appointments:
+    get:
+      description: Encaminha requisições de agendamentos e exportação de calendário
+        (.ics)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de calendário indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de calendário
+      tags:
+      - calendar
+  /api/v1/auth:
+    get:
+      description: Encaminha requisições de autenticação, empresas, configurações,
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de autenticação indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de autenticação
+      tags:
+      - auth
+  /api/v1/client-errors:
+    post:
+      consumes:
+      - application/json
+      description: Recebe diagnósticos de erro do frontend (erros de renderização
+        e
+      parameters:
+      - description: Diagnóstico de erro
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.clientErrorDiagnostic'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Diagnóstico aceito
+        "400":
+          description: Payload inválido
+      summary: Registrar erro de cliente
+      tags:
+      - infra
+  /api/v1/commissions:
+    get:
+      description: Encaminha requisições financeiras (comissões, faturas, transações,
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "402":
+          description: Plano não inclui a feature
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço financeiro indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas financeiras
+      tags:
+      - financial
+  /api/v1/deals:
+    get:
+      description: Encaminha requisições de negócios, contratos, templates de contrato,
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "402":
+          description: Plano não inclui a feature
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de negócios indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de negócios e contratos
+      tags:
+      - deal
+  /api/v1/leads:
+    get:
+      description: Encaminha requisições de leads, corretores, clientes e exportações
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "402":
+          description: Plano não inclui a feature
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de CRM indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de CRM
+      tags:
+      - crm
+  /api/v1/messages:
+    get:
+      description: Encaminha requisições de mensagens, canais, templates, métricas,
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de comunicação indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de comunicação
+      tags:
+      - comm
+  /api/v1/portals:
+    get:
+      description: Encaminha requisições de portais, integrações com portais externos
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de portal indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas do portal
+      tags:
+      - portal
+  /api/v1/properties:
+    get:
+      description: Encaminha requisições de imóveis, captação, parcerias, configurações
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço core indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas do core
+      tags:
+      - core
+  /api/v1/signature:
+    get:
+      description: Encaminha requisições de assinatura eletrônica para o serviço de
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "402":
+          description: Plano não inclui assinatura eletrônica
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de assinatura indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de assinatura eletrônica
+      tags:
+      - signature
+  /api/v1/sites:
+    get:
+      description: Encaminha requisições de gerenciamento de sites multi-tenant para
+        o
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de sites indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de sites de imobiliárias
+      tags:
+      - sites
+  /api/v1/suppliers:
+    get:
+      description: Encaminha requisições de fornecedores, manutenção, chamados (tickets),
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Não autenticado
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Serviço de operações indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas de operações
+      tags:
+      - ops
+  /health:
+    get:
+      description: Retorna o status de saúde básico do gateway (liveness).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: gateway ok
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Health check público
+      tags:
+      - infra
+  /metrics:
+    get:
+      description: Expõe métricas no formato Prometheus para scrape interno.
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: Métricas no formato Prometheus
+      summary: Métricas Prometheus (interno)
+      tags:
+      - infra
+  /portal:
+    get:
+      description: Encaminha requisições do portal web e assets estáticos para o
+      produces:
+      - text/html
+      responses:
+        "200":
+          description: HTML do frontend
+        "502":
+          description: Serviço de frontend indisponível
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Rotas do frontend
+      tags:
+      - frontend
+securityDefinitions:
+  BearerAuth:
+    description: Token JWT no formato "Bearer {token}"
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

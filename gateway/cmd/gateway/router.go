@@ -1,3 +1,18 @@
+// @title          Gateway API
+// @version        1.0
+// @description    API Gateway do monorepo Toca — encaminha requisições para os serviços internos.
+// @termsOfService https://suitee.com.br/terms
+
+// @contact.name  Equipe Toca
+// @contact.email dev@suitee.com.br
+
+// @host      localhost:8080
+// @BasePath  /
+
+// @securityDefinitions.apikey BearerAuth
+// @in                         header
+// @name                       Authorization
+// @description                Token JWT no formato "Bearer {token}"
 package main
 
 import (
