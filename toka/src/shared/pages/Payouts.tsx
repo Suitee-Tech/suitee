@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
 import { PayoutMarkPaidModal } from '../components/PayoutMarkPaidModal';
-import { formatMoneyBR } from '../utils/format';
+import { formatMoneyBR, formatISODateBR } from '../utils/format';
 import {
   payoutOrderService,
   type PayoutOrder,
@@ -181,7 +181,7 @@ export default function Payouts() {
                       {STATUS_LABEL[p.status] || p.status}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {new Date(p.created_at).toLocaleDateString('pt-BR')}
+                      {formatISODateBR(p.created_at)}
                     </span>
                   </div>
                   <p className="font-semibold text-foreground truncate">

@@ -373,7 +373,7 @@ export function WhatsAppSessionCard() {
   return (
     <SectionCard
       title="WhatsApp (OpenWA)"
-      subtitle="Conecte o número de WhatsApp do seu tenant para enviar e receber mensagens"
+      subtitle="Conecte o número de WhatsApp da sua empresa para enviar e receber mensagens"
       actions={
         <Button
           variant="ghost"

@@ -1,6 +1,7 @@
 import type { Lead, Property } from "../../../shared/data";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import type { DealDTO } from "../../../shared/services/deal.service";
+import { formatISODateBR } from "../../../shared/utils/format";
 
 const dealStatusReverseMap: Record<string, DealStage> = {
   NEGOTIATION: "Em Negociação",
@@ -43,7 +44,7 @@ export const mapDealToEsteiraDeal = (deal: DealDTO, properties: Property[], lead
     // `new Date(deal.date)`: o parser do JavaScript não entende dd/mm/aaaa e
     // devolve Invalid Date (foi o que zerou os gráficos de Vendas & Locações em
     // /relatorios). Para agrupar/filtrar use `updated_at`/`created_at` (ISO).
-    date: new Date(deal.updated_at).toLocaleDateString("pt-BR"),
+    date: formatISODateBR(deal.updated_at),
     created_at: deal.created_at,
     updated_at: deal.updated_at,
     avatarUrl: client?.avatar || "",

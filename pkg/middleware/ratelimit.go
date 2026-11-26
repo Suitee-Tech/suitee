@@ -58,6 +58,14 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 	}
 }
 
+// RateLimitMiddleware é uma bridge de compatibilidade para serviços que configuram
+// por RPS+Burst. Internamente usa janela de 1 segundo com limit=burst.
+// Os callers em toca-auth e toca-core usam esta assinatura.
+func RateLimitMiddleware(rps float64, burst int) gin.HandlerFunc {
+	l := NewIPRateLimiter(burst, time.Second)
+	return l.Middleware()
+}
+
 func (l *IPRateLimiter) allow(ip string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

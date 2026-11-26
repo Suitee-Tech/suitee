@@ -97,6 +97,13 @@ func main() {
 	// P1-14: credenciais por tenant. A linha do tenant (quando existe)
 	// vence o fallback global de ambiente; a chave de criptografia em
 	// repouso vem de CLICKSIGN_CREDENTIALS_ENC_KEY.
+	// Boot fail-closed: em produção (release) a ausência da chave impede
+	// que credenciais por tenant fiquem permanentemente desligadas.
+	if os.Getenv("APP_MODE") == "release" || os.Getenv("APP_ENV") == "production" {
+		if strings.TrimSpace(os.Getenv("CLICKSIGN_CREDENTIALS_ENC_KEY")) == "" {
+			log.Fatal("[SECURITY] CLICKSIGN_CREDENTIALS_ENC_KEY não configurado em produção — credenciais Clicksign por tenant indisponíveis. Configure a variável e reinicie.")
+		}
+	}
 	envProvider := credential.NewEnvCredentialProvider()
 	credsProvider := credential.CredentialProvider(envProvider)
 	var credsAdmin *credential.DBCredentialProvider

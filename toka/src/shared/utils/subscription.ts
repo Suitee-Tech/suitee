@@ -4,6 +4,8 @@
  * data, então a conta vive aqui para não divergir.
  */
 
+import { formatISODateBR } from "./format";
+
 /**
  * Dias de calendário até uma data, nunca negativo. Um teste que termina no dia
  * 18 e começa hoje tem 15 dias, não 16: a conta é por data, não por fração de
@@ -19,7 +21,7 @@ export function remainingDays(until: string, now: Date = new Date()): number {
 
 /** Data em pt-BR (dd/mm/aaaa); vazio quando não há data. */
 export const dateBR = (value?: string | null): string =>
-  value ? new Date(value).toLocaleDateString("pt-BR") : "";
+  value ? (formatISODateBR(value) ?? "") : "";
 
 /** "3 dias" / "1 dia" — o rótulo curto usado no indicador do menu. */
 export const daysLabel = (days: number): string => `${days} ${days === 1 ? "dia" : "dias"}`;

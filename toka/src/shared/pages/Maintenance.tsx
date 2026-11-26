@@ -872,7 +872,7 @@ export function Maintenance() {
  <div className="text-xs text-primary-600 font-bold mt-0.5">{contractText(item.contract_id)}</div>
  </div>
  <div className="mt-2 text-xs text-muted-foreground">{item.requester} • {item.profile}</div>
- <div className="text-xs text-muted-foreground mt-0.5">{item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR') : ''}</div>
+ <div className="text-xs text-muted-foreground mt-0.5">{item.created_at ? formatISODateBR(item.created_at) : ''}</div>
  </div>
  </div>
  <div className="mt-3 flex items-center justify-end gap-2">
@@ -926,7 +926,7 @@ export function Maintenance() {
  {getPriorityIcon(item.priority)}
  <span className="text-sm font-bold text-foreground">{item.id}</span>
  </div>
- <div className="text-xs text-muted-foreground mt-0.5">{item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR') : ''}</div>
+ <div className="text-xs text-muted-foreground mt-0.5">{item.created_at ? formatISODateBR(item.created_at) : ''}</div>
  </td>
  <td className="px-6 py-4">
  <div className="flex items-center gap-2">

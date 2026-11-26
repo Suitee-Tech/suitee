@@ -3,9 +3,10 @@ import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import type { PlatformSubscription } from "../../services/platformSubscription.service";
+import { formatISODateBR } from "../../utils/format";
 
 const money = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
-const date = (value?: string) => (value ? new Date(value).toLocaleDateString("pt-BR") : null);
+const date = (value?: string) => (value ? formatISODateBR(value) : null);
 
 export interface PaymentMethodPanelProps {
   state: PlatformSubscription;

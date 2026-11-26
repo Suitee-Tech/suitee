@@ -246,13 +246,13 @@ export function PaymentGatewayAuditPanel() {
               </tr>
             </thead>
             <tbody>
-              {audit.events.map((e) => (
+              {audit?.events.map((e) => (
                 <AuditRow key={e.id} entry={e} />
               ))}
             </tbody>
           </table>
           <div className="px-3 py-2 text-xs text-muted-foreground border-t border-border">
-            Exibindo {audit.events.length} de {audit.total} eventos (últimos 500 em memória)
+            Exibindo {audit?.events.length ?? 0} de {audit?.total ?? 0} eventos (últimos 500 em memória)
           </div>
         </div>
       )}

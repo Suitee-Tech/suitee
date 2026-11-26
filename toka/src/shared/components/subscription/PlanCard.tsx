@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { planAddsBenefits, planRemovesBenefits, type PlatformPlan, type PlatformSubscription } from "../../services/platformSubscription.service";
+import { formatISODateBR } from "../../utils/format";
 
 export const money = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 export const planPeriod = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? "ano" : "mês");
@@ -145,8 +146,8 @@ function planHelper({ exceeds, entitled, pending, pendingUpgrade, pendingDowngra
 }): string | null {
   if (exceeds) return "Seu uso atual passa deste plano. Reduza antes de mudar.";
   if (state.status === "PAST_DUE") return "Regularize o pagamento pendente para mudar de plano.";
-  if (longPaidPeriod) return `Período pago longo: uma nova contratação fica disponível em ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "no fim dele"}.`;
-  if (ended) return `Você mantém o acesso até ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "o fim do período pago"}; a cobrança da nova assinatura só começa quando ele terminar.`;
+  if (longPaidPeriod) return `Período pago longo: uma nova contratação fica disponível em ${state.paid_through ? formatISODateBR(state.paid_through) : "no fim dele"}.`;
+  if (ended) return `Você mantém o acesso até ${state.paid_through ? formatISODateBR(state.paid_through) : "o fim do período pago"}; a cobrança da nova assinatura só começa quando ele terminar.`;
   if (otherCheckout) return `Você tem um checkout em aberto do ${state.checkout?.plan.name ?? "outro plano"}: ao assinar este, o anterior é substituído e nada é cobrado duas vezes.`;
   if (pendingUpgrade) return "Benefícios liberados para toda a equipe; o novo valor começa na próxima renovação.";
   if (pendingDowngrade) return "Redução aplicada após o fim do período atual, na próxima renovação.";

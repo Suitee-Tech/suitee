@@ -30,6 +30,7 @@ import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
 import { Textarea } from "../ui/textarea";
 import { cn } from "../ui/utils";
+import { formatISODateBR } from "../utils/format";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -144,8 +145,7 @@ function formatFileSize(bytes?: number): string {
 
 function formatUploadDate(value?: string): string {
   if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("pt-BR");
+  return formatISODateBR(value);
 }
 
 type PartyDueDiligenceCardProps = {

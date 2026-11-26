@@ -173,7 +173,7 @@ export function PortalLeadDetail() {
                 >
                   {step.state === "done" ? <CheckCircle2 className="size-4" aria-hidden="true" /> : null}
                 </span>
-                <span className={`mt-1 block text-[10px] font-semibold ${step.state === "todo" ? "text-muted-foreground" : "text-foreground"}`}>
+                <span className={`mt-1 block text-[11px] font-semibold ${step.state === "todo" ? "text-muted-foreground" : "text-foreground"}`}>
                   {step.label}
                 </span>
               </li>

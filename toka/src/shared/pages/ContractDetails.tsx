@@ -422,7 +422,7 @@ export function ContractDetails() {
               </div>
               <p className="text-muted-foreground text-sm flex items-center gap-2 flex-wrap">
                 <Calendar className="w-4 h-4" />
-                Criado em {new Date(contract.created_at).toLocaleDateString("pt-BR")}
+                Criado em {formatISODateBR(contract.created_at)}
                 {contract.amends_contract_id && (
                   <>
                     {" · "}
@@ -723,7 +723,7 @@ export function ContractDetails() {
                     <ShieldAlert className="w-5 h-5 text-status-critical mt-0.5 flex-shrink-0" />
                     <div className="flex-1 min-w-0 space-y-1 text-sm">
                       <p className="font-bold text-status-critical">
-                        Contrato encerrado em {new Date(contract.termination.terminated_at).toLocaleDateString("pt-BR")}
+                        Contrato encerrado em {formatISODateBR(contract.termination.terminated_at)}
                       </p>
                       {contract.termination.reason && <p className="text-foreground">Motivo: {contract.termination.reason}</p>}
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
@@ -891,7 +891,7 @@ export function ContractDetails() {
                             <div className="flex items-center gap-2 mt-1">
                               <span className="text-xs text-muted-foreground">
                                 {doc.file_size ? formatFileSize(doc.file_size) : doc.file_type} •{" "}
-                                {new Date(doc.upload_date || doc.created_at).toLocaleDateString("pt-BR")}
+                                {formatISODateBR(doc.upload_date || doc.created_at)}
                               </span>
                               <span
                                 className={clsx(

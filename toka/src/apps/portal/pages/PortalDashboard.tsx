@@ -321,7 +321,7 @@ export function PortalDashboard() {
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {leadJourney(effectiveLeadStatus(activeOverviewLead)).map((step) => (
-                  <span key={step.key} className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
+                  <span key={step.key} className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
                     step.state === "done" ? "text-status-ok" : step.state === "current" ? "text-primary-700" : "text-muted-foreground"
                   }`}>
                     <span className={`size-1.5 rounded-full ${step.state === "todo" ? "bg-border" : step.state === "current" ? "bg-primary" : "bg-status-ok"}`} />
