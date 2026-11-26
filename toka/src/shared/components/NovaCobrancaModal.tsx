@@ -511,6 +511,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                               size="icon"
                               className="h-9 w-9 shrink-0 text-status-critical"
                               onClick={() => remove(idx)}
+                              aria-label="Remover item"
                               title="Remover item"
                             >
                               <Trash2 className="w-3.5 h-3.5" />

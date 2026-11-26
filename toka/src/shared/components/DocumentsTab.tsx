@@ -654,6 +654,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  variant="ghost"
  size="icon"
  onClick={() => removeSigner(i)}
+ aria-label="Remover signatário"
  className="size-7 text-status-critical hover:text-status-critical"
  >
  <X className="w-3.5 h-3.5" />
@@ -753,6 +754,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  variant="ghost"
  size="icon"
  onClick={handleClearSelection}
+ aria-label="Limpar seleção"
  className="size-9 text-muted-foreground"
  title="Limpar seleção"
  >
@@ -1254,6 +1256,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <Button
  variant="outline"
  size="icon"
+ aria-label="Excluir documento"
  onClick={() => {
   confirmAction(
    `Excluir o documento "${showDocDetail.name}"? Esta ação não pode ser desfeita.`,
@@ -1316,11 +1319,11 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div className="flex items-center gap-2">
  {/* Zoom controls */}
  <div className="flex items-center gap-1 bg-card border border-border rounded-lg px-1">
- <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.max(50, z - 25))} className="size-8 text-muted-foreground hover:text-foreground" title="Reduzir">
+ <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.max(50, z - 25))} className="size-8 text-muted-foreground hover:text-foreground" aria-label="Reduzir zoom" title="Reduzir">
  <ZoomOut className="w-4 h-4" />
  </Button>
  <span className="text-xs font-bold text-foreground w-10 text-center">{pdfZoom}%</span>
- <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.min(200, z + 25))} className="size-8 text-muted-foreground hover:text-foreground" title="Ampliar">
+ <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.min(200, z + 25))} className="size-8 text-muted-foreground hover:text-foreground" aria-label="Ampliar zoom" title="Ampliar">
  <ZoomIn className="w-4 h-4" />
  </Button>
  </div>
@@ -1330,7 +1333,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <span className="text-xs text-muted-foreground">/ {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}</span>
  </div>
  {/* Actions */}
- <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Download">
+ <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" aria-label="Download do documento" title="Download">
  <Download className="w-4 h-4" />
  </Button>
  {showPdfPreview.signers.some(s => s.status === "pendente") && (
@@ -1346,6 +1349,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  variant="ghost"
  size="icon"
  onClick={() => { setShowPdfPreview(null); setPdfZoom(100); setPdfPage(1); }}
+ aria-label="Fechar visualização do documento"
  className="size-9 text-muted-foreground"
  >
  <X className="w-5 h-5" />

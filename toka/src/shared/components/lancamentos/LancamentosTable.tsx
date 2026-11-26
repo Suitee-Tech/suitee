@@ -186,7 +186,7 @@ function Th({ children, className, srOnly }: { children: React.ReactNode; classN
 function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamento) => void; extension?: React.ReactNode }) {
   const variant = lancamentoSituationVariant(l);
   return (
-    <tr onClick={() => onSelect(l)} className="border-t border-border cursor-pointer hover:bg-muted/30 transition-colors">
+    <tr onClick={() => onSelect(l)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelect(l); }} tabIndex={0} role="button" className="border-t border-border cursor-pointer hover:bg-muted/30 transition-colors">
       <td className="px-4 py-3">
         <KindBadge kind={l.kind} />
       </td>

@@ -380,6 +380,7 @@ export function WhatsAppSessionCard() {
           size="icon"
           onClick={handleRefresh}
           disabled={loading || connecting}
+          aria-label="Atualizar status do WhatsApp"
           title="Atualizar status"
         >
           <RefreshCw className={clsx("w-4 h-4", (loading || polling) && "animate-spin")} />

@@ -23,6 +23,20 @@ func NewChatHandler(chat *services.ChatService, mcp *services.MCPClient) *ChatHa
 	return &ChatHandler{chat: chat, mcp: mcp}
 }
 
+// Chat godoc
+// @Summary      Enviar mensagem ao assistente de IA (SSE stream)
+// @Description  Inicia ou continua uma conversa com o assistente. Retorna um stream Server-Sent Events com eventos: message_start, message_delta, tool_start, tool_end, done, error.
+// @Tags         ai
+// @Accept       json
+// @Produce      text/event-stream
+// @Param        Authorization  header  string              true  "Bearer token"
+// @Param        body           body    domain.ChatRequest  true  "Payload da mensagem ou confirmação de ação"
+// @Success      200  {string}  string  "SSE stream"
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /ai/chat [post]
+// @Security     BearerAuth
 func (h *ChatHandler) Chat(c *gin.Context) {
 	ctx := c.Request.Context()
 
@@ -157,6 +171,17 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 	}
 }
 
+// Tools godoc
+// @Summary      Listar ferramentas MCP disponíveis
+// @Description  Conecta ao servidor MCP e retorna as ferramentas disponíveis para o tenant autenticado.
+// @Tags         ai
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      503  {object}  map[string]interface{}
+// @Router       /ai/tools [get]
+// @Security     BearerAuth
 func (h *ChatHandler) Tools(c *gin.Context) {
 	ctx := c.Request.Context()
 

@@ -52,6 +52,7 @@ export function ChartCard({
               size="icon"
               onClick={onExport}
               className="size-8 text-muted-foreground hover:text-primary"
+              aria-label="Exportar dados"
               title="Exportar dados"
             >
               <Download className="w-3.5 h-3.5" />
@@ -62,6 +63,7 @@ export function ChartCard({
             size="icon"
             onClick={() => setExpanded((e) => !e)}
             className="size-8 text-muted-foreground"
+            aria-label={expanded ? "Reduzir gráfico" : "Expandir gráfico"}
             title={expanded ? "Reduzir" : "Expandir"}
           >
             {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}

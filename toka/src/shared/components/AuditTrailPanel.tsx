@@ -527,6 +527,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
               variant="ghost"
               size="icon"
               onClick={() => setSearchTerm("")}
+              aria-label="Limpar busca"
               className="absolute right-2 top-1/2 size-7 -translate-y-1/2 rounded-full text-muted-foreground"
             >
               <X className="w-3.5 h-3.5" />

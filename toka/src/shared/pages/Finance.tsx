@@ -2217,10 +2217,12 @@ export function Finance() {
             <Inbox className="w-4 h-4" /> Abrir lançamentos
           </Button>
         </div>
-        <div className="flex bg-muted p-1 rounded-xl border border-border overflow-x-auto max-w-full w-fit">
+        <div className="flex bg-muted p-1 rounded-xl border border-border overflow-x-auto max-w-full w-fit" role="tablist" aria-label="Módulos financeiros">
           {FINANCE_AREA_TABS.map(tab => (
               <button
                 key={tab.id}
+                role="tab"
+                aria-selected={activeModule === tab.id}
                 onClick={() => navigate(tab.path)}
                 className={clsx(
                   "px-4 py-2 text-sm font-bold rounded-lg transition-all whitespace-nowrap",

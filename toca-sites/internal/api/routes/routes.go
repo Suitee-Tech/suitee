@@ -44,8 +44,6 @@ func SetupRouter(deps Deps) *gin.Engine {
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-sites"))
 
-	r.GET("/metrics", metrics.Handler())
-
 	// CORS: a zona pública tem origem por tenant, então a lista aceita o
 	// padrão com wildcard (`https://*.imoveis.suitee.com.br`). O gateway
 	// também aplica CORS, mas chamadas server-side/diretas em dev precisam

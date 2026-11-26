@@ -1,4 +1,5 @@
 import { useParams, useNavigate, useSearchParams } from "react-router";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../ui/breadcrumb";
 import { motion, AnimatePresence } from "motion/react";
 import {
   AlertCircle,
@@ -402,6 +403,17 @@ export function ContractDetails() {
   return (
     <div className="flex-1 overflow-auto bg-muted font-sans">
       <div className="max-w-7xl mx-auto p-6 lg:p-8 space-y-6">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink href="/contratos">Contratos</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{contract.display_id || contract.id.substring(0, 8)}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
           <div className="flex items-start gap-4">
             <Button variant="outline" size="icon" onClick={() => navigate(-1)} className="mt-1">

@@ -525,6 +525,7 @@ export function RentalDetailView({
  size="icon"
  onClick={() => handleRemoveUtilityAccount(account)}
  disabled={deleteUtilityAccountMutation.isPending}
+ aria-label="Remover conta de utilidade"
  className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
  title="Remover conta"
  ><Trash2 className="w-3.5 h-3.5" /></Button>

@@ -126,6 +126,7 @@ export function CollectionsTable({
               size="icon"
               onClick={() => onAction('procedimento', item)}
               className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+              aria-label="Procedimento de Cobrança"
               title="Procedimento de Cobrança"
             >
               <Phone className="w-4 h-4" />
@@ -135,6 +136,7 @@ export function CollectionsTable({
               size="icon"
               onClick={() => onAction('acordo', item)}
               disabled={terminal}
+              aria-label="Acordo de Dívida"
               title={blockTitle ?? 'Acordo de Dívida'}
               className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
             >
@@ -145,6 +147,7 @@ export function CollectionsTable({
               size="icon"
               onClick={() => onAction('garantia', item)}
               disabled={terminal}
+              aria-label="Acionamento de Garantia"
               title={blockTitle ?? 'Acionamento de Garantia'}
               className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
             >
@@ -155,6 +158,7 @@ export function CollectionsTable({
               size="icon"
               onClick={() => onAction('judicial', item)}
               disabled={terminal}
+              aria-label="Processo Judicial"
               title={blockTitle ?? 'Processo Judicial'}
               className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
             >
@@ -167,6 +171,7 @@ export function CollectionsTable({
           size="icon"
           onClick={() => onAction('rescisao', item)}
           disabled={!canTerminate || terminal}
+          aria-label="Rescisão de Contrato"
           title={
             canTerminate
               ? blockTitle ?? 'Rescisão de Contrato'

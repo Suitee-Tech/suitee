@@ -184,6 +184,7 @@ services:
       - "${GRAFANA_PORT:-3001}:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      # ATENÇÃO: valor padrão "admin" apenas para dev local — GRAFANA_ADMIN_PASSWORD deve ser definido em produção
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
@@ -646,8 +647,7 @@ services:
       # Deixe-os vazios para desabilitar o canal sem remover o serviço.
       - OPENWA_BASE_URL=http://openwa:2785
       - OPENWA_API_KEY=${OPENWA_API_KEY:-}
-      - OPENWA_WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
-      # URL do webhook inbound — toca-comm registra automaticamente ao criar sessão.
+      - OPENWA_WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}  # ATENÇÃO: apenas para dev; defina OPENWA_WEBHOOK_SECRET no .env em produção
       - OPENWA_WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
     depends_on:
       rabbitmq:
@@ -1123,7 +1123,7 @@ services:
       # O OpenWA envia eventos para o toca-comm via WEBHOOK_URL.
       # Em dev local, usa o endereço interno do compose.
       - WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
-      - WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}
+      - WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}  # ATENÇÃO: apenas para dev; defina OPENWA_WEBHOOK_SECRET no .env em produção
       - CSP_UPGRADE_INSECURE_REQUESTS=false
       # Permitir que o SSRF guard aceite o hostname interno do compose.
       # SSRF_ALLOWED_HOSTS: lista separada por vírgula de hosts permitidos.
