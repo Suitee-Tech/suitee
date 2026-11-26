@@ -137,9 +137,10 @@ export function SharedPortfolioModal({
     >
       <SheetContent
         side="right"
-        className="w-full gap-0 p-0 sm:max-w-2xl flex flex-col"
+        expandable
+        className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
       >
-        <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
+        <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-14">
           <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
             <Building2 className="w-5 h-5" />
           </div>
@@ -308,7 +309,7 @@ export function SharedPortfolioModal({
           )}
         </div>
 
-        <div className="border-t border-border p-4 flex bg-muted flex-shrink-0">
+        <div className="flex flex-row gap-2 border-t border-border bg-background px-6 py-4 flex-shrink-0">
           <Button variant="outline" onClick={onClose} className="flex-1">
             Fechar
           </Button>
