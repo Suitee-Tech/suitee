@@ -14,6 +14,7 @@ import {
   ChevronsUpDown,
   Check,
   Loader2,
+  X,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useMemo, useRef, useState } from "react";
@@ -509,6 +510,21 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
 
   return (
     <div className="flex flex-col h-full font-sans bg-card overflow-hidden">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
+        <h2 className="text-base font-bold text-foreground">
+          {property ? "Editar Imóvel" : "Novo Imóvel"}
+        </h2>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          aria-label="Fechar"
+          className="text-muted-foreground"
+        >
+          <X className="w-5 h-5" />
+        </Button>
+      </div>
       <div className="flex-1 overflow-y-auto p-6">
         <form id="property-form" onSubmit={handleSubmit(onSubmit)} className="space-y-8 flex flex-col">
           <div className="space-y-4">

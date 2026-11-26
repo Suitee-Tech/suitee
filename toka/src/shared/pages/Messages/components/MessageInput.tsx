@@ -338,6 +338,7 @@ export function MessageInput({
           disabled={editingMessage ? !messageText.trim() : !messageText.trim() && attachments.length === 0}
           loading={isSending}
           className="shrink-0"
+          aria-label={editingMessage ? "Salvar edição" : "Enviar mensagem"}
         >
           {editingMessage ? <Check className="w-5 h-5" /> : <Send className="w-5 h-5" />}
         </Button>

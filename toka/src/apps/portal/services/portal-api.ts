@@ -128,7 +128,13 @@ portalApi.interceptors.response.use((response) => {
   publishApiMutation(response.config.method, response.config.url);
   return response;
 }, (error) => {
-  if (error.response?.status >= 400 && error.response?.status !== 401) reportClientError(error);
+  // 400 no /auth/portal/refresh é esperado quando não há cookie — não é erro real do cliente
+  const status = error.response?.status;
+  const url = error.config?.url ?? "";
+  const isExpectedAuthError =
+    status === 401 ||
+    (status === 400 && url.includes("/auth/portal/refresh"));
+  if (status >= 400 && !isExpectedAuthError) reportClientError(error);
   return Promise.reject(error);
 });
 

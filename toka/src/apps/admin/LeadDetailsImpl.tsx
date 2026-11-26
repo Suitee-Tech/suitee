@@ -1055,7 +1055,7 @@ export function LeadDetails() {
                       <textarea
                         value={noteText}
                         onChange={(e) => setNoteText(e.target.value)}
-                        placeholder="Registre uma anotacao, ligacao ou visita..."
+                        placeholder="Registre uma anotação, ligação ou visita..."
                         className="w-full h-24 text-sm text-foreground bg-card border border-border rounded-xl p-4 pr-32 focus:ring-2 focus:ring-primary-500 outline-none resize-none shadow-inner"
                       />
                       <Button

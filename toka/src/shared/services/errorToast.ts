@@ -72,9 +72,9 @@ export function notifyApiError(err: unknown, opts: NotifyOptions): void {
     toast.error(`${opts.context}: ${message}`);
   }
 
-  // 404s are often expected (e.g. probing for an optional resource); keep
-  // them out of the console to reduce noise.
-  if (status !== 404) {
+  // 404s são probes esperados; requisições silenciosas (ex: initAuth do portal)
+  // não devem gerar ruído no console — o caller já trata o estado internamente.
+  if (status !== 404 && !opts.silent) {
     console.error(`[${opts.context}]`, status ?? '', err);
   }
 }

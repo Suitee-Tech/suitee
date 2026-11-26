@@ -539,7 +539,8 @@ export function Layout() {
         </header>
 
         <Dialog open={searchOpen} onOpenChange={handleSearchOpenChange}>
-          <DialogContent className="overflow-hidden p-0 sm:max-w-lg" data-testid="global-search-dialog">
+          {/* overlayClassName garante backdrop semi-opaco mesmo se o tema sobrescrever o padrão */}
+          <DialogContent className="overflow-hidden p-0 sm:max-w-lg" overlayClassName="bg-black/50" data-testid="global-search-dialog">
             <DialogHeader className="sr-only">
               <DialogTitle>Busca geral</DialogTitle>
               <DialogDescription>Busque por leads, imóveis, corretores e negócios</DialogDescription>

@@ -427,7 +427,8 @@ export function Leads() {
           </div>
         </div>
 
-        <div className="flex-1 overflow-hidden p-6 lg:p-8 relative">
+        {/* overflow-x-auto garante scroll horizontal na view de lista em viewports estreitos (1280×800) */}
+        <div className="flex-1 overflow-hidden overflow-x-auto p-6 lg:p-8 relative">
           {leadsLoading && leads.length === 0 ? (
             <LeadsLoadingState viewMode={viewMode} />
           ) : leadsError && leads.length === 0 ? (

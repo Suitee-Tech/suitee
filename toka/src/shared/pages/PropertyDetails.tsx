@@ -378,7 +378,7 @@ export function PropertyDetails() {
             </Button>
             <div className="min-w-0">
               <p className="text-xs text-muted-foreground font-medium truncate">
-                REF: {property.id}
+                REF: {property.id.slice(0, 8).toUpperCase()}
               </p>
               <h1 className="text-lg font-bold text-foreground truncate">{property.title}</h1>
             </div>
@@ -605,7 +605,7 @@ export function PropertyDetails() {
                   <BedDouble className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.suites || 0}</span>
                   <span className="text-caption font-bold uppercase tracking-wider text-muted-foreground">
-                    Suítes
+                    {(property.suites || 0) === 1 ? "Suíte" : "Suítes"}
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">

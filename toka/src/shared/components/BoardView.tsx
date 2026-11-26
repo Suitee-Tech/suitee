@@ -246,9 +246,10 @@ function Card({
  {lead.name}
  </h4>
  <div className="flex flex-wrap items-center text-xs text-muted-foreground mt-0.5 gap-1.5">
- <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-caption font-bold uppercase tracking-wider border ${leadTypeDetails.color}`}>
- <TypeIcon className="w-2.5 h-2.5 mr-1" />
- {leadTypeDetails.label}
+ {/* max-w evita que badges longos (ex: "Compra e Venda") estourem o card em mobile 375px */}
+ <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-caption font-bold uppercase tracking-wider border max-w-[120px] truncate ${leadTypeDetails.color}`}>
+ <TypeIcon className="w-2.5 h-2.5 mr-1 shrink-0" />
+ <span className="truncate">{leadTypeDetails.label}</span>
  </span>
  {lead.sharedFrom && <SharedBadge companyName={lead.sharedFrom.companyName} />}
  </div>
