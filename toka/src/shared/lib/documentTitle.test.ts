@@ -16,6 +16,8 @@ describe("título do documento por rota", () => {
   it("cobre o portal e mantém o sufixo da marca", () => {
     expect(titleForPath("/portal")).toBe("Portal do Cliente");
     expect(titleForPath("/portal/imoveis/abc")).toBe("Detalhes do imóvel");
+    expect(titleForPath("/portal/atendimentos/abc-123")).toBe("Detalhes do atendimento");
+    expect(titleForPath("/portal/deals/abc-123")).toBe("Detalhes do negócio");
     expect(titleForPath("/portal/notificacoes")).toBe("Notificações");
     expect(formatDocumentTitle("/leads")).toBe("Leads (CRM) · suitee");
   });
