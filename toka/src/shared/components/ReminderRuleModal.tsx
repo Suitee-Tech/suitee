@@ -122,8 +122,8 @@ export function ReminderRuleModal({ rule, onClose }: ReminderRuleModalProps) {
 
   return (
     <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-xl">
-        <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
+      <SheetContent side="right" expandable className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-14">
           <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
             <Bell className="w-5 h-5" />
           </div>

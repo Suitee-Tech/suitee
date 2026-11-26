@@ -517,7 +517,7 @@ export function SupplierPicker({
           className="z-[60] w-full gap-0 overflow-hidden p-0 sm:max-w-lg"
           data-testid="supplier-form-panel"
         >
-          <div className="flex items-start justify-between gap-3 border-b border-border px-6 py-4 pr-20">
+          <div className="flex items-start justify-between gap-3 border-b border-border px-6 py-4 pr-14">
             <div className="min-w-0">
               <SheetTitle className="flex items-center gap-2 text-xl font-bold text-foreground">
                 <Briefcase className="h-5 w-5 text-primary-600" />

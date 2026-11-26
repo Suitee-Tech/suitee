@@ -292,8 +292,8 @@ export function BillingPlanWizard({
         if (!next) onClose();
       }}
     >
-      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <SheetHeader className="flex flex-row items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12 space-y-0">
+      <SheetContent side="right" expandable className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <SheetHeader className="flex flex-row items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-14 space-y-0">
           <div className="p-2 bg-primary-100 rounded-xl">
             <ClipboardList className="w-5 h-5 text-primary-600" />
           </div>

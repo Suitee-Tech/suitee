@@ -229,9 +229,10 @@ export function NovoParceiroModal({
     >
       <SheetContent
         side="right"
-        className="w-full gap-0 p-0 sm:max-w-lg flex flex-col"
+        className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+        expandable
       >
-        <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
+        <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-14">
           <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
             <Handshake className="w-5 h-5" />
           </div>
@@ -417,7 +418,7 @@ export function NovoParceiroModal({
           )}
         </div>
 
-        <div className="border-t border-border p-4 flex gap-3 bg-muted flex-shrink-0">
+        <div className="flex flex-row justify-end gap-2 border-t border-border bg-background px-6 py-4 flex-shrink-0">
           <Button variant="outline" onClick={onClose} className="flex-1">
             Cancelar
           </Button>
@@ -660,13 +661,20 @@ export function GerenciarAcordoModal({
           if (!open && !saving) onClose();
         }}
       >
-        <SheetContent className="flex w-full flex-col overflow-y-auto p-4 sm:max-w-2xl sm:p-6">
-          <SheetTitle>
-            {invited ? "Revisar convite" : "Acordo de parceria"}
-          </SheetTitle>
-          <SheetDescription>
-            {partnerName} · versão {p.version ?? 0}
-          </SheetDescription>
+        <SheetContent side="right" expandable className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+          {/* Cabeçalho com borda inferior, pr-14 para acomodar os 2 botões do SheetContent */}
+          <div className="flex items-start gap-3 border-b border-border px-6 py-4 pr-14 flex-shrink-0">
+            <div>
+              <SheetTitle className="text-lg font-semibold text-foreground">
+                {invited ? "Revisar convite" : "Acordo de parceria"}
+              </SheetTitle>
+              <SheetDescription className="text-label text-muted-foreground mt-0.5">
+                {partnerName} · versão {p.version ?? 0}
+              </SheetDescription>
+            </div>
+          </div>
+          {/* Corpo scrollável */}
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
           <section className="space-y-2 rounded-xl border border-border p-4">
             <h3 className="text-label font-bold">
               O que recebo de {partnerName}
@@ -1064,6 +1072,7 @@ export function GerenciarAcordoModal({
                 {invited ? "Aceitar condições e parceria" : "Salvar acordo"}
               </Button>
             )}
+          </div>
           </div>
         </SheetContent>
       </Sheet>
