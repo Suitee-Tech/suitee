@@ -105,7 +105,14 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               <PolarGrid stroke="#e2e8f0" />
               <PolarAngleAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
               <PolarRadiusAxis tick={{ fontSize: 9, fill: "#94a3b8" }} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
+              <Tooltip
+                contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
+                formatter={(value: number, name: string) =>
+                  name === "Conversão"
+                    ? [`${Number(value).toFixed(2)}%`, name]
+                    : [Number(value).toFixed(0), name]
+                }
+              />
               <Radar name="Negócios" dataKey="negocios" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.15} strokeWidth={2} />
               <Radar name="Leads" dataKey="leads" stroke={COLORS.emerald} fill={COLORS.emerald} fillOpacity={0.1} strokeWidth={2} />
               <Radar name="Conversão" dataKey="conversao" stroke={COLORS.amber} fill={COLORS.amber} fillOpacity={0.1} strokeWidth={2} />
