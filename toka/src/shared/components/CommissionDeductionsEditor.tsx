@@ -330,6 +330,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
                     className="h-7 w-7 text-status-critical"
                     onClick={() => handleRemove(d.id)}
                     disabled={loading || !d.id}
+                    aria-label="Remover dedução"
                     title="Remover dedução"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

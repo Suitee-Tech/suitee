@@ -471,6 +471,7 @@ export function SupplierPicker({
                 variant="ghost"
                 size="icon"
                 className="size-8"
+                aria-label="Editar cadastro do fornecedor"
                 title="Editar cadastro"
                 onClick={() => openEdit(selectedSupplier)}
               >
@@ -481,6 +482,7 @@ export function SupplierPicker({
                 variant="ghost"
                 size="icon"
                 className="size-8 text-muted-foreground hover:text-status-critical"
+                aria-label="Desativar fornecedor"
                 title="Desativar (sai da seleção, histórico mantido)"
                 onClick={() => deactivateMutation.mutate(selectedSupplier)}
                 loading={deactivateMutation.isPending}

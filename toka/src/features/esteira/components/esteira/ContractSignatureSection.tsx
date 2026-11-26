@@ -405,6 +405,7 @@ export function ContractSignatureSection({
                       variant="ghost"
                       size="icon"
                       onClick={handleClearSelection}
+                      aria-label="Limpar seleção"
                       className="size-9 text-muted-foreground"
                       title="Limpar seleção"
                     >

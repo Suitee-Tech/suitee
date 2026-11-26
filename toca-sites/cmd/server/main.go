@@ -17,8 +17,10 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/toca-sites/internal/api/handlers"
 	"github.com/oginoino/toca/toca-sites/internal/api/middleware"
 	"github.com/oginoino/toca/toca-sites/internal/api/routes"
@@ -173,6 +175,10 @@ func main() {
 		}
 	}()
 
+	// P2-SITES-METRICS: /metrics em servidor separado (porta interna 9091),
+	// fora da porta pública 8094 — evita exposição de métricas internas.
+	go startMetricsServer(":9091")
+
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
@@ -209,4 +215,21 @@ func (p publisherAdapter) PublishReliable(ctx context.Context, event events.Even
 		return nil
 	}
 	return p.bus.PublishReliable(ctx, event)
+}
+
+// startMetricsServer expõe /metrics em porta dedicada (9091) para Prometheus,
+// separado da porta pública (8094). Assim o endpoint de métricas internas não
+// fica acessível pela internet.
+func startMetricsServer(addr string) {
+	g := gin.New()
+	g.GET("/metrics", metrics.Handler())
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           g,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	log.Printf("Starting toca-sites metrics server on %s", addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Printf("metrics server error: %v", err)
+	}
 }

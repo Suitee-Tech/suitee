@@ -90,10 +90,41 @@ func canAccessAppointment(c *gin.Context, appt *appointment.Appointment) bool {
 	return appointmentTeamScope(c) && appt.Visibility != appointment.VisibilityPrivate && !isLegacyPrivate(appt)
 }
 
+// Create godoc
+// @Summary      Criar compromisso
+// @Description  Cria um novo compromisso de agenda para o usuário autenticado. Requer permissão deals:write.
+// @Tags         appointments
+// @Accept       json
+// @Produce      json
+// @Param        Authorization  header  string                   true  "Bearer token"
+// @Param        body           body    CreateAppointmentRequest true  "Dados do compromisso"
+// @Success      201  {object}  appointment.Appointment
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /appointments [post]
+// @Security     BearerAuth
 func (h *AppointmentHandler) Create(c *gin.Context) {
 	h.create(c, false)
 }
 
+// InternalCreate godoc
+// @Summary      Criar compromisso (rota interna)
+// @Description  Cria um compromisso via rota interna (InternalOrUserMiddleware). Aceita chave de serviço ou JWT. Suporta idempotência via campo id.
+// @Tags         appointments-internal
+// @Accept       json
+// @Produce      json
+// @Param        X-Internal-Key  header  string                   false "Chave de serviço interno"
+// @Param        Authorization   header  string                   false "Bearer token"
+// @Param        body            body    CreateAppointmentRequest true  "Dados do compromisso"
+// @Success      201  {object}  appointment.Appointment
+// @Failure      400  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /calendar/internal/appointments [post]
 func (h *AppointmentHandler) InternalCreate(c *gin.Context) {
 	h.create(c, true)
 }
@@ -172,6 +203,20 @@ func (h *AppointmentHandler) create(c *gin.Context, internal bool) {
 	response.Created(c, "Appointment created successfully", appt)
 }
 
+// InternalGetByID godoc
+// @Summary      Buscar compromisso por ID (rota interna)
+// @Description  Busca um compromisso pelo ID via rota interna. O tenant é validado a partir da credencial.
+// @Tags         appointments-internal
+// @Produce      json
+// @Param        X-Internal-Key  header  string  false "Chave de serviço interno"
+// @Param        Authorization   header  string  false "Bearer token"
+// @Param        id              path    string  true  "ID do compromisso"
+// @Param        tenant_id       query   string  false "Tenant ID (obrigatório para chamada com chave de serviço)"
+// @Success      200  {object}  appointment.Appointment
+// @Failure      403  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /calendar/internal/appointments/{id} [get]
 func (h *AppointmentHandler) InternalGetByID(c *gin.Context) {
 	tenantID, ok := internalTenant(c)
 	if !ok {
@@ -194,6 +239,20 @@ func (h *AppointmentHandler) InternalGetByID(c *gin.Context) {
 	response.Success(c, "Appointment retrieved", appt)
 }
 
+// GetByID godoc
+// @Summary      Buscar compromisso por ID
+// @Description  Busca um compromisso pelo ID. Requer permissão deals:read e que o usuário seja o agente do compromisso ou tenha escopo de equipe.
+// @Tags         appointments
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Param        id             path    string  true  "ID do compromisso"
+// @Success      200  {object}  appointment.Appointment
+// @Failure      401  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /appointments/{id} [get]
+// @Security     BearerAuth
 func (h *AppointmentHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
 	appt, err := h.service.GetByID(c.Request.Context(), id)
@@ -220,6 +279,24 @@ func (h *AppointmentHandler) GetByID(c *gin.Context) {
 	response.Success(c, "Appointment retrieved successfully", appt)
 }
 
+// Update godoc
+// @Summary      Atualizar compromisso
+// @Description  Atualiza os dados de um compromisso existente. Requer permissão deals:write. Suporta detecção de conflito via campo expected_updated_at.
+// @Tags         appointments
+// @Accept       json
+// @Produce      json
+// @Param        Authorization  header  string                   true  "Bearer token"
+// @Param        id             path    string                   true  "ID do compromisso"
+// @Param        body           body    UpdateAppointmentRequest true  "Dados para atualização"
+// @Success      200  {object}  appointment.Appointment
+// @Failure      400  {object}  map[string]string
+// @Failure      401  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /appointments/{id} [put]
+// @Security     BearerAuth
 func (h *AppointmentHandler) Update(c *gin.Context) {
 	id := c.Param("id")
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -328,6 +405,21 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	response.Success(c, "Appointment updated successfully", existing)
 }
 
+// Delete godoc
+// @Summary      Excluir compromisso
+// @Description  Remove um compromisso. Requer permissão deals:write e que o usuário seja o agente ou tenha escopo de equipe.
+// @Tags         appointments
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Param        id             path    string  true  "ID do compromisso"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /appointments/{id} [delete]
+// @Security     BearerAuth
 func (h *AppointmentHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -357,6 +449,29 @@ func (h *AppointmentHandler) Delete(c *gin.Context) {
 	response.Success(c, "Appointment deleted successfully", nil)
 }
 
+// List godoc
+// @Summary      Listar compromissos
+// @Description  Lista compromissos com filtros opcionais. Por padrão retorna apenas os compromissos do próprio usuário. Com scope=team e permissão de equipe, retorna compromissos da equipe.
+// @Tags         appointments
+// @Produce      json
+// @Param        Authorization  header  string  true   "Bearer token"
+// @Param        limit          query   int     false  "Número de registros por página (padrão 50)"
+// @Param        offset         query   int     false  "Deslocamento para paginação"
+// @Param        scope          query   string  false  "team para visão de equipe"
+// @Param        agent_id       query   string  false  "Filtrar por agente"
+// @Param        property_id    query   string  false  "Filtrar por imóvel"
+// @Param        lead_id        query   string  false  "Filtrar por lead"
+// @Param        start_date     query   string  false  "Data inicial (YYYY-MM-DD)"
+// @Param        end_date       query   string  false  "Data final (YYYY-MM-DD)"
+// @Param        status         query   string  false  "Status do compromisso"
+// @Param        type           query   string  false  "Tipo do compromisso"
+// @Param        search         query   string  false  "Busca textual"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /appointments [get]
+// @Security     BearerAuth
 func (h *AppointmentHandler) List(c *gin.Context) {
 	tenantID, _ := context.GetTenantID(c.Request.Context())
 	functionalRole, _ := c.Get("functional_role")
@@ -438,8 +553,20 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 	response.Paginated(c, "Appointments retrieved successfully", appointments, page, int(limit), total)
 }
 
-// ListByDeal combines negotiation appointments with the client's earlier lead visits.
-// Only the internally authenticated deal service supplies the authorized lead scope.
+// ListByDeal godoc
+// @Summary      Listar compromissos de um negócio (rota interna)
+// @Description  Rota interna usada pelo toca-deal. Combina compromissos do negócio com visitas anteriores do lead (via lead_id). Exclui compromissos privados.
+// @Tags         appointments-internal
+// @Produce      json
+// @Param        X-Internal-Key  header  string  false "Chave de serviço interno"
+// @Param        Authorization   header  string  false "Bearer token"
+// @Param        id              path    string  true  "ID do negócio (deal)"
+// @Param        tenant_id       query   string  false "Tenant ID"
+// @Param        lead_id         query   []string false "IDs dos leads relacionados" collectionFormat(multi)
+// @Success      200  {array}   appointment.Appointment
+// @Failure      403  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /calendar/internal/deals/{id}/appointments [get]
 func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	dealID := c.Param("id")
 	tenantID, ok := internalTenant(c)
@@ -499,9 +626,23 @@ func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	response.Success(c, "Appointments retrieved successfully", out)
 }
 
-// InternalUpdate atualiza um appointment via rota interna (admin key) — sem
-// check de tenant de operador. Usado pelo toca-crm para refletir edição/
-// confirmação da visita do lead na agenda do corretor.
+// InternalUpdate godoc
+// @Summary      Atualizar compromisso (rota interna)
+// @Description  Atualiza um compromisso via rota interna (admin key). Usado pelo toca-crm para refletir edição/confirmação de visita na agenda do corretor.
+// @Tags         appointments-internal
+// @Accept       json
+// @Produce      json
+// @Param        X-Internal-Key  header  string                   false "Chave de serviço interno"
+// @Param        Authorization   header  string                   false "Bearer token"
+// @Param        id              path    string                   true  "ID do compromisso"
+// @Param        body            body    UpdateAppointmentRequest true  "Dados para atualização"
+// @Success      200  {object}  appointment.Appointment
+// @Failure      400  {object}  map[string]string
+// @Failure      403  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /calendar/internal/appointments/{id} [put]
 func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateAppointmentRequest
@@ -587,7 +728,21 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 	response.Success(c, "Appointment updated", existing)
 }
 
-// InternalDelete remove um appointment via rota interna (admin key).
+// InternalDelete godoc
+// @Summary      Excluir compromisso (rota interna)
+// @Description  Remove um compromisso via rota interna (admin key). Sem check de permissão de operador.
+// @Tags         appointments-internal
+// @Produce      json
+// @Param        X-Internal-Key  header  string  false "Chave de serviço interno"
+// @Param        Authorization   header  string  false "Bearer token"
+// @Param        id              path    string  true  "ID do compromisso"
+// @Param        tenant_id       query   string  false "Tenant ID"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      403  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /calendar/internal/appointments/{id} [delete]
 func (h *AppointmentHandler) InternalDelete(c *gin.Context) {
 	id := c.Param("id")
 	tenantID, ok := internalTenant(c)
@@ -640,8 +795,17 @@ func (h *AppointmentHandler) CalendarFile(c *gin.Context) {
 	writeCalendarFile(c, name, file)
 }
 
-// PublicCalendarFile atende o link assinado do e-mail: sem sessão, o token
-// carrega o tenant e a validade, e o compromisso é revalidado na leitura.
+// PublicCalendarFile godoc
+// @Summary      Download público do arquivo .ics (link assinado)
+// @Description  Atende o link assinado enviado por e-mail. Não requer sessão — o token no query string carrega o tenant e a validade. O compromisso é revalidado na leitura.
+// @Tags         appointments-public
+// @Produce      text/calendar
+// @Param        id     path   string  true  "Appointment ID"
+// @Param        token  query  string  true  "Token assinado"
+// @Success      200  {file}  binary
+// @Failure      404  {object}  map[string]string
+// @Failure      409  {object}  map[string]string
+// @Router       /calendar/public/appointments/{id}/calendar.ics [get]
 func (h *AppointmentHandler) PublicCalendarFile(c *gin.Context) {
 	file, name, err := h.service.PublicCalendarFile(c.Request.Context(), c.Param("id"), c.Query("token"))
 	if err != nil {

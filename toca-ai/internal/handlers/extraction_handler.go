@@ -21,6 +21,18 @@ func NewExtractionHandler(svc *services.ExtractionService) *ExtractionHandler {
 	return &ExtractionHandler{svc: svc}
 }
 
+// Extract godoc
+// @Summary      Extrair campos de documento (rota interna)
+// @Description  Rota interna (X-Internal-Key) chamada pelo toca-deal após upload. Realiza OCR + extração via IA e retorna os campos identificados. Falhas de OCR/LLM resultam em status "failed"/"empty" no corpo, não erro HTTP.
+// @Tags         ai-internal
+// @Accept       json
+// @Produce      json
+// @Param        X-Internal-Key  header  string                      true  "Chave de serviço interno"
+// @Param        body            body    domain.ExtractDocumentRequest  true  "Payload da extração"
+// @Success      200  {object}  domain.ExtractedDocument
+// @Failure      400  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /ai/internal/documents/extract [post]
 func (h *ExtractionHandler) Extract(c *gin.Context) {
 	var req domain.ExtractDocumentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

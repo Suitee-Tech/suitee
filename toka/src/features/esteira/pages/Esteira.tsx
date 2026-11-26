@@ -472,6 +472,7 @@ function EsteiraBoard() {
  size="icon"
  onClick={() => handleOpenEdit(deal)}
  className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+ aria-label="Editar Negócio"
  title="Editar Negócio"
  >
  <PenTool className="w-4 h-4" />
@@ -483,6 +484,7 @@ function EsteiraBoard() {
  size="icon"
  onClick={() => setAuditDealId(deal.id)}
  className="size-9 text-muted-foreground hover:text-violet-600 hover:bg-violet-50"
+ aria-label="Histórico de Alterações"
  title="Histórico de Alterações"
  >
  <History className="w-4 h-4" />
@@ -495,6 +497,7 @@ function EsteiraBoard() {
  size="icon"
  onClick={() => moveDeal(deal.id, 'Perdido')}
  className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+ aria-label="Marcar como Perdido"
  title="Marcar como Perdido"
  >
  <XCircle className="w-4 h-4" />
@@ -507,6 +510,7 @@ function EsteiraBoard() {
  size="icon"
  onClick={() => requestDelete(deal.id)}
  className="size-9 text-status-critical hover:text-white hover:bg-status-critical"
+ aria-label="Excluir Definitivamente"
  title="Excluir Definitivamente"
  >
  <XCircle className="w-4 h-4" />
@@ -753,6 +757,7 @@ function DraggableCard({ deal, formatCurrency, isMoving, onClick, onEdit, onDele
  e.stopPropagation();
  setMenuOpen(!menuOpen);
  }}
+ aria-label="Abrir menu de ações"
  className="size-7 text-muted-foreground"
  >
  <MoreHorizontal className="w-4 h-4" />

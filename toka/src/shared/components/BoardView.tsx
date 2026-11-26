@@ -289,6 +289,7 @@ function Card({
  variant="ghost"
  size="icon"
  title="WhatsApp"
+ aria-label="Contato via WhatsApp"
  onClick={(e) => { e.stopPropagation(); window.open(`https://wa.me/${lead.phone.replace(/\D/g, '')}`, '_blank'); }}
  className="size-8 text-muted-foreground hover:text-[#25D366] hover:bg-[#25D366]/10"
  >
@@ -298,6 +299,7 @@ function Card({
  variant="ghost"
  size="icon"
  title="Enviar E-mail"
+ aria-label="Enviar E-mail"
  onClick={(e) => { e.stopPropagation(); window.location.href = `mailto:${lead.email}`; }}
  className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
@@ -307,6 +309,7 @@ function Card({
  variant="ghost"
  size="icon"
  title="Editar Lead"
+ aria-label="Editar Lead"
  onClick={(e) => { e.stopPropagation(); navigate(`/leads/${lead.id}`); }}
  className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >

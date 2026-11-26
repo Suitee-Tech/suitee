@@ -2055,6 +2055,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                             onClick={() => setRequestedCustom((p) => p.filter((_, i) => i !== idx))}
                             disabled={!requesting?.partyId}
                             className="sm:col-span-1 size-10 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                            aria-label="Remover campo personalizado"
                             title="Remover campo"
                           >
                             <Trash2 className="w-4 h-4" />

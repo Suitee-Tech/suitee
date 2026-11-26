@@ -406,15 +406,16 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                 variant="ghost"
                 size="icon"
                 onClick={() => setShowApiKey(!showApiKey)}
+                aria-label={showApiKey ? "Ocultar chave da API" : "Mostrar chave da API"}
                 className="absolute right-2 top-1/2 -translate-y-1/2 size-8 text-muted-foreground"
               >
                 {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </Button>
             </div>
-            <Button variant="outline" size="icon" onClick={handleCopyApiKey} className="text-muted-foreground hover:text-primary-600" title="Copiar">
+            <Button variant="outline" size="icon" onClick={handleCopyApiKey} className="text-muted-foreground hover:text-primary-600" aria-label="Copiar chave da API" title="Copiar">
               <Copy className="w-4 h-4" />
             </Button>
-            <Button variant="outline" size="icon" onClick={handleRegenerateKey} className="text-muted-foreground hover:text-status-warning" title="Regenerar chave">
+            <Button variant="outline" size="icon" onClick={handleRegenerateKey} className="text-muted-foreground hover:text-status-warning" aria-label="Regenerar chave da API" title="Regenerar chave">
               <RefreshCw className="w-4 h-4" />
             </Button>
           </div>
@@ -458,16 +459,16 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                     </Button>
                     {(int.status === "connected" || int.status === "pending") && int.category === "Portais" && (
                       <>
-                        <Button variant="outline" size="icon" onClick={() => handleTriggerSync(int.id)} loading={syncingId === int.id} disabled={int.status === "pending"} className="text-muted-foreground" title={int.status === "pending" ? "Aguardando homologação" : "Sincronizar agora"}>
+                        <Button variant="outline" size="icon" onClick={() => handleTriggerSync(int.id)} loading={syncingId === int.id} disabled={int.status === "pending"} className="text-muted-foreground" aria-label={int.status === "pending" ? "Aguardando homologação" : "Sincronizar agora"} title={int.status === "pending" ? "Aguardando homologação" : "Sincronizar agora"}>
                           <RefreshCw className="w-4 h-4" />
                         </Button>
-                        <Button variant="outline" size="icon" onClick={() => handleOpenPortalConfig(int.id)} className="text-muted-foreground" title="Configurar portal">
+                        <Button variant="outline" size="icon" onClick={() => handleOpenPortalConfig(int.id)} className="text-muted-foreground" aria-label="Configurar portal" title="Configurar portal">
                           <Settings2 className="w-4 h-4" />
                         </Button>
                       </>
                     )}
                     {int.status === "connected" && int.category !== "Portais" && (
-                      <Button variant="outline" size="icon" className="text-muted-foreground">
+                      <Button variant="outline" size="icon" className="text-muted-foreground" aria-label="Mais ações de integração">
                         <Settings2 className="w-4 h-4" />
                       </Button>
                     )}
@@ -505,7 +506,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <Toggle checked={wh.active} onChange={() => wh.id && toggleWebhookActive(wh.id)} size="sm" />
-                  <Button variant="ghost" size="icon" onClick={() => setDeleteWebhook(wh)} className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft">
+                  <Button variant="ghost" size="icon" onClick={() => setDeleteWebhook(wh)} className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" aria-label="Excluir webhook">
                     <Trash2 className="w-3.5 h-3.5" />
                   </Button>
                 </div>

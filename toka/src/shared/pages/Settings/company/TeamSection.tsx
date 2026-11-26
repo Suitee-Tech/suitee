@@ -273,6 +273,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                             size="icon"
                             onClick={() => handleToggleMemberActive(member)}
                             className="size-8 text-muted-foreground hover:text-status-warning hover:bg-status-warning-soft"
+                            aria-label={member.is_active === false ? "Reativar acesso" : "Suspender acesso"}
                             title={member.is_active === false ? "Reativar acesso" : "Suspender acesso"}
                           >
                             {member.is_active === false ? <UserCheck className="w-4 h-4" /> : <UserX className="w-4 h-4" />}
@@ -287,6 +288,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                               setShowMoveModal(true);
                             }}
                             className="size-8 text-muted-foreground hover:text-status-info hover:bg-status-info-soft"
+                            aria-label="Alterar Grupo/Perfil"
                             title="Alterar Grupo/Perfil"
                           >
                             <Settings2 className="w-4 h-4" />
@@ -297,6 +299,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                           size="icon"
                           onClick={() => handleRemoveMember(member.account_id)}
                           className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                          aria-label="Remover Membro"
                           title="Remover Membro"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -345,6 +348,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                               size="icon"
                               onClick={() => handleResendInvite(inv.id)}
                               className="size-8 text-muted-foreground hover:text-status-info hover:bg-status-info-soft"
+                              aria-label="Reenviar Convite"
                               title="Reenviar Convite"
                             >
                               <RefreshCw className="w-4 h-4" />
@@ -354,6 +358,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                               size="icon"
                               onClick={() => handleCancelInvite(inv.id)}
                               className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                              aria-label="Cancelar Convite"
                               title="Cancelar Convite"
                             >
                               <Trash2 className="w-4 h-4" />

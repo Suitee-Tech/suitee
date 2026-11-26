@@ -91,15 +91,18 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 		if origin == "" {
 			return false
 		}
-		if strings.HasPrefix(origin, "http://localhost:") ||
-			strings.HasPrefix(origin, "http://127.0.0.1:") ||
-			strings.HasPrefix(origin, "https://localhost:") ||
-			strings.HasPrefix(origin, "https://127.0.0.1:") ||
-			origin == "http://localhost" ||
-			origin == "http://127.0.0.1" ||
-			origin == "https://localhost" ||
-			origin == "https://127.0.0.1" {
-			return true
+		// P2-CORS-AI: em release, localhost nunca é origem permitida.
+		if !isRelease {
+			if strings.HasPrefix(origin, "http://localhost:") ||
+				strings.HasPrefix(origin, "http://127.0.0.1:") ||
+				strings.HasPrefix(origin, "https://localhost:") ||
+				strings.HasPrefix(origin, "https://127.0.0.1:") ||
+				origin == "http://localhost" ||
+				origin == "http://127.0.0.1" ||
+				origin == "https://localhost" ||
+				origin == "https://127.0.0.1" {
+				return true
+			}
 		}
 		_, ok := allowedSet[origin]
 		return ok

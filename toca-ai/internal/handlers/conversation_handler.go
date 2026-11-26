@@ -19,6 +19,18 @@ func NewConversationHandler(repo repositories.ConversationRepository) *Conversat
 	return &ConversationHandler{repo: repo}
 }
 
+// List godoc
+// @Summary      Listar conversas do usuário
+// @Description  Retorna as conversas mais recentes do usuário autenticado no tenant.
+// @Tags         ai-conversations
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Param        limit          query   int     false "Número máximo de conversas (padrão 20)"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /ai/conversations [get]
+// @Security     BearerAuth
 func (h *ConversationHandler) List(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
@@ -47,6 +59,19 @@ func (h *ConversationHandler) List(c *gin.Context) {
 	response.Success(c, "ok", convs)
 }
 
+// Delete godoc
+// @Summary      Excluir conversa por ID
+// @Description  Soft-delete de uma conversa específica do usuário autenticado.
+// @Tags         ai-conversations
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Param        id             path    string  true  "ID da conversa"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      404  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /ai/conversations/{id} [delete]
+// @Security     BearerAuth
 func (h *ConversationHandler) Delete(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
@@ -78,6 +103,17 @@ func (h *ConversationHandler) Delete(c *gin.Context) {
 	response.Success(c, "ok", gin.H{"deleted": true})
 }
 
+// Clear godoc
+// @Summary      Excluir todas as conversas do usuário
+// @Description  Soft-delete de todas as conversas do usuário autenticado no tenant.
+// @Tags         ai-conversations
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /ai/conversations [delete]
+// @Security     BearerAuth
 func (h *ConversationHandler) Clear(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)
@@ -99,6 +135,19 @@ func (h *ConversationHandler) Clear(c *gin.Context) {
 	response.Success(c, "ok", gin.H{"deleted": deleted})
 }
 
+// ListMessages godoc
+// @Summary      Listar mensagens de uma conversa
+// @Description  Retorna as mensagens de uma conversa específica do usuário autenticado.
+// @Tags         ai-conversations
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Param        id             path    string  true  "ID da conversa"
+// @Param        limit          query   int     false "Número máximo de mensagens (padrão 200)"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /ai/conversations/{id}/messages [get]
+// @Security     BearerAuth
 func (h *ConversationHandler) ListMessages(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := appCtx.RequireTenantID(ctx)

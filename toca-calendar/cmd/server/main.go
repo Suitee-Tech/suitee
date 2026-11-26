@@ -1,3 +1,12 @@
+// @title           Toca Calendar API
+// @version         1.0
+// @description     Serviço de agenda do ecossistema Toca (compromissos, visitas, integrações com iCalendar).
+// @host            localhost:8084
+// @BasePath        /api/v1
+//
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
 package main
 
 import (
