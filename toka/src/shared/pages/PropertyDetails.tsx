@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Bath,
@@ -193,6 +193,8 @@ export function PropertyDetails() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { properties, updateProperty, updatePropertyStatus } = usePropertiesContext();
+  // Necessário para invalidar o cache do site após publicação (P1-E2E-1)
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const tenantId = user?.current_company_id;
   const { can } = usePermissionsContext();
@@ -464,6 +466,10 @@ export function PropertyDetails() {
                               publicationStatus: checked ? "published" : "draft",
                             });
                             if (!updated) return;
+                            // Invalida o cache do site para que o card "Performance Web"
+                            // reflita imediatamente o novo status de publicação (P1-E2E-1)
+                            queryClient.invalidateQueries({ queryKey: ["site", "listing-stats", property.id] });
+                            queryClient.invalidateQueries({ queryKey: ["site", "listing-url", property.id] });
                             toast.success(
                               checked ? "Imóvel publicado no site" : "Imóvel removido do site",
                             );

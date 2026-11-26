@@ -43,6 +43,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "rec
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import { ContractStatus } from "../../contracts/types";
+import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import { DocumentsTab } from "../../components/DocumentsTab";
 import type { UtilityAccount, UtilityAccountType } from "../../services/utilityAccount.service";
 import { formatISODateBR } from "../../utils/format";
@@ -1129,7 +1130,8 @@ export function RentalDetailView({
  <Button variant="ghost" size="sm" onClick={() => setView('list')} className="mb-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Voltar</Button>
  <div className="flex items-center gap-3">
  <h1 className="text-2xl font-bold text-foreground">{selectedContract.display_id || "Contrato de locação"}</h1>
- <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-caption font-bold uppercase tracking-wider rounded-md border border-status-ok/20 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
+ {/* Badge centralizado: evita que DRAFT exiba "Encerrado" com tom verde (P1-E2E-3) */}
+ <SignatureStatusBadge kind="contract" status={selectedContract.status} />
  </div>
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
  </div>
