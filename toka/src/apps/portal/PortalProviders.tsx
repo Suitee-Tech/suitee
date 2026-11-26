@@ -3,6 +3,7 @@ import { SessionRecoveryProvider } from "../../shared/context/SessionRecoveryCon
 import { PortalAuthProvider } from "./context/PortalAuthContext";
 import { PortalDealsProvider } from "./context/PortalDealsContext";
 import { usePortalRealtimeSync } from "./hooks/usePortalRealtimeSync";
+import { usePWARegister } from "./hooks/usePWARegister";
 import {
   getPortalAccessToken,
   hasPortalSessionHint,
@@ -29,6 +30,7 @@ export function PortalProviders({ children }: { children: ReactNode }) {
       <PortalAuthProvider>
         <PortalDealsProvider>
           <PortalRealtimeBridge />
+          <PortalPWABridge />
           {children}
         </PortalDealsProvider>
       </PortalAuthProvider>
@@ -38,5 +40,11 @@ export function PortalProviders({ children }: { children: ReactNode }) {
 
 function PortalRealtimeBridge() {
   usePortalRealtimeSync();
+  return null;
+}
+
+/** Registra o PWA Service Worker quando no contexto do Portal em produção. */
+function PortalPWABridge() {
+  usePWARegister();
   return null;
 }
