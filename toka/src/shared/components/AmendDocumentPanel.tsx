@@ -326,7 +326,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
           espaço para os controles do Sheet (expandir e fechar), que são
           absolutos e ficariam sobre o título.
         */}
-        <div className="flex items-start gap-3 border-b border-border px-6 py-4 pr-20">
+        <div className="flex items-start gap-3 border-b border-border px-6 py-4 pr-14">
           <div className="min-w-0 flex-1">
             <SheetTitle className="flex items-center gap-2 text-xl font-bold text-foreground">
               <FileSignature className="h-5 w-5 shrink-0 text-primary-600" />

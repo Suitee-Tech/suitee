@@ -595,7 +595,7 @@ function ManagedBillDetailDrawer({
       <SheetContent side="right" expandable className="w-full gap-0 overflow-hidden p-0 sm:max-w-lg" data-testid="managed-bill-detail-drawer">
         {bill && status && (
           <>
-            <div className="border-b border-border px-6 py-4 pr-20">
+            <div className="border-b border-border px-6 py-4 pr-14">
               <SheetTitle className="flex items-center gap-2 text-xl font-bold text-foreground">
                 <ReceiptText className="h-5 w-5 text-primary-600" /> Detalhes da conta
               </SheetTitle>

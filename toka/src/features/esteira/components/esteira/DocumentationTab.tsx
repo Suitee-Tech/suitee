@@ -1438,10 +1438,10 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           if (!open) setIsAddingItem(false);
         }}
       >
-        <SheetContent side="right" className="w-full sm:max-w-[560px]">
-          <SheetHeader>
-            <SheetTitle>Configurar pacotes</SheetTitle>
-            <SheetDescription>
+        <SheetContent side="right" expandable className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-[560px]">
+          <SheetHeader className="border-b border-border px-6 py-4 pr-14 space-y-0">
+            <SheetTitle className="text-lg font-semibold text-foreground">Configurar pacotes</SheetTitle>
+            <SheetDescription className="text-label text-muted-foreground mt-0.5">
               Aplique um pacote ou adicione documentos a uma parte por vez.
             </SheetDescription>
           </SheetHeader>
@@ -1703,7 +1703,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               </div>
             )}
           </div>
-          <SheetFooter className="border-t border-border pt-3">
+          <SheetFooter className="flex-row justify-end gap-2 border-t border-border bg-background px-6 py-4">
             <div className="w-full">
               <p className="mb-2 text-caption text-muted-foreground">
                 Adicionar em <b className="text-foreground">{activeScope.title}</b>

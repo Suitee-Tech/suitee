@@ -82,7 +82,7 @@ export function TransactionDetailSlideover({
       >
         {transaction && (
           <>
-            <div className="px-6 py-4 border-b border-border flex items-start justify-between pr-20">
+            <div className="px-6 py-4 border-b border-border flex items-start justify-between pr-14">
               <div>
                 <SheetTitle className="text-xl font-bold text-foreground flex items-center gap-2">
                   <FileText className="w-5 h-5 text-primary-600" />
