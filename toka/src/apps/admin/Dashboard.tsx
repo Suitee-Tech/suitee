@@ -232,9 +232,9 @@ export function Dashboard() {
       <div className="flex-1 p-6 lg:p-8 space-y-6">
         <AnimatePresence initial={false}>
           {!focusMode && (
-            {/* overflow-hidden evita que o conteúdo interno (height > 0) vaze
-                sobre os cards abaixo durante a animação de entrada/saída —
-                causa da sobreposição quando os KPIs estão zerados. */}
+            /* overflow-hidden evita que o conteúdo interno (height > 0) vaze
+               sobre os cards abaixo durante a animação de entrada/saída —
+               causa da sobreposição quando os KPIs estão zerados. */
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
