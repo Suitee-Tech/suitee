@@ -5,6 +5,7 @@ import { AlertCircle, Handshake, Plus, RefreshCw } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { EmptyState } from "../ui/EmptyState";
+import { PageHeader } from "../ui/page-header";
 import {
   partnershipService,
   counterpart,
@@ -115,20 +116,14 @@ export function Partners() {
       : new Set(content.data?.map((p) => p.property.id)).size;
   return (
     <div className="h-full overflow-auto bg-muted p-4 sm:p-6">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-title font-bold">Parceiros & Franquias</h1>
-          <p className="text-label text-muted-foreground">
-            Revise os acordos e controle o que sua empresa compartilha.
-          </p>
-        </div>
+      <PageHeader title="Parceiros & Franquias" description="Gerencie parcerias e relacionamentos com outras imobiliárias.">
         {canManage && (
           <Button onClick={() => setNewOpen(true)}>
             <Plus aria-hidden className="h-4 w-4" />
             Convidar parceiro
           </Button>
         )}
-      </div>
+      </PageHeader>
       {params.get("acordo") && !query.isPending && !query.isError && (
         <p
           role="status"

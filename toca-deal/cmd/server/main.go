@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	"github.com/oginoino/toca/pkg/indices"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/timeutil"
@@ -104,6 +105,23 @@ func autoReadjustDefaultIndex() float64 {
 		return 0
 	}
 	return f
+}
+
+// fetchBCBDefaultIndex busca o IGP-M acumulado 12 meses na API do Banco
+// Central (SGS série 189) e o usa como índice padrão de reajuste.
+//
+// Chamado apenas quando AUTO_READJUST_BCB_FETCH=true e
+// AUTO_READJUST_DEFAULT_INDEX_PCT não está configurado. Em caso de falha,
+// loga um aviso e retorna 0 (safe no-op — o loop não aplica reajuste).
+func fetchBCBDefaultIndex(ctx context.Context) float64 {
+	bcb := indices.NewBCBClient()
+	value, err := bcb.FetchAccumulated12M(ctx, indices.SeriesIGPM)
+	if err != nil {
+		log.Printf("AutoReadjust: falha ao buscar IGP-M da API BCB: %v — reajuste automático será no-op neste ciclo", err)
+		return 0
+	}
+	log.Printf("AutoReadjust: IGP-M 12M acumulado = %.2f%% (BCB SGS 189)", value)
+	return value
 }
 
 // @title           Toca Deal API
@@ -391,13 +409,24 @@ func main() {
 	// AutoAdjust=true. Disabled when AUTO_READJUST_INTERVAL_HOURS=0. The
 	// per-contract readjustment publishes contract.readjusted, which
 	// toca-financial consumes to update RentalChargeConfig.MonthlyAmount.
+	//
+	// Prioridade de configuração do índice padrão:
+	//   1. AUTO_READJUST_DEFAULT_INDEX_PCT (valor fixo via env)
+	//   2. AUTO_READJUST_BCB_FETCH=true  → busca IGP-M 12M acumulado na API BCB
+	//   3. 0 (no-op — reajuste não aplicado até que alguma das opções acima seja definida)
 	if services.Contract != nil {
 		if interval := autoReadjustInterval(); interval > 0 {
 			defaultIdx := autoReadjustDefaultIndex()
+			if defaultIdx == 0 && os.Getenv("AUTO_READJUST_BCB_FETCH") == "true" {
+				defaultIdx = fetchBCBDefaultIndex(reconcileCtx)
+			}
 			services.Contract.RunAutoReadjustLoop(reconcileCtx, interval, defaultIdx)
-			if defaultIdx > 0 {
+			switch {
+			case defaultIdx > 0:
 				log.Printf("Auto-readjust loop scheduled every %s (default index %.2f%%)", interval, defaultIdx)
-			} else {
+			case os.Getenv("AUTO_READJUST_BCB_FETCH") == "true":
+				log.Printf("Auto-readjust loop scheduled every %s (BCB fetch habilitado mas API retornou 0 — no-op até próximo ciclo)", interval)
+			default:
 				log.Printf("Auto-readjust loop scheduled every %s (AUTO_READJUST_DEFAULT_INDEX_PCT unset — sweeps will no-op until set)", interval)
 			}
 		} else {

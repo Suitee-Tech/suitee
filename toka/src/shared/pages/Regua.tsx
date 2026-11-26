@@ -3,6 +3,7 @@ import { Plus, PlayCircle, Edit2, Trash2, Loader2, ToggleLeft, ToggleRight, Bell
 import { toast } from 'sonner';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
+import { PageHeader } from '../ui/page-header';
 import { ReminderRuleModal } from '../components/ReminderRuleModal';
 import { reminderRuleService, type ReminderRule } from '../services/reminderRule.service';
 import { FinanceAreaNav } from '../components/finance/FinanceAreaNav';
@@ -93,16 +94,7 @@ export default function Regua() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <FinanceAreaNav />
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Bell className="w-6 h-6 text-primary-600" />
-            Régua de cobrança
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Lembretes automáticos enviados aos pagadores antes e depois do vencimento. Disparados diariamente pelo serviço.
-          </p>
-        </div>
+      <PageHeader title="Régua de Comunicação" description="Lembretes automáticos enviados aos pagadores antes e depois do vencimento. Disparados diariamente pelo serviço.">
         <div className="flex gap-2">
           <Button variant="outline" onClick={handleRunNow} disabled={running}>
             {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
@@ -118,7 +110,7 @@ export default function Regua() {
             <span className="ml-2">Nova regra</span>
           </Button>
         </div>
-      </div>
+      </PageHeader>
 
       {loading ? (
         <div className="flex justify-center py-12">

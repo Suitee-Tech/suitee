@@ -235,8 +235,15 @@ export function phoneHref(phone: string | null | undefined): string | null {
     return null
   }
 
-  const digits = phone.replace(/\D/g, '')
-  return digits ? `tel:+${digits}` : null
+  let digits = phone.replace(/\D/g, '')
+  if (!digits) return null
+
+  // Adiciona DDI +55 se o número tiver 10 ou 11 dígitos (DDD + número) sem código do país
+  if ((digits.length === 10 || digits.length === 11) && !digits.startsWith('55')) {
+    digits = '55' + digits
+  }
+
+  return `tel:+${digits}`
 }
 
 export function whatsappHref(phone: string | null | undefined, message?: string): string | null {

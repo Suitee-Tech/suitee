@@ -24,6 +24,41 @@ groups:
           summary: "{{ $labels.job }} is unavailable"
           description: "The service has missed Prometheus scrapes for two minutes."
 
+  # P2-REVOCATION — Redis fail-open alerting for toca-auth.
+  # When Redis is down the service continues to operate but revoked tokens and
+  # OTPs remain accepted until Redis recovers (fail-open). This group fires
+  # before the outage is long enough to represent a meaningful security window.
+  - name: toca-auth-redis
+    rules:
+      - alert: TocaAuthRedisDown
+        expr: toca_auth_redis_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: toca-auth
+          subsystem: redis
+        annotations:
+          summary: "Redis indisponível em toca-auth"
+          description: |
+            O Redis usado por toca-auth para revogação de tokens e OTP está
+            inacessível há mais de 2 minutos. Tokens revogados continuam
+            válidos (fail-open) até o Redis recuperar. Verificar container
+            toca-redis-1 e a URI configurada em REDIS_URI.
+
+      - alert: TocaAuthRedisErrorBurst
+        expr: increase(toca_auth_redis_errors_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+          service: toca-auth
+          subsystem: redis
+        annotations:
+          summary: "Burst de erros Redis em toca-auth ({{ $labels.operation }})"
+          description: |
+            Mais de 10 erros de operação Redis do tipo {{ $labels.operation }}
+            em 5 minutos em toca-auth. O serviço opera em fail-open: OTPs e
+            revogações de token podem estar sendo ignorados silenciosamente.
+
       - alert: SuiteeHTTPErrorBudgetFastBurn
         expr: |
           (

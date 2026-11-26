@@ -1,7 +1,9 @@
 package routes
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	_ "github.com/oginoino/toca-auth/docs"
@@ -59,8 +61,11 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	rdb, err := redisclient.New(cfg.Redis.URI)
 	if err != nil {
 		logger.Warn("Redis unavailable", "error", err)
+		redisclient.SetRedisUp(false)
 	} else {
 		logger.Info("Redis connected")
+		redisclient.SetRedisUp(true)
+		redisclient.StartHealthCheck(context.Background(), rdb, 30*time.Second)
 	}
 
 	accountRepo := repository.NewAccountPostgresRepository(pgDB)
