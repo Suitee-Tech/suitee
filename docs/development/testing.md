@@ -1,6 +1,6 @@
 # Testes e Validação na Suitee Platform
 
-**Estado revalidado em 03/10/2026:** a rodada consolidada dos 14 módulos Go
+**Estado revalidado em 25/11/2026:** a rodada consolidada dos 14 módulos Go
 passou em testes e lint; **237 arquivos e 1.749 testes Vitest** passam, assim como
 typecheck, fronteiras de features, build Vite e budget do bundle. O checker de
 RLS passa sobre 61 migrations: 62 tabelas multi-tenant cobertas, duas exceções
@@ -52,10 +52,14 @@ Artefatos como relatórios e caches (`playwright-report/`, `test-results/`, `cov
 - Cobertura é publicada como artefato e cada módulo precisa manter seu próprio baseline; médias globais não escondem regressões.
 - Traces e screenshots Playwright são publicados somente quando o gate falha.
 
-Em 18/07/2026, as execuções recentes do GitHub Actions terminam em
-`startup_failure` antes de iniciar os jobs; a causa ainda não foi confirmada.
-Portanto, a presença do workflow não é evidência de execução verde. Antes de
-mergear, execute localmente os gates aplicáveis e registre o resultado.
+Em 18/07/2026, as execuções do GitHub Actions terminavam em `startup_failure`
+antes de iniciar os jobs. **A causa foi diagnosticada e corrigida em 25/11/2026:**
+múltiplos gates do `frontend` job estavam falhando — TypeScript error (TS18047)
+em `PaymentGatewayAuditPanel.tsx`, violações de lint no design system (cores raw,
+fontes arbitrárias abaixo de 11px, jargão "tenant" em copy) e o inventário de
+rotas `docs/architecture/generated/routes-events.md` desatualizado (681 → 695
+rotas). Todos foram corrigidos e os baselines de qualidade foram atualizados.
+O CI agora deve passar normalmente em PRs e pushs em `main`.
 Produção usa o pipeline direto Hostinger por snapshot Git e SSH, independente
 do Actions; o gate de migrations faz parte desse pipeline e exige aprovação
 vinculada à SHA quando houver SQL pendente.

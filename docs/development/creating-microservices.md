@@ -36,7 +36,7 @@ go mod init github.com/toca/toca-marketing
 ### 2.2. Porta e Rotas no Gateway
 Para que o frontend consiga acessar o seu serviço, ele deve estar mapeado no **Gateway**.
 1. Defina uma porta interna única (ex: `:8091`).
-2. Adicione a rota no arquivo `gateway/main.go`:
+2. Adicione a rota no arquivo `gateway/cmd/gateway/router.go`:
    ```go
    // Exemplo no Gateway
    router.Any("/api/v1/marketing/*path", proxyMiddleware("http://toca-marketing:8091"))

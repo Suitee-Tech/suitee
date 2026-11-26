@@ -73,7 +73,7 @@ export function PortalLeads() {
                           {leadLocationLabel(lead) || "Atendimento imobiliário"}
                         </p>
                       </div>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
                         leadStatusTone(effectiveLeadStatus(lead)) === "critical"
                           ? "border-status-critical/30 bg-status-critical-soft text-status-critical"
                           : leadStatusTone(effectiveLeadStatus(lead)) === "positive"

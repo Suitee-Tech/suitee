@@ -53,7 +53,7 @@ func SetupRouter(
 	// intentionally NOT applied here — the gateway terminates CORS for
 	// the whole platform.
 	r.Use(pkgmw.Setup(pkgmw.StackConfig{})...)
-	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
+	r.Use(pkgmw.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
 	r.Use(metrics.GinMiddleware("toca-core"))
 
 	// Authentication Middleware

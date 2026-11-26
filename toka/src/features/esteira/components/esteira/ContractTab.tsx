@@ -37,6 +37,7 @@ import {
   fillDocxTemplate,
 } from "../../../../shared/utils/docx";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
+import { formatISODateBR } from "../../../../shared/utils/format";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { flags } from "../../../../shared/config/flags";
@@ -1234,7 +1235,7 @@ export function ContractTab({
                 <SignatureStatusBadge kind="contract" status={contract.status === "DRAFT" && !contract.sent_for_signature_at ? contract.status : envelope?.status ?? contract.status} hideIcon />
               </div>
               <p className="text-sm text-muted-foreground">
-                Contrato gerado em {new Date(contract.created_at).toLocaleDateString("pt-BR")} usando template com dados validados na esteira.
+                Contrato gerado em {formatISODateBR(contract.created_at)} usando template com dados validados na esteira.
               </p>
               {envelope?.status === "ERROR" && (
                 <div role="alert" className="mt-3 rounded-lg border border-status-critical/30 bg-status-critical-soft p-3 text-sm text-status-critical break-words">

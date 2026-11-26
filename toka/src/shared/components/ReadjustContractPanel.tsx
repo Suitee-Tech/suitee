@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import type { Contract } from "../contracts/types";
 import { contractService, type ReadjustContractRequest } from "../services/contract.service";
+import { formatISODateBR } from "../utils/format";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -330,13 +331,13 @@ export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: 
             <div className="flex items-center justify-between gap-4">
               <dt className="text-muted-foreground">Vigência</dt>
               <dd className="font-medium text-foreground">
-                {new Date(effectiveFrom + "T00:00:00").toLocaleDateString("pt-BR")}
+                {formatISODateBR(effectiveFrom)}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4">
               <dt className="text-muted-foreground">Próximo reajuste</dt>
               <dd className="font-medium text-foreground">
-                {new Date(nextAdjustment + "T00:00:00").toLocaleDateString("pt-BR")}
+                {formatISODateBR(nextAdjustment)}
               </dd>
             </div>
           </dl>

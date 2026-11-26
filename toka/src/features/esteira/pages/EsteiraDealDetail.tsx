@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../../../shared/ui/button";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
+import { formatISODateBR } from "../../../shared/utils/format";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useDealQuery } from "../../../shared/deals/hooks";
 import { useLeadQuery } from "../../../shared/leads/hooks";
@@ -52,7 +53,7 @@ export function EsteiraDealDetail() {
       type: dealDto.type === "SALE" ? "Venda" : "Locação",
       value: dealDto.value,
       stage: dealStatusToStage[dealDto.status] ?? "Em Negociação",
-      date: new Date(dealDto.updated_at).toLocaleDateString("pt-BR"),
+      date: formatISODateBR(dealDto.updated_at),
       created_at: dealDto.created_at,
       alerts: [],
       avatarUrl: lead?.avatar ?? "",

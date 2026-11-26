@@ -291,8 +291,9 @@ function SimulateSection() {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
-          <label className="block text-xs font-medium mb-1">ID da Cobrança</label>
+          <label htmlFor="sim-charge-id" className="block text-xs font-medium mb-1">ID da Cobrança</label>
           <input
+            id="sim-charge-id"
             type="text"
             value={chargeId}
             onChange={(e) => setChargeId(e.target.value)}
@@ -301,8 +302,9 @@ function SimulateSection() {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">Valor (centavos)</label>
+          <label htmlFor="sim-amount-cents" className="block text-xs font-medium mb-1">Valor (centavos)</label>
           <input
+            id="sim-amount-cents"
             type="number"
             min={1}
             value={amountCents}
@@ -311,8 +313,9 @@ function SimulateSection() {
           />
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1">Tipo do evento</label>
+          <label htmlFor="sim-event-type" className="block text-xs font-medium mb-1">Tipo do evento</label>
           <select
+            id="sim-event-type"
             value={eventType}
             onChange={(e) => setEventType(e.target.value)}
             className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm"

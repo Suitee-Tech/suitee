@@ -445,7 +445,7 @@ export function ClientContextDrawer({
                                   </span>
                                 </div>
                                 <div className="text-xs text-muted-foreground mt-1">
-                                  {d.type} · {d.created_at ? new Date(d.created_at).toLocaleDateString("pt-BR") : "-"}
+                                  {d.type} · {d.created_at ? formatISODateBR(d.created_at) : "-"}
                                 </div>
                               </div>
                               <div className="flex items-center gap-3">
@@ -529,7 +529,7 @@ export function ClientContextDrawer({
                             </div>
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {t.created_at ? new Date(t.created_at).toLocaleDateString("pt-BR") : "-"}
+                            {t.created_at ? formatISODateBR(t.created_at) : "-"}
                           </div>
                         </div>
                       ))

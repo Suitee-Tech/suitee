@@ -47,6 +47,7 @@ import type { Contract } from "../../../../shared/contracts/types";
 import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO, PartyDTO } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";
 import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
+import { formatISODateBR } from "../../../../shared/utils/format";
 import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
 import { ReviewExtractedDataDialog } from "../../../../shared/components/ReviewExtractedDataDialog";
 import { ReviewFormSubmissionDialog } from "../../../../shared/components/review/ReviewFormSubmissionDialog";
@@ -353,7 +354,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
         risk: "form" as const,
         summary: `Formulário · ${fieldCount} campos${
           submittedAt
-            ? ` · enviado em ${new Date(submittedAt).toLocaleDateString("pt-BR")}`
+            ? ` · enviado em ${formatISODateBR(submittedAt)}`
             : " · sem snapshot"
         }`,
         age: formatReviewAge(submittedAt),
@@ -873,7 +874,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               {partyLabel && <Badge variant="outline" className="max-w-full truncate">{partyLabel}</Badge>}
               {item.requestMode === "form" && <Badge variant="info">Apenas preenchimento</Badge>}
               {requested && item.solicitedAt && (
-                <span>Solicitado em {new Date(item.solicitedAt).toLocaleDateString("pt-BR")}</span>
+                <span>Solicitado em {formatISODateBR(item.solicitedAt)}</span>
               )}
               {item.rejectionReason && <span className="font-medium text-status-critical">{item.rejectionReason}</span>}
               {isUploaded && <span className="font-medium text-status-info">Enviado pelo cliente</span>}

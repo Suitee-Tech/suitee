@@ -7,6 +7,7 @@ import { getCategoryMeta } from "../../lib/documents";
 import { getSignatureStateMeta, resolveSignatureState } from "../../documents/signature";
 import { documentService } from "../../services/document.service";
 import { toGatewayUrl } from "../../services/api";
+import { formatISODateBR } from "../../utils/format";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -19,10 +20,7 @@ function formatSize(bytes: number): string {
 
 function formatDate(iso: string): string {
   if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  if (d.getFullYear() < 1970) return "";
-  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return formatISODateBR(iso);
 }
 
 function inferThumbKind(doc: ContractDocument): "pdf" | "image" | "docx" | "none" {

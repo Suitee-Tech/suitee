@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -48,6 +49,14 @@ func main() {
 	}
 	// Load configuration
 	cfg := config.LoadBaseConfig()
+
+	// Boot fail-closed: em produção (release) a ausência de PORTAL_CREDENTIALS_KEY
+	// causaria armazenamento de credenciais de portais imobiliários em plaintext.
+	if os.Getenv("APP_MODE") == "release" || os.Getenv("APP_ENV") == "production" {
+		if strings.TrimSpace(os.Getenv("PORTAL_CREDENTIALS_KEY")) == "" {
+			log.Fatal("[SECURITY] PORTAL_CREDENTIALS_KEY não configurado em produção — credenciais de portais imobiliários seriam armazenadas em plaintext. Configure a variável e reinicie.")
+		}
+	}
 
 	// Service-specific configuration
 	coreServiceURL := os.Getenv("CORE_SERVICE_URL")

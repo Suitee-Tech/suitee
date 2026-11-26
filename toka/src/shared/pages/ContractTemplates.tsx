@@ -6,6 +6,7 @@ import "@superdoc-dev/react/style.css";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { cn } from "../ui/utils";
+import { formatISODateBR } from "../utils/format";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
 import { useVariableDetection } from "../hooks/useVariableDetection";
@@ -29,9 +30,7 @@ const EDITOR_USER = { name: "Admin", email: "admin@suitee.com" };
 
 const formatUpdatedAt = (value?: string): string => {
   if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime()) || d.getFullYear() < 1970) return "—";
-  return d.toLocaleDateString("pt-BR");
+  return formatISODateBR(value) || "—";
 };
 
 const base64ToFile = (base64: string, filename: string): File => {
