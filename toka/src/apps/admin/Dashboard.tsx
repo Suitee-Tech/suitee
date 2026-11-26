@@ -232,11 +232,15 @@ export function Dashboard() {
       <div className="flex-1 p-6 lg:p-8 space-y-6">
         <AnimatePresence initial={false}>
           {!focusMode && (
+            {/* overflow-hidden evita que o conteúdo interno (height > 0) vaze
+                sobre os cards abaixo durante a animação de entrada/saída —
+                causa da sobreposição quando os KPIs estão zerados. */}
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
+              style={{ overflow: "hidden" }}
             >
               <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                 <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all">
