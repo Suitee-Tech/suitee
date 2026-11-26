@@ -119,7 +119,7 @@ export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: 
     <>
       <Sheet open={open} onOpenChange={(next: boolean) => { if (!next && !submitting) onClose(); }}>
         <SheetContent side="right" expandable className="w-full gap-0 overflow-hidden p-0 sm:max-w-lg">
-          <div className="flex items-start gap-3 border-b border-border px-6 py-4 pr-20">
+          <div className="flex items-start gap-3 border-b border-border px-6 py-4 pr-14">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-50">
               <TrendingUp className="h-5 w-5 text-primary-600" />
             </div>
