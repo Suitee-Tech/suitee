@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     cd /app/toca-mcp && \
     GOWORK=off CGO_ENABLED=0 GOOS=linux go build -mod=readonly \
     -ldflags="-w -s" \
-    -o /server main.go
+    -o /server ./cmd/toca-mcp
 
 # Runtime stage
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce

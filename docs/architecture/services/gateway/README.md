@@ -20,6 +20,8 @@ Fonte: `gateway/internal/handlers/*.go`.
 - Portal: `/api/v1/portals`, `/api/v1/integrations`, `/api/v1/portal-stats` → `toca-portal:8089`
 - AI: `/api/v1/ai/*` → `toca-ai:8092`
 - Signature: `/api/v1/signature` e `/webhooks/clicksign` → `toca-signature:8093`
+- Comm (WhatsApp/OpenWA): `/api/v1/comm/whatsapp/*` → `toca-comm:8086`
+- Sites: `/api/v1/sites/*` → `toca-sites:8094`
 
 ## Regras especiais
 

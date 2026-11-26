@@ -489,6 +489,7 @@ Números extraídos do inventário gerado (`docs/architecture/generated/routes-e
 | `toca-ai` | 8092 | `cmd/toca-ai` | 11 | – | – | `ai` |
 | `toca-mcp` | 8090 | `main.go` (raiz) | 4 | – | – | – (sem banco) |
 | `toca-ocr` | 5001 (interno) | `toca-ocr/app/main.py` | – | – | – | – (Python/FastAPI) |
+| `toca-sites` | 8094 | `cmd/toca-sites` | – | – | – | `sites` |
 
 > **Como ler a coluna "rotas":** o gateway registra **todo** o mapa público por prefixo (por isso 141). Nos serviços, o número conta rotas literais registradas no `routes.go`/`router.go` — grupos Gin (`/leads` + `/leads/:id`) aparecem como entradas separadas.
 >
@@ -523,6 +524,8 @@ Números extraídos do inventário gerado (`docs/architecture/generated/routes-e
 **`toca-mcp`** — servidor [MCP](https://modelcontextprotocol.io) (`mark3labs/mcp-go`) que expõe **~58 ferramentas** a agentes de IA via JSON-RPC sobre SSE (`GET /mcp/sse`, `POST /mcp/messages`). É atípico: sem `cmd/`, tudo em `main.go` (~2,1k linhas) + `internal/helpcorpus` (corpus da Central de Ajuda). **Não tem banco**: cada ferramenta chama o **gateway** com o JWT do usuário, ou seja, respeita as mesmas permissões do painel. Comece por `main.go:438` e `newRouter` (`main.go:2255`).
 
 **`toca-ocr`** — serviço Python (FastAPI + Docling) que converte PDF/imagem em texto/markdown com relatório de confiança. Atípico: sem `cmd/`, sem banco, sem eventos, porta 5001 **não publicada** (só rede interna). Expõe `POST /ocr/parse` + `/health`, `/ready`, `/metrics`. Autentica com `X-Internal-Key` (chave compartilhada `INTERNAL_API_KEY`), diferente dos serviços Go, que usam chave nomeada por chamador. Comece por `toca-ocr/app/main.py:75` e `toca-ocr/README.md`.
+
+**`toca-sites`** — vitrine pública multi-tenant das imobiliárias (porta `:8094`). Projeta imóveis de `core.properties` como `sites.listings`, registra pageviews (`sites.listing_views`), captura leads do site público (`sites.leads`) e os envia ao CRM via evento RabbitMQ de `toca-core`. Consome eventos de propriedade para manter o espelho de listings sincronizado. Cada vitrine é acessada pelo slug `{marca}.imoveis.suitee.com.br`. Comece por `toca-sites/internal/domain/site` e `toca-sites/internal/repository/postgres`.
 
 ### 11.3 Um fluxo que atravessa três serviços (leia este exemplo)
 

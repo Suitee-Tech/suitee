@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../../../shared/ui/breadcrumb";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../../../shared/ui/button";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
@@ -82,7 +83,20 @@ export function EsteiraDealDetail() {
   }
 
   return (
-    <div className="h-full">
+    <div className="h-full flex flex-col">
+      <div className="px-6 pt-4 lg:px-8">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink href="/esteira">Esteira</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{contract?.client || contract?.displayId || id?.slice(0, 8)}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+      </div>
       {contract && <EsteiraDealDetails contract={contract} onClose={() => navigate("/esteira")} />}
     </div>
   );

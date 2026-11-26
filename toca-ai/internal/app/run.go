@@ -1,3 +1,14 @@
+// Package app provides the entry point for the toca-ai service.
+//
+// @title           Toca AI API
+// @version         1.0
+// @description     Serviço de inteligência artificial do ecossistema Toca (chat com assistente, sugestões contextuais, extração de documentos).
+// @host            localhost:8089
+// @BasePath        /api/v1
+//
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
 package app
 
 import (

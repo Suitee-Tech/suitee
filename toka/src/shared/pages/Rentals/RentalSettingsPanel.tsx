@@ -694,6 +694,7 @@ export function RentalSettingsPanel({
    setEditingRule(rule);
    setReminderRuleModalOpen(true);
  }}
+ aria-label="Editar regra de lembrete"
  className="size-8 text-muted-foreground hover:text-primary-700"
  title="Editar"
  ><Settings className="w-4 h-4" /></Button>
@@ -704,6 +705,7 @@ export function RentalSettingsPanel({
    confirmAction(`Remover a regra "${rule.name}"?`, () => deleteReminderRuleMutation.mutateAsync(rule.id), { title: "Remover regra", confirmLabel: "Remover", variant: "danger" });
  }}
  disabled={deleteReminderRuleMutation.isPending}
+ aria-label="Remover regra de lembrete"
  className="size-8 text-status-critical hover:text-status-critical"
  title="Remover"
  ><Trash2 className="w-4 h-4" /></Button>

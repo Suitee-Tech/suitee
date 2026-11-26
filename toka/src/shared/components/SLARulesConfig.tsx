@@ -534,6 +534,7 @@ export function SLARulesConfig() {
                         e.stopPropagation();
                         removeTier(tier.id);
                       }}
+                      aria-label="Remover nível SLA"
                       className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -796,6 +797,7 @@ export function SLARulesConfig() {
                         variant="ghost"
                         size="icon"
                         onClick={() => removeEscalationStep(step.id)}
+                        aria-label="Remover etapa de escalonamento"
                         className="size-7 text-muted-foreground hover:text-status-critical"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

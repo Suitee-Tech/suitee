@@ -1,6 +1,7 @@
 import { RentalInspectionsPanel } from "../components/ContractRentalTab";
 import { useConfirmAction } from "../hooks/useConfirmAction";
 import { useState, type ReactNode } from "react";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../ui/breadcrumb";
 import { useParams, useNavigate, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -273,6 +274,19 @@ export function RentalDetails() {
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
       {confirmationDialog}
+      <div className="px-6 pt-4 lg:px-8">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink href="/locacoes">Locações</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>{property?.title || rental.id.slice(0, 8)}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+      </div>
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">

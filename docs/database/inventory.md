@@ -7,16 +7,17 @@ Estado reconstruído do histórico versionado em 25/09/2026. Partições filhas 
 | `ai` | 3 | 30 | Conversas, mensagens e chamadas de ferramentas de IA |
 | `audit` | 1 | 11 | Eventos de auditoria, particionados por data |
 | `calendar` | 1 | 6 | Agendamentos e visitas |
-| `comm` | 5 | 29 | Canais, mensagens, notificações e deduplicação de envio |
+| `comm` | 7 | 51 | Canais, mensagens, notificações, deduplicação de envio e sessões WhatsApp/OpenWA |
 | `core` | 8 | 50 | Imóveis, parcerias e configurações da empresa |
 | `crm` | 6 | 37 | Leads, corretores, roleta e quarentena de telefones |
 | `deal` | 4 | 25 | Negociações, documentos, modelos e contratos |
 | `events` | 3 | 24 | Outbox, deduplicação por consumidor e fila de falhas |
 | `exports` | 1 | 10 | Jobs de exportação |
-| `financial` | 27 | 206 | Cobranças, locações, comissões, repasses, razão e registros fiscais |
+| `financial` | 30 | 224 | Cobranças, locações, comissões, repasses, razão, registros fiscais, tributos retidos e adiantamentos a corretores |
 | `ops` | 6 | 36 | Manutenção, chaves, vistorias, chamados, fornecedores e ledger de deploy |
 | `portal` | 4 | 24 | Integrações externas, histórico de sincronização, leads e cache de feeds |
 | `signature` | 2 | 25 | Envelopes e eventos recebidos do provedor de assinatura |
+| `sites` | 5 | 55 | Vitrine pública das imobiliárias: sites, páginas, listings, pageviews e leads do site |
 | `toca_auth` | 7 | 34 | Contas, credenciais, convites, grupos e preferências |
 
 ## Tabelas por schema
@@ -50,6 +51,8 @@ Estado reconstruído do histórico versionado em 25/09/2026. Partições filhas 
 | `messages` | 6 | `id` | Sim |
 | `sent_externals` | 5 | `event_id, channel, recipient_id` | Sim |
 | `templates` | 6 | `id` | Sim |
+| `whatsapp_sessions` | 11 | `id` | Sim |
+| `whatsapp_session_events` | 8 | `id` | Sim |
 
 ### core
 
@@ -129,6 +132,9 @@ Estado reconstruído do histórico versionado em 25/09/2026. Partições filhas 
 | `transfers` | 6 | `id` | Sim |
 | `utility_accounts` | 6 | `id` | Sim |
 | `withdrawals` | 6 | `id` | Sim |
+| `tax_obligations` | 6 | `id` | Sim |
+| `broker_advances` | 6 | `id` | Sim |
+| `collection_agreements` | 6 | `id` | Sim |
 
 ### ops
 
@@ -169,3 +175,12 @@ Estado reconstruído do histórico versionado em 25/09/2026. Partições filhas 
 | `tenant_settings` | 5 | `tenant_id` | Sim |
 | `user_preferences` | 2 | `account_id` | Sim |
 
+### sites
+
+| Tabela | Colunas | PK | RLS habilitado |
+| --- | ---: | --- | --- |
+| `sites` | 11 | `id` | Sim |
+| `pages` | 10 | `id` | Sim |
+| `listings` | 10 | `id` | Sim |
+| `listing_views` | 14 | `id` | Sim |
+| `leads` | 18 | `id` | Sim |

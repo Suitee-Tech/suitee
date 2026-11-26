@@ -241,6 +241,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
           onClick={reload}
           loading={loading}
           className="ml-auto size-9 text-muted-foreground hover:text-primary-600"
+          aria-label="Atualizar"
           title="Atualizar"
         >
           <RefreshCw className="w-4 h-4" />
@@ -673,6 +674,7 @@ function RecorrentesSection({
                   size="icon"
                   onClick={() => handleDelete(u.id)}
                   className="size-9 text-base text-muted-foreground hover:text-status-critical"
+                  aria-label="Remover conta de utilidade"
                   title="Remover"
                 >
                   ×

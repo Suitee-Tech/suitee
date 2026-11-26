@@ -46,6 +46,19 @@ func NewSuggestionsHandler(deepseek *services.DeepseekClient, mcp *services.MCPC
 	}
 }
 
+// Suggestions godoc
+// @Summary      Sugestões contextuais de prompt
+// @Description  Gera sugestões de prompts contextualizadas para a tela atual do usuário, usando o modelo de IA e as ferramentas MCP disponíveis. Respostas são cacheadas por 2 minutos.
+// @Tags         ai
+// @Produce      json
+// @Param        Authorization  header  string  true  "Bearer token"
+// @Param        screen_label   query   string  false "Rótulo legível da tela atual (ex: 'CRM - Leads')"
+// @Param        screen_path    query   string  false "Path da tela atual (ex: '/crm/leads')"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      401  {object}  map[string]string
+// @Failure      500  {object}  map[string]string
+// @Router       /ai/suggestions [get]
+// @Security     BearerAuth
 func (h *SuggestionsHandler) Suggestions(c *gin.Context) {
 	ctx := c.Request.Context()
 

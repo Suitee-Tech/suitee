@@ -530,6 +530,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                         size="icon"
                         onClick={() => moveField(field.id, -1)}
                         disabled={index === 0}
+                        aria-label="Mover campo para cima"
                         className="size-6 text-muted-foreground/60 hover:text-muted-foreground"
                       >
                         <ArrowUp className="w-3 h-3" />
@@ -540,6 +541,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                         size="icon"
                         onClick={() => moveField(field.id, 1)}
                         disabled={index === fields.length - 1}
+                        aria-label="Mover campo para baixo"
                         className="size-6 text-muted-foreground/60 hover:text-muted-foreground"
                       >
                         <ArrowDown className="w-3 h-3" />
@@ -578,6 +580,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                             ? "text-status-ok hover:bg-status-ok-soft hover:text-status-ok"
                             : "text-muted-foreground",
                         )}
+                        aria-label={field.active ? "Desativar campo" : "Ativar campo"}
                         title={field.active ? "Desativar campo" : "Ativar campo"}
                       >
                         {field.active ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
@@ -587,6 +590,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                         size="icon"
                         onClick={() => duplicateField(field.id)}
                         className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+                        aria-label="Duplicar campo"
                         title="Duplicar campo"
                       >
                         <Copy className="w-4 h-4" />
@@ -596,6 +600,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                         size="icon"
                         onClick={() => removeField(field.id)}
                         className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                        aria-label="Remover campo"
                         title="Remover campo"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -604,6 +609,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                         variant="ghost"
                         size="icon"
                         onClick={() => setExpandedId(isExpanded ? null : field.id)}
+                        aria-label={isExpanded ? "Recolher configurações do campo" : "Expandir configurações do campo"}
                         className={clsx("size-8", isExpanded ? "bg-primary/10 text-primary" : "text-muted-foreground")}
                       >
                         <Settings className="w-4 h-4" />
@@ -718,6 +724,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                                       size="icon"
                                       onClick={() => removeOption(field.id, oi)}
                                       disabled={field.options.length <= 1}
+                                      aria-label="Remover opção"
                                       className="size-7 text-muted-foreground hover:text-status-critical"
                                     >
                                       <X className="w-3.5 h-3.5" />

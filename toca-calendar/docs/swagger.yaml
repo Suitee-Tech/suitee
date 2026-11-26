@@ -1,4 +1,917 @@
+basePath: /api/v1
+definitions:
+  github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment:
+    properties:
+      agent:
+        type: string
+      agent_id:
+        type: string
+      calendar_url:
+        description: |-
+          CalendarURL é o link assinado do arquivo .ics. Vive só no payload dos
+          eventos de agenda (a comunicação insere no e-mail); nunca é persistido.
+        type: string
+      client:
+        type: string
+      created_at:
+        type: string
+      customer_account_id:
+        type: string
+      date:
+        description: YYYY-MM-DD
+        type: string
+      deal_id:
+        type: string
+      description:
+        type: string
+      display_id:
+        type: string
+      end_time:
+        description: HH:MM
+        type: string
+      id:
+        type: string
+      inspection_contract_id:
+        type: string
+      inspection_id:
+        type: string
+      inspector_id:
+        type: string
+      inspector_name:
+        type: string
+      lead_id:
+        type: string
+      priority:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Priority'
+      property:
+        type: string
+      property_id:
+        type: string
+      source_updated_at:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Status'
+      tenant_id:
+        type: string
+      time:
+        description: HH:MM
+        type: string
+      title:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Type'
+      updated_at:
+        type: string
+      visibility:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Visibility'
+    type: object
+  github_com_oginoino_toca_toca-calendar_internal_models_appointment.Priority:
+    enum:
+    - Alta
+    - Media
+    - Baixa
+    type: string
+    x-enum-varnames:
+    - PriorityAlta
+    - PriorityMedia
+    - PriorityBaixa
+  github_com_oginoino_toca_toca-calendar_internal_models_appointment.Status:
+    enum:
+    - Pendente
+    - Reagendado
+    - Agendado
+    - Confirmado
+    - Em Andamento
+    - Concluido
+    - Cancelado
+    type: string
+    x-enum-varnames:
+    - StatusPendente
+    - StatusReagendado
+    - StatusAgendado
+    - StatusConfirmado
+    - StatusEmAndamento
+    - StatusConcluido
+    - StatusCancelado
+  github_com_oginoino_toca_toca-calendar_internal_models_appointment.Type:
+    enum:
+    - Visita
+    - Reuniao
+    - Vistoria
+    - Assinatura
+    - Entrega
+    type: string
+    x-enum-varnames:
+    - TypeVisita
+    - TypeReuniao
+    - TypeVistoria
+    - TypeAssinatura
+    - TypeEntrega
+  github_com_oginoino_toca_toca-calendar_internal_models_appointment.Visibility:
+    enum:
+    - team
+    - private
+    type: string
+    x-enum-varnames:
+    - VisibilityTeam
+    - VisibilityPrivate
+  internal_handlers.CreateAppointmentRequest:
+    properties:
+      agent:
+        type: string
+      agent_id:
+        type: string
+      client:
+        type: string
+      customer_account_id:
+        type: string
+      date:
+        type: string
+      deal_id:
+        type: string
+      description:
+        type: string
+      end_time:
+        type: string
+      id:
+        type: string
+      lead_id:
+        type: string
+      priority:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Priority'
+      property:
+        type: string
+      property_id:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Status'
+      tenant_id:
+        type: string
+      time:
+        type: string
+      title:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Type'
+      visibility:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Visibility'
+    required:
+    - date
+    - end_time
+    - time
+    - title
+    - type
+    type: object
+  internal_handlers.UpdateAppointmentRequest:
+    properties:
+      agent:
+        type: string
+      agent_id:
+        type: string
+      client:
+        type: string
+      customer_account_id:
+        type: string
+      date:
+        type: string
+      deal_id:
+        type: string
+      description:
+        type: string
+      end_time:
+        type: string
+      expected_updated_at:
+        type: string
+      lead_id:
+        type: string
+      priority:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Priority'
+      property:
+        type: string
+      property_id:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Status'
+      tenant_id:
+        type: string
+      time:
+        type: string
+      title:
+        type: string
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Type'
+      visibility:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Visibility'
+    type: object
+  response.PaginationMeta:
+    properties:
+      limit:
+        type: integer
+      page:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  response.Response:
+    properties:
+      data: {}
+      message:
+        type: string
+      meta:
+        $ref: '#/definitions/response.PaginationMeta'
+      statusCode:
+        type: integer
+      success:
+        type: boolean
+    type: object
+host: localhost:8084
 info:
   contact: {}
-paths: {}
+  description: Serviço de agenda do ecossistema Toca (compromissos, visitas, integrações
+    com iCalendar).
+  title: Toca Calendar API
+  version: "1.0"
+paths:
+  /appointments:
+    get:
+      description: Lista compromissos com filtros opcionais. Por padrão retorna apenas
+        os compromissos do próprio usuário. Com scope=team e permissão de equipe,
+        retorna compromissos da equipe.
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Número de registros por página (padrão 50)
+        in: query
+        name: limit
+        type: integer
+      - description: Deslocamento para paginação
+        in: query
+        name: offset
+        type: integer
+      - description: team para visão de equipe
+        in: query
+        name: scope
+        type: string
+      - description: Filtrar por agente
+        in: query
+        name: agent_id
+        type: string
+      - description: Filtrar por imóvel
+        in: query
+        name: property_id
+        type: string
+      - description: Filtrar por lead
+        in: query
+        name: lead_id
+        type: string
+      - description: Data inicial (YYYY-MM-DD)
+        in: query
+        name: start_date
+        type: string
+      - description: Data final (YYYY-MM-DD)
+        in: query
+        name: end_date
+        type: string
+      - description: Status do compromisso
+        in: query
+        name: status
+        type: string
+      - description: Tipo do compromisso
+        in: query
+        name: type
+        type: string
+      - description: Busca textual
+        in: query
+        name: search
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Listar compromissos
+      tags:
+      - appointments
+    post:
+      consumes:
+      - application/json
+      description: Cria um novo compromisso de agenda para o usuário autenticado.
+        Requer permissão deals:write.
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Dados do compromisso
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.CreateAppointmentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Criar compromisso
+      tags:
+      - appointments
+  /appointments/{id}:
+    delete:
+      description: Remove um compromisso. Requer permissão deals:write e que o usuário
+        seja o agente ou tenha escopo de equipe.
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: ID do compromisso
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Excluir compromisso
+      tags:
+      - appointments
+    get:
+      description: Busca um compromisso pelo ID. Requer permissão deals:read e que
+        o usuário seja o agente do compromisso ou tenha escopo de equipe.
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: ID do compromisso
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Buscar compromisso por ID
+      tags:
+      - appointments
+    put:
+      consumes:
+      - application/json
+      description: Atualiza os dados de um compromisso existente. Requer permissão
+        deals:write. Suporta detecção de conflito via campo expected_updated_at.
+      parameters:
+      - description: Bearer token
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: ID do compromisso
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Dados para atualização
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.UpdateAppointmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Atualizar compromisso
+      tags:
+      - appointments
+  /appointments/{id}/calendar.ics:
+    get:
+      description: Devolve o arquivo iCalendar de um compromisso da própria imobiliária.
+        409 quando o compromisso não gera arquivo (pendente, cancelado, concluído
+        ou passado).
+      parameters:
+      - description: Appointment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - text/calendar
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Baixar o compromisso em formato .ics
+      tags:
+      - appointments
+  /calendar/internal/appointments:
+    post:
+      consumes:
+      - application/json
+      description: Cria um compromisso via rota interna (InternalOrUserMiddleware).
+        Aceita chave de serviço ou JWT. Suporta idempotência via campo id.
+      parameters:
+      - description: Chave de serviço interno
+        in: header
+        name: X-Internal-Key
+        type: string
+      - description: Bearer token
+        in: header
+        name: Authorization
+        type: string
+      - description: Dados do compromisso
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.CreateAppointmentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Criar compromisso (rota interna)
+      tags:
+      - appointments-internal
+  /calendar/internal/appointments/{id}:
+    delete:
+      description: Remove um compromisso via rota interna (admin key). Sem check de
+        permissão de operador.
+      parameters:
+      - description: Chave de serviço interno
+        in: header
+        name: X-Internal-Key
+        type: string
+      - description: Bearer token
+        in: header
+        name: Authorization
+        type: string
+      - description: ID do compromisso
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Tenant ID
+        in: query
+        name: tenant_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Excluir compromisso (rota interna)
+      tags:
+      - appointments-internal
+    get:
+      description: Busca um compromisso pelo ID via rota interna. O tenant é validado
+        a partir da credencial.
+      parameters:
+      - description: Chave de serviço interno
+        in: header
+        name: X-Internal-Key
+        type: string
+      - description: Bearer token
+        in: header
+        name: Authorization
+        type: string
+      - description: ID do compromisso
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Tenant ID (obrigatório para chamada com chave de serviço)
+        in: query
+        name: tenant_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment'
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Buscar compromisso por ID (rota interna)
+      tags:
+      - appointments-internal
+    put:
+      consumes:
+      - application/json
+      description: Atualiza um compromisso via rota interna (admin key). Usado pelo
+        toca-crm para refletir edição/confirmação de visita na agenda do corretor.
+      parameters:
+      - description: Chave de serviço interno
+        in: header
+        name: X-Internal-Key
+        type: string
+      - description: Bearer token
+        in: header
+        name: Authorization
+        type: string
+      - description: ID do compromisso
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Dados para atualização
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.UpdateAppointmentRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Atualizar compromisso (rota interna)
+      tags:
+      - appointments-internal
+  /calendar/internal/deals/{id}/appointments:
+    get:
+      description: Rota interna usada pelo toca-deal. Combina compromissos do negócio
+        com visitas anteriores do lead (via lead_id). Exclui compromissos privados.
+      parameters:
+      - description: Chave de serviço interno
+        in: header
+        name: X-Internal-Key
+        type: string
+      - description: Bearer token
+        in: header
+        name: Authorization
+        type: string
+      - description: ID do negócio (deal)
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Tenant ID
+        in: query
+        name: tenant_id
+        type: string
+      - collectionFormat: multi
+        description: IDs dos leads relacionados
+        in: query
+        items:
+          type: string
+        name: lead_id
+        type: array
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_oginoino_toca_toca-calendar_internal_models_appointment.Appointment'
+            type: array
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Listar compromissos de um negócio (rota interna)
+      tags:
+      - appointments-internal
+  /calendar/public/appointments/{id}/calendar.ics:
+    get:
+      description: Atende o link assinado enviado por e-mail. Não requer sessão —
+        o token no query string carrega o tenant e a validade. O compromisso é revalidado
+        na leitura.
+      parameters:
+      - description: Appointment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Token assinado
+        in: query
+        name: token
+        required: true
+        type: string
+      produces:
+      - text/calendar
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Download público do arquivo .ics (link assinado)
+      tags:
+      - appointments-public
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"

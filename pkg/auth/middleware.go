@@ -139,15 +139,21 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				}
 			}
 
+			// TODO: mover JWT do querystring para header Authorization (risco de log exposure)
 			// Legacy fallback: token in the URL query. Kept for backwards
 			// compatibility with existing clients but logged so we can track
 			// migration progress and eventually remove it.
 			if tokenString == "" {
 				tokenString = c.Query("token")
 				if tokenString != "" {
+					redacted := tokenString
+					if len(redacted) > 8 {
+						redacted = redacted[:8] + "..."
+					}
 					logger.Warn("WebSocket auth via ?token= is deprecated, use Sec-WebSocket-Protocol: Bearer.<jwt>", map[string]interface{}{
-						"path":      path,
-						"client_ip": c.ClientIP(),
+						"path":         path,
+						"client_ip":    c.ClientIP(),
+						"token_prefix": redacted,
 					})
 				}
 			}
