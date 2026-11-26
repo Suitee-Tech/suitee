@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { PageHeader } from "../ui/page-header";
 
 import {
   fiscalService,
@@ -329,47 +330,32 @@ export function FiscalReports() {
 
   return (
     <div className="flex flex-col h-full bg-muted/50 font-sans overflow-hidden">
-      <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-1">
-              <h1 className="text-2xl sm:text-3xl font-bold text-foreground dark:text-white tracking-tight">
-                Fiscal
-              </h1>
-              <span className="px-2.5 py-1 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-xs font-bold rounded-full border border-primary-100 dark:border-primary-800">
-                Ano {year}
-              </span>
+      <PageHeader title="Relatórios Fiscais" description="DIMOB, IR e informes de rendimentos.">
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="hidden sm:inline">Ano-calendário</span>
+            <div className="relative">
+              <select
+                aria-label="Ano-calendário"
+                value={year}
+                onChange={(event) => setYear(Number(event.target.value))}
+                className="appearance-none rounded-lg border border-border bg-card py-2 pl-3 pr-8 text-sm font-medium text-foreground"
+              >
+                {YEAR_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             </div>
-            <p className="text-sm text-muted-foreground">
-              Declarações fiscais obrigatórias, notas fiscais de serviço e informes de rendimentos
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="hidden sm:inline">Ano-calendário</span>
-              <div className="relative">
-                <select
-                  aria-label="Ano-calendário"
-                  value={year}
-                  onChange={(event) => setYear(Number(event.target.value))}
-                  className="appearance-none rounded-lg border border-border bg-card py-2 pl-3 pr-8 text-sm font-medium text-foreground"
-                >
-                  {YEAR_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              </div>
-            </label>
-            <Button variant="outline" onClick={() => void fetchData(year, historyType)} disabled={loading}>
-              <RefreshCw className={clsx("w-4 h-4", loading && "animate-spin")} />
-              Atualizar
-            </Button>
-          </div>
+          </label>
+          <Button variant="outline" onClick={() => void fetchData(year, historyType)} disabled={loading}>
+            <RefreshCw className={clsx("w-4 h-4", loading && "animate-spin")} />
+            Atualizar
+          </Button>
         </div>
-      </div>
+      </PageHeader>
 
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
         {loading && (

@@ -24,6 +24,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { maskAuditValue } from "../utils/pii-mask";
 import { auditService, type AuditTrailEntry } from "../services/audit.service";
+import { PageHeader } from "../ui/page-header";
 
 const PAGE_SIZE = 50;
 
@@ -252,22 +253,11 @@ export function AuditTrail() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1400px] mx-auto min-h-full">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-muted rounded-2xl">
-            <History className="w-6 h-6 text-foreground" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">Trilha de auditoria</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">Auditoria centralizada do sistema — todas as mutações de todos os serviços</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={handleExportCSV} disabled={filteredEntries.length === 0}>
-            <FileSpreadsheet className="w-4 h-4" /> Exportar CSV
-          </Button>
-        </div>
-      </div>
+      <PageHeader title="Trilha de auditoria" description="Histórico completo de ações e eventos do sistema.">
+        <Button variant="outline" onClick={handleExportCSV} disabled={filteredEntries.length === 0}>
+          <FileSpreadsheet className="w-4 h-4" /> Exportar CSV
+        </Button>
+      </PageHeader>
 
       <div className="bg-card rounded-2xl border border-border p-4 mb-6">
         <div className="flex flex-col lg:flex-row items-start lg:items-center gap-3">

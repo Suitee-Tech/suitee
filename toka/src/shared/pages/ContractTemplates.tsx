@@ -5,6 +5,7 @@ import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { PageHeader } from "../ui/page-header";
 import { cn } from "../ui/utils";
 import { formatISODateBR } from "../utils/format";
 import { toast } from "sonner";
@@ -963,19 +964,11 @@ export function ContractTemplates({
 
   return (
     <div className="flex flex-col h-full bg-muted p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 sm:mb-8 gap-4 sm:gap-0">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground tracking-tight">
-            Modelos de Contrato
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Gerencie os templates de contratos para a esteira digital.
-          </p>
-        </div>
+      <PageHeader title="Modelos de Contrato" description="Crie e gerencie templates de contratos.">
         <Button onClick={handleCreateNew} className="w-full sm:w-auto">
           <Plus className="w-4 h-4" /> Novo Modelo
         </Button>
-      </div>
+      </PageHeader>
 
       {loading ? (
         <div className="flex justify-center py-12 text-muted-foreground">

@@ -216,10 +216,11 @@ export function RepassesSection({
  transition={{ duration: 0.3, ease: "easeInOut" }}
  >
  {/* Tab Flow Description */}
- <div className="bg-status-critical-soft/50 border border-status-critical/30 rounded-2xl p-5">
+ {/* Banner informativo: usa status-info (azul) — descreve fluxo normal, nao erro */}
+ <div className="bg-status-info-soft/50 border border-status-info/30 rounded-2xl p-5">
  <div className="flex items-start gap-4">
- <div className="p-2.5 bg-status-critical-soft rounded-xl shrink-0">
- <Hand className="w-5 h-5 text-status-critical" />
+ <div className="p-2.5 bg-status-info-soft rounded-xl shrink-0">
+ <Hand className="w-5 h-5 text-status-info" />
  </div>
  <div>
  <h3 className="text-base font-bold text-foreground mb-1">Controle de Repasses</h3>
