@@ -568,9 +568,7 @@ export function usePortalChannels() {
   const uploadAttachment = useCallback(async (channelId: string, file: File) => {
     const form = new FormData();
     form.append('file', file);
-    const res = await portalApi.post(`/channels/${channelId}/messages/upload`, form, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    } as any);
+    const res = await portalApi.post(`/channels/${channelId}/messages/upload`, form);
     return unwrapPortalData<PortalAttachment>(res);
   }, []);
 
