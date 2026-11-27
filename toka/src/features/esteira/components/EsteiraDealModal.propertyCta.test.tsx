@@ -121,7 +121,7 @@ describe("EsteiraDealModal — cadastro de imóvel pelo seletor", () => {
     // O painel do negócio continua montado atrás (partes/valor preenchidos).
     // Comparação por texto, não por role: enquanto o cadastro está aberto o
     // Radix marca o painel de trás como `aria-hidden`.
-    expect(screen.getByText("Nova proposta")).toBeInTheDocument();
+    expect(screen.getByText("Novo negócio")).toBeInTheDocument();
   });
 
   it("fecha o painel de cadastro sem fechar o negócio", async () => {

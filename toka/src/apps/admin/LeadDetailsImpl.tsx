@@ -1117,7 +1117,21 @@ export function LeadDetails() {
                 </Button>
               </div>
 
-              {relatedDeals.length === 0 && <EmptyState icon={Briefcase} message="Nenhum negócio vinculado a este lead." />}
+              {relatedDeals.length === 0 && (
+                <EmptyState
+                  icon={Briefcase}
+                  message="Nenhum negócio vinculado a este lead."
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingDeal(true)}
+                      className="px-4 py-2 bg-primary text-primary-foreground text-sm font-bold rounded-lg hover:bg-primary/90 transition-colors"
+                    >
+                      Criar negócio
+                    </button>
+                  }
+                />
+              )}
 
               {activeDeals.length > 0 && (
                 <div>
@@ -1449,13 +1463,19 @@ export function LeadDetails() {
               Informe o motivo. O lead será marcado como desqualificado e o motivo fica registrado no histórico.
             </p>
             <label className="block text-xs font-semibold text-muted-foreground mb-1">Motivo</label>
-            <select value={disqualifyReason} onChange={(e) => setDisqualifyReason(e.target.value)} className="w-full px-3 py-2 mb-3 bg-card border border-border rounded-lg text-sm text-foreground">
-              {["Sem renda comprovada", "Sem interesse", "Lead duplicado", "Dados inválidos", "Outro"].map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+            {/* Select de motivo via Radix Select para consistência visual */}
+            <Select value={disqualifyReason} onValueChange={setDisqualifyReason}>
+              <SelectTrigger className="w-full mb-3">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["Sem renda comprovada", "Sem interesse", "Lead duplicado", "Dados inválidos", "Outro"].map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {r}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {disqualifyReason === "Outro" && (
               <input type="text" value={disqualifyNote} onChange={(e) => setDisqualifyNote(e.target.value)} placeholder="Descreva o motivo" className="w-full px-3 py-2 mb-3 bg-card border border-border rounded-lg text-sm text-foreground" />
             )}
@@ -1561,7 +1581,8 @@ function DealCard({ deal, properties, roleOfLead, isDuplicate }: { deal: Esteira
     return deal.type === "Venda" ? "Comprador" : "Inquilino";
   })();
   return (
-    <Link to="/esteira" className="bg-card rounded-xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all group block">
+    {/* Link direto para o deal específico, mantendo contexto de navegação */}
+    <Link to={`/esteira/deals/${deal.id}`} className="bg-card rounded-xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all group block">
       <div className="flex items-start gap-3">
         {property && (
           <div className="w-14 h-14 rounded-lg bg-muted overflow-hidden shrink-0">
