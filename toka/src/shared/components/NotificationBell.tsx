@@ -308,8 +308,43 @@ export function NotificationBell({ userId }: NotificationBellProps) {
         </div>
 
         {view === "inbox" ? (
-          <div className="overflow-y-auto max-h-[min(55vh,440px)]">
-            <div className="p-2">
+          <>
+            {/* ── Barra de filtros: Todas / Não lidas / Ler tudo ── */}
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className={clsx("h-7 px-2 text-xs", filter === "all" && "bg-muted")}
+                aria-pressed={filter === "all"}
+                onClick={() => setFilter("all")}
+              >
+                Todas
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className={clsx("h-7 px-2 text-xs", filter === "unread" && "bg-muted")}
+                aria-pressed={filter === "unread"}
+                onClick={() => setFilter("unread")}
+              >
+                Não lidas
+              </Button>
+              {unreadCount > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto h-7 px-2 text-xs"
+                  onClick={handleMarkAllAsRead}
+                >
+                  <CheckCheck className="mr-1 h-3 w-3" />
+                  Ler tudo
+                </Button>
+              )}
+            </div>
+
+            {/* ── Lista de notificações com scroll nativo ── */}
+            <div className="overflow-y-auto max-h-[min(55vh,440px)]">
+              <div className="p-2">
                 {filteredNotifications.length === 0 ? (
                   <div className="flex flex-col items-center gap-1 px-6 py-10 text-center">
                     <Bell className="h-8 w-8 opacity-30" />
@@ -362,7 +397,8 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                   ))
                 )}
               </div>
-          </div>
+            </div>
+          </>
         ) : (
           <div className="overflow-y-auto max-h-[min(55vh,440px)]">
             <div className="space-y-3 p-3">
