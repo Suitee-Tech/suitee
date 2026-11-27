@@ -9,6 +9,8 @@ import {
   type Message,
   type ChannelType,
   type Attachment,
+  type MessageTemplate,
+  type Metrics,
 } from "../../services/message.service";
 import { leadService } from "../../services/lead.service";
 import { brokerService } from "../../services/broker.service";
@@ -89,8 +91,8 @@ export function useMessages() {
   const [attachments, setAttachments] = useState<File[]>([]);
 
   // ─── Templates e métricas ─────────────────────────────────────────────────
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [metrics, setMetrics] = useState<any>(null);
+  const [templates, setTemplates] = useState<MessageTemplate[]>([]);
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [showMetrics, setShowMetrics] = useState(false);
 
   // ─── Typing ───────────────────────────────────────────────────────────────

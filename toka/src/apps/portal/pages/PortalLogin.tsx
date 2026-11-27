@@ -37,7 +37,8 @@ export function PortalLogin() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      const from = (location.state as any)?.from?.pathname || "/portal";
+      const locationState = location.state as { from?: { pathname?: string } } | null;
+      const from = locationState?.from?.pathname || "/portal";
       navigate(from, { replace: true });
     }
   }, [isAuthenticated, location.state, navigate]);
