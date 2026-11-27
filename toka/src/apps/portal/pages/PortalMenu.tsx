@@ -121,99 +121,102 @@ export function PortalMenu() {
    *  4. SUPORTE      — apenas 1 opção de falar com corretor + chamados + ajuda
    *  5. MINHA CONTA  — dados pessoais + atendimentos + notificações + segurança
    */
-  const rawSections: MenuSection[] = [
-    // ── 1. MEU NEGÓCIO / MEU IMÓVEL ─────────────────────────────────────
-    {
-      title: isRentJourney || persona.isOwnerSide ? "MEU IMÓVEL" : "MEU NEGÓCIO",
-      items: [
-        {
-          label: "Dados do contrato",
-          icon: FileText,
-          onClick: () => (activeDeal ? navigate(`/portal/deals/${activeDeal.id}`) : navigate("/portal")),
-          disabled: !hasActiveDeal,
-        },
-        ...(isRentJourney
-          ? [
-              ...(activeDeal?.status === "CONVERTED"
-                ? [
-                    {
-                      label: "Manutenção",
-                      icon: Wrench,
-                      onClick: () => navigate("/portal/chamados?tab=maintenance"),
-                      badge: maintenanceBadge,
-                    },
-                    { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
-                  ]
-                : []),
-            ]
-          : []),
-      ],
-    },
+  const rawSections = useMemo<MenuSection[]>(() => {
+    const dealPath = activeDeal ? "/portal/deals/" + activeDeal.id : "/portal";
+    return [
+      // ── 1. MEU NEGÓCIO / MEU IMÓVEL ─────────────────────────────────────
+      {
+        title: isRentJourney || persona.isOwnerSide ? "MEU IMÓVEL" : "MEU NEGÓCIO",
+        items: [
+          {
+            label: "Dados do contrato",
+            icon: FileText,
+            onClick: () => navigate(dealPath),
+            disabled: !hasActiveDeal,
+          },
+          ...(isRentJourney
+            ? [
+                ...(activeDeal?.status === "CONVERTED"
+                  ? [
+                      {
+                        label: "Manutenção",
+                        icon: Wrench,
+                        onClick: () => navigate("/portal/chamados?tab=maintenance"),
+                        badge: maintenanceBadge,
+                      },
+                      { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
+                    ]
+                  : []),
+              ]
+            : []),
+        ],
+      },
 
-    // ── 2. IMÓVEIS ───────────────────────────────────────────────────────
-    {
-      title: "IMÓVEIS",
-      items: [
-        ...(isSeeker
-          ? [{ label: "Buscar imóveis", icon: Home, onClick: () => navigate("/portal/buscar") }]
-          : []),
-        {
-          label: persona.isOwnerSide ? "Meus imóveis" : "Imóveis do atendimento",
-          icon: Building2,
-          onClick: () => navigate("/portal/imoveis"),
-        },
-        {
-          label: "Meus atendimentos",
-          icon: Heart,
-          onClick: () => navigate("/portal/leads"),
-        },
-      ],
-    },
+      // ── 2. IMÓVEIS ───────────────────────────────────────────────────────
+      {
+        title: "IMÓVEIS",
+        items: [
+          ...(isSeeker
+            ? [{ label: "Buscar imóveis", icon: Home, onClick: () => navigate("/portal/buscar") }]
+            : []),
+          {
+            label: persona.isOwnerSide ? "Meus imóveis" : "Imóveis do atendimento",
+            icon: Building2,
+            onClick: () => navigate("/portal/imoveis"),
+          },
+          {
+            label: "Meus atendimentos",
+            icon: Heart,
+            onClick: () => navigate("/portal/leads"),
+          },
+        ],
+      },
 
-    // ── 3. FINANCEIRO ────────────────────────────────────────────────────
-    {
-      title: "FINANCEIRO",
-      items: [
-        { label: copy.financeEntryLabel, icon: Wallet, onClick: () => navigate("/portal/finance") },
-        {
-          label: persona.isOwnerSide
-            ? `Extrato de ${copy.financeEntryLabel.toLowerCase().replace("meus ", "")}`
-            : "Extrato de pagamentos",
-          icon: FileSpreadsheet,
-          onClick: () => navigate("/portal/finance?tab=pagos"),
-        },
-        { label: "Declaração para IR", icon: FileBarChart, onClick: () => navigate("/portal/informe-rendimentos") },
-      ],
-    },
+      // ── 3. FINANCEIRO ────────────────────────────────────────────────────
+      {
+        title: "FINANCEIRO",
+        items: [
+          { label: copy.financeEntryLabel, icon: Wallet, onClick: () => navigate("/portal/finance") },
+          {
+            label: persona.isOwnerSide
+              ? "Extrato de " + copy.financeEntryLabel.toLowerCase().replace("meus ", "")
+              : "Extrato de pagamentos",
+            icon: FileSpreadsheet,
+            onClick: () => navigate("/portal/finance?tab=pagos"),
+          },
+          { label: "Declaração para IR", icon: FileBarChart, onClick: () => navigate("/portal/informe-rendimentos") },
+        ],
+      },
 
-    // ── 4. SUPORTE ───────────────────────────────────────────────────────
-    // Apenas 1 opção de contato com corretor (removida duplicata Phone/Chat)
-    {
-      title: "SUPORTE",
-      items: [
-        { label: "Mensagens com meu corretor", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
-        { label: "Chamados", icon: LifeBuoy, onClick: () => navigate("/portal/chamados"), badge: maintenanceBadge },
-        { label: "Central de ajuda", icon: HelpCircle, onClick: () => navigate("/portal/suporte") },
-        { label: "Avaliar o app", icon: Star, disabled: true },
-      ],
-    },
+      // ── 4. SUPORTE ───────────────────────────────────────────────────────
+      // Apenas 1 opção de contato com corretor (removida duplicata Phone/Chat)
+      {
+        title: "SUPORTE",
+        items: [
+          { label: "Mensagens com meu corretor", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
+          { label: "Chamados", icon: LifeBuoy, onClick: () => navigate("/portal/chamados"), badge: maintenanceBadge },
+          { label: "Central de ajuda", icon: HelpCircle, onClick: () => navigate("/portal/suporte") },
+          { label: "Avaliar o app", icon: Star, disabled: true },
+        ],
+      },
 
-    // ── 5. MINHA CONTA ───────────────────────────────────────────────────
-    {
-      title: "MINHA CONTA",
-      items: [
-        { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
-        ...(isSeeker
-          ? [{ label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") }]
-          : []),
-        { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
-        { label: "Segurança e senha", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca") },
-      ],
-    },
-  ];
+      // ── 5. MINHA CONTA ───────────────────────────────────────────────────
+      {
+        title: "MINHA CONTA",
+        items: [
+          { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
+          ...(isSeeker
+            ? [{ label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") }]
+            : []),
+          { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
+          { label: "Segurança e senha", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca") },
+        ],
+      },
+    ];
+  }, [navigate, activeDeal, persona, copy, maintenanceBadge, isRentJourney, isSeeker, hasActiveDeal]);
 
   // Filtra seções sem itens após a montagem condicional
-  const sections = rawSections.filter((s) => s.items.length > 0);
+  const sections = useMemo(() => rawSections.filter((s) => s.items.length > 0), [rawSections]);
 
   return (
     <PortalPage>
