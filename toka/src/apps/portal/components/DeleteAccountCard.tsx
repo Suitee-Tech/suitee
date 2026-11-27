@@ -84,7 +84,7 @@ export function DeleteAccountCard() {
           </DialogHeader>
 
           <div className="space-y-4">
-            <div className="bg-status-critical-soft border border-status-critical/30 rounded-lg p-3 text-sm">
+            <div className="bg-status-critical-soft border border-status-critical/30 rounded-xl p-3 text-sm">
               <p className="font-bold mb-1">Essa ação é irreversível.</p>
               <p>
                 O pedido inicia a anonimização dos dados pessoais nos sistemas atendidos pelo recurso. A conclusão pode

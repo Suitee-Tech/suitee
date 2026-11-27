@@ -197,7 +197,7 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
             </p>
           )}
         </div>
-        <span className={clsx("px-2.5 py-1 rounded-md text-caption font-semibold tracking-wide", statusClass)}>{statusCfg.label}</span>
+        <span className={clsx("px-2.5 py-1 rounded-full text-caption font-semibold tracking-wide", statusClass)}>{statusCfg.label}</span>
       </div>
 
       <p className="text-[24px] font-bold text-foreground">{formatCurrencyBRL(informe.total_net)}</p>

@@ -437,7 +437,7 @@ export function PortalChamados() {
                     <select
                       value={maintenanceForm.priority || "Media"}
                       onChange={(e) => setMaintenanceForm((p) => ({ ...p, priority: e.target.value }))}
-                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                      className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
                     >
                       <option value="Baixa">Baixa</option>
                       <option value="Media">Média</option>
@@ -463,7 +463,7 @@ export function PortalChamados() {
                         setMaintenanceFiles(files);
                         setMaintenancePreviews(files.map((f) => URL.createObjectURL(f)));
                       }}
-                      className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary-foreground"
+                      className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-xl file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary-foreground"
                     />
                     {maintenancePreviews.length > 0 && (
                       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -483,7 +483,7 @@ export function PortalChamados() {
                       <select
                         value={form.type}
                         onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
-                        className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                        className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
                       >
                         <option value="support">Suporte</option>
                         <option value="billing">Financeiro</option>
@@ -491,14 +491,14 @@ export function PortalChamados() {
                         <option value="general">Geral</option>
                       </select>
                     ) : (
-                      <div className="h-11 rounded-md border border-input px-3 text-sm text-foreground bg-muted flex items-center">
+                      <div className="h-11 rounded-xl border border-input px-3 text-sm text-foreground bg-muted flex items-center">
                         {tab === "billing" ? "Financeiro" : "Suporte"}
                       </div>
                     )}
                     <select
                       value={form.category}
                       onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                      className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
                     >
                       <option value="general">Geral</option>
                       <option value="documentation">Documentação</option>
@@ -508,7 +508,7 @@ export function PortalChamados() {
                     <select
                       value={form.priority}
                       onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
-                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                      className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
                     >
                       <option value="low">Baixa</option>
                       <option value="medium">Média</option>
@@ -632,7 +632,7 @@ export function PortalChamados() {
                       setCommentFiles(files);
                       setCommentPreviews(files.map((f) => URL.createObjectURL(f)));
                     }}
-                    className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary-foreground"
+                    className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-xl file:border-0 file:bg-primary file:px-4 file:py-2 file:text-sm file:font-semibold file:text-primary-foreground"
                   />
                   {commentPreviews.length > 0 && (
                     <div className="mt-3 grid grid-cols-3 gap-2">

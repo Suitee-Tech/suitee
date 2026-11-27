@@ -260,7 +260,7 @@ export function PortalMenu() {
                     >
                       <div className="flex items-center gap-3">
                         {/* Ícone com fundo sutil */}
-                        <span className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                        <span className="w-8 h-8 rounded-xl bg-muted flex items-center justify-center shrink-0">
                           <Icon className="w-4 h-4 text-muted-foreground" />
                         </span>
                         <span className="text-sm font-medium text-foreground">{item.label}</span>
