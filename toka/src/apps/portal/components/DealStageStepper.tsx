@@ -3,7 +3,11 @@ import { clsx } from "clsx";
 import type { DealStatus } from "../../../shared/services/deal.service";
 import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../../shared/deals/dealStages";
 
-/** Labels curtos para caber no stepper mobile sem quebrar linha */
+/**
+ * Labels abreviados para caber em 375px sem truncar.
+ * Cálculo: (375 - px-3=24 - w-3×4=48) / 5 ≈ 60.6px por step.
+ * Fonte 10px semibold ≈ 6px/char → max ~10 chars seguros.
+ */
 const SHORT_LABELS: Partial<Record<string, string>> = {
   "Em Negociação": "Negoc.",
   "Proposta": "Proposta",
@@ -41,8 +45,8 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
   const currentIdx = cancelled ? -1 : getStageIndex(status);
 
   return (
-    <nav aria-label="Estágios do negócio" className={clsx("bg-card border border-border rounded-2xl shadow-sm px-2 py-3", className)}>
-      <ol className="flex items-center w-full gap-0.5">
+    <nav aria-label="Estágios do negócio" className={clsx("bg-card border border-border rounded-2xl shadow-sm px-1.5 py-3", className)}>
+      <ol className="flex items-center w-full">
         {MAIN_STAGES.map((stageKey, idx) => {
           const meta = getStageMeta(stageKey);
           const completed = !cancelled && idx < currentIdx;
@@ -85,7 +89,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
               {!isLast && (
                 <span
                   aria-hidden="true"
-                  className={clsx("h-[2px] w-5 mx-0.5 self-center -mt-3 shrink-0", completed ? "bg-foreground/90" : "bg-border")}
+                  className={clsx("h-[2px] w-3 shrink-0 self-center -mt-3", completed ? "bg-foreground/90" : "bg-border")}
                 />
               )}
             </li>
