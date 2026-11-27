@@ -343,7 +343,7 @@ export function PortalChamados() {
 
   if (isLoading) {
     return (
-      <PortalPage className="flex flex-col gap-3 p-5">
+      <PortalPage width="xl" className="flex flex-col gap-3 p-5">
         <Skeleton className="h-24 w-full rounded-2xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
@@ -353,7 +353,7 @@ export function PortalChamados() {
 
   if (!activeDeal) {
     return (
-      <PortalPage className="px-5 pt-8">
+      <PortalPage width="xl" className="px-5 pt-8">
         <h1 className="text-section font-bold text-foreground tracking-tight">Chamados</h1>
         <div className="mt-8">
           <EmptyState icon={Wrench} title="Nenhum atendimento encontrado" message="Você ainda não tem atendimentos ativos para abrir chamados." />
@@ -366,7 +366,7 @@ export function PortalChamados() {
   }
 
   return (
-    <PortalPage>
+    <PortalPage width="xl">
       <PortalPageHeader title={tab === "maintenance" ? "Manutenção" : copy.ticketsTitle} />
 
       <div className="px-5 mt-2">
