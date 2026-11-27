@@ -1,59 +1,11 @@
 import { useRef } from 'react';
-import { clsx } from 'clsx';
-import {
-  AlertCircle,
-  ArrowLeft,
-  Bell,
-  BellOff,
-  Check,
-  CheckCheck,
-  Copy,
-  Edit3,
-  FileText,
-  Loader2,
-  Menu,
-  MessageSquare,
-  MoreHorizontal,
-  Paperclip,
-  Pin,
-  PinOff,
-  RefreshCw,
-  Reply,
-  Search,
-  Send,
-  Smile,
-  Trash2,
-  Wifi,
-  WifiOff,
-  X,
-} from 'lucide-react';
-import { Dialog, DialogContent, DialogTitle } from '../../../../shared/ui/dialog';
-import { Button } from '../../../../shared/ui/button';
-import { getMediaUrl } from '../../../../shared/media';
+import { Loader2, MessageSquare, Search } from 'lucide-react';
 import { PortalEmpty, PortalError } from '../PortalState';
-import {
-  getPortalChannelAvatar,
-  getPortalChannelName,
-  getPortalInitials,
-  getPortalMessageSender,
-  formatPortalMessageDate,
-} from '../../pages/PortalMessages.presentation';
+import { PortalChatHeader } from './PortalChatHeader';
+import { PortalMessageItem } from './PortalMessageItem';
+import { PortalChatComposer } from './PortalChatComposer';
 import type { PortalMessageTimelineItem } from '../../pages/PortalMessages.presentation';
 import type { Channel, UIMessage, PortalAttachment } from '../../hooks/usePortalChannels';
-
-const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '👏', '😮'];
-
-function isImageAttachment(attachment: PortalAttachment) {
-  return Boolean(
-    attachment.type?.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)$/i.test(attachment.url || ''),
-  );
-}
-
-function formatFileSize(size?: number) {
-  if (!size) return '';
-  if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 interface PortalChatViewProps {
   channel: Channel;
@@ -112,7 +64,6 @@ export function PortalChatView({
   messages,
   visibleMessages,
   myAccountId,
-  brokerInfo,
   typingUsers,
   isLoadingMessages,
   messagesError,
@@ -163,7 +114,6 @@ export function PortalChatView({
   const menuFocusComposer = useRef(false);
   const messageSearchRef = useRef<HTMLInputElement | null>(null);
 
-  // Foco no input de busca ao abrir
   if (showMessageSearch && messageSearchRef.current) {
     messageSearchRef.current.focus();
   }
@@ -173,121 +123,34 @@ export function PortalChatView({
     action(message);
   };
 
+  const handleMenuOpenerClick = (el: HTMLButtonElement, message: UIMessage) => {
+    menuOpener.current = el;
+    menuFocusComposer.current = false;
+    onMessageMenu(message);
+  };
+
   return (
     <>
-      {/* Cabeçalho do canal */}
-      <header className="relative flex min-h-[68px] items-center gap-2 border-b border-border bg-card px-2 py-2.5 md:gap-3 md:px-5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={onGoBack}
-          className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
-          aria-label="Voltar"
-          title="Voltar"
-        >
-          <ArrowLeft className="size-5" aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={onShowMobileChannels}
-          className="size-9 shrink-0 text-muted-foreground md:hidden"
-          aria-label="Ver conversas"
-        >
-          <Menu className="size-5" />
-        </Button>
-        <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 font-bold text-primary-700">
-          {getPortalChannelAvatar(channel, myAccountId) ? (
-            <img src={getMediaUrl(getPortalChannelAvatar(channel, myAccountId)!)} alt="" className="size-full object-cover" />
-          ) : getPortalInitials(channelName)}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <h2 className="truncate text-sm font-bold text-foreground md:text-base">{channelName}</h2>
-            {channel.is_pinned && <Pin className="size-3.5 shrink-0 text-status-warning" />}
-            {channel.is_muted && <BellOff className="size-3.5 shrink-0 text-muted-foreground" />}
-          </div>
-          <p className="flex items-center gap-1.5 truncate text-caption text-muted-foreground">
-            {isConnected ? <Wifi className="size-3 text-status-ok" /> : <WifiOff className="size-3 text-status-warning" />}
-            {isConnected ? channelSubtitle : 'Reconectando em tempo real…'}
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={() => {
-            onToggleSearch();
-            onChannelMenuOpen(false);
-          }}
-          className={clsx('size-9 text-muted-foreground', showMessageSearch && 'bg-primary-50 text-primary-600')}
-          aria-label="Buscar nesta conversa"
-        >
-          <Search className="size-4.5" />
-        </Button>
-        <div className="relative">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => onChannelMenuOpen(!channelMenuOpen)}
-            className="size-9 text-muted-foreground"
-            aria-label="Opções da conversa"
-          >
-            <MoreHorizontal className="size-5" />
-          </Button>
-          {channelMenuOpen && (
-            <div className="absolute right-0 top-11 z-40 w-56 overflow-hidden rounded-2xl border border-border bg-card py-1 shadow-xl">
-              <button type="button" onClick={onToggleChannelPin} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted">
-                {channel.is_pinned ? <PinOff className="size-4 text-muted-foreground" /> : <Pin className="size-4 text-muted-foreground" />}
-                {channel.is_pinned ? 'Desafixar conversa' : 'Fixar conversa'}
-              </button>
-              <button type="button" onClick={onToggleChannelMute} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted">
-                {channel.is_muted ? <Bell className="size-4 text-muted-foreground" /> : <BellOff className="size-4 text-muted-foreground" />}
-                {channel.is_muted ? 'Ativar notificações' : 'Silenciar conversa'}
-              </button>
-              <div className="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
-                {pinnedCount ? `${pinnedCount} mensagem${pinnedCount > 1 ? 's' : ''} fixada${pinnedCount > 1 ? 's' : ''}` : 'Nenhuma mensagem fixada'}
-              </div>
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* Barra de busca de mensagens */}
-      {showMessageSearch && (
-        <div className="border-b border-border bg-card px-3 py-2 md:px-5">
-          <label className="relative block">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              ref={messageSearchRef}
-              aria-label="Buscar nesta conversa"
-              value={messageSearch}
-              onChange={(event) => onMessageSearch(event.target.value)}
-              placeholder="Buscar nesta conversa"
-              className="h-10 w-full rounded-xl border border-border bg-muted pl-9 pr-10 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                onMessageSearch('');
-                onToggleSearch();
-              }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-1 text-muted-foreground hover:bg-card"
-              aria-label="Fechar busca"
-            >
-              <X className="size-4" />
-            </button>
-          </label>
-          {messageSearch.trim() && (
-            <p className="mt-1.5 px-1 text-caption text-muted-foreground">
-              {visibleMessages.length} resultado{visibleMessages.length === 1 ? '' : 's'}
-            </p>
-          )}
-        </div>
-      )}
+      <PortalChatHeader
+        channel={channel}
+        myAccountId={myAccountId}
+        channelName={channelName}
+        channelSubtitle={channelSubtitle}
+        isConnected={isConnected}
+        pinnedCount={pinnedCount}
+        channelMenuOpen={channelMenuOpen}
+        onChannelMenuOpen={onChannelMenuOpen}
+        onToggleChannelPin={onToggleChannelPin}
+        onToggleChannelMute={onToggleChannelMute}
+        showMessageSearch={showMessageSearch}
+        messageSearch={messageSearch}
+        onMessageSearch={onMessageSearch}
+        onToggleSearch={onToggleSearch}
+        visibleCount={visibleMessages.length}
+        onGoBack={onGoBack}
+        onShowMobileChannels={onShowMobileChannels}
+        messageSearchRef={messageSearchRef}
+      />
 
       {/* Timeline de mensagens */}
       <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
@@ -322,149 +185,21 @@ export function PortalChatView({
           />
         )}
 
-        {!messagesError && timeline.map((item) => {
-          if (item.type === 'date') {
-            return (
-              <div key={item.id} className="my-5 flex items-center gap-3" role="separator">
-                <span className="h-px flex-1 bg-border" />
-                <span className="rounded-full border border-border bg-card px-3 py-1 text-micro font-semibold text-muted-foreground shadow-sm">
-                  {formatPortalMessageDate(item.date)}
-                </span>
-                <span className="h-px flex-1 bg-border" />
-              </div>
-            );
-          }
-
-          const message = item.message;
-          const { isMe, name: senderName, avatar: senderAvatar } = getPortalMessageSender(message, channel, myAccountId);
-          const status = message._status;
-          const isInteractive = status === 'sent' || !status;
-
-          return (
-            <div key={item.id} className={clsx('group mb-3 flex items-end gap-2', isMe ? 'justify-end' : 'justify-start')}>
-              {!isMe && (
-                <div className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 text-micro font-bold text-primary-700">
-                  {senderAvatar ? <img src={getMediaUrl(senderAvatar)} alt="" className="size-full object-cover" /> : getPortalInitials(senderName)}
-                </div>
-              )}
-              <div className={clsx('relative min-w-0 max-w-[82%] md:max-w-[70%]', isMe && 'order-first')}>
-                <div className="flex items-start gap-1">
-                  <div
-                    className={clsx(
-                      'min-w-[72px] overflow-hidden rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm',
-                      isMe ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm border border-border bg-card text-foreground',
-                      status === 'failed' && 'ring-1 ring-status-critical/50',
-                    )}
-                  >
-                    {message.reply_to && (
-                      <div
-                        className={clsx(
-                          'mb-2 block w-full rounded-xl border-l-2 px-2 py-1.5 text-left text-caption',
-                          isMe ? 'border-l-primary-200 bg-primary-700/50' : 'border-l-primary-500 bg-muted',
-                        )}
-                      >
-                        <strong className="block truncate">{message.reply_to.sender_name || 'Mensagem'}</strong>
-                        <span className="block truncate opacity-80">{message.reply_to.content}</span>
-                      </div>
-                    )}
-                    {!isMe && <p className="mb-0.5 text-caption font-bold text-primary-600">{senderName}</p>}
-                    {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
-                    {message.attachments?.length ? (
-                      <div className="mt-2 space-y-1.5">
-                        {message.attachments.map((attachment, index) => {
-                          const url = resolveAttachmentUrl(attachment);
-                          return isImageAttachment(attachment) ? (
-                            <button
-                              key={`${attachment.id || attachment.name}-${index}`}
-                              type="button"
-                              onClick={() => onViewAttachment(url, attachment.name || 'Imagem', attachment.type)}
-                              className="block overflow-hidden rounded-xl border border-white/20 bg-black/5"
-                            >
-                              <img src={url} alt={attachment.name || 'Imagem anexada'} className="h-40 w-full max-w-[280px] object-cover" />
-                            </button>
-                          ) : (
-                            <button
-                              key={`${attachment.id || attachment.name}-${index}`}
-                              type="button"
-                              onClick={() => onViewAttachment(url, attachment.name || 'Arquivo', attachment.type)}
-                              className={clsx('flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left', isMe ? 'bg-primary-700/50' : 'bg-muted')}
-                            >
-                              <FileText className="size-4 shrink-0" />
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-caption font-semibold">{attachment.name || 'Arquivo'}</span>
-                                {attachment.size ? <span className="block text-caption opacity-70">{formatFileSize(attachment.size)}</span> : null}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : null}
-                    <div className={clsx('mt-1 flex items-center justify-end gap-1 text-caption', isMe ? 'text-primary-100' : 'text-muted-foreground')}>
-                      {message.is_pinned && <Pin className="size-3" />}
-                      {message.is_edited && <span className="italic">editada</span>}
-                      <span>{new Date(message.sent_at || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
-                      {status === 'sending' && <Loader2 className="size-3 animate-spin" />}
-                      {status === 'failed' && <AlertCircle className="size-3 text-status-critical" />}
-                      {isMe && status !== 'sending' && status !== 'failed' && (
-                        (message.read_by?.length || 0) > 1 ? <CheckCheck className="size-3.5 text-sky-200" /> : <Check className="size-3.5" />
-                      )}
-                    </div>
-                  </div>
-                  {isInteractive && (
-                    <button
-                      type="button"
-                      ref={(el) => { if (el) menuOpener.current = el; }}
-                      onClick={(event) => {
-                        menuOpener.current = event.currentTarget;
-                        menuFocusComposer.current = false;
-                        onMessageMenu(message);
-                      }}
-                      aria-haspopup="dialog"
-                      className="mt-1 rounded-full p-1 text-muted-foreground opacity-70 transition hover:bg-muted hover:opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
-                      aria-label="Ações da mensagem"
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </button>
-                  )}
-                </div>
-
-                {message.reactions?.length ? (
-                  <div className={clsx('mt-1 flex flex-wrap gap-1', isMe && 'justify-end')}>
-                    {message.reactions.map((reaction) => {
-                      const mine = reaction.user_ids.includes(myAccountId || 'me');
-                      return (
-                        <button
-                          key={reaction.emoji}
-                          type="button"
-                          onClick={() => void onReaction(message, reaction.emoji)}
-                          className={clsx(
-                            'rounded-full border px-2 py-0.5 text-caption font-semibold shadow-sm transition',
-                            mine ? 'border-primary-300 bg-primary-50 text-primary-700' : 'border-border bg-card text-foreground hover:border-primary-200',
-                          )}
-                          aria-label={`${mine ? 'Remover' : 'Adicionar'} reação ${reaction.emoji}`}
-                        >
-                          {reaction.emoji} {reaction.user_ids.length}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-
-                {isMe && status === 'failed' && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void onRetry(message)}
-                    className="mt-1 h-auto gap-1 px-2 py-1 text-caption font-bold text-status-critical hover:text-status-critical"
-                  >
-                    <RefreshCw className="size-3.5" /> Reenviar
-                  </Button>
-                )}
-              </div>
-            </div>
-          );
-        })}
+        {!messagesError && timeline.map((item) => (
+          <PortalMessageItem
+            key={item.id}
+            item={item}
+            channel={channel}
+            myAccountId={myAccountId}
+            onReaction={onReaction}
+            onRetry={onRetry}
+            onMessageMenu={onMessageMenu}
+            onViewAttachment={onViewAttachment}
+            resolveAttachmentUrl={resolveAttachmentUrl}
+            menuOpenerRef={menuOpener}
+            onMenuOpenerClick={handleMenuOpenerClick}
+          />
+        ))}
 
         {Object.keys(typingUsers).length > 0 && (
           <div className="mb-2 flex items-center gap-2 pl-9 text-caption text-muted-foreground">
@@ -479,186 +214,36 @@ export function PortalChatView({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Área de composição */}
-      <div className="border-t border-border bg-card px-3 py-3 md:px-5">
-        {(replyTo || editingMessage) && (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-caption">
-            <div className="min-w-0 border-l-2 border-primary-500 pl-2">
-              <strong className="block text-primary-700">{editingMessage ? 'Editando mensagem' : `Respondendo a ${replyTo?.sender_name || 'mensagem'}`}</strong>
-              <span className="block truncate text-muted-foreground">{(editingMessage || replyTo)?.content}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onCancelReply();
-                onCancelEdit();
-              }}
-              className="shrink-0 rounded-full p-1 text-muted-foreground hover:bg-card"
-              aria-label="Cancelar"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        )}
-
-        {(pendingAttachments.length > 0 || uploading) && (
-          <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
-            {pendingAttachments.map((attachment, index) => (
-              <div key={`${attachment.name}-${index}`} className="flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-caption">
-                <Paperclip className="size-3.5 shrink-0 text-primary-600" />
-                <span className="truncate font-medium">{attachment.name}</span>
-                <button type="button" onClick={() => onRemoveAttachment(index)} aria-label={`Remover ${attachment.name}`}>
-                  <X className="size-3.5 text-muted-foreground" />
-                </button>
-              </div>
-            ))}
-            {uploading && (
-              <div className="flex shrink-0 items-center gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-caption text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" /> Enviando arquivo…
-              </div>
-            )}
-          </div>
-        )}
-
-        {channel.status === 'closed' ? (
-          <div className="rounded-xl border border-border bg-muted px-4 py-3 text-center text-sm text-muted-foreground">Esta conversa foi encerrada.</div>
-        ) : (
-          <form onSubmit={onSubmit} className="flex items-end gap-1.5 md:gap-2">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(event) => void onFileSelect(event.target.files)}
-            />
-            {!editingMessage && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploading}
-                className="size-10 shrink-0 rounded-full text-muted-foreground"
-                aria-label="Anexar arquivos"
-              >
-                <Paperclip className="size-5" />
-              </Button>
-            )}
-            <div className="relative flex min-w-0 flex-1 items-end rounded-2xl border border-border bg-muted focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-100">
-              <textarea
-                ref={textareaRef}
-                aria-label="Mensagem"
-                value={input}
-                rows={1}
-                onChange={(event) => onInputChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault();
-                    void onSubmit();
-                  }
-                }}
-                placeholder={editingMessage ? 'Edite sua mensagem' : 'Digite uma mensagem'}
-                className="max-h-32 min-h-11 flex-1 resize-none bg-transparent px-3 py-3 text-sm leading-5 outline-none"
-              />
-              <div className="relative mb-0.5 mr-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => onEmojiOpen(!emojiOpen)}
-                  className={clsx('size-9 rounded-full text-muted-foreground', emojiOpen && 'text-primary-600')}
-                  aria-label="Adicionar emoji"
-                >
-                  <Smile className="size-5" />
-                </Button>
-                {emojiOpen && (
-                  <div className="absolute bottom-11 right-0 z-30 flex gap-0.5 rounded-2xl border border-border bg-card p-2 shadow-xl">
-                    {QUICK_REACTIONS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          onInputChange(input + emoji);
-                          onEmojiOpen(false);
-                          textareaRef.current?.focus();
-                        }}
-                        className="rounded-xl p-1.5 text-lg hover:bg-muted"
-                        aria-label={`Emoji ${emoji}`}
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-            <Button
-              type="submit"
-              variant="success"
-              size="icon"
-              disabled={uploading || (!input.trim() && pendingAttachments.length === 0)}
-              className="size-11 shrink-0 rounded-full"
-              aria-label={editingMessage ? 'Salvar edição' : 'Enviar mensagem'}
-            >
-              {editingMessage ? <Check className="size-5" /> : <Send className="size-5" />}
-            </Button>
-          </form>
-        )}
-        <p className="mt-1.5 hidden text-center text-caption text-muted-foreground md:block">Enter envia · Shift + Enter quebra a linha</p>
-      </div>
-
-      {/* Diálogo de ações de mensagem */}
-      {messageMenu && (
-        <Dialog open onOpenChange={(open) => { if (!open) onMessageMenu(null); }}>
-          <DialogContent
-            showCloseButton={false}
-            aria-describedby={undefined}
-            className="sm:max-w-sm gap-0 overflow-hidden p-0"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              const target = menuFocusComposer.current ? textareaRef.current : menuOpener.current;
-              if (target?.isConnected) target.focus();
-              else textareaRef.current?.focus();
-            }}
-          >
-            <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <DialogTitle className="text-sm font-bold text-foreground">Ações da mensagem</DialogTitle>
-              <button type="button" onClick={() => onMessageMenu(null)} className="rounded-full p-1 text-muted-foreground hover:bg-muted" aria-label="Fechar">
-                <X className="size-4" />
-              </button>
-            </div>
-            <div className="flex justify-center gap-1 border-b border-border px-3 py-2">
-              {QUICK_REACTIONS.map((emoji) => (
-                <button key={emoji} type="button" onClick={() => void onReaction(messageMenu, emoji)} className="rounded-xl p-2 text-xl hover:bg-muted" aria-label={`Reagir ${emoji}`}>
-                  {emoji}
-                </button>
-              ))}
-            </div>
-            <div className="py-1">
-              <button type="button" onClick={() => handleMenuAction(messageMenu, onStartReply)} className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-muted">
-                <Reply className="size-4 text-muted-foreground" />Responder
-              </button>
-              <button type="button" onClick={() => void onCopy(messageMenu)} className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-muted">
-                <Copy className="size-4 text-muted-foreground" />Copiar
-              </button>
-              <button type="button" onClick={() => void onTogglePin(messageMenu)} className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-muted">
-                {messageMenu.is_pinned ? <PinOff className="size-4 text-muted-foreground" /> : <Pin className="size-4 text-muted-foreground" />}
-                {messageMenu.is_pinned ? 'Desafixar' : 'Fixar'}
-              </button>
-              {(messageMenu.sender_id === myAccountId || messageMenu.sender_id === 'me') && (
-                <>
-                  <button type="button" onClick={() => handleMenuAction(messageMenu, onStartEdit)} className="flex w-full items-center gap-3 px-4 py-3 text-sm hover:bg-muted">
-                    <Edit3 className="size-4 text-muted-foreground" />Editar
-                  </button>
-                  <button type="button" onClick={() => void onDelete(messageMenu)} className="flex w-full items-center gap-3 px-4 py-3 text-sm text-status-critical hover:bg-status-critical-soft">
-                    <Trash2 className="size-4" />Apagar
-                  </button>
-                </>
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
+      <PortalChatComposer
+        channel={channel}
+        myAccountId={myAccountId}
+        input={input}
+        onInputChange={onInputChange}
+        onSubmit={onSubmit}
+        replyTo={replyTo}
+        onCancelReply={onCancelReply}
+        editingMessage={editingMessage}
+        onCancelEdit={onCancelEdit}
+        pendingAttachments={pendingAttachments}
+        onRemoveAttachment={onRemoveAttachment}
+        uploading={uploading}
+        onFileSelect={onFileSelect}
+        emojiOpen={emojiOpen}
+        onEmojiOpen={onEmojiOpen}
+        messageMenu={messageMenu}
+        onMessageMenu={onMessageMenu}
+        onReaction={onReaction}
+        onStartReply={onStartReply}
+        onStartEdit={onStartEdit}
+        onDelete={onDelete}
+        onTogglePin={onTogglePin}
+        onCopy={onCopy}
+        fileRef={fileRef}
+        textareaRef={textareaRef}
+        menuOpener={menuOpener}
+        menuFocusComposer={menuFocusComposer}
+        onMenuAction={handleMenuAction}
+      />
     </>
   );
 }
