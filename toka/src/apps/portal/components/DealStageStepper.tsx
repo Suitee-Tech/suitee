@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import type { DealStatus } from "../../../shared/services/deal.service";
 import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../../shared/deals/dealStages";
 
+/** Sobrescreve apenas os labels que precisam ser encurtados ou renomeados */
 const SHORT_LABELS: Partial<Record<string, string>> = {
   "Em Negociação": "Negoc.",
   "Concluído": "Feito",
@@ -37,8 +38,8 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
   const currentIdx = cancelled ? -1 : getStageIndex(status);
 
   return (
-    <nav aria-label="Estágios do negócio" className={clsx("bg-card border border-border rounded-2xl shadow-sm px-3 py-3", className)}>
-      <ol className="flex items-center w-full gap-1">
+    <nav aria-label="Estágios do negócio" className={clsx("bg-card border border-border rounded-2xl shadow-sm px-2 py-3", className)}>
+      <ol className="flex items-center w-full gap-0.5">
         {MAIN_STAGES.map((stageKey, idx) => {
           const meta = getStageMeta(stageKey);
           const completed = !cancelled && idx < currentIdx;
@@ -68,7 +69,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 </span>
                 <span
                   className={clsx(
-                    "text-caption font-semibold text-center leading-tight max-w-full w-full px-0.5 break-words",
+                    "text-[10px] font-semibold text-center leading-none w-full whitespace-nowrap px-0.5",
                     current ? "text-foreground" : completed ? "text-foreground/80" : "text-muted-foreground/70",
                   )}
                 >
