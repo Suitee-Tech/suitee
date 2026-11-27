@@ -251,7 +251,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] p-0 sm:w-[420px]">
+      <PopoverContent align="end" className="flex flex-col w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] max-h-[min(80vh,600px)] overflow-hidden p-0 sm:w-[420px]">
         <header className="flex items-start justify-between gap-2 border-b border-border p-4">
           <div className="min-w-0">
             <h4 className="text-sm font-semibold text-foreground">Notificações</h4>
@@ -309,7 +309,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
         </div>
 
         {view === "inbox" ? (
-          <>
+          <div className="flex flex-col flex-1 min-h-0">
             <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
               <Button
                 variant="ghost"
@@ -342,7 +342,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
               )}
             </div>
 
-            <ScrollArea className="max-h-[min(55vh,440px)]">
+            <ScrollArea className="flex-1 min-h-0">
               <div className="p-2">
                 {filteredNotifications.length === 0 ? (
                   <div className="flex flex-col items-center gap-1 px-6 py-10 text-center">
@@ -397,9 +397,9 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                 )}
               </div>
             </ScrollArea>
-          </>
+          </div>
         ) : (
-          <ScrollArea className="max-h-[min(65vh,560px)]">
+          <ScrollArea className="flex-1 min-h-0">
             <div className="space-y-3 p-3">
               <p className="px-1 text-xs text-muted-foreground">
                 Escolha como quer ser avisado. As alterações são salvas automaticamente.
