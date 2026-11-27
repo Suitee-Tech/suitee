@@ -97,7 +97,7 @@ export function PortalNotifications() {
 
   if (loading) {
     return (
-      <PortalPage>
+      <PortalPage width="xl">
         <PortalPageHeader title="Notificações" />
         <div className="px-5 pt-6">
           <PortalLoading rows={3} header={false} />
@@ -108,7 +108,7 @@ export function PortalNotifications() {
 
   if (hasError) {
     return (
-      <PortalPage>
+      <PortalPage width="xl">
         <PortalPageHeader title="Notificações" />
         <div className="px-5 pt-6">
           <PortalError onRetry={fetchNotifications} />
@@ -118,7 +118,7 @@ export function PortalNotifications() {
   }
 
   return (
-    <PortalPage>
+    <PortalPage width="xl">
       <PortalPageHeader
         title="Notificações"
         actions={
