@@ -23,7 +23,7 @@ export function PortalSupport() {
 
   if (isLoading) {
     return (
-      <PortalPage className="px-5">
+      <PortalPage width="xl" className="px-5">
         <PortalPageHeader title="Suporte" className="-mx-5" />
         <div className="flex flex-col gap-3">
           <Skeleton className="h-32 w-full rounded-3xl" />
@@ -34,7 +34,7 @@ export function PortalSupport() {
   }
 
   return (
-    <PortalPage className="px-5">
+    <PortalPage width="xl" className="px-5">
       <PortalPageHeader title="Suporte" className="-mx-5" />
 
       {deals.length > 1 && (

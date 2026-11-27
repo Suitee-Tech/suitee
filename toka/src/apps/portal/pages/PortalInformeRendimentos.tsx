@@ -85,7 +85,7 @@ export function PortalInformeRendimentos() {
 
   if (loading && informes.length === 0) {
     return (
-      <PortalPage>
+      <PortalPage width="xl">
         <PortalLoading rows={4} />
       </PortalPage>
     );
@@ -93,7 +93,7 @@ export function PortalInformeRendimentos() {
 
   if (error && informes.length === 0) {
     return (
-      <PortalPage className="px-5 pt-8">
+      <PortalPage width="xl" className="px-5 pt-8">
         <PortalError
           title="Não foi possível carregar"
           description={error}
@@ -108,7 +108,7 @@ export function PortalInformeRendimentos() {
   }
 
   return (
-    <PortalPage>
+    <PortalPage width="xl">
       <PortalPageHeader title="Declaração para IR" backTo="/portal/menu" className="-mx-5 px-5" />
 
       <p className="px-5 text-label text-muted-foreground">

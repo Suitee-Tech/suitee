@@ -202,7 +202,7 @@ export function PortalProfile() {
   };
 
   return (
-    <PortalPage className="px-5">
+    <PortalPage width="xl" className="px-5">
       <PortalPageHeader title="Perfil" className="-mx-5" />
       <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Dados pessoais</h1>
 
