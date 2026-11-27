@@ -26,6 +26,12 @@ const DEAL_STAGE_LABELS: Record<string, string> = {
   CANCELLED: "Encerrado",
 };
 
+const DEAL_TYPE_LABELS: Record<string, string> = {
+  RENT: "Locação",
+  SALE: "Venda",
+  PURCHASE: "Compra",
+};
+
 function toneClass(tone: ReturnType<typeof leadStatusTone>): string {
   if (tone === "positive") return "border-status-ok/30 bg-status-ok-soft text-status-ok";
   if (tone === "warning") return "border-status-warning/30 bg-status-warning-soft text-status-warning";
@@ -153,7 +159,7 @@ export function RelationshipSwitcher({
   const activeLead = leads.find((lead) => lead.id === activeLeadId);
   const count = deals.length + standaloneLeads.length;
   const label = activeDeal
-    ? `Negócio · ${DEAL_STAGE_LABELS[activeDeal.status] || activeDeal.status}`
+    ? (DEAL_TYPE_LABELS[(activeDeal as any).type] ?? "Negócio") + " · " + (DEAL_STAGE_LABELS[activeDeal.status] || activeDeal.status)
     : activeLead
       ? `Atendimento · ${leadStatusLabel(effectiveLeadStatus(activeLead))}`
       : count > 0

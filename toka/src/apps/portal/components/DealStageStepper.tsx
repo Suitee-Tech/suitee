@@ -4,7 +4,8 @@ import type { DealStatus } from "../../../shared/services/deal.service";
 import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../../shared/deals/dealStages";
 
 const SHORT_LABELS: Partial<Record<string, string>> = {
-  "Em Negociação": "Negociação",
+  "Em Negociação": "Negoc.",
+  "Concluído": "Feito",
 };
 
 const ACCENT_BG: Record<StageMeta["accent"], string> = {
