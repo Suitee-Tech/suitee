@@ -141,6 +141,54 @@ function timeGreeting(): string {
   return "Boa noite";
 }
 
+function LeadJourneyProgress({ lead }: { lead: PortalOverviewLead }) {
+  const steps = leadJourney(effectiveLeadStatus(lead));
+  const currentIdx = steps.findIndex((s) => s.state === "current");
+  const doneCount = steps.filter((s) => s.state === "done").length;
+  const pct =
+    currentIdx >= 0
+      ? Math.round(((doneCount + 0.5) / steps.length) * 100)
+      : Math.round((doneCount / steps.length) * 100);
+  return (
+    <div>
+      {/* Barra de progresso */}
+      <div className="relative h-1.5 bg-border rounded-full mb-3 overflow-hidden">
+        <div
+          className="absolute inset-y-0 left-0 bg-primary rounded-full transition-all duration-500"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      {/* Labels com bolinhas */}
+      <div className="flex items-start justify-between gap-1">
+        {steps.map((step) => (
+          <div key={step.key} className="flex flex-col items-center gap-1 flex-1 min-w-0">
+            <div
+              className={`w-3 h-3 rounded-full border-2 shrink-0 ${
+                step.state === "done"
+                  ? "bg-primary border-primary"
+                  : step.state === "current"
+                    ? "bg-background border-primary"
+                    : "bg-background border-border"
+              }`}
+            />
+            <span
+              className={`text-[9px] font-semibold leading-tight text-center ${
+                step.state === "done"
+                  ? "text-primary"
+                  : step.state === "current"
+                    ? "text-primary"
+                    : "text-muted-foreground/60"
+              }`}
+            >
+              {step.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function PortalDashboard() {
   const { user } = usePortalAuth();
   const navigate = useNavigate();
@@ -312,14 +360,11 @@ export function PortalDashboard() {
       <PortalPage width="xl" className="px-5 pt-6 pb-10 overflow-x-hidden">
         {/* ── Cabeçalho ── */}
         <header className="flex items-start justify-between gap-3 mb-6">
-          <div>
-            <p className="text-xs font-semibold text-primary uppercase tracking-wide mb-1">
-              {copy.journeyEyebrow}
-            </p>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground leading-tight">
+          <div className="min-w-0">
+            <h1 className="text-[28px] font-bold tracking-tight text-foreground leading-tight">
               {greeting} 👋
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
+            <p className="mt-1 text-sm text-muted-foreground">
               {copy.journeyBody}
             </p>
           </div>
@@ -330,70 +375,54 @@ export function PortalDashboard() {
         </header>
 
         <div className="space-y-4">
-          {/* ── Card: status do atendimento ── */}
           {activeOverviewLead ? (
-            <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-              <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
+              {/* Header do card: agência + badge colorido */}
+              <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-4 border-b border-border">
                 <AgencyIdentity tenantId={activeOverviewLead.tenant_id} showSiteLink />
-                <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-caption font-bold text-muted-foreground shrink-0">
+                <span className={`rounded-full px-2.5 py-1 text-caption font-bold shrink-0 ${
+                  ["Visita", "Atendimento", "Visita agendada"].some((s) => effectiveLeadStatus(activeOverviewLead).includes(s))
+                    ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                    : effectiveLeadStatus(activeOverviewLead).toLowerCase().includes("contato")
+                      ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
+                      : "bg-primary/10 text-primary"
+                }`}>
                   {leadStatusLabel(effectiveLeadStatus(activeOverviewLead))}
                 </span>
               </div>
 
-              {/* Próxima ação em destaque */}
-              <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 mb-3">
-                <p className="text-caption font-bold uppercase tracking-wide text-primary mb-1">
-                  Próxima ação
-                </p>
-                <p className="text-sm font-bold text-foreground">{nextLeadAction(activeOverviewLead).title}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
-                  {nextLeadAction(activeOverviewLead).description}
-                </p>
-              </div>
+              <div className="p-5 space-y-4">
+                {/* PRÓXIMA AÇÃO — callout visual */}
+                <div className="flex items-start gap-3 rounded-xl bg-primary/[0.08] border border-primary/15 p-4">
+                  <div className="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center">
+                    <ArrowRight className="w-4 h-4 text-primary" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-primary mb-0.5">Próxima ação</p>
+                    <p className="text-sm font-bold text-foreground leading-snug">{nextLeadAction(activeOverviewLead).title}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{nextLeadAction(activeOverviewLead).description}</p>
+                  </div>
+                </div>
 
-              {/* Metadados */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground mb-3">
-                <span>{roleLabelForLead(activeOverviewLead)}</span>
-                {leadRelationDate(activeOverviewLead) ? (
-                  <span>· Atualizado em {relationshipDateLabel(leadRelationDate(activeOverviewLead))}</span>
-                ) : null}
-                {activeOverviewLead.broker_name ? <span>· {activeOverviewLead.broker_name}</span> : null}
-              </div>
+                {/* STEPPER VISUAL de etapas */}
+                <LeadJourneyProgress lead={activeOverviewLead} />
 
-              {/* Stepper de jornada do lead */}
-              <div className="flex items-center gap-2 flex-wrap mb-3">
-                {leadJourney(effectiveLeadStatus(activeOverviewLead)).map((step) => (
-                  <span
-                    key={step.key}
-                    className={`inline-flex items-center gap-1.5 text-caption font-semibold ${
-                      step.state === "done"
-                        ? "text-status-ok"
-                        : step.state === "current"
-                          ? "text-primary"
-                          : "text-muted-foreground/60"
-                    }`}
-                  >
-                    <span
-                      className={`size-2 rounded-full ${
-                        step.state === "todo"
-                          ? "bg-border"
-                          : step.state === "current"
-                            ? "bg-primary"
-                            : "bg-status-ok"
-                      }`}
-                    />
-                    {step.label}
-                  </span>
-                ))}
-              </div>
+                {/* Meta: corretor + data */}
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{roleLabelForLead(activeOverviewLead)}</span>
+                  {leadRelationDate(activeOverviewLead) && (
+                    <span>Atualizado em {relationshipDateLabel(leadRelationDate(activeOverviewLead))}</span>
+                  )}
+                </div>
 
-              <Link
-                to={`/portal/atendimentos/${activeOverviewLead.id}`}
-                className="inline-flex items-center gap-1 text-xs font-bold text-primary underline underline-offset-4"
-              >
-                Ver atendimento completo
-                <ChevronRight className="size-3.5" aria-hidden="true" />
-              </Link>
+                {/* CTA: Button outline w-full */}
+                <Button variant="outline" className="w-full" asChild>
+                  <Link to={`/portal/atendimentos/${activeOverviewLead.id}`}>
+                    Ver atendimento completo
+                    <ChevronRight className="ml-1 size-4" />
+                  </Link>
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -583,33 +612,35 @@ export function PortalDashboard() {
 
                     {/* CTAs primários */}
                     <div className="flex flex-col gap-2">
+                      {/* CTA 1: Ver imóvel — primário full-width */}
                       <Link
                         to={`/portal/imoveis/${recId}`}
                         state={{ property: lead?.recommended_property, leadId: lead?.id }}
                         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                       >
-                        <Eye className="w-4 h-4" />
+                        <Eye className="w-4 h-4 shrink-0" />
                         Ver imóvel
                       </Link>
 
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenChat(lead)}
-                          disabled={chatOpening}
-                          className="flex-1 flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 py-2.5 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
-                        >
-                          {chatOpening ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-                          ) : (
-                            <MessageSquareText className="w-4 h-4 text-muted-foreground" />
-                          )}
-                          Falar com corretor
-                        </button>
+                      {/* CTA 2: Falar com corretor — secundário full-width, NUNCA flex-1 brigando com PortalVisitActions */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenChat(lead)}
+                        disabled={chatOpening}
+                        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background hover:bg-muted py-3 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
+                      >
+                        {chatOpening ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0 text-muted-foreground" />
+                        ) : (
+                          <MessageSquareText className="w-4 h-4 shrink-0 text-muted-foreground" />
+                        )}
+                        Falar com corretor
+                      </button>
 
-                        {/* Botão de agendamento — só para perfis que podem marcar visita */}
-                        {copy.propertyVisitCta && (
-                          lead?.visit_request?.status ? (
+                      {/* CTA 3: Visita — terciário full-width, renderizado ABAIXO dos anteriores */}
+                      {copy.propertyVisitCta && (
+                        lead?.visit_request?.status ? (
+                          <div className="w-full">
                             <PortalVisitActions
                               lead={lead}
                               dealId={dealIdByLead.get(lead.id)}
@@ -618,18 +649,18 @@ export function PortalDashboard() {
                               onReschedule={openVisitPicker}
                               onCancel={handleCancelVisit}
                             />
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => openVisitPicker(lead)}
-                              className="flex-1 flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 py-2.5 text-sm font-semibold text-foreground transition-colors"
-                            >
-                              <CalendarDays className="w-4 h-4 text-muted-foreground" />
-                              {copy.propertyVisitCta}
-                            </button>
-                          )
-                        )}
-                      </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openVisitPicker(lead)}
+                            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background hover:bg-muted py-3 text-sm font-semibold text-foreground transition-colors"
+                          >
+                            <CalendarDays className="w-4 h-4 shrink-0 text-muted-foreground" />
+                            {copy.propertyVisitCta}
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
                 </div>
@@ -695,18 +726,20 @@ export function PortalDashboard() {
 
           {/* ── Atalhos rápidos (grid 2×2) ── */}
           <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-            <h2 className="text-base font-bold text-foreground mb-3">Acesso rápido</h2>
-            <div className="grid grid-cols-2 gap-2.5">
+            <h2 className="text-base font-bold text-foreground mb-4">Acesso rápido</h2>
+            <div className="grid grid-cols-2 gap-3">
               {copy.quickActions.map((action) => {
                 const Icon = QUICK_ACTION_ICONS[action.key];
                 return (
                   <Link
                     key={action.key}
                     to={action.to}
-                    className="flex flex-col gap-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/70 p-3.5 text-left transition-colors"
+                    className="flex flex-col gap-3 rounded-xl border border-border bg-card hover:bg-muted/60 p-4 text-left transition-colors active:scale-[0.98]"
                   >
-                    <Icon className="w-5 h-5 text-primary" />
-                    <span className="text-sm font-medium text-foreground leading-tight">{action.label}</span>
+                    <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                      <Icon className="w-5 h-5 text-primary" />
+                    </div>
+                    <span className="text-sm font-semibold text-foreground leading-tight">{action.label}</span>
                   </Link>
                 );
               })}
