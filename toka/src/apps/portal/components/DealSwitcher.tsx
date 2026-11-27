@@ -25,7 +25,7 @@ export function DealSwitcher({
 
   const label = useMemo(() => {
     if (!activeDeal) return "Selecionar transação";
-    const typeLabel = DEAL_TYPE_LABELS[(activeDeal as any).type] ?? "Negócio";
+    const typeLabel = DEAL_TYPE_LABELS[activeDeal.type] ?? "Negócio";
     const stageLabel = DEAL_STAGE_LABELS[activeDeal.status] ?? activeDeal.status;
     return typeLabel + " · " + stageLabel;
   }, [activeDeal]);
@@ -37,9 +37,9 @@ export function DealSwitcher({
         className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-card border border-border text-foreground/80 text-sm font-semibold shadow-sm"
       >
         <span className="truncate max-w-[220px]">{label}</span>
-        {(activeDeal as any)?.my_role && (
+        {activeDeal?.my_role && (
           <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-foreground/80 border border-border">
-            {portalRoleLabel((activeDeal as any).my_role)}
+            {portalRoleLabel(activeDeal.my_role)}
           </span>
         )}
         <ChevronDown className="w-4 h-4 text-muted-foreground/70" />
@@ -53,7 +53,7 @@ export function DealSwitcher({
           <div className="flex flex-col gap-2 py-2">
             {deals.map((d) => {
               const selected = d.id === activeDealId;
-              const typeLabel = DEAL_TYPE_LABELS[(d as any).type] ?? "Negócio";
+              const typeLabel = DEAL_TYPE_LABELS[d.type] ?? "Negócio";
               const stage = DEAL_STAGE_LABELS[d.status] || d.status;
               const itemLabel = typeLabel + " · " + stage;
               return (
@@ -71,9 +71,9 @@ export function DealSwitcher({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 min-w-0">
                         <div className="text-sm font-bold text-foreground truncate">{itemLabel}</div>
-                        {(d as any).my_role && (
+                        {d.my_role && (
                           <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-foreground/80 border border-border whitespace-nowrap">
-                            {portalRoleLabel((d as any).my_role)}
+                            {portalRoleLabel(d.my_role)}
                           </span>
                         )}
                       </div>
