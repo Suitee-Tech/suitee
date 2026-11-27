@@ -75,7 +75,7 @@ export function PortalRentalDetails() {
       <div className="px-5 pt-4 space-y-4">
         <RentalSummaryCard rental={r} />
 
-        <Link to={`/portal/finance?rental_id=${r.id}`} className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 transition-all">
+        <Link to={"/portal/finance?rental_id=" + r.id} className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 transition-all">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary-50 flex items-center justify-center">
               <Wallet className="w-5 h-5 text-primary-600" />
@@ -88,7 +88,7 @@ export function PortalRentalDetails() {
           </div>
         </Link>
 
-        <Link to={`/portal/chamados?rental_id=${r.id}`} className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 transition-all">
+        <Link to={"/portal/chamados?rental_id=" + r.id} className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 transition-all">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-primary-50 flex items-center justify-center">
               <Wrench className="w-5 h-5 text-primary-600" />
@@ -102,7 +102,7 @@ export function PortalRentalDetails() {
         </Link>
 
         {r.deal_id && (
-          <Link to={`/portal/deals/${r.deal_id}`} className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 transition-all">
+          <Link to={"/portal/deals/" + r.deal_id} className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 transition-all">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-primary-50 flex items-center justify-center">
                 <Building2 className="w-5 h-5 text-primary-600" />
