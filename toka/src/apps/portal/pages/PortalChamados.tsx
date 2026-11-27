@@ -668,15 +668,49 @@ export function PortalChamados() {
               </div>
 
               <div className="mt-4">
-                <div className="flex items-center justify-between">
+                <div className="relative flex items-start justify-between">
+                  {/* Background connector */}
+                  <div className="absolute top-[11px] left-0 right-0 h-px bg-border" aria-hidden="true" />
+                  {/* Filled connector */}
+                  {(() => {
+                    const current = maintenanceTimelineIndex(selectedMaintenance.status);
+                    const cancelled = maintenanceStatusLabel(selectedMaintenance.status) === "Cancelado";
+                    const pct = cancelled ? 0 : (current / 3) * 100;
+                    return (
+                      <div
+                        className="absolute top-[11px] left-0 h-px bg-primary transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                        aria-hidden="true"
+                      />
+                    );
+                  })()}
                   {["Abertura", "Análise", "Agendamento", "Conclusão"].map((label, idx) => {
                     const current = maintenanceTimelineIndex(selectedMaintenance.status);
-                    const done = idx <= current && maintenanceStatusLabel(selectedMaintenance.status) !== "Cancelado";
-                    const active = idx === current && maintenanceStatusLabel(selectedMaintenance.status) !== "Cancelado";
+                    const cancelled = maintenanceStatusLabel(selectedMaintenance.status) === "Cancelado";
+                    const done = !cancelled && idx < current;
+                    const active = !cancelled && idx === current;
                     return (
-                      <div key={label} className="flex-1 flex flex-col items-center">
-                        <div className={`w-3 h-3 rounded-full ${done ? "bg-primary" : "bg-muted"}`} />
-                        <div className={`mt-2 text-caption font-semibold ${active ? "text-foreground" : "text-muted-foreground"}`}>
+                      <div key={label} className="flex flex-1 flex-col items-center gap-1.5">
+                        <div
+                          className={`relative z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all shrink-0 ${
+                            done
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : active
+                                ? "border-primary bg-background"
+                                : "border-border bg-background"
+                          }`}
+                        >
+                          {done ? (
+                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>
+                          ) : (
+                            <span className={`text-[9px] font-bold ${active ? "text-primary" : "text-muted-foreground/50"}`}>
+                              {idx + 1}
+                            </span>
+                          )}
+                        </div>
+                        <div className={`text-[10px] font-semibold leading-tight text-center ${active || done ? "text-primary" : "text-muted-foreground/50"}`}>
                           {label}
                         </div>
                       </div>

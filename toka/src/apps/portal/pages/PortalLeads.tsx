@@ -56,7 +56,7 @@ export function PortalLeads() {
             const property = lead.recommended_property;
             const image = property?.media_images?.[0] || property?.thumbnail_url;
             return (
-              <article key={lead.id} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <article key={lead.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
                 <div className="flex items-start gap-3">
                   <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted">
                     {image ? (
@@ -93,7 +93,7 @@ export function PortalLeads() {
                   </div>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     {lead.broker_name ? (
                       <span className="inline-flex items-center gap-1"><MessageSquareText className="size-3.5" aria-hidden="true" /> {lead.broker_name}</span>
@@ -101,7 +101,7 @@ export function PortalLeads() {
                     {lead.visit_request?.status ? (
                       <span className="inline-flex items-center gap-1 text-status-ok"><CalendarDays className="size-3.5" aria-hidden="true" /> Visita {lead.visit_request.status.toLowerCase()}</span>
                     ) : null}
-                    {deal ? <span className="text-primary-700">Negócio em andamento</span> : null}
+                    {deal ? <span className="font-semibold text-primary">Negócio em andamento</span> : null}
                   </div>
                   <Button asChild variant="outline" className="h-9 rounded-xl px-3">
                     <Link to={deal ? `/portal/deals/${deal.id}` : `/portal/atendimentos/${lead.id}`}>

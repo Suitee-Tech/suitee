@@ -212,44 +212,42 @@ export function PortalLeadDetail() {
         <section className="rounded-2xl border border-border bg-card p-5 shadow-sm">
           <h2 className="text-sm font-bold text-foreground mb-4">Etapas do atendimento</h2>
           <ol
-            className="flex items-start gap-0"
+            className="relative flex items-start gap-0"
             aria-label="Etapas do atendimento"
           >
+            {/* Linha de fundo */}
+            <div className="absolute top-[13px] left-0 right-0 h-px bg-border" aria-hidden="true" />
             {journey.map((step, idx) => {
-              const isLast = idx === journey.length - 1;
+              const isDone = step.state === "done";
+              const isCurrent = step.state === "current";
               return (
-                <li key={step.key} className="flex-1 flex flex-col items-center relative">
-                  {/* Linha conectora — z-0 garante que fica atrás dos círculos */}
-                  {!isLast && (
-                    <span
-                      aria-hidden="true"
-                      className={`absolute left-1/2 top-3.5 z-0 h-[2px] w-full ${
-                        step.state === "done" ? "bg-primary" : "bg-border"
-                      }`}
-                      style={{ left: "50%", width: "calc(100%)" }}
-                    />
-                  )}
-
+                <li key={step.key} className="flex flex-1 flex-col items-center">
                   {/* Círculo da etapa */}
-                  <span
-                    className={`relative z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 text-caption font-bold ${
-                      step.state === "done"
+                  <div
+                    className={`relative z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 transition-all shrink-0 ${
+                      isDone
                         ? "border-primary bg-primary text-primary-foreground"
-                        : step.state === "current"
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border bg-muted text-muted-foreground"
+                        : isCurrent
+                          ? "border-primary bg-background shadow-[0_0_0_3px] shadow-primary/20"
+                          : "border-border bg-background"
                     }`}
-                    aria-current={step.state === "current" ? "step" : undefined}
+                    aria-current={isCurrent ? "step" : undefined}
                   >
-                    {step.state === "done" ? (
-                      <CheckCircle2 className="size-4" aria-hidden="true" />
-                    ) : null}
-                  </span>
+                    {isDone ? (
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                    ) : (
+                      <span className={`text-[10px] font-bold ${isCurrent ? "text-primary" : "text-muted-foreground/50"}`}>
+                        {idx + 1}
+                      </span>
+                    )}
+                  </div>
 
                   {/* Label */}
                   <span
-                    className={`mt-1.5 block text-center text-caption font-semibold leading-tight px-0.5 ${
-                      step.state === "todo" ? "text-muted-foreground/60" : "text-foreground"
+                    className={`mt-1.5 block text-center text-[10px] font-semibold leading-tight px-0.5 ${
+                      isDone || isCurrent ? "text-primary" : "text-muted-foreground/50"
                     }`}
                   >
                     {step.label}
