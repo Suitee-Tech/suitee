@@ -59,6 +59,8 @@ interface DealPartiesSectionProps {
   myPartyId?: string;
   myEmail?: string;
   signatureSnapshot?: SignatureSnapshot;
+  /** Estágio do deal — oculta PII de terceiros em fases iniciais (PROPOSAL/NEGOTIATION). */
+  dealStatus?: string;
 }
 
 function effectiveSignStatusForParty(
@@ -88,13 +90,16 @@ function effectiveSignStatusForParty(
   return party.sign_status;
 }
 
-export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signatureSnapshot }: DealPartiesSectionProps) {
+export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signatureSnapshot, dealStatus }: DealPartiesSectionProps) {
   if (!parties || parties.length === 0) {
     if (import.meta.env.DEV && parties === undefined) {
       console.warn("[portal] DealPartiesSection received undefined parties; check ClientPortalDealDTO");
     }
     return null;
   }
+
+  /** Estágios onde PII de terceiros deve ficar oculto. */
+  const hidePii = dealStatus === "PROPOSAL" || dealStatus === "NEGOTIATION";
 
   return (
     <PortalSection title="Partes envolvidas" subtitle="Quem está envolvido nesta transação">
@@ -126,13 +131,13 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
                   <p className="text-xs text-muted-foreground">{portalRoleLabel(party.role)}</p>
                   {document && <p className="text-caption text-muted-foreground/80 mt-0.5">{document}</p>}
                   <div className="flex items-center gap-3 mt-1 text-caption text-muted-foreground flex-wrap">
-                    {party.email && (
+                    {party.email && (!hidePii || isMe) && (
                       <span className="inline-flex items-center gap-1">
                         <Mail className="w-3 h-3" aria-hidden="true" />
                         <span className="truncate max-w-[180px]">{party.email}</span>
                       </span>
                     )}
-                    {party.phone && (
+                    {party.phone && (!hidePii || isMe) && (
                       <span className="inline-flex items-center gap-1">
                         <Phone className="w-3 h-3" aria-hidden="true" />
                         {party.phone}

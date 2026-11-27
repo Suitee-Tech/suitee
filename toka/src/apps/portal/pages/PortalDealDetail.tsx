@@ -790,6 +790,7 @@ export function PortalDealDetail() {
               myPartyId={deal.my_party_id}
               myEmail={user?.email}
               signatureSnapshot={signatureView ?? undefined}
+              dealStatus={deal.status}
             />
           </main>
         </div>

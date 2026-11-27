@@ -3,6 +3,10 @@ import { clsx } from "clsx";
 import type { DealStatus } from "../../../shared/services/deal.service";
 import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../../shared/deals/dealStages";
 
+const SHORT_LABELS: Partial<Record<string, string>> = {
+  "Em Negociação": "Negociação",
+};
+
 const ACCENT_BG: Record<StageMeta["accent"], string> = {
   slate: "bg-stage-negotiation",
   blue: "bg-stage-proposal",
@@ -63,11 +67,11 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 </span>
                 <span
                   className={clsx(
-                    "text-caption font-semibold text-center leading-tight max-w-full truncate w-full px-0.5",
+                    "text-caption font-semibold text-center leading-tight max-w-full w-full px-0.5 break-words",
                     current ? "text-foreground" : completed ? "text-foreground/80" : "text-muted-foreground/70",
                   )}
                 >
-                  {meta.label}
+                  {SHORT_LABELS[meta.label] ?? meta.label}
                 </span>
               </Wrapper>
               {!isLast && (

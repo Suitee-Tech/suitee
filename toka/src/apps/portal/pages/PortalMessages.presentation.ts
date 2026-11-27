@@ -7,6 +7,11 @@ export type PortalMessageTimelineItem =
 
 const genericChannelNames = new Set(['', 'Conversa', 'Canal direto', 'Direct']);
 
+/** Detecta se o string contém um UUID bruto (8-4-4-4-12 hex). */
+function hasRawUuid(str: string): boolean {
+  return /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(str);
+}
+
 export function getPortalMessageSender(
   message: UIMessage,
   channel: Channel | null,
@@ -43,10 +48,10 @@ export function getPortalChannelName(
   if (channel.type === 'direct') {
     if (otherParticipant?.name && otherParticipant.name !== otherParticipant.id) return otherParticipant.name;
     if (brokerName) return brokerName;
-    if (!genericChannelNames.has((channel.name || '').trim()) && !/^conversa com\b/i.test(channel.name)) return channel.name;
+    if (!genericChannelNames.has((channel.name || '').trim()) && !/^conversa com\b/i.test(channel.name) && !hasRawUuid(channel.name || '')) return channel.name;
     return 'Seu corretor';
   }
-  if (!genericChannelNames.has((channel.name || '').trim())) return channel.name;
+  if (!genericChannelNames.has((channel.name || '').trim()) && !hasRawUuid(channel.name || '')) return channel.name;
   if (channel.type === 'support') return 'Atendimento';
   if (channel.type === 'deal') return 'Conversa do negócio';
   return 'Equipe da imobiliária';
