@@ -107,11 +107,13 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               <PolarRadiusAxis tick={{ fontSize: 9, fill: "#94a3b8" }} />
               <Tooltip
                 contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
-                formatter={(value: number, name: string) =>
-                  name === "Conversão" || name === "conversao"
-                    ? [`${Number(value).toFixed(1)}%`, "Conversão"]
-                    : [Number(value).toFixed(0), name]
-                }
+                formatter={(value: number, name: string, props?: { dataKey?: string }) => {
+                  const key = props?.dataKey ?? name;
+                  if (key === "conversao" || name === "Conversão") {
+                    return [`${Number(value).toFixed(1)}%`, "Conversão"];
+                  }
+                  return [Number(value).toFixed(0), name];
+                }}
               />
               <Radar name="Negócios" dataKey="negocios" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.15} strokeWidth={2} />
               <Radar name="Leads" dataKey="leads" stroke={COLORS.emerald} fill={COLORS.emerald} fillOpacity={0.1} strokeWidth={2} />
