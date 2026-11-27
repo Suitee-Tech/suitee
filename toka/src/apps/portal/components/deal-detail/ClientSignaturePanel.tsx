@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { Eye, Download } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "../../../shared/ui/button";
+import { Button } from "../../../../shared/ui/button";
 import { ClicksignWidget } from "../../../../shared/components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../../../../shared/components/signature/SignatureStatusBadge";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";

@@ -6,7 +6,7 @@ import {
   Loader2,
   MessageSquareText,
 } from "lucide-react";
-import { Button } from "../../../shared/ui/button";
+import { Button } from "../../../../shared/ui/button";
 import { AddToCalendarButton, canAddToCalendar } from "../../../../shared/components/AddToCalendarButton";
 import { portalService, PortalAppointment, PortalSignatureView, PortalPartyFieldsUpdateRequest } from "../../services/portal.service";
 import { DealDTO, DealStatus, ChecklistItemDTO } from "../../../../shared/services/deal.service";
