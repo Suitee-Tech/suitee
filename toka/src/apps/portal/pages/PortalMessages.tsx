@@ -204,7 +204,7 @@ export function PortalMessages() {
         ...current,
         ...uploaded.filter((attachment): attachment is PortalAttachment => Boolean(attachment?.url)),
       ]);
-    } catch (error: any) {
+    } catch (error: unknown) {
       notifyApiError(error, { context: 'Anexar arquivo' });
     } finally {
       setUploading(false);

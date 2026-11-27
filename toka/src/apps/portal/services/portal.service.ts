@@ -1,4 +1,5 @@
 import portalApi, { unwrapPortalData } from './portal-api';
+import { isAxiosError } from 'axios';
 import type { DealDTO } from '../../../shared/services/deal.service';
 
 export interface PortalAuthResponse {
@@ -575,8 +576,8 @@ export const portalService = {
     try {
       const response = await portalApi.get(`/client-portal/deals/${id}/signature`);
       return unwrapPortalData<PortalSignatureView>(response);
-    } catch (err: any) {
-      if (err?.response?.status === 404) return null;
+    } catch (err: unknown) {
+      if (isAxiosError(err) && err.response?.status === 404) return null;
       throw err;
     }
   },

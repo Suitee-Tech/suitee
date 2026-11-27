@@ -7,6 +7,7 @@ import { useLocation, useNavigate } from "react-router";
 import { Input } from "../../../shared/ui/input";
 import { Button } from "../../../shared/ui/button";
 import { CompanyLogo } from "../../../shared/components/CompanyLogo";
+import { extractPortalErrorMessage } from "../lib/portalErrors";
 
 type VerificationMethod = "email" | "whatsapp";
 type PortalStep = "identify" | "verify";
@@ -65,8 +66,8 @@ export function PortalLogin() {
       setStep("verify");
       setCode("");
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
-    } catch (error: any) {
-      const message = error.response?.data?.message || error.response?.data?.error || error.message || "Erro ao solicitar o código.";
+    } catch (error: unknown) {
+      const message = extractPortalErrorMessage(error, "Erro ao solicitar o código.");
       toast.error(message);
     } finally {
       setIsSubmitting(false);
@@ -83,8 +84,8 @@ export function PortalLogin() {
     try {
       await verifyOtp(contact, fullCode);
       toast.success("Identidade verificada com sucesso!");
-    } catch (error: any) {
-      const message = error.response?.data?.message || error.response?.data?.error || error.message || "Código inválido ou expirado.";
+    } catch (error: unknown) {
+      const message = extractPortalErrorMessage(error, "Código inválido ou expirado.");
       toast.error(message);
       setCode("");
     } finally {
