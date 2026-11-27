@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import type { RouteObject } from "react-router";
+import { Navigate } from "react-router";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
 import { RouteLoading } from "../../shared/components/RouteLoading";
 import { PortalProtectedRoute } from "./components/PortalProtectedRoute";
@@ -61,6 +62,8 @@ export function getPortalRouteObjects(): RouteObject[] {
                 { path: "/portal/atendimentos/:id", Component: PortalLeadDetailPage },
                 { path: "/portal/menu", Component: PortalMenuPage },
                 { path: "/portal/finance", Component: PortalFinancePage },
+                { path: "/portal/financeiro", element: <Navigate to="/portal/finance" replace /> },
+                { path: "/portal/atendimentos", element: <Navigate to="/portal/leads" replace /> },
                 { path: "/portal/informe-rendimentos", Component: PortalInformeRendimentosPage },
                 { path: "/portal/buscar", Component: PortalBuscarPage },
                 { path: "/portal/mensagens", Component: PortalMessagesPage },

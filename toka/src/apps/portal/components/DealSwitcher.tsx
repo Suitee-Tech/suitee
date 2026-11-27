@@ -4,6 +4,12 @@ import type { DealDTO, DealStatus } from "../../../shared/services/deal.service"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../shared/ui/dialog";
 import { portalRoleLabel } from "../lib/portalPersona";
 
+const DEAL_TYPE_LABELS: Record<string, string> = {
+  RENT: "Locação",
+  SALE: "Venda",
+  PURCHASE: "Compra",
+};
+
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
   PROPOSAL: "Proposta",
@@ -33,8 +39,9 @@ export function DealSwitcher({
 
   const label = useMemo(() => {
     if (!activeDeal) return "Selecionar transação";
-    const id = activeDeal.display_id ? `#${activeDeal.display_id}` : `#${activeDeal.id.slice(0, 6)}`;
-    return `Transação ${id}`;
+    const typeLabel = DEAL_TYPE_LABELS[(activeDeal as any).type] ?? "Negócio";
+    const stageLabel = STAGE_LABELS[activeDeal.status] ?? activeDeal.status;
+    return typeLabel + " · " + stageLabel;
   }, [activeDeal]);
 
   return (
@@ -60,8 +67,9 @@ export function DealSwitcher({
           <div className="flex flex-col gap-2 py-2">
             {deals.map((d) => {
               const selected = d.id === activeDealId;
-              const id = d.display_id ? `#${d.display_id}` : `#${d.id.slice(0, 6)}`;
+              const typeLabel = DEAL_TYPE_LABELS[(d as any).type] ?? "Negócio";
               const stage = STAGE_LABELS[d.status] || d.status;
+              const itemLabel = typeLabel + " · " + stage;
               return (
                 <button
                   key={d.id}
@@ -76,7 +84,7 @@ export function DealSwitcher({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="text-sm font-bold text-foreground truncate">Transação {id}</div>
+                        <div className="text-sm font-bold text-foreground truncate">{itemLabel}</div>
                         {(d as any).my_role && (
                           <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-foreground/80 border border-border whitespace-nowrap">
                             {portalRoleLabel((d as any).my_role)}
