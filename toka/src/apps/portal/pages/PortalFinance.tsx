@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, QrCode, Receipt, Barcode } from "lucide-react";
 import { clsx } from "clsx";
 import type { PortalCharge } from "../services/portal.service";
@@ -197,7 +197,7 @@ export function PortalFinance() {
           onClick={() => selectFilter("OPEN")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-            filter === "OPEN" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",
+            filter === "OPEN" ? "bg-primary text-primary-foreground" : "bg-card border border-border text-muted-foreground",
           )}
         >
           Em aberto
@@ -206,7 +206,7 @@ export function PortalFinance() {
           onClick={() => selectFilter("PAID")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-            filter === "PAID" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",
+            filter === "PAID" ? "bg-primary text-primary-foreground" : "bg-card border border-border text-muted-foreground",
           )}
         >
           Pagos
@@ -215,7 +215,7 @@ export function PortalFinance() {
           onClick={() => selectFilter("ALL")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-            filter === "ALL" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",
+            filter === "ALL" ? "bg-primary text-primary-foreground" : "bg-card border border-border text-muted-foreground",
           )}
         >
           Todos
@@ -291,6 +291,9 @@ export function PortalFinance() {
         {filteredBills.length === 0 && (
           <div className="mt-8">
             <EmptyState icon={Receipt} title="Nenhuma cobrança" message="Nenhuma cobrança encontrada para este filtro." />
+            <Button variant="outline" size="sm" className="mt-3 w-full" asChild>
+              <Link to="/portal/mensagens">Falar com o corretor</Link>
+            </Button>
           </div>
         )}
       </section>

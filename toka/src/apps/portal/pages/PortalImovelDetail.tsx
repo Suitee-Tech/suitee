@@ -360,18 +360,21 @@ export function PortalImovelDetail() {
             </p>
           )}
 
-          <div className={copy.propertyVisitCta ? "grid grid-cols-2 gap-2 mt-4" : "grid grid-cols-1 gap-2 mt-4"}>
-            <button onClick={handleOpenChat} disabled={chatLoading} className="h-11 rounded-xl bg-primary hover:bg-primary-600 text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
-              {chatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} {copy.propertyContactCta}
+          <div className="flex flex-col gap-2 mt-4">
+            <button onClick={handleOpenChat} disabled={chatLoading}
+              className="w-full min-h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold transition-colors disabled:opacity-60">
+              {chatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />}
+              {copy.propertyContactCta}
             </button>
             {copy.propertyVisitCta && (
-              <button onClick={() => setVisitOpen(true)} className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5">
-                <CalendarDays className="w-4 h-4" /> {activeVisit ? copy.propertyVisitReschedule : copy.propertyVisitCta}
+              <button onClick={() => setVisitOpen(true)}
+                className="w-full min-h-11 inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-background hover:bg-muted text-sm font-semibold text-foreground transition-colors">
+                <CalendarDays className="w-4 h-4 text-muted-foreground" />
+                {activeVisit ? copy.propertyVisitReschedule : copy.propertyVisitCta}
               </button>
             )}
+            <PortalSiteListingLink propertyId={property?.id} tenantId={siteTenantId} />
           </div>
-
-          <PortalSiteListingLink propertyId={property?.id} tenantId={siteTenantId} />
         </div>
       </div>
 
