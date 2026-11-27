@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Bath, BedDouble, CalendarDays, Car, Eye, Heart, Loader2, MapPin, MessageSquareText, Ruler, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../shared/ui/button";
-import { portalService, type PortalLead } from "../services/portal.service";
+import { portalService, type PortalLead, type PortalPropertySummary } from "../services/portal.service";
 import { PropertyGallery } from "../components/PropertyGallery";
 import { PortalError } from "../components/PortalState";
 import { format as formatDate } from "date-fns";
@@ -36,7 +36,7 @@ function matchLabel(score?: number) {
   if (score >= 60) return "Boa combinação";
   return "Combinação possível";
 }
-function matchReason(property: any) {
+function matchReason(property: PortalPropertySummary) {
   const reasons = property?.match_reasons;
   if (!reasons) return "Escolhido com base no seu interesse";
   const matches = [
