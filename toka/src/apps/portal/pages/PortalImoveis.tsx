@@ -186,7 +186,7 @@ export function PortalImoveis() {
                   return (
                     <div key={(p as any).id || i} className="space-y-1">
                       <Link
-                        to={`/portal/imoveis/${(p as any).id}`}
+                        to={"/portal/imoveis/" + (p as any).id}
                         state={{ property: p, tenantId, leadId }}
                         className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
                       >
@@ -255,7 +255,7 @@ export function PortalImoveis() {
         {items.map(({ rental: r }) => (
           <Link
             key={r.id}
-            to={`/portal/locacao/${r.id}`}
+            to={"/portal/locacao/" + r.id}
             className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
           >
             <div className="flex items-center gap-3 mb-3">

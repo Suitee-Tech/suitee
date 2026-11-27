@@ -416,7 +416,7 @@ export function PortalBuscar() {
               return (
                 <article key={property.id} className="group overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md">
                   <div className="relative h-48 overflow-hidden bg-muted">
-                    <Link to={`/portal/imoveis/${property.id}`} state={detailState} className="block h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500" aria-label={`Ver detalhes de ${property.title}`}>
+                    <Link to={"/portal/imoveis/" + property.id} state={detailState} className="block h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500" aria-label={`Ver detalhes de ${property.title}`}>
                       {property.images.length > 0 || property.imageUrl ? (
                         <PropertyMediaCarousel
                           images={property.images}
@@ -461,7 +461,7 @@ export function PortalBuscar() {
                       </p>
                     )}
                     <h3 className="mt-1.5 text-base font-bold leading-6 text-foreground">
-                      <Link to={`/portal/imoveis/${property.id}`} state={detailState} className="rounded-sm hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+                      <Link to={"/portal/imoveis/" + property.id} state={detailState} className="rounded-sm hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
                         {property.title}
                       </Link>
                     </h3>
@@ -513,7 +513,7 @@ export function PortalBuscar() {
                         Agendar
                       </Button>
                       <Button asChild className="h-11 rounded-xl px-3 text-sm font-semibold">
-                        <Link to={`/portal/imoveis/${property.id}`} state={detailState}>Ver detalhes</Link>
+                        <Link to={"/portal/imoveis/" + property.id} state={detailState}>Ver detalhes</Link>
                       </Button>
                     </div>
                   </div>

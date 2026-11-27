@@ -301,7 +301,7 @@ export function PortalLeadDetail() {
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Button asChild size="sm">
                   <Link
-                    to={`/portal/imoveis/${recommendation.id}`}
+                    to={"/portal/imoveis/" + recommendation.id}
                     state={{ property: recommendation, tenantId: lead.tenant_id, leadId: lead.id }}
                   >
                     Ver imóvel
@@ -401,7 +401,7 @@ export function PortalLeadDetail() {
             </Button>
             {deal ? (
               <Button asChild variant="outline" size="sm">
-                <Link to={`/portal/deals/${deal.id}`} onClick={() => setActiveDealId(deal.id)}>
+                <Link to={"/portal/deals/" + deal.id} onClick={() => setActiveDealId(deal.id)}>
                   <Home className="size-4" aria-hidden="true" />
                   Ver negócio
                 </Link>
@@ -418,7 +418,7 @@ export function PortalLeadDetail() {
               {lead.matched_properties.slice(0, 4).map(({ property, score }) => (
                 <Link
                   key={property.id}
-                  to={`/portal/imoveis/${property.id}`}
+                  to={"/portal/imoveis/" + property.id}
                   state={{ property, tenantId: lead.tenant_id, leadId: lead.id }}
                   className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3 hover:bg-muted/70 transition-colors"
                 >
