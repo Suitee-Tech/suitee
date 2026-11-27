@@ -99,7 +99,13 @@ export function PortalLeads() {
                       <span className="inline-flex items-center gap-1"><MessageSquareText className="size-3.5" aria-hidden="true" /> {lead.broker_name}</span>
                     ) : null}
                     {lead.visit_request?.status ? (
-                      <span className="inline-flex items-center gap-1 text-status-ok"><CalendarDays className="size-3.5" aria-hidden="true" /> Visita {lead.visit_request.status.toLowerCase()}</span>
+                      <span className="inline-flex items-center gap-1 text-status-ok"><CalendarDays className="size-3.5" aria-hidden="true" /> {
+                        (() => {
+                          const s = lead.visit_request!.status;
+                          const map: Record<string, string> = { Concluido: "Concluída", Concluído: "Concluída", Cancelado: "Cancelada", Aguardando: "Aguardando confirmação", Confirmado: "Confirmada", Reagendado: "Reagendada" };
+                          return `Visita ${map[s] ?? s.toLowerCase()}`;
+                        })()
+                      }</span>
                     ) : null}
                     {deal ? <span className="font-semibold text-primary">Negócio em andamento</span> : null}
                   </div>
