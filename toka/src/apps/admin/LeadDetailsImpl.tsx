@@ -130,6 +130,20 @@ type Tab = "info" | "negocios" | "agenda" | "documentos" | "locacoes" | "cobranc
 const fmt = formatBRL;
 const fmtDate = (d: string) => formatLeadDate(d, "numeric");
 
+/** Traduz enums de status de contrato para pt-BR */
+const contractStatusLabel: Record<string, string> = {
+  DRAFT: "Rascunho",
+  PENDING_SIGNATURE: "Aguardando assinatura",
+  PARTIALLY_SIGNED: "Parcialmente assinado",
+  SIGNED: "Assinado",
+  ACTIVE: "Ativo",
+  EXPIRED: "Expirado",
+  TERMINATED: "Encerrado",
+};
+function fmtContractStatus(status: string): string {
+  return contractStatusLabel[status] ?? status;
+}
+
 export function LeadDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -1171,11 +1185,14 @@ export function LeadDetails() {
                             {c.property_title || "Contrato"} - {c.type === "SALE" || c.type === "venda" ? "Venda" : "Locação"}
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            {c.status === ContractStatus.ACTIVE ? "Ativo" : c.status} | {fmt(c.value || 0)} | Início: {fmtDate(c.start_date)}
+                            {c.status === ContractStatus.ACTIVE ? "Ativo" : fmtContractStatus(c.status)} | {fmt(c.value || 0)} | Início: {fmtDate(c.start_date)}
                           </p>
                         </div>
-                        <span className={clsx("px-3 py-1 text-xs font-bold rounded-full", c.status === ContractStatus.ACTIVE ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground")}>
-                          {c.status === ContractStatus.ACTIVE ? "Ativo" : c.status}
+                        <span className={clsx("px-3 py-1 text-xs font-bold rounded-full",
+                          c.status === ContractStatus.ACTIVE || c.status === "SIGNED" ? "bg-status-ok-soft text-status-ok" :
+                          c.status === "PENDING_SIGNATURE" || c.status === "PARTIALLY_SIGNED" ? "bg-status-warning-soft text-status-warning" :
+                          "bg-muted text-muted-foreground")}>
+                          {c.status === ContractStatus.ACTIVE ? "Ativo" : fmtContractStatus(c.status)}
                         </span>
                       </div>
                     ))}
@@ -1317,8 +1334,11 @@ export function LeadDetails() {
                             <p className="text-base font-bold text-foreground">{c.property_title || "Contrato"}</p>
                             <p className="text-xs text-muted-foreground mt-1">Ref: {c.display_id || c.id.substring(0, 8)}</p>
                           </div>
-                          <span className={clsx("px-3 py-1 text-xs font-bold rounded-full", c.status === ContractStatus.ACTIVE ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground")}>
-                            {c.status === ContractStatus.ACTIVE ? "Ativo" : c.status}
+                          <span className={clsx("px-3 py-1 text-xs font-bold rounded-full",
+                            c.status === ContractStatus.ACTIVE || c.status === "SIGNED" ? "bg-status-ok-soft text-status-ok" :
+                            c.status === "PENDING_SIGNATURE" || c.status === "PARTIALLY_SIGNED" ? "bg-status-warning-soft text-status-warning" :
+                            "bg-muted text-muted-foreground")}>
+                            {c.status === ContractStatus.ACTIVE ? "Ativo" : fmtContractStatus(c.status)}
                           </span>
                         </div>
                         <div className="grid grid-cols-3 gap-4 text-sm">
