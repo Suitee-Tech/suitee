@@ -18,7 +18,6 @@ import { ptBR } from "date-fns/locale";
 import { toast } from "sonner";
 
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import { ScrollArea } from "../ui/scroll-area";
 import { Button } from "../ui/button";
 import { notificationService, type InAppNotification } from "../services/notification.service";
 import { useWsSubscription } from "../ws/useWsSubscription";
@@ -251,7 +250,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex flex-col w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] max-h-[min(80vh,600px)] overflow-hidden p-0 sm:w-[420px]">
+      <PopoverContent align="end" className="w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] p-0 sm:w-[420px] overflow-hidden">
         <header className="flex items-start justify-between gap-2 border-b border-border p-4">
           <div className="min-w-0">
             <h4 className="text-sm font-semibold text-foreground">Notificações</h4>
@@ -309,42 +308,8 @@ export function NotificationBell({ userId }: NotificationBellProps) {
         </div>
 
         {view === "inbox" ? (
-          <div className="flex flex-col flex-1 min-h-0">
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className={clsx("h-7 px-2 text-xs", filter === "all" && "bg-muted")}
-                aria-pressed={filter === "all"}
-                onClick={() => setFilter("all")}
-              >
-                Todas
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={clsx("h-7 px-2 text-xs", filter === "unread" && "bg-muted")}
-                aria-pressed={filter === "unread"}
-                onClick={() => setFilter("unread")}
-              >
-                Não lidas
-              </Button>
-              {unreadCount > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="ml-auto h-7 px-2 text-xs"
-                  onClick={handleMarkAllAsRead}
-                >
-                  <CheckCheck className="mr-1 h-3 w-3" />
-                  Ler tudo
-                </Button>
-              )}
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-hidden">
-            <ScrollArea className="h-full">
-              <div className="p-2">
+          <div className="overflow-y-auto max-h-[min(55vh,440px)]">
+            <div className="p-2">
                 {filteredNotifications.length === 0 ? (
                   <div className="flex flex-col items-center gap-1 px-6 py-10 text-center">
                     <Bell className="h-8 w-8 opacity-30" />
@@ -397,12 +362,9 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                   ))
                 )}
               </div>
-            </ScrollArea>
-            </div>
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-hidden">
-          <ScrollArea className="h-full">
+          <div className="overflow-y-auto max-h-[min(55vh,440px)]">
             <div className="space-y-3 p-3">
               <p className="px-1 text-xs text-muted-foreground">
                 Escolha como quer ser avisado. As alterações são salvas automaticamente.
@@ -428,7 +390,6 @@ export function NotificationBell({ userId }: NotificationBellProps) {
               <div className="border-t border-border" />
               <EmailPreferencesPanel service={emailPrefsService} />
             </div>
-          </ScrollArea>
           </div>
         )}
       </PopoverContent>
