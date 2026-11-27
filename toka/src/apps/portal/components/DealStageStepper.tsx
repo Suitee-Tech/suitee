@@ -3,9 +3,12 @@ import { clsx } from "clsx";
 import type { DealStatus } from "../../../shared/services/deal.service";
 import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../../shared/deals/dealStages";
 
-/** Sobrescreve apenas os labels que precisam ser encurtados ou renomeados */
+/** Labels curtos para caber no stepper mobile sem quebrar linha */
 const SHORT_LABELS: Partial<Record<string, string>> = {
   "Em Negociação": "Negoc.",
+  "Proposta": "Proposta",
+  "Análise": "Análise",
+  "Contrato": "Contrato",
   "Concluído": "Feito",
 };
 
@@ -55,11 +58,14 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 type={onStageClick ? "button" : undefined}
                 onClick={onStageClick ? () => onStageClick(stageKey) : undefined}
                 aria-current={current ? "step" : undefined}
-                className={clsx("flex flex-col items-center gap-1 min-w-0 flex-1", onStageClick && "cursor-pointer")}
+                className={clsx(
+                  "flex flex-col items-center gap-1 w-full overflow-hidden",
+                  onStageClick && "cursor-pointer",
+                )}
               >
                 <span
                   className={clsx(
-                    "w-7 h-7 rounded-full flex items-center justify-center text-white text-caption font-bold flex-shrink-0",
+                    "w-7 h-7 rounded-full flex items-center justify-center text-white text-caption font-bold shrink-0",
                     accent,
                     current && "ring-4 ring-offset-0",
                     current && ringClass,
@@ -69,7 +75,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
                 </span>
                 <span
                   className={clsx(
-                    "text-[10px] font-semibold text-center leading-none w-full whitespace-nowrap px-0.5",
+                    "block w-full text-[10px] font-semibold text-center leading-none whitespace-nowrap overflow-hidden text-ellipsis px-0.5",
                     current ? "text-foreground" : completed ? "text-foreground/80" : "text-muted-foreground/70",
                   )}
                 >
@@ -79,7 +85,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
               {!isLast && (
                 <span
                   aria-hidden="true"
-                  className={clsx("h-[2px] w-6 mx-0.5 self-center -mt-3 flex-shrink-0", completed ? "bg-foreground/90" : "bg-border")}
+                  className={clsx("h-[2px] w-5 mx-0.5 self-center -mt-3 shrink-0", completed ? "bg-foreground/90" : "bg-border")}
                 />
               )}
             </li>
