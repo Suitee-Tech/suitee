@@ -20,6 +20,7 @@ import { useLeadsContext } from "../../context/LeadsContext";
 import { useAgentsContext } from "../../context/AgentsContext";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../ws/useWsSubscription";
+import type { WSEvent } from "../../ws/wsManager";
 import { getAccessToken, toGatewayUrl, withGatewayToken } from "../../services/api";
 import { useConfirmAction } from "../../hooks/useConfirmAction";
 
@@ -119,9 +120,9 @@ export function useMessages() {
 
     agents.forEach((a) => map.set(a.id, { name: a.name, avatar: a.avatar }));
     leads.forEach((l) => {
-      map.set(l.id, { name: l.name, avatar: (l as any).avatar });
-      const acct = (l as any).account_id as string | undefined;
-      if (acct) map.set(acct, { name: l.name, avatar: (l as any).avatar });
+      map.set(l.id, { name: l.name, avatar: l.avatar });
+      const acct = l.accountId;
+      if (acct) map.set(acct, { name: l.name, avatar: l.avatar });
     });
     companyMembers.forEach((m) => map.set(m.account_id, { name: m.name, avatar: m.avatar_url }));
 
@@ -401,7 +402,7 @@ export function useMessages() {
 
   // ─── Handler WebSocket ────────────────────────────────────────────────────
   const handleWsEvent = useCallback(
-    (event: any) => {
+    (event: WSEvent) => {
       const currentChannelId = activeChannelIdRef.current;
       const currentResolveName = resolveParticipantNameRef.current;
 
