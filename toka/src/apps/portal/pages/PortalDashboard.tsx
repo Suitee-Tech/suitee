@@ -397,7 +397,7 @@ export function PortalDashboard() {
                 <AgencyIdentity tenantId={activeOverviewLead.tenant_id} showSiteLink />
                 <span className={`rounded-full px-2.5 py-1 text-caption font-bold shrink-0 ${
                   ["Visita", "Atendimento", "Visita agendada"].some((s) => effectiveLeadStatus(activeOverviewLead).includes(s))
-                    ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                    ? "bg-status-ok-soft text-status-ok border border-status-ok/20"
                     : effectiveLeadStatus(activeOverviewLead).toLowerCase().includes("contato")
                       ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
                       : "bg-primary/10 text-primary"
@@ -762,10 +762,11 @@ export function PortalDashboard() {
           </div>
 
           {/* Texto informativo de quando vai aparecer o negócio */}
-          <p className="text-xs text-muted-foreground text-center px-4 pb-2">
-            Assim que um negócio for aberto para você, ele aparece aqui — acompanhe propostas,
-            imóveis, financeiro e documentos.
-          </p>
+          {!activeOverviewLead && (
+            <p className="text-xs text-muted-foreground text-center px-4 pb-2">
+              Assim que um negócio for aberto para você, ele aparece aqui — acompanhe propostas, imóveis, financeiro e documentos.
+            </p>
+          )}
         </div>
       </PortalPage>
     );

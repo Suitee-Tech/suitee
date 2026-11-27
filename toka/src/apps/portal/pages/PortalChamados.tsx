@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, Plus, Wrench } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -356,7 +356,10 @@ export function PortalChamados() {
       <PortalPage className="px-5 pt-8">
         <h1 className="text-section font-bold text-foreground tracking-tight">Chamados</h1>
         <div className="mt-8">
-          <EmptyState icon={Wrench} title="Nenhum negócio encontrado" message="Você ainda não tem negócios ativos para abrir chamados." />
+          <EmptyState icon={Wrench} title="Nenhum atendimento encontrado" message="Você ainda não tem atendimentos ativos para abrir chamados." />
+          <Button variant="outline" size="sm" className="mt-4 w-full" asChild>
+            <Link to="/portal/mensagens">Falar com meu corretor</Link>
+          </Button>
         </div>
       </PortalPage>
     );

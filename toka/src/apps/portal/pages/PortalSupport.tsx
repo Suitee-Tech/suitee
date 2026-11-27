@@ -48,9 +48,9 @@ export function PortalSupport() {
         </div>
       )}
 
-      <div className="rounded-2xl border border-status-ok/20 bg-status-ok-soft p-5 shadow-sm mb-5">
-        <h2 className="text-base font-bold text-status-ok mb-1">Fale com a imobiliária</h2>
-        <p className="text-sm text-status-ok/80 mb-4">Converse com a equipe responsável pelo seu atendimento.</p>
+      <div className="rounded-2xl border border-primary/15 bg-primary/[0.08] p-5 shadow-sm mb-5">
+        <h2 className="text-base font-bold text-primary mb-1">Fale com a imobiliária</h2>
+        <p className="text-sm text-primary/80 mb-4">Converse com a equipe responsável pelo seu atendimento.</p>
         <Button disabled={opening} onClick={() => void openContact({ dealId: activeDeal?.id })} className="w-full h-11 rounded-xl">
           <MessageCircle className="size-4 mr-2" /> {opening ? 'Abrindo conversa…' : 'Falar com o corretor'}
         </Button>

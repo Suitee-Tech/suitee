@@ -132,7 +132,7 @@ export function PortalNotifications() {
       <div className="px-5 pt-5">
 
       <Tabs defaultValue="all" className="w-full">
-        <TabsList className="w-full grid w-full grid-cols-3 mb-6">
+        <TabsList className="w-full grid w-full grid-cols-3 mb-6 border-b border-border">
           <TabsTrigger value="all">Todas</TabsTrigger>
           <TabsTrigger value="unread">
             Não lidas{" "}
