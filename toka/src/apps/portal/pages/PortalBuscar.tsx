@@ -228,7 +228,7 @@ export function PortalBuscar() {
       }
 
       toast.success("Visita solicitada. A imobiliária confirmará o horário com você.");
-    } catch (error: any) {
+    } catch (error: unknown) {
       notifyApiError(error, { context: "Solicitar visita" });
       throw error;
     } finally {

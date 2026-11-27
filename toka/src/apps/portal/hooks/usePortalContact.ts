@@ -25,7 +25,7 @@ export function usePortalContact() {
       const channelPath = "/portal/mensagens?channel=" + encodeURIComponent(channelId);
       navigate(channelPath);
       return channelId;
-    } catch (error: any) {
+    } catch (error: unknown) {
       notifyApiError(error, { context: "Abrir conversa" });
     } finally {
       setOpening(false);

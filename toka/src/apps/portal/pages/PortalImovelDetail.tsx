@@ -223,7 +223,7 @@ export function PortalImovelDetail() {
       }
       toast.success(activeVisit ? "Novo horário solicitado. Seu corretor fará a confirmação." : "Visita solicitada! Seu corretor confirmará o horário.");
       void overviewQuery.refetch();
-    } catch (err: any) {
+    } catch (err: unknown) {
       notifyApiError(err, { context: "Solicitar visita" });
       throw err;
     }

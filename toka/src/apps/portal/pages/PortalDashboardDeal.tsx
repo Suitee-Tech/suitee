@@ -5,48 +5,30 @@
  */
 import { Link, useNavigate } from "react-router";
 import {
-  Briefcase,
-  Receipt,
-  Wrench,
-  MessageSquareText,
   Heart,
   Home,
-  FileText,
   ChevronRight,
-  Clock,
-  RefreshCw,
-  Search,
-  Eye,
-  AlertCircle,
 } from "lucide-react";
 import { NotificationCenter } from "../components/NotificationCenter";
 import { SystemNotificationPermissionPrompt } from "../../../shared/components/SystemNotificationPermissionPrompt";
 import { RelationshipSwitcher } from "../components/RelationshipSwitcher";
 import { AgencyIdentity } from "../components/AgencyIdentity";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
-import { PortalError, PortalLoading } from "../components/PortalState";
+import { PortalError } from "../components/PortalState";
 import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { PortalPage } from "../shell/PortalPage";
 import { DealStageStepper } from "../components/DealStageStepper";
 import { describeListingPrice } from "../../../shared/utils/listingPrice";
 import { getStageMeta } from "../../../shared/deals/dealStages";
-import { DEAL_STAGE_LABELS } from "../lib/portalLabels";
 import { leadPropertyLabel, leadStatusLabel } from "../lib/portalRelationship";
-import type { PortalCopy, PortalPersona, PortalQuickAction } from "../lib/portalPersona";
+import type { PortalCopy, PortalPersona } from "../lib/portalPersona";
 import type { DealDTO, ChecklistItemDTO } from "../../../shared/services/deal.service";
 import type { DealStatus } from "../../../shared/services/deal.service";
 import type { PortalPropertySummary, PortalOverviewLead } from "../services/portal.service";
-
-/** Ícone de cada atalho */
-const QUICK_ACTION_ICONS: Record<PortalQuickAction["key"], typeof Search> = {
-  search: Search,
-  properties: Briefcase,
-  finance: Receipt,
-  rentals: Home,
-  tickets: Wrench,
-  contact: MessageSquareText,
-};
+import { DealNextActionCard } from "../components/dashboard/DealNextActionCard";
+import { DealPropertyCard } from "../components/dashboard/DealPropertyCard";
+import { DealQuickActionsGrid } from "../components/dashboard/DealQuickActionsGrid";
 
 /** Helpers puros de exibição */
 function matchLabel(score?: number) {
@@ -221,197 +203,33 @@ export function PortalDashboardDeal({
         <DealStageStepper status={activeDeal.status} />
 
         {/* ── Card Próxima Ação ── */}
-        {pendingDocs > 0 || activeDeal.status === "CONTRACT" ? (
-          <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between p-4 pb-3 border-b border-border">
-              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-status-warning" />
-                Sua próxima ação
-              </h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  if (!activeDeal?.id) return;
-                  refreshChecklist(activeDeal.id).catch(() => {});
-                }}
-                disabled={isChecklistLoading}
-                className="text-xs font-semibold text-muted-foreground h-7 px-2"
-              >
-                <RefreshCw className="w-3 h-3 mr-1" />
-                {isChecklistLoading ? "Atualizando..." : "Atualizar"}
-              </Button>
-            </div>
-            <div className="divide-y divide-border">
-              {pendingDocs > 0 && (
-                <Link
-                  to={"/portal/deals/" + activeDeal.id}
-                  className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-status-warning-soft flex items-center justify-center shrink-0">
-                      <FileText className="w-4 h-4 text-status-warning" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        {pendingDocs} documento{pendingDocs > 1 ? "s" : ""} pendente{pendingDocs > 1 ? "s" : ""}
-                      </p>
-                      <p className="text-xs text-muted-foreground">Envie para avançar</p>
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground/60 shrink-0" />
-                </Link>
-              )}
-
-              {activeDeal.status === "CONTRACT" && (
-                <Link
-                  to={"/portal/deals/" + activeDeal.id}
-                  className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
-                      <Clock className="w-4 h-4 text-primary" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Contrato disponível</p>
-                      <p className="text-xs text-muted-foreground">Pronto para assinatura</p>
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-muted-foreground/60 shrink-0" />
-                </Link>
-              )}
-            </div>
-          </div>
-        ) : null}
+        <DealNextActionCard
+          activeDeal={activeDeal}
+          pendingDocs={pendingDocs}
+          isChecklistLoading={isChecklistLoading}
+          refreshChecklist={refreshChecklist}
+        />
 
         {/* ── Card Imóvel do negócio ── */}
-        <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
-          {/* Foto */}
-          <div className="relative h-48 bg-muted">
-            {isPropertyLoading ? (
-              <Skeleton className="w-full h-full rounded-none" />
-            ) : propertyError ? (
-              <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-muted px-5 text-center">
-                <p className="text-sm font-semibold text-foreground">Não foi possível carregar o imóvel.</p>
-                <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-                  Tentar novamente
-                </Button>
-              </div>
-            ) : (activeProperty?.images?.length || activeProperty?.image_url) ? (
-              <PropertyMediaCarousel
-                images={activeProperty?.images}
-                fallbackUrl={activeProperty?.image_url}
-                alt={activeProperty?.title || "Imóvel"}
-                className="w-full h-full"
-                imgClassName="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 flex flex-col items-center justify-center gap-2 px-4">
-                <Home className="w-10 h-10 text-muted-foreground/25" />
-                {activeProperty?.address && (
-                  <p className="text-sm font-semibold text-muted-foreground/70 text-center leading-tight">
-                    {activeProperty.address}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Badge de estágio */}
-            <div className="absolute top-3 left-3">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-card/95 px-3 py-1.5 text-caption font-semibold text-foreground/80 shadow-sm backdrop-blur-sm">
-                <span
-                  className={"h-1.5 w-1.5 rounded-full " + (
-                    activeDeal.status === "CANCELLED"
-                      ? "bg-status-critical"
-                      : activeDeal.status === "CONVERTED"
-                        ? "bg-status-ok"
-                        : "bg-primary"
-                  )}
-                />
-                {stageMeta.label}
-              </span>
-            </div>
-
-            {/* Barra de progresso sobreposta */}
-            <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/20">
-              <div
-                className="h-full bg-primary transition-all"
-                style={{ width: progress.pct + "%" }}
-              />
-            </div>
-          </div>
-
-          <div className="p-5">
-            {/* Nome do imóvel */}
-            <div className="mb-4">
-              <h3 className="text-lg font-bold text-foreground leading-snug">
-                {activeProperty?.address || activeProperty?.title || "Imóvel"}
-              </h3>
-              {cityLine && <p className="text-sm text-muted-foreground mt-0.5">{cityLine}</p>}
-            </div>
-
-            {/* Etapa + papel + progresso */}
-            <div className="rounded-xl border border-border bg-muted/40 p-3 mb-4">
-              <div className="flex items-center justify-between mb-2">
-                <div>
-                  <p className="text-caption text-muted-foreground mb-0.5">Etapa atual</p>
-                  <p className="text-sm font-bold text-foreground">{DEAL_STAGE_LABELS[activeDeal.status] || activeDeal.status}</p>
-                </div>
-                <span className="text-caption font-bold px-2 py-0.5 rounded-full bg-card text-foreground/80 border border-border">
-                  {persona.label}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground leading-relaxed mb-2">{stageMeta.description}</p>
-              {/* Barra de progresso */}
-              <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
-                <div className="h-full bg-status-ok rounded-full transition-all" style={{ width: progress.pct + "%" }} />
-              </div>
-              <p className="mt-1.5 text-caption text-muted-foreground">
-                Etapa {progress.current} de {progress.total} — {progress.pct}% concluído
-              </p>
-            </div>
-
-            {/* CTAs primários */}
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Link
-                to={"/portal/deals/" + activeDeal.id}
-                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                <FileText className="h-4 w-4" />
-                {copy.primaryAction[activeDeal.status] ?? "Acompanhar"}
-              </Link>
-              {activeProperty?.id && (
-                <Link
-                  to={"/portal/imoveis/" + activeProperty.id}
-                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                >
-                  <Eye className="h-4 w-4" />
-                  Ver detalhes do imóvel
-                </Link>
-              )}
-            </div>
-          </div>
-        </div>
+        <DealPropertyCard
+          activeDeal={activeDeal}
+          activeProperty={activeProperty}
+          isPropertyLoading={isPropertyLoading}
+          propertyError={propertyError}
+          progress={progress}
+          stageMeta={stageMeta}
+          persona={persona}
+          copy={copy}
+          cityLine={cityLine}
+          onRetry={onRetry}
+        />
 
         {/* ── Atalhos rápidos (grid 2×2) ── */}
-        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-          <h2 className="text-base font-bold text-foreground mb-3">Acesso rápido</h2>
-          <div className="grid grid-cols-2 gap-2.5">
-            {copy.quickActions.map((action) => {
-              const Icon = QUICK_ACTION_ICONS[action.key];
-              return (
-                <Link
-                  key={action.key}
-                  to={action.to}
-                  className="flex flex-col gap-2 rounded-xl border border-border bg-muted/40 hover:bg-muted/70 p-3.5 text-left transition-colors"
-                >
-                  <Icon className="w-5 h-5 text-primary" />
-                  <span className="text-sm font-medium text-foreground leading-tight">{action.label}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
+        <DealQuickActionsGrid
+          copy={copy}
+          persona={persona}
+          activeDeal={activeDeal}
+        />
 
         {/* ── Outros atendimentos (leads sem deal) ── */}
         {standaloneLeads.length > 0 && (
