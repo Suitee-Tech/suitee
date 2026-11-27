@@ -99,6 +99,7 @@ export interface Channel {
   unread_count?: number;
   is_pinned?: boolean;
   is_muted?: boolean;
+  session_status?: string;  // estado da sessão WhatsApp quando channel.type === 'whatsapp'
   pinned_by?: string[];
   muted_by?: string[];
   info?: ChannelInfo;

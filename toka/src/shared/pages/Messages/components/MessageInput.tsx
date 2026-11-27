@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import type { Channel, Message } from "../../../services/message.service";
+import type { Channel, Message, MessageTemplate } from "../../../services/message.service";
 import { Button } from "../../../ui/button";
 import { EMOJI_CATEGORIES, formatFileSize } from "../presentation";
 
@@ -30,8 +30,8 @@ interface MessageInputProps {
   isSending: boolean;
   showTemplates: boolean;
   setShowTemplates: (value: boolean) => void;
-  templates: any[];
-  handleTemplateSelect: (template: any) => void;
+  templates: MessageTemplate[];
+  handleTemplateSelect: (template: MessageTemplate) => void;
   showEmojiPicker: boolean;
   setShowEmojiPicker: (value: boolean) => void;
   emojiCategory: number;
@@ -95,8 +95,8 @@ export function MessageInput({
   if (
     activeChannel.type === "whatsapp" &&
     activeChannel.external_provider === "openwa" &&
-    (activeChannel as any).session_status &&
-    (activeChannel as any).session_status !== "CONNECTED"
+    activeChannel.session_status &&
+    activeChannel.session_status !== "CONNECTED"
   ) {
     return (
       <div className="flex-none px-2 sm:px-4 md:px-6 py-2 sm:py-3 bg-card border-t border-border">
