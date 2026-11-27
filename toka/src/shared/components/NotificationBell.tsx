@@ -379,7 +379,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                         <div className="flex items-start justify-between gap-2">
                           <p className="truncate text-sm font-medium text-foreground">{notif.title}</p>
                           {!notif.is_read && (
-                            <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-md bg-foreground text-background text-micro font-bold leading-none">Novo</span>
+                            <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-md bg-primary text-primary-foreground text-micro font-bold leading-none">Novo</span>
                           )}
                         </div>
                         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
