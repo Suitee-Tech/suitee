@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
-import { Share2, X, ChevronsUpDown, Check, UserPlus } from "lucide-react";
+import { Share2, X, ChevronsUpDown, Check, UserPlus, Handshake, Key } from "lucide-react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
@@ -19,13 +20,15 @@ import { Button } from "../../../shared/ui/button";
 import { Checkbox } from "../../../shared/ui/checkbox";
 import { Input } from "../../../shared/ui/input";
 import { Label } from "../../../shared/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../shared/ui/select";
+import { SearchableSelect } from "../../../shared/ui/searchable-select";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "../../../shared/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../shared/ui/popover";
 import { MoneyInput } from "../../../shared/ui/money-input";
 import { PropertyPicker } from "../../../shared/components/PropertyPicker";
 import { PropertyModal } from "../../../shared/components/PropertyModal";
 import { partnershipService, type Partnership } from "../../../shared/services/partnership.service";
-import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
+import { getStageMetaByLabel, MAIN_STAGE_METAS } from "../../../shared/deals/dealStages";
 import { useQueryClient } from "@tanstack/react-query";
 import { dealQueryKey } from "../../../shared/deals/queries";
 import { moveDealErrorMessage } from "../utils/moveDealError";
@@ -502,7 +505,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     <div className="flex-none px-6 py-5 border-b border-border bg-card">
      <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-       <h2 className="text-lg font-bold text-foreground">{dealToEdit ? "Editar negócio" : "Nova proposta"}</h2>
+       <h2 className="text-lg font-bold text-foreground">{dealToEdit ? "Editar negócio" : "Novo negócio"}</h2>
        <p className="text-sm text-muted-foreground mt-0.5">
         {dealToEdit ? "Atualize os dados do negócio." : "Crie um negócio e configure as partes e papéis."}
        </p>
@@ -710,17 +713,24 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
         )}
        </>
       ) : (
-       <select
-        {...register("client", { required: "Cliente é obrigatório" })}
-        className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-       >
-        <option value="">Selecione um cliente</option>
-        {leads.map((lead) => (
-         <option key={lead.id} value={lead.id}>
-          {lead.name} {lead.isClient ? "(Cliente)" : "(Lead)"}
-         </option>
-        ))}
-       </select>
+       <Controller
+        name="client"
+        control={control}
+        rules={{ required: "Cliente é obrigatório" }}
+        render={({ field }) => (
+         <SearchableSelect
+          value={field.value}
+          onValueChange={field.onChange}
+          placeholder="Selecione um cliente"
+          searchPlaceholder="Buscar por nome ou e-mail…"
+          options={leads.map((lead) => ({
+           value: lead.id,
+           label: `${lead.name} ${lead.isClient ? "(Cliente)" : "(Lead)"}`,
+           searchText: lead.email ?? undefined,
+          }))}
+         />
+        )}
+       />
       )}
       {errors.client && <div className="text-xs text-destructive">{errors.client.message}</div>}
      </div>
@@ -764,13 +774,29 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
      <div className="space-y-1">
       <Label>Estágio</Label>
-      <select {...register("stage")} className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-       <option value="Em Negociação">Em Negociação</option>
-       <option value="Proposta">Proposta</option>
-       <option value="Análise">Análise (Doc)</option>
-       <option value="Contrato">Contrato</option>
-       <option value="Concluído">Concluído</option>
-      </select>
+      {/* Campo de estágio: usa MAIN_STAGE_METAS para gerar itens com ícone e cor */}
+      <Controller
+       name="stage"
+       control={control}
+       render={({ field }) => (
+        <Select value={field.value} onValueChange={field.onChange}>
+         <SelectTrigger>
+          <SelectValue placeholder="Selecione o estágio" />
+         </SelectTrigger>
+         <SelectContent>
+          {MAIN_STAGE_METAS.map((meta) => {
+           const Icon = meta.icon;
+           return (
+            <SelectItem key={meta.key} value={meta.key}>
+             <Icon className={`inline w-4 h-4 mr-1.5 ${meta.colorClass}`} />
+             {meta.label}
+            </SelectItem>
+           );
+          })}
+         </SelectContent>
+        </Select>
+       )}
+      />
      </div>
 
      {sharedFrom && (
@@ -814,7 +840,14 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
       <div className="rounded-xl border border-status-warning/40 bg-status-warning-soft px-4 py-3 text-sm text-status-warning">
        <div className="font-bold mb-0.5">Este lead já possui um negócio ativo para esta propriedade.</div>
        <div className="text-xs">
-        Negócio existente: <span className="font-semibold">#{duplicateDeal.displayId || duplicateDeal.id.substring(0, 8)}</span>
+        {/* Link para abrir o negócio duplicado diretamente */}
+        Negócio existente:{" "}
+        <Link
+         to={`/esteira/deals/${duplicateDeal.id}`}
+         className="font-semibold underline hover:text-status-warning"
+        >
+         #{duplicateDeal.displayId || duplicateDeal.id.substring(0, 8)}
+        </Link>
         {" — "}{duplicateDeal.stage}. Você pode continuar mesmo assim.
        </div>
       </div>
