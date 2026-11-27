@@ -78,43 +78,50 @@ export interface PortalNotificationListResponse {
   total: number;
 }
 
+/** Converte dado bruto de notificação em PortalNotification normalizado */
+function normalizeNotif(n: unknown): PortalNotification {
+  const raw = n as Record<string, unknown>;
+  return {
+    ...(raw as Omit<PortalNotification, "message">),
+    message: typeof raw?.message === "string" ? raw.message : typeof raw?.content === "string" ? raw.content : "",
+  };
+}
+
+/** Extrai array de itens de um objeto de resposta desconhecido */
+function extractItems(data: unknown): unknown[] {
+  const d = data as Record<string, unknown> | null;
+  if (Array.isArray(d)) return d;
+  if (Array.isArray(d?.items)) return d!.items as unknown[];
+  return [];
+}
+
+/** Extrai total numérico de um objeto de resposta desconhecido */
+function extractTotal(data: unknown): number {
+  const d = data as Record<string, unknown> | null;
+  const meta = d?.meta as Record<string, unknown> | undefined;
+  if (typeof meta?.total === "number") return meta.total;
+  if (typeof d?.total === "number") return d.total;
+  return 0;
+}
+
 export const portalNotificationService = {
   getList: async (limit: number = 20, offset: number = 0): Promise<PortalNotificationListResponse> => {
     const response = await portalApi.get("/notifications/inapp", { params: { limit, offset } });
-    const data = response.data;
-    if (data && typeof data === "object" && "data" in data) {
-      const inner = (data as any).data;
-      const itemsRaw = Array.isArray(inner) ? inner : Array.isArray(inner?.items) ? inner.items : [];
-      return {
-        items: itemsRaw.map((n: any) => ({
-          ...n,
-          message: n?.message ?? n?.content ?? "",
-        })),
-        total:
-          typeof (data as any)?.meta?.total === "number"
-            ? (data as any).meta.total
-            : typeof inner?.total === "number"
-              ? inner.total
-              : 0,
-      };
-    }
+    const data = response.data as Record<string, unknown>;
+    // Suporta tanto {data: [...]} quanto {items: [...], total: N}
+    const inner = data && "data" in data ? data.data : data;
+    const itemsRaw = extractItems(inner);
     return {
-      items: (Array.isArray((data as any)?.items) ? (data as any).items : []).map((n: any) => ({
-        ...n,
-        message: n?.message ?? n?.content ?? "",
-      })),
-      total: typeof (data as any)?.total === "number" ? (data as any).total : 0,
+      items: itemsRaw.map(normalizeNotif),
+      total: extractTotal(data && "data" in data ? data : inner),
     };
   },
 
   getUnreadCount: async (): Promise<number> => {
     const response = await portalApi.get("/notifications/inapp/unread-count");
-    const data = response.data;
-    if (data && typeof data === "object" && "data" in data) {
-      const inner = (data as any).data;
-      return typeof inner?.count === "number" ? inner.count : 0;
-    }
-    return typeof (data as any)?.count === "number" ? (data as any).count : 0;
+    const data = response.data as Record<string, unknown>;
+    const inner = data && "data" in data ? (data.data as Record<string, unknown>) : data;
+    return typeof inner?.count === "number" ? inner.count : 0;
   },
 
   markAsRead: async (id: string): Promise<void> => {
