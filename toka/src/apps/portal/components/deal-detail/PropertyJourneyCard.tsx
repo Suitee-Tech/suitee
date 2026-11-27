@@ -2,7 +2,7 @@ import { Home, Eye } from "lucide-react";
 import { Button } from "../../../../shared/ui/button";
 import { PropertyMediaCarousel } from "../PropertyMediaCarousel";
 import { PortalPropertySummary } from "../../services/portal.service";
-import { describeListingPrice, isRentListing } from "../../../../shared/utils/listingPrice";
+import { describeListingPrice } from "../../../../shared/utils/listingPrice";
 
 export interface PropertyJourneyCardProps {
   property: PortalPropertySummary | null;
@@ -21,10 +21,7 @@ export function PropertyJourneyCard({
   onRetry,
   onViewProperty,
 }: PropertyJourneyCardProps) {
-  const valor = describeListingPrice(
-    property ? (isRentListing(property.listing_type) ? property.rent_price : property.sale_price) : 0,
-    property?.listing_type,
-  );
+  const valor = describeListingPrice(property?.price ?? 0, property?.listing_type);
 
   return (
     <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">

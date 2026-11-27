@@ -1,4 +1,5 @@
-import type { ChecklistItemDTO, DealStatus, Proposal } from "../../../shared/services/deal.service";
+import { format as formatDateFns } from "date-fns";
+import type { ChecklistItemDTO, DealStatus, DealHistory, Proposal } from "../../../shared/services/deal.service";
 import type { PortalVisitCopy } from "../lib/portalPersona";
 import type { PortalAppointment, PortalSignatureView } from "../services/portal.service";
 
@@ -73,6 +74,28 @@ export function formatAppointmentDate(date?: string, time?: string, endTime?: st
   const end = endTime?.slice(0, 5);
   if (!start) return dateLabel;
   return `${dateLabel}, ${start}${end ? `–${end}` : ""}`;
+}
+
+export function stageTimestamp(
+  stage: DealStatus,
+  history: DealHistory[] | undefined,
+  createdAt: string,
+): string | null {
+  if (history && history.length > 0) {
+    const entry = [...history].reverse().find((h) => h.status === stage);
+    if (entry) return formatPortalDateTime(entry.timestamp);
+  }
+  if (stage === "NEGOTIATION") return formatPortalDateTime(createdAt);
+  return null;
+}
+
+export function formatDate(date: string | Date | undefined): string {
+  if (!date) return "";
+  try {
+    return formatDateFns(new Date(date), "dd/MM/yyyy");
+  } catch {
+    return String(date);
+  }
 }
 
 export function getAppointmentStatusMeta(status?: string) {
