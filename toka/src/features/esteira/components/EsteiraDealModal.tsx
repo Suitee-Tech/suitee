@@ -843,7 +843,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
         {/* Link para abrir o negócio duplicado diretamente */}
         Negócio existente:{" "}
         <Link
-         to={`/esteira/deals/${duplicateDeal.id}`}
+         to={"/esteira/deals/" + duplicateDeal.id}
          className="font-semibold underline hover:text-status-warning"
         >
          #{duplicateDeal.displayId || duplicateDeal.id.substring(0, 8)}
