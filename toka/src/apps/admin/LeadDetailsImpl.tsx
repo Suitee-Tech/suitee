@@ -1581,8 +1581,7 @@ function DealCard({ deal, properties, roleOfLead, isDuplicate }: { deal: Esteira
     return deal.type === "Venda" ? "Comprador" : "Inquilino";
   })();
   return (
-    {/* Link direto para o deal específico, mantendo contexto de navegação */}
-    <Link to={`/esteira/deals/${deal.id}`} className="bg-card rounded-xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all group block">
+    <Link to={"/esteira/deals/" + deal.id} className="bg-card rounded-xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all group block">
       <div className="flex items-start gap-3">
         {property && (
           <div className="w-14 h-14 rounded-lg bg-muted overflow-hidden shrink-0">
