@@ -129,8 +129,9 @@ export function PortalImoveis() {
 
       <div className="px-5 pt-4 space-y-4">
         {loading && (
-          <div className="flex items-center justify-center py-10 text-muted-foreground">
-            <Loader2 className="w-4 h-4 animate-spin mr-2" /> Carregando…
+          <div className="flex flex-col items-center justify-center gap-2 py-12 text-muted-foreground">
+            <Loader2 className="w-5 h-5 animate-spin" />
+            <p className="text-sm">Carregando imóveis…</p>
           </div>
         )}
 
@@ -230,8 +231,9 @@ export function PortalImoveis() {
         )}
 
         {rentalsLoading && (
-          <div className="flex items-center justify-center py-6 text-sm text-muted-foreground">
-            <Loader2 className="w-4 h-4 animate-spin mr-2" /> Carregando locações…
+          <div className="flex flex-col items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <p>Carregando locações…</p>
           </div>
         )}
 
@@ -245,7 +247,7 @@ export function PortalImoveis() {
         )}
 
         {items.length > 0 && (
-          <p className="pt-2 text-caption font-bold uppercase tracking-wide text-muted-foreground">
+          <p className="pt-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">
             Suas locações
           </p>
         )}

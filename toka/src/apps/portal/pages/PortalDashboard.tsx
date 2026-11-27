@@ -145,45 +145,60 @@ function LeadJourneyProgress({ lead }: { lead: PortalOverviewLead }) {
   const steps = leadJourney(effectiveLeadStatus(lead));
   const currentIdx = steps.findIndex((s) => s.state === "current");
   const doneCount = steps.filter((s) => s.state === "done").length;
-  const pct =
-    currentIdx >= 0
-      ? Math.round(((doneCount + 0.5) / steps.length) * 100)
-      : Math.round((doneCount / steps.length) * 100);
+
   return (
-    <div>
-      {/* Barra de progresso */}
-      <div className="relative h-1.5 bg-border rounded-full mb-3 overflow-hidden">
-        <div
-          className="absolute inset-y-0 left-0 bg-primary rounded-full transition-all duration-500"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      {/* Labels com bolinhas */}
-      <div className="flex items-start justify-between gap-1">
-        {steps.map((step) => (
-          <div key={step.key} className="flex flex-col items-center gap-1 flex-1 min-w-0">
-            <div
-              className={`w-3 h-3 rounded-full border-2 shrink-0 ${
-                step.state === "done"
-                  ? "bg-primary border-primary"
-                  : step.state === "current"
-                    ? "bg-background border-primary"
+    <div className="relative">
+      {/* Linha de conexão atrás das bolinhas */}
+      <div className="absolute top-[14px] left-0 right-0 h-px bg-border" aria-hidden="true" />
+      {/* Preenchimento proporcional */}
+      <div
+        className="absolute top-[14px] left-0 h-px bg-primary transition-all duration-500"
+        style={{
+          width: currentIdx >= 0
+            ? `${((doneCount + 0.5) / steps.length) * 100}%`
+            : `${(doneCount / steps.length) * 100}%`,
+        }}
+        aria-hidden="true"
+      />
+
+      {/* Bolinhas + labels */}
+      <div className="relative flex justify-between gap-0">
+        {steps.map((step, i) => {
+          const isDone = step.state === "done";
+          const isCurrent = step.state === "current";
+          return (
+            <div key={step.key} className="flex flex-col items-center gap-1.5" style={{ flex: "1 1 0", minWidth: 0 }}>
+              {/* Bolinha */}
+              <div
+                className={`relative z-10 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all shrink-0 ${
+                  isDone
+                    ? "bg-primary border-primary text-primary-foreground"
+                    : isCurrent
+                    ? "bg-background border-primary shadow-[0_0_0_3px] shadow-primary/20"
                     : "bg-background border-border"
-              }`}
-            />
-            <span
-              className={`text-[9px] font-semibold leading-tight text-center ${
-                step.state === "done"
-                  ? "text-primary"
-                  : step.state === "current"
-                    ? "text-primary"
-                    : "text-muted-foreground/60"
-              }`}
-            >
-              {step.label}
-            </span>
-          </div>
-        ))}
+                }`}
+              >
+                {isDone ? (
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                ) : (
+                  <span className={`text-[10px] font-bold ${isCurrent ? "text-primary" : "text-muted-foreground/50"}`}>
+                    {i + 1}
+                  </span>
+                )}
+              </div>
+              {/* Label */}
+              <span
+                className={`text-[10px] font-semibold leading-tight text-center w-full px-0.5 ${
+                  isDone || isCurrent ? "text-primary" : "text-muted-foreground/50"
+                }`}
+              >
+                {step.label}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

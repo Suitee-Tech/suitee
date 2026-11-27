@@ -235,12 +235,14 @@ export function PortalFinance() {
               <span
                 className={clsx(
                   "px-2.5 py-1 rounded-md text-caption font-semibold tracking-wide",
-                  bill.status === "PENDING" || bill.status === "OVERDUE"
-                    ? "bg-muted text-muted-foreground"
-                    : "bg-status-ok-soft text-status-ok",
+                  bill.status === "OVERDUE"
+                    ? "bg-status-critical-soft text-status-critical"
+                    : bill.status === "PENDING"
+                      ? "bg-muted text-muted-foreground"
+                      : "bg-status-ok-soft text-status-ok",
                 )}
               >
-                {bill.status === "PENDING" || bill.status === "OVERDUE" ? "Em aberto" : "Pago"}
+                {bill.status === "OVERDUE" ? "Vencida" : bill.status === "PENDING" ? "Em aberto" : "Pago"}
               </span>
             </div>
 
