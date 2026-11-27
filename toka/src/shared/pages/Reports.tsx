@@ -474,7 +474,7 @@ export function Reports() {
         name: a.name.split(" ")[0],
         negocios: a.deals * 20,
         leads: a.leads * 15,
-        conversao: a.conversionRate != null ? parseFloat(a.conversionRate.toFixed(1)) : 0,
+        conversao: a.conversionRate != null ? Math.round(a.conversionRate * 10) / 10 : 0,
         agendamentos: a.appointments * 10,
         satisfacao: 0,
       })),
