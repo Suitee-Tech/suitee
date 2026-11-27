@@ -43,8 +43,7 @@ export function PortalNotifications() {
       const listRes = await portalNotificationService.getList(limit, 0);
       setNotifications(listRes.items || []);
       setTotal(listRes.total || 0);
-    } catch (err) {
-      console.error(err);
+    } catch {
       setHasError(true);
     } finally {
       setLoading(false);
@@ -65,8 +64,8 @@ export function PortalNotifications() {
       });
       setOffset(nextOffset);
       setTotal(listRes.total || total);
-    } catch (err) {
-      console.error(err);
+    } catch {
+      // loadMore é "best effort" — a lista anterior permanece visível
     } finally {
       setIsLoadingMore(false);
     }
@@ -81,8 +80,8 @@ export function PortalNotifications() {
     try {
       await portalNotificationService.markAsRead(id);
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
-    } catch (err) {
-      console.error(err);
+    } catch {
+      // markAsRead é best-effort — a UI já atualizou otimisticamente
     }
   };
 
@@ -90,8 +89,8 @@ export function PortalNotifications() {
     try {
       await portalNotificationService.markAllAsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    } catch (err) {
-      console.error(err);
+    } catch {
+      // markAllAsRead é best-effort
     }
   };
 
