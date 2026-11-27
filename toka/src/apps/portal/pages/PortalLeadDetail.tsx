@@ -23,9 +23,10 @@ import {
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
-import { isAxiosError } from "axios";
 import { Button } from "../../../shared/ui/button";
 import { AppointmentPickerDialog, type AppointmentPickerValues } from "../components/AppointmentPickerDialog";
+import { extractPortalErrorMessage } from "../lib/portalErrors";
+
 import { AgencyIdentity } from "../components/AgencyIdentity";
 import { PortalSiteListingLink } from "../components/PortalSiteListingLink";
 import { PortalVisitActions } from "../components/PortalVisitActions";
@@ -50,7 +51,6 @@ import { describeListingPrice, isRentListing } from "../../../shared/utils/listi
 import { isVisitClosed, visitPickerDefaults } from "./portalVisitPresentation";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
-import { supportErrorMessage } from "../../../shared/lib/errorDiagnostics";
 
 /** Monta as classes do badge de status conforme o tom semântico */
 function statusBadgeClasses(tone: "positive" | "warning" | "neutral"): string {
@@ -139,11 +139,7 @@ export function PortalLeadDetail() {
       setVisitOpen(false);
       void overview.refetch();
     } catch (error: unknown) {
-      if (isAxiosError<{ message?: string }>(error) && (error.response?.status ?? 500) < 500) {
-        toast.error(error.response?.data?.message || "Não foi possível solicitar a visita.");
-      } else {
-        toast.error(supportErrorMessage(error, "Não foi possível solicitar a visita."));
-      }
+      toast.error(extractPortalErrorMessage(error, "Não foi possível solicitar a visita."));
       throw error;
     }
   };
@@ -155,7 +151,7 @@ export function PortalLeadDetail() {
       toast.success("Visita cancelada.");
       void overview.refetch();
     } catch (error) {
-      toast.error(supportErrorMessage(error, "Não foi possível cancelar a visita."));
+      toast.error(extractPortalErrorMessage(error, "Não foi possível cancelar a visita."));
     } finally {
       setCancelLoading(false);
     }

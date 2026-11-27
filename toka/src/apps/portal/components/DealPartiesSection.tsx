@@ -188,7 +188,7 @@ export function DealSignersList({ signers, myEmail, signatureSnapshot }: DealSig
           const fromSnapshot = snapshotByName.get((s.name ?? "").trim().toLowerCase())?.status?.toUpperCase();
           const effectiveStatus = envFinished ? "SIGNED" : fromSnapshot ?? s.status;
           return (
-            <div key={s.id} className="flex items-center justify-between bg-card border border-border rounded-lg p-3">
+            <div key={s.id} className="flex items-center justify-between bg-card border border-border rounded-2xl p-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="text-label font-bold text-foreground truncate">{s.name}</p>

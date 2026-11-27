@@ -397,7 +397,7 @@ export function PortalMessages() {
             <button
               type="button"
               onClick={() => setChannelSearch('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-card"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-1 text-muted-foreground hover:bg-card"
               aria-label="Limpar busca"
             >
               <X className="size-3.5" />
@@ -592,7 +592,7 @@ export function PortalMessages() {
                         setMessageSearch('');
                         setShowMessageSearch(false);
                       }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-card"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xl p-1 text-muted-foreground hover:bg-card"
                       aria-label="Fechar busca"
                     >
                       <X className="size-4" />
@@ -675,7 +675,7 @@ export function PortalMessages() {
                             {message.reply_to && (
                               <div
                                 className={clsx(
-                                  'mb-2 block w-full rounded-lg border-l-2 px-2 py-1.5 text-left text-caption',
+                                  'mb-2 block w-full rounded-xl border-l-2 px-2 py-1.5 text-left text-caption',
                                   isMe ? 'border-l-primary-200 bg-primary-700/50' : 'border-l-primary-500 bg-muted',
                                 )}
                               >
@@ -893,7 +893,7 @@ export function PortalMessages() {
                                   setEmojiOpen(false);
                                   textareaRef.current?.focus();
                                 }}
-                                className="rounded-lg p-1.5 text-lg hover:bg-muted"
+                                className="rounded-xl p-1.5 text-lg hover:bg-muted"
                                 aria-label={`Emoji ${emoji}`}
                               >
                                 {emoji}
@@ -945,7 +945,7 @@ export function PortalMessages() {
               </div>
               <div className="flex justify-center gap-1 border-b border-border px-3 py-2">
                 {QUICK_REACTIONS.map((emoji) => (
-                  <button key={emoji} type="button" onClick={() => void handleReaction(messageMenu, emoji)} className="rounded-lg p-2 text-xl hover:bg-muted" aria-label={`Reagir ${emoji}`}>{emoji}</button>
+                  <button key={emoji} type="button" onClick={() => void handleReaction(messageMenu, emoji)} className="rounded-xl p-2 text-xl hover:bg-muted" aria-label={`Reagir ${emoji}`}>{emoji}</button>
                 ))}
               </div>
               <div className="py-1">

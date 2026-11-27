@@ -1,23 +1,9 @@
 import { ChevronDown, Check } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { DealDTO, DealStatus } from "../../../shared/services/deal.service";
+import type { DealDTO } from "../../../shared/services/deal.service";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../shared/ui/dialog";
 import { portalRoleLabel } from "../lib/portalPersona";
-
-const DEAL_TYPE_LABELS: Record<string, string> = {
-  RENT: "Locação",
-  SALE: "Venda",
-  PURCHASE: "Compra",
-};
-
-const STAGE_LABELS: Record<DealStatus, string> = {
-  NEGOTIATION: "Em Negociação",
-  PROPOSAL: "Proposta",
-  ANALYSIS: "Análise",
-  CONTRACT: "Contrato",
-  CONVERTED: "Concluído",
-  CANCELLED: "Perdido",
-};
+import { DEAL_STAGE_LABELS, DEAL_TYPE_LABELS } from "../lib/portalLabels";
 
 export function DealSwitcher({
   deals,
@@ -40,7 +26,7 @@ export function DealSwitcher({
   const label = useMemo(() => {
     if (!activeDeal) return "Selecionar transação";
     const typeLabel = DEAL_TYPE_LABELS[(activeDeal as any).type] ?? "Negócio";
-    const stageLabel = STAGE_LABELS[activeDeal.status] ?? activeDeal.status;
+    const stageLabel = DEAL_STAGE_LABELS[activeDeal.status] ?? activeDeal.status;
     return typeLabel + " · " + stageLabel;
   }, [activeDeal]);
 
@@ -68,7 +54,7 @@ export function DealSwitcher({
             {deals.map((d) => {
               const selected = d.id === activeDealId;
               const typeLabel = DEAL_TYPE_LABELS[(d as any).type] ?? "Negócio";
-              const stage = STAGE_LABELS[d.status] || d.status;
+              const stage = DEAL_STAGE_LABELS[d.status] || d.status;
               const itemLabel = typeLabel + " · " + stage;
               return (
                 <button

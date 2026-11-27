@@ -146,7 +146,7 @@ export function PortalFinance() {
 
       {nextDue ? (
         <section className="px-5 mt-4">
-          <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
+          <div className="bg-foreground rounded-3xl p-6 shadow-md text-white">
             <p className="text-label text-muted-foreground/70 font-medium mb-1">Próximo vencimento</p>
             <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">
               {formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}
@@ -234,7 +234,7 @@ export function PortalFinance() {
               </div>
               <span
                 className={clsx(
-                  "px-2.5 py-1 rounded-md text-caption font-semibold tracking-wide",
+                  "px-2.5 py-1 rounded-full text-caption font-semibold tracking-wide",
                   bill.status === "OVERDUE"
                     ? "bg-status-critical-soft text-status-critical"
                     : bill.status === "PENDING"
