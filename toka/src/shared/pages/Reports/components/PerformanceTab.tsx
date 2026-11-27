@@ -108,8 +108,8 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               <Tooltip
                 contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
                 formatter={(value: number, name: string) =>
-                  name === "Conversão"
-                    ? [`${Number(value).toFixed(2)}%`, name]
+                  name === "Conversão" || name === "conversao"
+                    ? [`${Number(value).toFixed(1)}%`, "Conversão"]
                     : [Number(value).toFixed(0), name]
                 }
               />
