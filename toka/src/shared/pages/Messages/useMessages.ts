@@ -362,37 +362,41 @@ export function useMessages() {
 
   useEffect(() => {
     if (!activeChannel?.participants) return;
+    let cancelled = false;
 
-    activeChannel.participants.forEach(async (p) => {
-      const pId = typeof p === "string" ? p : p.id;
-      if (knownUsersMap.has(pId)) return;
-      if (fetchedParticipants[pId]) return;
-      setFetchedParticipants((prev) => ({ ...prev, [pId]: { name: pId } }));
+    const fetchAll = async () => {
+      for (const p of activeChannel.participants) {
+        if (cancelled) return;
+        const pId = typeof p === "string" ? p : p.id;
+        if (knownUsersMap.has(pId) || fetchedParticipants[pId]) continue;
+        setFetchedParticipants((prev) => ({ ...prev, [pId]: { name: pId } }));
 
-      try {
-        const brokerResp = await brokerService.getById(pId);
-        const b =
-          brokerResp.data?.data || (brokerResp.data as any) || (brokerResp as any).data;
-        if (b && b.name) {
-          setFetchedParticipants((prev) => ({
-            ...prev,
-            [pId]: { name: b.name, avatar: b.avatar },
-          }));
-          return;
-        }
-      } catch {
         try {
-          const leadResp = await leadService.getById(pId);
-          const l = (leadResp as any).data || leadResp;
-          if (l && l.name) {
+          const brokerResp = await brokerService.getById(pId);
+          if (cancelled) return;
+          const b = brokerResp.data?.data;
+          if (b?.name) {
+            setFetchedParticipants((prev) => ({ ...prev, [pId]: { name: b.name, avatar: b.avatar } }));
+            continue;
+          }
+        } catch {
+          // corretor não encontrado — tentar como lead
+        }
+        try {
+          const lead = await leadService.getById(pId);
+          if (cancelled) return;
+          if (lead?.name) {
             setFetchedParticipants((prev) => ({
               ...prev,
-              [pId]: { name: l.name, avatar: l.avatar },
+              [pId]: { name: lead.name, avatar: (lead as Record<string, unknown>).avatar as string | undefined },
             }));
           }
         } catch {}
       }
-    });
+    };
+
+    fetchAll();
+    return () => { cancelled = true; };
   }, [activeChannel?.participants, knownUsersMap, fetchedParticipants]);
 
   // ─── Handler WebSocket ────────────────────────────────────────────────────

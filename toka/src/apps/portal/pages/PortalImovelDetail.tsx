@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Bath, BedDouble, CalendarDays, Car, Eye, Heart, Loader2, MapPin, MessageSquareText, Ruler, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../shared/ui/button";
-import { portalService } from "../services/portal.service";
+import { portalService, type PortalLead } from "../services/portal.service";
 import { PropertyGallery } from "../components/PropertyGallery";
 import { PortalError } from "../components/PortalState";
 import { format as formatDate } from "date-fns";
@@ -194,7 +194,7 @@ export function PortalImovelDetail() {
   // corretor e o valor que vale é o do negócio (tela de acompanhamento), não o
   // preço de anúncio do cadastro. Exibir o preço aqui abria divergência entre
   // o que o cliente via e o que estava sendo negociado.
-  const leadForActions = lead ?? (stateLeadId ? ({ id: stateLeadId } as any) : null);
+  const leadForActions = lead ?? (stateLeadId ? ({ id: stateLeadId } satisfies Pick<PortalLead, "id">) : null);
   const currentVisit = lead?.visit_request;
   const activeVisit = currentVisit?.property_id === id && !isVisitClosed(currentVisit)
     ? currentVisit
