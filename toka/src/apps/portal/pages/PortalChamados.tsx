@@ -381,7 +381,7 @@ export function PortalChamados() {
           </div>
         )}
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as any)} className="w-full">
+        <Tabs value={tab} onValueChange={(v) => { if (v === "all" || v === "support" || v === "maintenance" || v === "billing") setTab(v); }} className="w-full">
           <TabsList className="w-full justify-start overflow-x-auto">
             <TabsTrigger value="all" className="flex-none px-4">
               Todos <Badge variant="secondary">{counts.all}</Badge>
