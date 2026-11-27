@@ -7,8 +7,7 @@
  */
 import { usePortalContact } from "../hooks/usePortalContact";
 import { PortalVisitActions } from "../components/PortalVisitActions";
-import { supportErrorMessage } from "../../../shared/lib/errorDiagnostics";
-import { isAxiosError } from "axios";
+import { extractPortalErrorMessage } from "../lib/portalErrors";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePortalOverview } from "../hooks/usePortalOverview";
 import { portalKeys } from "../hooks/queryKeys";
@@ -21,6 +20,7 @@ import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, PortalPropertySummary, type PortalOverviewLead } from "../services/portal.service";
 import { DealStatus } from "../../../shared/services/deal.service";
+import { DEAL_STAGE_LABELS } from "../lib/portalLabels";
 import {
   Briefcase,
   Clock,
@@ -80,15 +80,6 @@ const QUICK_ACTION_ICONS: Record<PortalQuickAction["key"], typeof Search> = {
   rentals: Home,
   tickets: Wrench,
   contact: MessageSquareText,
-};
-
-const STAGE_LABELS: Record<DealStatus, string> = {
-  NEGOTIATION: "Em Negociação",
-  PROPOSAL: "Proposta",
-  ANALYSIS: "Análise",
-  CONTRACT: "Contrato",
-  CONVERTED: "Concluído",
-  CANCELLED: "Perdido",
 };
 
 const STAGE_ORDER: DealStatus[] = ["NEGOTIATION", "PROPOSAL", "ANALYSIS", "CONTRACT", "CONVERTED"];
@@ -314,8 +305,7 @@ export function PortalDashboard() {
       );
       void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
     } catch (err: unknown) {
-      const message = isAxiosError<{ message?: string }>(err) && (err.response?.status ?? 500) < 500 ? err.response?.data?.message : undefined;
-      toast.error(supportErrorMessage(err, message || "Não foi possível solicitar esse horário."));
+      toast.error(extractPortalErrorMessage(err, "Não foi possível solicitar esse horário."));
       throw err;
     }
   };
@@ -330,7 +320,7 @@ export function PortalDashboard() {
       setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { ...(o.visit_request!), status: "Cancelado" } } : o));
       void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
     } catch (err: unknown) {
-      toast.error(supportErrorMessage(err, "Não foi possível cancelar a visita."));
+      toast.error(extractPortalErrorMessage(err, "Não foi possível cancelar a visita."));
       throw err;
     } finally { setCancelLoading(null); }
   };
@@ -986,7 +976,7 @@ export function PortalDashboard() {
               <div className="flex items-center justify-between mb-2">
                 <div>
                   <p className="text-caption text-muted-foreground mb-0.5">Etapa atual</p>
-                  <p className="text-sm font-bold text-foreground">{STAGE_LABELS[activeDeal.status] || activeDeal.status}</p>
+                  <p className="text-sm font-bold text-foreground">{DEAL_STAGE_LABELS[activeDeal.status] || activeDeal.status}</p>
                 </div>
                 <span className="text-caption font-bold px-2 py-0.5 rounded-full bg-card text-foreground/80 border border-border">
                   {persona.label}

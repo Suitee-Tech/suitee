@@ -17,20 +17,7 @@ import {
 import { AgencyIdentity } from "./AgencyIdentity";
 import { portalRoleLabel } from "../lib/portalPersona";
 
-const DEAL_STAGE_LABELS: Record<string, string> = {
-  NEGOTIATION: "Em negociação",
-  PROPOSAL: "Proposta",
-  ANALYSIS: "Análise",
-  CONTRACT: "Contrato",
-  CONVERTED: "Concluído",
-  CANCELLED: "Encerrado",
-};
-
-const DEAL_TYPE_LABELS: Record<string, string> = {
-  RENT: "Locação",
-  SALE: "Venda",
-  PURCHASE: "Compra",
-};
+import { DEAL_STAGE_LABELS, DEAL_TYPE_LABELS } from "../lib/portalLabels";
 
 function toneClass(tone: ReturnType<typeof leadStatusTone>): string {
   if (tone === "positive") return "border-status-ok/30 bg-status-ok-soft text-status-ok";

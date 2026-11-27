@@ -110,7 +110,7 @@ export function PortalLogin() {
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
-            <div className="w-10 h-10 rounded-lg flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center">
               <CompanyLogo className="w-8 h-8 object-contain" />
             </div>
             <span className="text-2xl font-bold text-foreground tracking-tight">suitee</span>
@@ -134,11 +134,11 @@ export function PortalLogin() {
           <div className="p-6">
             {step === "identify" ? (
               <div className="space-y-5">
-                <div className="flex bg-muted p-1 rounded-lg">
+                <div className="flex bg-muted p-1 rounded-xl">
                   <button
                     onClick={() => setMethod("email")}
                     className={clsx(
-                      "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-all",
+                      "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-all",
                       method === "email" ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground",
                     )}
                   >
@@ -147,7 +147,7 @@ export function PortalLogin() {
                   <button
                     onClick={() => setMethod("whatsapp")}
                     className={clsx(
-                      "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-all",
+                      "flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-all",
                       method === "whatsapp" ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground",
                     )}
                   >

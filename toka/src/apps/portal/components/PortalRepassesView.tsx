@@ -132,7 +132,7 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
           onClick={() => setStatusFilter("")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-            statusFilter === "" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",
+            statusFilter === "" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground",
           )}
         >
           Todos
@@ -142,7 +142,7 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             statusFilter === "PROCESSED"
-              ? "bg-[#1f232b] text-white"
+              ? "bg-foreground text-white"
               : "bg-card border border-border text-muted-foreground",
           )}
         >
@@ -152,7 +152,7 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
           onClick={() => setStatusFilter("PENDING")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
-            statusFilter === "PENDING" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",
+            statusFilter === "PENDING" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground",
           )}
         >
           Pendentes
@@ -233,7 +233,7 @@ function SummaryCard({ transfers }: { transfers: PortalTransfer[] }) {
   }, [transfers]);
 
   return (
-    <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
+    <div className="bg-foreground rounded-3xl p-6 shadow-md text-white">
       <p className="text-label text-muted-foreground/70 font-medium mb-1">Total recebido (filtro atual)</p>
       <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(totals.processed)}</h2>
       <p className="text-sm text-muted-foreground/70">
@@ -278,7 +278,7 @@ function TransferCard({ transfer, downloading, onDownload }: TransferCardProps) 
             </p>
           )}
         </div>
-        <span className={clsx("px-2.5 py-1 rounded-md text-caption font-semibold tracking-wide", statusClass)}>
+        <span className={clsx("px-2.5 py-1 rounded-full text-caption font-semibold tracking-wide", statusClass)}>
           {statusCfg.label}
         </span>
       </div>

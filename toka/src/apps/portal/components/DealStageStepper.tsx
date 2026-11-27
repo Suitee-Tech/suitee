@@ -86,7 +86,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
         })}
       </ol>
       {cancelled && (
-        <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-lg bg-status-critical-soft border border-status-critical/20 text-status-critical">
+        <div className="mt-3 flex items-center gap-2 px-3 py-2 rounded-xl bg-status-critical-soft border border-status-critical/20 text-status-critical">
           <X className="w-4 h-4" aria-hidden="true" />
           <span className="text-xs font-bold">Negócio cancelado</span>
         </div>

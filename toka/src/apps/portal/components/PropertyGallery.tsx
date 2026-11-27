@@ -223,7 +223,7 @@ export function PropertyGallery({ images, fallbackUrl, alt, className }: Props) 
               aria-label={`Ver foto ${index + 1}${image.description ? `: ${image.description}` : ""}`}
               aria-current={index === selected}
               className={cn(
-                "h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition-colors",
+                "h-14 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-colors",
                 index === selected ? "border-primary" : "border-transparent opacity-70",
               )}
             >

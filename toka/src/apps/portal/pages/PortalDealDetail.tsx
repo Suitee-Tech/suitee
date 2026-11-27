@@ -979,7 +979,7 @@ function StageDetails({
                 </div>
                 <span
                   className={clsx(
-                    "col-start-2 justify-self-start px-2 py-1 rounded-lg text-caption font-bold whitespace-nowrap sm:col-start-3 sm:row-start-1",
+                    "col-start-2 justify-self-start px-2 py-1 rounded-full text-caption font-bold whitespace-nowrap sm:col-start-3 sm:row-start-1",
                     statusConfig[appt.status] || "bg-muted text-muted-foreground",
                   )}
                 >
@@ -1063,7 +1063,7 @@ function StageDetails({
                 </p>
               )}
               {latestProposal.notes && (
-                <p className="text-xs text-muted-foreground mt-2 bg-muted/50 p-2 rounded-lg italic">"{latestProposal.notes}"</p>
+                <p className="text-xs text-muted-foreground mt-2 bg-muted/50 p-2 rounded-xl italic">"{latestProposal.notes}"</p>
               )}
             </div>
 
@@ -1080,7 +1080,7 @@ function StageDetails({
                 <Button
                   onClick={() => onAcceptProposal(latestProposal.id)}
                   disabled={isSubmittingProposal}
-                  className="flex-1 h-10 text-label font-bold text-white bg-status-ok rounded-lg hover:bg-status-ok/90 transition-colors"
+                  className="flex-1 h-10 text-label font-bold text-white bg-status-ok rounded-xl hover:bg-status-ok/90 transition-colors"
                 >
                   {isSubmittingProposal ? "Aguarde..." : "Aceitar"}
                 </Button>
@@ -1088,7 +1088,7 @@ function StageDetails({
                   variant="outline"
                   onClick={() => onRejectProposal(latestProposal.id)}
                   disabled={isSubmittingProposal}
-                  className="flex-1 h-10 text-label font-bold text-foreground/80 rounded-lg border-border hover:bg-muted/50 transition-colors"
+                  className="flex-1 h-10 text-label font-bold text-foreground/80 rounded-xl border-border hover:bg-muted/50 transition-colors"
                 >
                   Contraproposta
                 </Button>
@@ -1333,7 +1333,7 @@ function ChecklistRow({
 
   const inputClass = (hasError?: boolean) =>
     clsx(
-      "w-full px-3 py-2 bg-card border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary",
+      "w-full px-3 py-2 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary",
       hasError ? "border-status-critical" : "border-border",
     );
 
@@ -1521,7 +1521,7 @@ function ChecklistRow({
         (item.status === "PENDING" || item.status === "REJECTED" || item.status === "UPLOADED") && (
           <div className="space-y-2">
             {!canUpload && (
-              <div className="rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2">
+              <div className="rounded-xl border border-status-warning/30 bg-status-warning-soft px-3 py-2">
                 <p className="text-xs text-status-warning font-medium">
                   Para enviar o arquivo, preencha e salve {missingLabels.length === 1 ? "o campo" : "os campos"}: {missingLabels.join(", ")}.
                 </p>
@@ -1646,7 +1646,7 @@ function ClientSignaturePanel({
                         const fresca = await loadFreshSignature();
                         if (fresca?.signed_document_url) setContractViewerOpen(true);
                       }}
-                      className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors"
                     >
                       <Eye className="w-4 h-4" /> Visualizar contrato assinado
                     </button>
@@ -1659,7 +1659,7 @@ function ClientSignaturePanel({
                         const ok = await downloadUrlAsFile(url, "Contrato assinado.pdf");
                         if (!ok) toast.error("Não foi possível baixar o contrato assinado.");
                       }}
-                      className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-xl text-xs font-bold text-foreground hover:bg-muted transition-colors"
                     >
                       <Download className="w-4 h-4" /> Baixar
                     </button>
