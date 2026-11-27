@@ -1,7 +1,7 @@
 import { getAccessToken, getWsUrl } from "../services/api";
 import { publishRealtimeChange, publishReconnect } from "../lib/dataSync";
 
-export type WSEvent = { type: string; payload: any };
+export type WSEvent = { type: string; payload: unknown };
 
 type Handler = (event: WSEvent) => void;
 type StatusHandler = (isConnected: boolean) => void;
