@@ -342,7 +342,8 @@ export function NotificationBell({ userId }: NotificationBellProps) {
               )}
             </div>
 
-            <ScrollArea className="flex-1 min-h-0">
+            <div className="flex-1 min-h-0 overflow-hidden">
+            <ScrollArea className="h-full">
               <div className="p-2">
                 {filteredNotifications.length === 0 ? (
                   <div className="flex flex-col items-center gap-1 px-6 py-10 text-center">
@@ -397,9 +398,11 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                 )}
               </div>
             </ScrollArea>
+            </div>
           </div>
         ) : (
-          <ScrollArea className="flex-1 min-h-0">
+          <div className="flex-1 min-h-0 overflow-hidden">
+          <ScrollArea className="h-full">
             <div className="space-y-3 p-3">
               <p className="px-1 text-xs text-muted-foreground">
                 Escolha como quer ser avisado. As alterações são salvas automaticamente.
@@ -426,6 +429,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
               <EmailPreferencesPanel service={emailPrefsService} />
             </div>
           </ScrollArea>
+          </div>
         )}
       </PopoverContent>
     </Popover>
