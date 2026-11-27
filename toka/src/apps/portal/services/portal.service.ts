@@ -489,8 +489,8 @@ export const portalService = {
   },
 
   getCurrentUser: async (options?: { silent?: boolean }): Promise<PortalUser> => {
-    const response = await portalApi.get('/auth/me', { _silent: options?.silent ?? false } as any);
-    return normalizePortalUser(unwrapPortalData<any>(response));
+    const response = await portalApi.get('/auth/me', { params: {}, _silent: options?.silent ?? false });
+    return normalizePortalUser(unwrapPortalData<PortalUser>(response));
   },
 
   getDeals: async (options?: { signal?: AbortSignal }) => {
