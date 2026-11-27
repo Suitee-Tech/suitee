@@ -145,15 +145,15 @@ interface PropertyJourneyCardProps {
 
 function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry, onViewProperty }: PropertyJourneyCardProps) {
   const valor = describeListingPrice(
-    property ? (isRentListing((property as any).listing_type) ? (property as any).rent_price : (property as any).sale_price) : 0,
-    (property as any)?.listing_type,
+    property ? (isRentListing(property.listing_type) ? property.rent_price : property.sale_price) : 0,
+    property?.listing_type,
   );
   return (
     <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
       <div className="relative w-full h-44 bg-muted overflow-hidden">
-        {((property as any)?.media?.images?.length || property?.image_url) ? (
+        {(property?.images?.length || property?.image_url) ? (
           <PropertyMediaCarousel
-            images={(property as any)?.media?.images}
+            images={property?.images}
             fallbackUrl={property?.image_url}
             alt={property?.title || "Imóvel"}
             className="w-full h-full"

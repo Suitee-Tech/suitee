@@ -146,7 +146,7 @@ export function RelationshipSwitcher({
   const activeLead = leads.find((lead) => lead.id === activeLeadId);
   const count = deals.length + standaloneLeads.length;
   const label = activeDeal
-    ? (DEAL_TYPE_LABELS[(activeDeal as any).type] ?? "Negócio") + " · " + (DEAL_STAGE_LABELS[activeDeal.status] || activeDeal.status)
+    ? (DEAL_TYPE_LABELS[activeDeal.type] ?? "Negócio") + " · " + (DEAL_STAGE_LABELS[activeDeal.status] || activeDeal.status)
     : activeLead
       ? `Atendimento · ${leadStatusLabel(effectiveLeadStatus(activeLead))}`
       : count > 0
