@@ -236,8 +236,9 @@ function NotificationList({
                   </>
                 );
                 if (!to) return content;
+                const notifHref = to.pathname + (to.search || "");
                 return (
-                  <Link to={`${to.pathname}${to.search || ""}`} onClick={(e) => onMarkAsRead(n.id, e as any)} className="block">
+                  <Link to={notifHref} onClick={(e) => onMarkAsRead(n.id, e as any)} className="block">
                     {content}
                   </Link>
                 );

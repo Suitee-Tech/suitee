@@ -101,7 +101,7 @@ function RentalSection({
         {items.map(({ rental: r }) => (
           <Link
             key={r.id}
-            to={`/portal/locacao/${r.id}`}
+            to={"/portal/locacao/" + r.id}
             className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
           >
             <div className="flex items-center justify-between gap-3 mb-3">

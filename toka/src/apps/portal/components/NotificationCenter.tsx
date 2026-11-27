@@ -218,9 +218,10 @@ export function NotificationCenter() {
                               </>
                             );
                             if (!to) return content;
+                            const toHref = to.pathname + (to.search || "");
                             return (
                               <Link
-                                to={`${to.pathname}${to.search || ""}`}
+                                to={toHref}
                                 onClick={() => handleOpenNotification(n)}
                                 className="block"
                               >
