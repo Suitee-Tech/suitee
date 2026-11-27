@@ -319,7 +319,7 @@ export function PortalBuscar() {
             id="portal-filter-type"
             value={propertyType}
             onChange={(event) => setPropertyType(event.target.value)}
-            className="h-10 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+            className="h-10 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/20 leading-tight appearance-none"
           >
             <option value="">Todos os tipos</option>
             <option value="apartment">Apartamento</option>

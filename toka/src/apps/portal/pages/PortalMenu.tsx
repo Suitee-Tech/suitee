@@ -134,13 +134,17 @@ export function PortalMenu() {
         },
         ...(isRentJourney
           ? [
-              {
-                label: "Manutenção",
-                icon: Wrench,
-                onClick: () => navigate("/portal/chamados?tab=maintenance"),
-                badge: maintenanceBadge,
-              },
-              { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
+              ...(activeDeal?.status === "CONVERTED"
+                ? [
+                    {
+                      label: "Manutenção",
+                      icon: Wrench,
+                      onClick: () => navigate("/portal/chamados?tab=maintenance"),
+                      badge: maintenanceBadge,
+                    },
+                    { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
+                  ]
+                : []),
             ]
           : []),
       ],

@@ -432,7 +432,7 @@ export function PortalDashboard() {
 
                 {/* CTA: Button outline w-full */}
                 <Button variant="outline" className="w-full" asChild>
-                  <Link to={`/portal/atendimentos/${activeOverviewLead.id}`}>
+                  <Link to={"/portal/atendimentos/" + activeOverviewLead.id}>
                     Ver atendimento completo
                     <ChevronRight className="ml-1 size-4" />
                   </Link>
@@ -629,7 +629,7 @@ export function PortalDashboard() {
                     <div className="flex flex-col gap-2">
                       {/* CTA 1: Ver imóvel — primário full-width */}
                       <Link
-                        to={`/portal/imoveis/${recId}`}
+                        to={"/portal/imoveis/" + recId}
                         state={{ property: lead?.recommended_property, leadId: lead?.id }}
                         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                       >
@@ -710,7 +710,7 @@ export function PortalDashboard() {
                   return (
                     <Link
                       key={p.id || i}
-                      to={`/portal/imoveis/${p.id}`}
+                      to={"/portal/imoveis/" + p.id}
                       state={{ property: p, leadId: activeOverviewLead!.id }}
                       className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5 hover:bg-muted/70 transition-colors"
                     >
@@ -876,7 +876,7 @@ export function PortalDashboard() {
             <div className="divide-y divide-border">
               {pendingDocs > 0 && (
                 <Link
-                  to={`/portal/deals/${activeDeal.id}`}
+                  to={"/portal/deals/" + activeDeal.id}
                   className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
                 >
                   <div className="flex items-center gap-3">
@@ -896,7 +896,7 @@ export function PortalDashboard() {
 
               {activeDeal.status === "CONTRACT" && (
                 <Link
-                  to={`/portal/deals/${activeDeal.id}`}
+                  to={"/portal/deals/" + activeDeal.id}
                   className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
                 >
                   <div className="flex items-center gap-3">
@@ -937,8 +937,13 @@ export function PortalDashboard() {
                 imgClassName="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100 flex items-center justify-center">
-                <Home className="w-10 h-10 text-muted-foreground/30" />
+              <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 flex flex-col items-center justify-center gap-2 px-4">
+                <Home className="w-10 h-10 text-muted-foreground/25" />
+                {activeProperty?.address && (
+                  <p className="text-sm font-semibold text-muted-foreground/70 text-center leading-tight">
+                    {activeProperty.address}
+                  </p>
+                )}
               </div>
             )}
 
@@ -1000,7 +1005,7 @@ export function PortalDashboard() {
             {/* CTAs primários */}
             <div className="grid gap-2 sm:grid-cols-2">
               <Link
-                to={`/portal/deals/${activeDeal.id}`}
+                to={"/portal/deals/" + activeDeal.id}
                 className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 <FileText className="h-4 w-4" />
@@ -1008,7 +1013,7 @@ export function PortalDashboard() {
               </Link>
               {activeProperty?.id && (
                 <Link
-                  to={`/portal/imoveis/${activeProperty.id}`}
+                  to={"/portal/imoveis/" + activeProperty.id}
                   className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   <Eye className="h-4 w-4" />
@@ -1055,7 +1060,7 @@ export function PortalDashboard() {
               {standaloneLeads.slice(0, 3).map((lead) => (
                 <Link
                   key={lead.id}
-                  to={`/portal/atendimentos/${lead.id}`}
+                  to={"/portal/atendimentos/" + lead.id}
                   className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3.5 hover:bg-muted/70 transition-colors"
                 >
                   <div className="min-w-0">
@@ -1161,7 +1166,7 @@ export function PortalDashboard() {
                         <span className="flex items-center gap-1">🚗 {prop.parking_spaces ?? 0}</span>
                       </div>
                       <Link
-                        to={`/portal/imoveis/${prop.id}`}
+                        to={"/portal/imoveis/" + prop.id}
                         className="inline-flex min-h-9 w-full items-center justify-center rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         Ver detalhes
