@@ -20,7 +20,6 @@ import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { ScrollArea } from "../ui/scroll-area";
 import { Button } from "../ui/button";
-import { Badge } from "../ui/badge";
 import { notificationService, type InAppNotification } from "../services/notification.service";
 import { useWsSubscription } from "../ws/useWsSubscription";
 import { SystemNotificationControls } from "./SystemNotificationControls";
@@ -380,7 +379,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
                         <div className="flex items-start justify-between gap-2">
                           <p className="truncate text-sm font-medium text-foreground">{notif.title}</p>
                           {!notif.is_read && (
-                            <Badge className="shrink-0 px-1.5 py-0.5 text-micro">Novo</Badge>
+                            <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-md bg-foreground text-background text-micro font-bold leading-none">Novo</span>
                           )}
                         </div>
                         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
