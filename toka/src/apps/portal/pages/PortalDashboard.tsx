@@ -524,8 +524,8 @@ export function PortalDashboard() {
               }
 
               const valor = describeListingPrice(
-                rec ? (isRentListing((rec as any).listing_type) ? (rec as any).rent_price : (rec as any).sale_price) : 0,
-                (rec as any)?.listing_type,
+                rec ? (isRentListing(rec.listing_type) ? rec.rent_price : rec.sale_price) : 0,
+                rec?.listing_type,
               );
               const recScore = recMatch?.score;
 
@@ -534,16 +534,16 @@ export function PortalDashboard() {
                 <div className="rounded-2xl border-2 border-primary/30 bg-card overflow-hidden shadow-sm">
                   {/* Imagem full-width — overflow-hidden impede que a imagem empurre o conteúdo abaixo */}
                   <div className="relative w-full h-52 bg-muted overflow-hidden">
-                    {(rec as any)?.media_images?.length > 0 ? (
+                    {rec?.media_images?.length > 0 ? (
                       <PropertyMediaCarousel
-                        images={(rec as any).media_images.map((u: string) => ({ url: u }))}
-                        fallbackUrl={(rec as any).thumbnail_url}
+                        images={rec.media_images.map((u: string) => ({ url: u }))}
+                        fallbackUrl={rec.thumbnail_url}
                         alt={rec?.title || "Imóvel"}
                         className="w-full h-full"
                         imgClassName="w-full h-full object-cover"
                       />
-                    ) : (rec as any)?.thumbnail_url ? (
-                      <img src={(rec as any).thumbnail_url} alt={rec?.title || "Imóvel"} className="w-full h-full object-cover" />
+                    ) : rec?.thumbnail_url ? (
+                      <img src={rec.thumbnail_url} alt={rec?.title || "Imóvel"} className="w-full h-full object-cover" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-muted-foreground">
                         <Home className="w-10 h-10 opacity-30" />
@@ -590,7 +590,7 @@ export function PortalDashboard() {
                         {rec && (
                           <p className="text-xs text-muted-foreground flex items-center gap-1.5 mb-4">
                             <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
-                            {matchReason(rec as any)}
+                            {matchReason(rec)}
                           </p>
                         )}
                       </>
@@ -918,9 +918,9 @@ export function PortalDashboard() {
                   Tentar novamente
                 </Button>
               </div>
-            ) : ((activeProperty as any)?.media?.images?.length || activeProperty?.image_url) ? (
+            ) : (activeProperty?.images?.length || activeProperty?.image_url) ? (
               <PropertyMediaCarousel
-                images={(activeProperty as any)?.media?.images}
+                images={activeProperty?.images}
                 fallbackUrl={activeProperty?.image_url}
                 alt={activeProperty?.title || "Imóvel"}
                 className="w-full h-full"
@@ -1098,9 +1098,9 @@ export function PortalDashboard() {
                     className="min-w-[220px] w-[220px] bg-card rounded-2xl border border-border shadow-sm overflow-hidden snap-start shrink-0"
                   >
                     <div className="relative h-32 bg-muted">
-                      {(prop as any)?.media?.images?.length || prop.image_url ? (
+                      {prop?.images?.length || prop.image_url ? (
                         <PropertyMediaCarousel
-                          images={(prop as any)?.media?.images}
+                          images={prop?.images}
                           fallbackUrl={prop.image_url}
                           alt={prop.title}
                           className="w-full h-full"

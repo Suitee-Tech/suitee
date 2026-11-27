@@ -180,33 +180,33 @@ export function PortalImoveis() {
                 </div>
                 {entries.map(({ property: p, score, recommended, tenantId }, i) => {
                   const valor = describeListingPrice(
-                    (p as any).listing_type === "rent" ? (p as any).rent_price : (p as any).sale_price,
-                    (p as any).listing_type,
+                    p.listing_type === "rent" ? p.rent_price : p.sale_price,
+                    p.listing_type,
                   );
                   return (
-                    <div key={(p as any).id || i} className="space-y-1">
+                    <div key={p.id || i} className="space-y-1">
                       <Link
-                        to={"/portal/imoveis/" + (p as any).id}
+                        to={"/portal/imoveis/" + p.id}
                         state={{ property: p, tenantId, leadId }}
                         className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
                       >
                         <div className="flex items-start gap-3">
                           <div className="w-20 h-16 sm:w-24 sm:h-20 rounded-xl overflow-hidden shrink-0 bg-muted flex items-center justify-center text-muted-foreground">
-                            {(p as any).media_images?.length > 0 ? (
-                              <img src={(p as any).media_images[0]} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
-                            ) : (p as any).thumbnail_url ? (
-                              <img src={(p as any).thumbnail_url} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
+                            {p.media_images?.length > 0 ? (
+                              <img src={p.media_images[0]} alt={p.title || "Imóvel"} className="w-full h-full object-cover" />
+                            ) : p.thumbnail_url ? (
+                              <img src={p.thumbnail_url} alt={p.title || "Imóvel"} className="w-full h-full object-cover" />
                             ) : (
                               <Building2 className="w-5 h-5" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                              <p className="min-w-0 text-sm font-bold leading-snug text-foreground line-clamp-2">{(p as any).title || "Imóvel"}</p>
+                              <p className="min-w-0 text-sm font-bold leading-snug text-foreground line-clamp-2">{p.title || "Imóvel"}</p>
                               {recommended && <span className="shrink-0 whitespace-nowrap rounded-full bg-primary-500/10 px-2 py-0.5 text-caption font-bold text-primary-600">Sugestão do corretor</span>}
                             </div>
-                            {((p as any).neighborhood || (p as any).city) && (
-                              <p className="text-xs text-muted-foreground mt-0.5 truncate">{[ (p as any).neighborhood, (p as any).city ].filter(Boolean).join(", ")}</p>
+                            {(p.neighborhood || p.city) && (
+                              <p className="text-xs text-muted-foreground mt-0.5 truncate">{[ p.neighborhood, p.city ].filter(Boolean).join(", ")}</p>
                             )}
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
                               <span className="text-sm font-bold text-foreground tabular-nums">
@@ -220,7 +220,7 @@ export function PortalImoveis() {
                         </div>
                       </Link>
                       {tenantId ? (
-                        <PortalSiteListingLink propertyId={(p as any).id} tenantId={tenantId} />
+                        <PortalSiteListingLink propertyId={p.id} tenantId={tenantId} />
                       ) : null}
                     </div>
                   );
