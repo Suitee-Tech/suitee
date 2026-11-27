@@ -218,6 +218,12 @@ function NotificationList({
           className={`p-4 bg-card border border-border rounded-2xl shadow-sm transition-colors ${!n.is_read ? "border-status-ok/20 bg-status-ok-soft/20" : ""}`}
         >
           <div className="flex gap-3">
+            {/* Indicador de não lida */}
+            <div className="mt-1.5 shrink-0">
+              {!n.is_read
+                ? <span className="block w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
+                : <span className="block w-2 h-2" aria-hidden="true" />}
+            </div>
             <div className="flex-1 min-w-0">
               {(() => {
                 const to = getPortalNotificationLink(n);
