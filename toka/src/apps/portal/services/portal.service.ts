@@ -71,7 +71,7 @@ const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
   comprador: "Comprador",
 };
 
-function normalizePortalUser(raw: any): PortalUser {
+function normalizePortalUser(raw: Record<string, unknown>): PortalUser {
   const normalizeName = (value: string) => value.trim().replace(/\s+/g, " ");
   const fullname = normalizeName(raw?.fullname ?? "");
   let firstname = normalizeName(raw?.firstname ?? "") || fullname;
