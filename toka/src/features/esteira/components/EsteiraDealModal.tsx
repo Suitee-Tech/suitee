@@ -522,10 +522,31 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
      <div className="space-y-1">
       <Label>Tipo</Label>
-      <select {...register("type")} className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-       <option value="Venda">Venda</option>
-       <option value="Locação">Locação</option>
-      </select>
+      <Controller
+       name="type"
+       control={control}
+       render={({ field }) => (
+        <Select value={field.value} onValueChange={field.onChange}>
+         <SelectTrigger className="h-10">
+          <SelectValue placeholder="Selecione o tipo" />
+         </SelectTrigger>
+         <SelectContent>
+          <SelectItem value="Venda">
+           <span className="flex items-center gap-2">
+            <Handshake className="w-4 h-4 text-primary-500" />
+            Venda
+           </span>
+          </SelectItem>
+          <SelectItem value="Locação">
+           <span className="flex items-center gap-2">
+            <Key className="w-4 h-4 text-status-warning" />
+            Locação
+           </span>
+          </SelectItem>
+         </SelectContent>
+        </Select>
+       )}
+      />
      </div>
 
      <div className="space-y-2">
@@ -787,8 +808,8 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
           {MAIN_STAGE_METAS.map((meta) => {
            const Icon = meta.icon;
            return (
-            <SelectItem key={meta.key} value={meta.key}>
-             <Icon className={`inline w-4 h-4 mr-1.5 ${meta.colorClass}`} />
+            <SelectItem key={meta.key} value={meta.label}>
+             <span className={"flex items-center gap-1.5"}><Icon className={"w-4 h-4 " + meta.colorClass} /></span>
              {meta.label}
             </SelectItem>
            );

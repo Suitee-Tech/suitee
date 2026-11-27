@@ -251,7 +251,7 @@ function EsteiraBoard() {
  className="whitespace-nowrap w-full sm:w-auto"
  >
  <Plus className="w-4 h-4" />
- <span className="hidden sm:inline">Nova Proposta</span>
+ <span className="hidden sm:inline">Novo Negócio</span>
  </Button>
  </div>
  </div>
