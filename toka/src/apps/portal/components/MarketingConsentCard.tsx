@@ -19,9 +19,10 @@ export function MarketingConsentCard() {
     let cancelled = false;
     portalService
       .getPreferences()
-      .then((p: any) => {
+      .then((p) => {
         if (cancelled) return;
-        setConsent(p.consent ?? EMPTY_CONSENT);
+        const consentRaw = (p as Record<string, unknown>).consent;
+        setConsent((consentRaw as UserConsent) ?? EMPTY_CONSENT);
       })
       .catch(() => {})
       .finally(() => {

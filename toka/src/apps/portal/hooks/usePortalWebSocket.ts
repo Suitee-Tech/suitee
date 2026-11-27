@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getPortalAccessToken } from "../services/portal-api";
 import { getWsUrl } from "../../../shared/services/api";
+import type { PortalNotification } from "../services/portal-notification.service";
 
 interface WSMessage {
   type: string;
@@ -197,7 +198,7 @@ export function usePortalWebSocket() {
     };
   }, []);
 
-  const onNotification = useCallback((callback: (notification: any) => void) => {
+  const onNotification = useCallback((callback: (notification: PortalNotification) => void) => {
     return portalWebSocketManager.subscribeToMessages((message) => {
       if (message.type !== "notification" && message.type !== "inapp_notification") {
         return;
