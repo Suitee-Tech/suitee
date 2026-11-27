@@ -13,7 +13,7 @@ export function usePortalContact() {
   const openContact = async ({ leadId, dealId }: PortalContactTarget = {}) => {
     if (opening) return;
     if (!leadId && !dealId) {
-      navigate('/portal/mensagens?contact=1');
+      navigate("/portal/mensagens?contact=1");
       return;
     }
     setOpening(true);
@@ -22,7 +22,8 @@ export function usePortalContact() {
         ? (await portalService.openDirectChannel(leadId)).channel_id
         : (await portalService.openDealChannel(dealId!)).id;
       if (!channelId) throw new Error('A conversa não foi disponibilizada. Tente novamente.');
-      navigate(`/portal/mensagens?channel=${encodeURIComponent(channelId)}`);
+      const channelPath = "/portal/mensagens?channel=" + encodeURIComponent(channelId);
+      navigate(channelPath);
       return channelId;
     } catch (error: any) {
       notifyApiError(error, { context: "Abrir conversa" });
