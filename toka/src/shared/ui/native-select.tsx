@@ -42,10 +42,7 @@ const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
           compact && "h-8 px-2 py-0 text-xs pr-6",
           className,
         )}
-        // Tailwind v4 `appearance-none` não inclui -webkit-appearance.
-        // O style inline garante que o triângulo nativo seja ocultado
-        // em todos os engines WebKit/Blink.
-        style={{ WebkitAppearance: "none", ...style }}
+        style={style}
         {...props}
       />
       <ChevronDownIcon

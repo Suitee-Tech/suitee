@@ -276,3 +276,17 @@
     border-color: #86efac !important;
   }
 }
+
+/* NativeSelect — suprime a seta nativa do navegador.
+ * React 19 não serializa vendor-prefix inline styles (WebkitAppearance),
+ * e Tailwind v4 `appearance-none` gera apenas `appearance: none` sem
+ * `-webkit-appearance`. Esta regra garante que o triângulo nativo (▼)
+ * seja ocultado em Chromium/WebKit/Safari independente do ambiente. */
+@layer base {
+  select[data-slot="native-select"] {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    background-image: none;
+  }
+}
