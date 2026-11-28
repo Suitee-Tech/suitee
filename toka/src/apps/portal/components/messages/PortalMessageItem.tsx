@@ -108,8 +108,9 @@ export function PortalMessageItem({
                   const url = resolveAttachmentUrl(attachment);
                   return isImageAttachment(attachment) ? (
                     <button
-                      key={`${attachment.id || attachment.name}-${index}`}
+                      key={attachment.id || attachment.name + "-" + index}
                       type="button"
+                      aria-label={"Ver imagem: " + (attachment.name || "Imagem anexada")}
                       onClick={() => onViewAttachment(url, attachment.name || 'Imagem', attachment.type)}
                       className="block overflow-hidden rounded-xl border border-white/20 bg-black/5"
                     >
@@ -117,8 +118,9 @@ export function PortalMessageItem({
                     </button>
                   ) : (
                     <button
-                      key={`${attachment.id || attachment.name}-${index}`}
+                      key={attachment.id || attachment.name + "-" + index}
                       type="button"
+                      aria-label={"Abrir arquivo: " + (attachment.name || "Arquivo")}
                       onClick={() => onViewAttachment(url, attachment.name || 'Arquivo', attachment.type)}
                       className={clsx('flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left', isMe ? 'bg-primary-700/50' : 'bg-muted')}
                     >
