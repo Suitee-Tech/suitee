@@ -1,111 +1,34 @@
-import React, { useState, useEffect } from "react";
+/**
+ * PortalLogin — tela de autenticação OTP do portal do cliente.
+ *
+ * Wave XXIII: lógica extraída para usePortalLogin.ts
+ * Componente passa a ser puramente presentacional.
+ */
+import React from "react";
 import { ShieldCheck, Mail, Smartphone, ArrowRight } from "lucide-react";
 import { clsx } from "clsx";
-import { toast } from "sonner";
-import { usePortalAuth } from "../context/PortalAuthContext";
-import { useLocation, useNavigate } from "react-router";
 import { Input } from "../../../shared/ui/input";
 import { Button } from "../../../shared/ui/button";
 import { CompanyLogo } from "../../../shared/components/CompanyLogo";
-import { extractPortalErrorMessage } from "../lib/portalErrors";
-
-type VerificationMethod = "email" | "whatsapp";
-type PortalStep = "identify" | "verify";
+import { usePortalLogin } from "../hooks/usePortalLogin";
 
 export function PortalLogin() {
-  const { isAuthenticated, requestOtp, verifyOtp } = usePortalAuth();
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  const MAX_CODE_LENGTH = 8;
-  const RESEND_COOLDOWN_SECONDS = 30;
-  const [step, setStep] = useState<PortalStep>("identify");
-  const [method, setMethod] = useState<VerificationMethod>("email");
-  const [contact, setContact] = useState("");
-  const [code, setCode] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const isCodeComplete = /^(?:\d{6}|\d{8})$/.test(code);
-  const [resendCooldown, setResendCooldown] = useState(0);
-
-  useEffect(() => {
-    const searchParams = new URLSearchParams(window.location.search);
-    const emailParam = searchParams.get("email");
-    if (emailParam) {
-      setContact(emailParam);
-      setMethod("email");
-    }
-  }, []);
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      const locationState = location.state as { from?: { pathname?: string } } | null;
-      const from = locationState?.from?.pathname || "/portal";
-      navigate(from, { replace: true });
-    }
-  }, [isAuthenticated, location.state, navigate]);
-
-  const handleSendCode = async () => {
-    if (!contact.trim()) {
-      toast.error("Informe seu e-mail ou telefone.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      await requestOtp(contact, method);
-      const via = method === "email" ? "e-mail" : "SMS/WhatsApp";
-      const localMail = typeof window !== "undefined"
-        && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
-      toast.success(`Código de verificação enviado via ${via} para ${contact}`, localMail ? {
-        description: "No ambiente local, o código fica no Mailpit (não vai para a caixa real).",
-        action: {
-          label: "Abrir Mailpit",
-          onClick: () => window.open("http://localhost:54324", "_blank", "noopener,noreferrer"),
-        },
-      } : undefined);
-      setStep("verify");
-      setCode("");
-      setResendCooldown(RESEND_COOLDOWN_SECONDS);
-    } catch (error: unknown) {
-      const message = extractPortalErrorMessage(error, "Erro ao solicitar o código.");
-      toast.error(message);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const submitCode = async (fullCode: string) => {
-    if (isSubmitting) return;
-    if (!/^(?:\d{6}|\d{8})$/.test(fullCode)) {
-      toast.error("Informe os 6 ou 8 dígitos do código recebido.");
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      await verifyOtp(contact, fullCode);
-      toast.success("Identidade verificada com sucesso!");
-    } catch (error: unknown) {
-      const message = extractPortalErrorMessage(error, "Código inválido ou expirado.");
-      toast.error(message);
-      setCode("");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  useEffect(() => {
-    if (step !== "verify") return;
-    if (resendCooldown <= 0) return;
-    const id = window.setInterval(() => {
-      setResendCooldown((s) => (s <= 1 ? 0 : s - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [resendCooldown, step]);
-
-  const handleBack = () => {
-    setStep("identify");
-    setCode("");
-  };
+  const {
+    step,
+    method,
+    contact,
+    code,
+    isSubmitting,
+    isCodeComplete,
+    resendCooldown,
+    MAX_CODE_LENGTH,
+    setMethod,
+    setContact,
+    setCode,
+    handleSendCode,
+    submitCode,
+    handleBack,
+  } = usePortalLogin();
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-muted via-background to-muted font-sans">
@@ -167,7 +90,7 @@ export function PortalLogin() {
                     onChange={(e) => setContact(e.target.value)}
                     placeholder={method === "email" ? "Ex: carlos@email.com" : "Ex: (11) 98765-4321"}
                     className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-foreground outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all"
-                    onKeyDown={(e) => e.key === "Enter" && handleSendCode()}
+                    onKeyDown={(e) => e.key === "Enter" && void handleSendCode()}
                     disabled={isSubmitting}
                   />
                   {method === "email" && (
@@ -177,7 +100,7 @@ export function PortalLogin() {
                   )}
                 </div>
 
-                <Button onClick={handleSendCode} loading={isSubmitting} loadingText="Enviando..." size="lg" className="w-full">
+                <Button onClick={() => void handleSendCode()} loading={isSubmitting} loadingText="Enviando..." size="lg" className="w-full">
                   Enviar Código <ArrowRight className="w-4 h-4" />
                 </Button>
 
@@ -218,7 +141,9 @@ export function PortalLogin() {
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     aria-describedby="portal-verification-code-help"
-                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, MAX_CODE_LENGTH))}
+                    onChange={(event) =>
+                      setCode(event.target.value.replace(/\D/g, "").slice(0, MAX_CODE_LENGTH))
+                    }
                     onPaste={(event) => {
                       event.preventDefault();
                       setCode(event.clipboardData.getData("text").replace(/\D/g, "").slice(0, MAX_CODE_LENGTH));
@@ -251,11 +176,11 @@ export function PortalLogin() {
                 <Button
                   variant="link"
                   size="sm"
-                  onClick={handleSendCode}
+                  onClick={() => void handleSendCode()}
                   disabled={isSubmitting || resendCooldown > 0}
                   className="w-full"
                 >
-                  {resendCooldown > 0 ? `Reenviar código em ${resendCooldown}s` : "Reenviar código"}
+                  {resendCooldown > 0 ? "Reenviar código em " + resendCooldown + "s" : "Reenviar código"}
                 </Button>
 
                 <Button
