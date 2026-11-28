@@ -22,6 +22,7 @@ import {
 import type { LancamentosFilters } from "../../queries/lancamentos";
 import { EconomicOperationsTable } from "./EconomicOperationsTable";
 import { OperationSpreadsheet } from "./OperationSpreadsheet";
+import { NativeSelect } from "../../ui/native-select";
 
 export type OperationViewMode = "cards" | "sheet";
 
@@ -112,11 +113,10 @@ export function OperationsExplorer({
             com a alternância de visão ancorada à direita. */}
         <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 lg:grid-cols-[repeat(4,minmax(9rem,1fr))] lg:items-end xl:grid-cols-[repeat(4,minmax(9rem,1fr))_auto]">
           <Field label="Competência" htmlFor="ops-competence">
-            <select
+            <NativeSelect
               id="ops-competence"
               value={filters.competence ?? ""}
               onChange={(event) => patch({ competence: event.target.value || undefined })}
-              className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-label text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <option value="">Todas</option>
               <option value={currentMonth}>{monthLabel(currentMonth)} · atual</option>
@@ -126,15 +126,14 @@ export function OperationsExplorer({
                 </option>
               ))}
               <option value="none">Sem competência</option>
-            </select>
+            </NativeSelect>
           </Field>
 
           <Field label="Vencimento" htmlFor="ops-due">
-            <select
+            <NativeSelect
               id="ops-due"
               value={filters.dueMonth ?? ""}
               onChange={(event) => patch({ dueMonth: event.target.value || undefined })}
-              className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-label text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <option value="">Todos</option>
               <option value={currentMonth}>{monthLabel(currentMonth)} · vence</option>
@@ -144,38 +143,36 @@ export function OperationsExplorer({
                 </option>
               ))}
               <option value="none">Sem vencimento</option>
-            </select>
+            </NativeSelect>
           </Field>
 
           <Field label="Agrupar por" htmlFor="ops-group">
-            <select
+            <NativeSelect
               id="ops-group"
               value={groupBy}
               onChange={(event) => onGroupChange(event.target.value as OperationGroupId)}
-              className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-label text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               {OPERATION_GROUPS.map((group) => (
                 <option key={group.id} value={group.id}>
                   {group.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
 
           <Field label="Ordenar" htmlFor="ops-sort">
-            <select
+            <NativeSelect
               id="ops-sort"
               value={sort}
               onChange={(event) => onSortChange(event.target.value as OperationSortId)}
               title={OPERATION_SORTS.find((option) => option.id === sort)?.hint}
-              className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-label text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               {OPERATION_SORTS.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
 
           <div

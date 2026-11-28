@@ -8,6 +8,7 @@ import { computeDivergence, describeDivergence, divergenceReasonLabel } from "..
 import { lancamentoSituationLabel, lancamentoSituationVariant } from "../../lib/lancamentos/chargeDue";
 import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
 import { TooltipText } from "../../ui/TooltipText";
+import { NativeSelect } from "../../ui/native-select";
 
 interface LancamentosTableProps {
   lancamentos: Lancamento[];
@@ -136,15 +137,15 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2">
             Por página
-            <select
+            <NativeSelect
+              compact
               value={pageSize}
               onChange={(event) => setPageSize(Number(event.target.value))}
-              className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground"
             >
               <option value={25}>25</option>
               <option value={50}>50</option>
               <option value={100}>100</option>
-            </select>
+            </NativeSelect>
           </label>
           <div className="flex items-center gap-1">
             <button

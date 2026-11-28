@@ -11,6 +11,7 @@ import { Input } from "../../ui/input";
 import { MoneyInput } from "../../ui/money-input";
 import { SearchableSelect } from "../../ui/searchable-select";
 import { transactionService, type PayerKind } from "../../services/transaction.service";
+import { NativeSelect } from "../../ui/native-select";
 
 export type NovaTransacaoDirection = "entrada" | "saida";
 
@@ -288,18 +289,17 @@ export function NovaTransacaoModal({
               </div>
               <div className="min-h-[76px]">
                 <label htmlFor={payerKindId} className="mb-1 block text-xs font-bold text-foreground">Papel da contraparte</label>
-                <select
+                <NativeSelect
                   id={payerKindId}
                   value={payerKind}
                   onChange={(event) => setPayerKind(event.target.value as PayerKind | "")}
                   disabled={!!contractId && entityRef !== MANUAL_OPTION}
-                  className={`${selectClassName} disabled:cursor-not-allowed disabled:bg-muted`}
                 >
                   <option value="">—</option>
                   {PAYER_KINDS.map((payer) => (
                     <option key={payer.value} value={payer.value}>{payer.label}</option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
             </div>
 

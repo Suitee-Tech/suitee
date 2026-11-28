@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import { Download, FileBarChart, Loader2 } from "lucide-react";
+import { NativeSelect } from "../../../shared/ui/native-select";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { type PortalInforme } from "../services/portal.service";
@@ -61,10 +62,10 @@ export function PortalInformeRendimentos() {
       </p>
 
       <div className="px-5 mt-4">
-        <select
+        <NativeSelect
           value={yearFilter}
           onChange={(e) => setYearFilter(e.target.value ? Number(e.target.value) : "")}
-          className="px-3 py-2 rounded-full bg-card border border-border text-sm font-medium text-muted-foreground"
+          className="rounded-full font-medium text-muted-foreground"
           aria-label="Filtrar por ano"
         >
           <option value="">Todos os anos</option>
@@ -73,7 +74,7 @@ export function PortalInformeRendimentos() {
               {y}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       <section className="px-5 mt-6 space-y-4">

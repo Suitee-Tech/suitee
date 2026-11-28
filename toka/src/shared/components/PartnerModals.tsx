@@ -34,6 +34,7 @@ import { useConfirmAction } from "../hooks/useConfirmAction";
 import { Input } from "../ui/input";
 import { useAuth } from "../context/AuthContext";
 import { PercentInput } from "../ui/percent-input";
+import { NativeSelect } from "../ui/native-select";
 
 const ROYALTY_BASE_OPTIONS: { value: RoyaltyBase; label: string }[] = [
   { value: "gross_commission", label: "Comissão bruta" },
@@ -877,8 +878,7 @@ export function GerenciarAcordoModal({
                   />
                   <label className="text-label">
                     Base dos royalties
-                    <select
-                      className={LABELED_INPUT_CLS}
+                    <NativeSelect
                       aria-label="Base dos royalties"
                       value={config.royalty_base}
                       onChange={(e) =>
@@ -893,7 +893,7 @@ export function GerenciarAcordoModal({
                           {o.label}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </label>
                   <LabeledInput
                     label="Taxa administrativa"
@@ -1098,11 +1098,10 @@ function FeePayerSelect({
       <label htmlFor={id} className="text-label font-medium">
         Quem paga as taxas?
       </label>
-      <select
+      <NativeSelect
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value as typeof value)}
-        className="w-full rounded-lg border border-border bg-card p-2 text-label"
       >
         <option value="">Selecione a regra de cobrança</option>
         {Object.entries(FEE_PAYER_LABELS).map(([v, label]) => (
@@ -1110,7 +1109,7 @@ function FeePayerSelect({
             {label}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       <p className="text-caption text-muted-foreground">
         Taxas fixas em reais, uma vez por negócio, na assinatura. São obrigações
         separadas: não descontam a comissão nem o repasse do proprietário. A

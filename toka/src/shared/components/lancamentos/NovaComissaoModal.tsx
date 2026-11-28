@@ -12,6 +12,7 @@ import { Button } from "../../ui/button";
 import { MoneyInput } from "../../ui/money-input";
 import { SearchableSelect } from "../../ui/searchable-select";
 import { formatMoneyBR } from "../../utils/format";
+import { NativeSelect } from "../../ui/native-select";
 
 interface NovaComissaoModalProps {
   onClose: () => void;
@@ -386,18 +387,17 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                 <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
                   <div className="min-h-[64px]">
                     <label htmlFor={`${fieldId}-role-${idx}`} className="block text-xs font-bold text-foreground mb-1">Papel</label>
-                    <select
+                    <NativeSelect
                       id={`${fieldId}-role-${idx}`}
                       value={row.role}
                       onChange={(e) => updateRowRole(idx, e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
                     >
                       {ROLE_OPTIONS.map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </div>
                   <div>
                     <label htmlFor={`${fieldId}-percent-${idx}`} className="block text-xs font-bold text-foreground mb-1">% do total (opc.)</label>
