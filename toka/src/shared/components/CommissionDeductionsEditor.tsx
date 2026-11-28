@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { MoneyInput } from "../ui/money-input";
 import { PercentInput } from "../ui/percent-input";
+import { NativeSelect } from "../ui/native-select";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { formatPercentBR } from "../utils/masks";
 import { commissionService, type Commission, type DeductionKind } from "../services/commission.service";
@@ -383,18 +384,17 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-            <select
+            <NativeSelect
               aria-label="Tipo de desconto"
               value={kind}
               onChange={(e) => handleKindChange(e.target.value as DeductionKind)}
-              className="px-3 py-2 bg-card border border-border rounded-xl text-sm"
             >
               {KIND_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
             <input
               type="text"
               aria-label="Descrição do desconto"

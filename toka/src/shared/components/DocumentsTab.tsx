@@ -55,6 +55,7 @@ import {
 } from "../ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../ui/command";
+import { NativeSelect } from "../ui/native-select";
 import { leadService, ApiLead } from "../services/lead.service";
 import { formatPhoneBR } from "../utils/masks";
 import { CATEGORY_OPTIONS, getCategoryLabel, getCategoryMeta, getStatusMeta } from "../lib/documents";
@@ -806,8 +807,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  )}
 
  <div className="flex items-center gap-2">
- <div className="relative flex-1">
- <select
+ <NativeSelect
  value={uploadForm.signerRole}
  onChange={(e) =>
  setUploadForm((prev) => ({
@@ -815,7 +815,6 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  signerRole: e.target.value,
  }))
  }
- className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  >
  <option>Inquilino</option>
  <option>Proprietário</option>
@@ -827,9 +826,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <option>Fiador</option>
  <option>Avalista</option>
  <option>Representante Legal</option>
- </select>
- <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
- </div>
+ </NativeSelect>
  <Button
  type="button"
  onClick={() => {

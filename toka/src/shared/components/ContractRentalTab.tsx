@@ -44,6 +44,7 @@ import { Button } from "../ui/button";
 import { formatCompetencia, formatISODateBR } from "../utils/format";
 import { chargeDueLabel, CHARGE_DUE_TONE_CLASS } from "../utils/chargeDueLabel";
 import { MoneyInput } from "../ui/money-input";
+import { NativeSelect } from "../ui/native-select";
 
 interface ContractRentalTabProps {
   contract: Contract;
@@ -546,30 +547,28 @@ function RecorrentesSection({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor={`${formId}-type`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Tipo</label>
-              <select
+              <NativeSelect
                 id={`${formId}-type`}
                 value={form.type}
                 onChange={(e) => setForm({ ...form, type: e.target.value as UtilityAccountType })}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
               >
                 {(Object.keys(UTILITY_LABELS) as UtilityAccountType[]).map((k) => (
                   <option key={k} value={k}>
                     {UTILITY_LABELS[k]}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
             <div>
               <label htmlFor={`${formId}-responsible`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Responsável</label>
-              <select
+              <NativeSelect
                 id={`${formId}-responsible`}
                 value={form.responsible_party}
                 onChange={(e) => setForm({ ...form, responsible_party: e.target.value as any })}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
               >
                 <option value="TENANT">Locatário</option>
                 <option value="OWNER">Proprietário</option>
-              </select>
+              </NativeSelect>
             </div>
             <div>
               <label htmlFor={`${formId}-provider`} className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Fornecedor / órgão <span aria-hidden="true" className="text-status-critical">*</span></label>

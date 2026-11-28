@@ -16,6 +16,7 @@ import type {
   UpdateReminderRuleDTO,
 } from "../services/reminderRule.service";
 import { reminderRuleService } from "../services/reminderRule.service";
+import { NativeSelect } from "../ui/native-select";
 
 interface ReminderRuleModalProps {
   rule: ReminderRule | null;
@@ -161,7 +162,7 @@ export function ReminderRuleModal({ rule, onClose }: ReminderRuleModalProps) {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-foreground mb-1">Disparo *</label>
-              <select
+              <NativeSelect
                 value={form.triggerType}
                 onChange={(e) =>
                   setForm((f) => {
@@ -173,12 +174,11 @@ export function ReminderRuleModal({ rule, onClose }: ReminderRuleModalProps) {
                     };
                   })
                 }
-                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
               >
                 <option value="BEFORE_DUE">Antes do vencimento</option>
                 <option value="ON_DUE">No dia do vencimento</option>
                 <option value="AFTER_DUE">Após o vencimento</option>
-              </select>
+              </NativeSelect>
             </div>
             <div>
               <label className="block text-xs font-medium text-foreground mb-1">Dias de Offset *</label>

@@ -18,6 +18,7 @@ import {
   type StatementFlow,
   type StatementFlowSummary,
 } from "../../services/ownerStatement.service";
+import { NativeSelect } from "../../ui/native-select";
 
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
@@ -321,16 +322,15 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
         </div>
         <div>
           <label htmlFor="owner-statement-month" className="mb-1 block text-xs font-bold text-foreground">Mês</label>
-          <select
+          <NativeSelect
             id="owner-statement-month"
             value={month}
             onChange={(e) => setMonth(Number(e.target.value))}
-            className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20"
           >
             {MONTHS.map((m, i) => (
               <option key={m} value={i + 1}>{m}</option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         <div>
           <label htmlFor="owner-statement-year" className="mb-1 block text-xs font-bold text-foreground">Ano</label>

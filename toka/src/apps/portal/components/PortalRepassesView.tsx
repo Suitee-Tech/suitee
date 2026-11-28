@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { ArrowLeft, Download, Loader2, Receipt as ReceiptIcon } from "lucide-react";
 import { clsx } from "clsx";
+import { NativeSelect } from "../../../shared/ui/native-select";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "./PortalState";
 import { type PortalTransfer, type PortalTransferStatus } from "../services/portal.service";
@@ -100,10 +101,10 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
         >
           Pendentes
         </button>
-        <select
+        <NativeSelect
           value={yearFilter}
           onChange={(e) => setYearFilter(e.target.value ? Number(e.target.value) : "")}
-          className="ml-auto px-3 py-2 rounded-full bg-card border border-border text-sm font-medium text-muted-foreground"
+          className="ml-auto rounded-full font-medium text-muted-foreground"
           aria-label="Filtrar por ano"
         >
           <option value="">Todos os anos</option>
@@ -112,7 +113,7 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
               {y}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
 
       {transfers.length > 0 && (

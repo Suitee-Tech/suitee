@@ -3,6 +3,7 @@ import { AlertOctagon, ChevronDown, Search, SlidersHorizontal, X } from "lucide-
 import { clsx } from "clsx";
 
 import { Button } from "../../ui/button";
+import { NativeSelect } from "../../ui/native-select";
 import { formatCompetencia } from "../../utils/format";
 import { statusLabel } from "../../lib/lancamentos/status";
 import type { LancamentoStatus } from "../../lib/lancamentos/types";
@@ -153,16 +154,16 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
             </div>
             <div>
               <label htmlFor={dateBasisId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Data considerada</label>
-              <select
+              <NativeSelect
                 id={dateBasisId}
                 value={value.dateBasis ?? "operational"}
                 onChange={(event) => update({ dateBasis: event.target.value as FiltersState["dateBasis"] })}
-                className="mt-1 block h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                className="mt-1"
               >
                 <option value="operational">Vencimento (ou criação)</option>
                 <option value="settled">Liquidação / pagamento</option>
                 <option value="created">Criação do registro</option>
-              </select>
+              </NativeSelect>
             </div>
             <div>
               <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Fluxo</span>
