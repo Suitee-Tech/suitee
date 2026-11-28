@@ -602,7 +602,7 @@ export function PortalDealDetail() {
     : "";
 
   return (
-    <PortalPage width="wide" className="overflow-x-hidden">
+    <PortalPage width="wide" className="overflow-x-clip">
       <header className="sticky top-0 z-20 border-b border-border/80 bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <Button
@@ -669,7 +669,7 @@ export function PortalDealDetail() {
           </div>
         )}
 
-        <div className="grid items-start gap-6 overflow-x-hidden lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid items-start gap-6 overflow-x-clip lg:grid-cols-[minmax(0,1fr)_320px]">
           <DealNextActionSidebar
             deal={deal}
             nextAction={nextAction}
@@ -682,8 +682,8 @@ export function PortalDealDetail() {
             onOpenSchedule={() => setScheduleModalOpen(true)}
           />
 
-          {/* Main content */}
-          <main className="space-y-6 min-w-0 lg:col-start-1 lg:row-start-1">
+          {/* Coluna principal */}
+          <div className="space-y-6 min-w-0 lg:col-start-1 lg:row-start-1">
             <PropertyJourneyCard
               property={property}
               error={resourceErrors.property && !property}
@@ -756,7 +756,8 @@ export function PortalDealDetail() {
               signatureSnapshot={signatureView ?? undefined}
               dealStatus={deal.status}
             />
-          </main>
+          </div>
+          {/* /Coluna principal */}
         </div>
       </div>
 
