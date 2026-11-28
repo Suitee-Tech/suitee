@@ -1,181 +1,33 @@
-import { getPortalParticipants } from '../utils/channelParticipants';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePortalAuth } from '../context/PortalAuthContext';
 import portalApi, { unwrapPortalData } from '../services/portal-api';
 import { usePortalWebSocket } from './usePortalWebSocket';
+import {
+  channelIdOf,
+  normalizePortalChannel,
+  sortPortalChannels,
+  applyPortalReaction,
+  mergeConfirmedMessage,
+  mergeRealtimeMessage,
+} from './usePortalChannels.utils';
 
-export interface PortalParticipant {
-  id: string;
-  name?: string;
-  avatar_url?: string;
-  role?: string;
-}
+// Re-exporta os tipos públicos para que importadores existentes não precisem
+// mudar seus caminhos de importação.
+export type {
+  PortalParticipant,
+  PortalAttachment,
+  PortalReaction,
+  Channel,
+  Message,
+  MessageDeliveryStatus,
+  RetryPayload,
+  UIMessage,
+} from './usePortalChannels.types';
 
-export interface PortalAttachment {
-  id?: string;
-  name: string;
-  url: string;
-  type?: string;
-  size?: number;
-}
+// Re-exporta as funções puras (também usadas externamente em testes/contextos).
+export { normalizePortalChannel, sortPortalChannels, applyPortalReaction } from './usePortalChannels.utils';
 
-export interface PortalReaction {
-  emoji: string;
-  user_ids: string[];
-}
-
-export interface Channel {
-  id: string;
-  name: string;
-  description?: string;
-  type: string;
-  status?: 'open' | 'archived' | 'closed';
-  participants: Array<string | PortalParticipant>;
-  participant_profiles?: PortalParticipant[];
-  entity_id?: string;
-  entity_type?: string;
-  updated_at?: string;
-  last_message?: Message;
-  unread_count?: number;
-  pinned_by?: string[];
-  muted_by?: string[];
-  is_pinned?: boolean;
-  is_muted?: boolean;
-}
-
-export interface Message {
-  id: string;
-  channel_id: string;
-  tenant_id?: string;
-  sender_id: string;
-  sender_name: string;
-  sender_avatar_url?: string;
-  sender_avatar?: string;
-  content: string;
-  content_type?: string;
-  attachments?: PortalAttachment[];
-  reply_to_id?: string;
-  reply_to?: {
-    id: string;
-    sender_name: string;
-    content: string;
-  };
-  reactions?: PortalReaction[];
-  is_pinned?: boolean;
-  is_edited?: boolean;
-  sent_at: string;
-  edited_at?: string;
-  read_by?: string[];
-}
-
-export type MessageDeliveryStatus = 'sent' | 'sending' | 'failed';
-
-interface RetryPayload {
-  content: string;
-  reply_to_id?: string;
-  attachments?: PortalAttachment[];
-  content_type?: string;
-}
-
-export type UIMessage = Message & {
-  _local_id?: string;
-  _status?: MessageDeliveryStatus;
-  _retry_payload?: RetryPayload;
-};
-
-function channelIdOf(payload: any): string {
-  if (typeof payload?.channel_id === 'string') return payload.channel_id;
-  return typeof payload?.channel === 'object' && payload.channel?.id ? payload.channel.id : '';
-}
-
-export function normalizePortalChannel(channel: Channel, accountId: string | null): Channel {
-  return {
-    ...channel,
-    participants: getPortalParticipants(channel),
-    is_pinned: Boolean(accountId && channel.pinned_by?.includes(accountId)),
-    is_muted: Boolean(accountId && channel.muted_by?.includes(accountId)),
-  };
-}
-
-export function sortPortalChannels(channels: Channel[]): Channel[] {
-  return [...channels].sort((a, b) => {
-    if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
-    const aTime = new Date(a.updated_at || a.last_message?.sent_at || 0).getTime();
-    const bTime = new Date(b.updated_at || b.last_message?.sent_at || 0).getTime();
-    return bTime - aTime;
-  });
-}
-
-export function applyPortalReaction(
-  messages: UIMessage[],
-  payload: { message_id?: string; emoji?: string; user_id?: string },
-  action: 'add' | 'remove',
-): UIMessage[] {
-  const { message_id: messageId, emoji, user_id: userId } = payload;
-  if (!messageId || !emoji || !userId) return messages;
-
-  return messages.map((message) => {
-    if (message.id !== messageId) return message;
-
-    let reactions = (message.reactions || []).map((reaction) => ({
-      ...reaction,
-      user_ids: [...reaction.user_ids],
-    }));
-    const existing = reactions.find((reaction) => reaction.emoji === emoji);
-
-    if (action === 'add') {
-      if (existing && !existing.user_ids.includes(userId)) existing.user_ids.push(userId);
-      if (!existing) reactions.push({ emoji, user_ids: [userId] });
-    } else if (existing) {
-      existing.user_ids = existing.user_ids.filter((id) => id !== userId);
-      reactions = reactions.filter((reaction) => reaction.user_ids.length > 0);
-    }
-
-    return { ...message, reactions };
-  });
-}
-
-function mergeConfirmedMessage(messages: UIMessage[], incoming: Message, localId?: string): UIMessage[] {
-  let inserted = false;
-  // Realtime edits, reactions and reads may already be newer than this HTTP
-  // response. Keep the persisted message's current state when it is present.
-  const existing = messages.find((message) => message.id === incoming.id);
-  const confirmed: UIMessage = { ...incoming, ...existing, _status: 'sent' };
-  const merged = messages.flatMap((message) => {
-    if (
-      message.channel_id !== incoming.channel_id ||
-      (message.id !== incoming.id && (!localId || message._local_id !== localId))
-    ) return [message];
-
-    // HTTP and WebSocket can confirm the same send in either order. Replace
-    // the draft and any copy of the persisted ID together, preserving position.
-    if (inserted) return [];
-    inserted = true;
-    return [confirmed];
-  });
-  return inserted ? merged : [...merged, confirmed];
-}
-
-function mergeRealtimeMessage(messages: UIMessage[], incoming: Message, accountId: string | null): UIMessage[] {
-  if (messages.some((message) => message.id === incoming.id)) return messages;
-
-  if (incoming.sender_id === accountId) {
-    const optimisticIndex = messages.findIndex(
-      (message) =>
-        message._status === 'sending' &&
-        message.sender_id === accountId &&
-        message.channel_id === incoming.channel_id &&
-        message.content === incoming.content,
-    );
-    if (optimisticIndex >= 0) {
-      return messages.map((message, index) =>
-        index === optimisticIndex ? { ...incoming, _status: 'sent' as const } : message,
-      );
-    }
-  }
-
-  return [...messages, { ...incoming, _status: 'sent' as const }];
-}
+import type { Channel, Message, UIMessage, PortalAttachment, RetryPayload } from './usePortalChannels.types';
 
 export function usePortalChannels() {
   const { user } = usePortalAuth();
@@ -249,7 +101,7 @@ export function usePortalChannels() {
     try {
       setIsLoadingMessages(true);
       setMessagesError(null);
-      const res = await portalApi.get(`/channels/${channelId}/messages?limit=100&offset=0`);
+      const res = await portalApi.get('/channels/' + channelId + '/messages?limit=100&offset=0');
       const unwrapped = unwrapPortalData<Message[] | { messages?: Message[] }>(res);
       const list = Array.isArray(unwrapped) ? unwrapped : unwrapped?.messages || [];
       if (requestId !== loadMessagesRequestRef.current || activeChannelIdRef.current !== channelId) return;
@@ -266,7 +118,7 @@ export function usePortalChannels() {
 
   const markChannelRead = useCallback(async (channelId: string) => {
     try {
-      await portalApi.post(`/channels/${channelId}/read`);
+      await portalApi.post('/channels/' + channelId + '/read');
     } catch {
       // Leitura é uma melhoria de estado e não deve bloquear a conversa.
     }
@@ -322,7 +174,7 @@ export function usePortalChannels() {
   }, []);
 
   useEffect(() => {
-    return onMessage((type: string, payload: any) => {
+    return onMessage((type: string, payload: unknown) => {
       const currentChannelId = activeChannelIdRef.current;
       const eventChannelId = channelIdOf(payload);
 
@@ -365,11 +217,12 @@ export function usePortalChannels() {
       }
 
       if (type === 'typing' && eventChannelId === currentChannelId) {
-        const userId = payload?.user_id || payload?.sender_id;
+        const p = payload as Record<string, unknown>;
+        const userId = (p?.user_id || p?.sender_id) as string | undefined;
         if (!userId || userId === myAccountId) return;
         const existing = typingTimersRef.current[userId];
         if (existing) clearTimeout(existing);
-        setTypingUsers((current) => ({ ...current, [userId]: payload?.sender_name || 'A equipe' }));
+        setTypingUsers((current) => ({ ...current, [userId]: (p?.sender_name as string) || 'A equipe' }));
         typingTimersRef.current[userId] = setTimeout(() => {
           setTypingUsers((current) => {
             const next = { ...current };
@@ -382,15 +235,17 @@ export function usePortalChannels() {
       }
 
       if ((type === 'reaction_added' || type === 'reaction_removed') && eventChannelId === currentChannelId) {
-        setMessages((current) => applyPortalReaction(current, payload, type === 'reaction_added' ? 'add' : 'remove'));
+        const p = payload as { message_id?: string; emoji?: string; user_id?: string };
+        setMessages((current) => applyPortalReaction(current, p, type === 'reaction_added' ? 'add' : 'remove'));
         return;
       }
 
       if (type === 'message_edited' && eventChannelId === currentChannelId) {
+        const p = payload as { message_id?: string; content?: string };
         setMessages((current) =>
           current.map((message) =>
-            message.id === payload?.message_id
-              ? { ...message, content: payload.content, is_edited: true, edited_at: new Date().toISOString() }
+            message.id === p?.message_id
+              ? { ...message, content: p.content ?? message.content, is_edited: true, edited_at: new Date().toISOString() }
               : message,
           ),
         );
@@ -398,15 +253,17 @@ export function usePortalChannels() {
       }
 
       if (type === 'message_deleted' && eventChannelId === currentChannelId) {
-        if (payload?.message_id) deletedMessageIdsRef.current.add(payload.message_id);
-        setMessages((current) => current.filter((message) => message.id !== payload?.message_id));
+        const p = payload as { message_id?: string };
+        if (p?.message_id) deletedMessageIdsRef.current.add(p.message_id);
+        setMessages((current) => current.filter((message) => message.id !== p?.message_id));
         return;
       }
 
       if ((type === 'message_pinned' || type === 'message_unpinned') && eventChannelId === currentChannelId) {
+        const p = payload as { message_id?: string };
         setMessages((current) =>
           current.map((message) =>
-            message.id === payload?.message_id
+            message.id === p?.message_id
               ? { ...message, is_pinned: type === 'message_pinned' }
               : message,
           ),
@@ -414,32 +271,37 @@ export function usePortalChannels() {
         return;
       }
 
-      if (type === 'messages_read' && eventChannelId === currentChannelId && payload?.user_id) {
+      if (type === 'messages_read' && eventChannelId === currentChannelId) {
+        const p = payload as { user_id?: string };
+        if (!p?.user_id) return;
         setMessages((current) =>
           current.map((message) => ({
             ...message,
-            read_by: message.read_by?.includes(payload.user_id)
+            read_by: message.read_by?.includes(p.user_id!)
               ? message.read_by
-              : [...(message.read_by || []), payload.user_id],
+              : [...(message.read_by || []), p.user_id!],
           })),
         );
         return;
       }
 
-      if (type === 'channel_created' && payload?.id) {
+      if (type === 'channel_created') {
+        const p = payload as Channel & { id?: string };
+        if (!p?.id) return;
         void loadChannels().catch(() => {});
         setChannels((current) => {
-          if (current.some((channel) => channel.id === payload.id)) return current;
-          return sortPortalChannels([normalizePortalChannel(payload as Channel, myAccountId), ...current]);
+          if (current.some((channel) => channel.id === p.id)) return current;
+          return sortPortalChannels([normalizePortalChannel(p as Channel, myAccountId), ...current]);
         });
         return;
       }
 
       if (type === 'channel_updated' && eventChannelId) {
+        const p = payload as Partial<Channel>;
         setChannels((current) =>
           current.map((channel) =>
             channel.id === eventChannelId
-              ? normalizePortalChannel({ ...channel, ...payload }, myAccountId)
+              ? normalizePortalChannel({ ...channel, ...p }, myAccountId)
               : channel,
           ),
         );
@@ -478,7 +340,7 @@ export function usePortalChannels() {
       const normalizedContent = content.trim() || (attachments?.length ? 'Arquivo enviado' : '');
       if (!normalizedContent) return undefined;
 
-      const localId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+      const localId = Date.now().toString(16) + '_' + Math.random().toString(16).slice(2);
       const payload: RetryPayload = {
         content: normalizedContent,
         reply_to_id: replyTo?.id,
@@ -506,7 +368,7 @@ export function usePortalChannels() {
       setMessages((current) => [...current, optimistic]);
 
       try {
-        const res = await portalApi.post(`/channels/${channelId}/messages`, payload);
+        const res = await portalApi.post('/channels/' + channelId + '/messages', payload);
         const newMessage = unwrapPortalData<Message>(res);
         if (newMessage && !deletedMessageIdsRef.current.has(newMessage.id)) {
           if (activeChannelIdRef.current === channelId) {
@@ -544,7 +406,7 @@ export function usePortalChannels() {
         ),
       );
       try {
-        const res = await portalApi.post(`/channels/${channelId}/messages`, payload);
+        const res = await portalApi.post('/channels/' + channelId + '/messages', payload);
         const newMessage = unwrapPortalData<Message>(res);
         if (!newMessage) throw new Error('Resposta inválida ao reenviar mensagem');
         if (deletedMessageIdsRef.current.has(newMessage.id)) return newMessage;
@@ -568,22 +430,22 @@ export function usePortalChannels() {
   const uploadAttachment = useCallback(async (channelId: string, file: File) => {
     const form = new FormData();
     form.append('file', file);
-    const res = await portalApi.post(`/channels/${channelId}/messages/upload`, form);
+    const res = await portalApi.post('/channels/' + channelId + '/messages/upload', form);
     return unwrapPortalData<PortalAttachment>(res);
   }, []);
 
   const addReaction = useCallback(async (channelId: string, messageId: string, emoji: string) => {
-    await portalApi.post(`/channels/${channelId}/messages/${messageId}/reactions`, { emoji });
+    await portalApi.post('/channels/' + channelId + '/messages/' + messageId + '/reactions', { emoji });
     setMessages((current) => applyPortalReaction(current, { message_id: messageId, emoji, user_id: myAccountId || 'me' }, 'add'));
   }, [myAccountId]);
 
   const removeReaction = useCallback(async (channelId: string, messageId: string, emoji: string) => {
-    await portalApi.delete(`/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`);
+    await portalApi.delete('/channels/' + channelId + '/messages/' + messageId + '/reactions/' + encodeURIComponent(emoji));
     setMessages((current) => applyPortalReaction(current, { message_id: messageId, emoji, user_id: myAccountId || 'me' }, 'remove'));
   }, [myAccountId]);
 
   const editMessage = useCallback(async (channelId: string, messageId: string, content: string) => {
-    const res = await portalApi.patch(`/channels/${channelId}/messages/${messageId}`, { content });
+    const res = await portalApi.patch('/channels/' + channelId + '/messages/' + messageId, { content });
     const edited = unwrapPortalData<Message>(res);
     setMessages((current) =>
       current.map((message) =>
@@ -596,20 +458,20 @@ export function usePortalChannels() {
   }, []);
 
   const deleteMessage = useCallback(async (channelId: string, messageId: string) => {
-    await portalApi.delete(`/channels/${channelId}/messages/${messageId}`);
+    await portalApi.delete('/channels/' + channelId + '/messages/' + messageId);
     deletedMessageIdsRef.current.add(messageId);
     setMessages((current) => current.filter((message) => message.id !== messageId));
   }, []);
 
   const togglePinMessage = useCallback(async (channelId: string, messageId: string, pinned: boolean) => {
-    await portalApi.patch(`/channels/${channelId}/messages/${messageId}/pin`, { is_pinned: pinned });
+    await portalApi.patch('/channels/' + channelId + '/messages/' + messageId + '/pin', { is_pinned: pinned });
     setMessages((current) =>
       current.map((message) => (message.id === messageId ? { ...message, is_pinned: pinned } : message)),
     );
   }, []);
 
   const togglePinChannel = useCallback(async (channelId: string, pinned: boolean) => {
-    await portalApi.patch(`/channels/${channelId}/pin`, { is_pinned: pinned });
+    await portalApi.patch('/channels/' + channelId + '/pin', { is_pinned: pinned });
     setChannels((current) =>
       sortPortalChannels(
         current.map((channel) => (channel.id === channelId ? { ...channel, is_pinned: pinned } : channel)),
@@ -619,7 +481,7 @@ export function usePortalChannels() {
   }, []);
 
   const toggleMuteChannel = useCallback(async (channelId: string, muted: boolean) => {
-    await portalApi.patch(`/channels/${channelId}/mute`, { is_muted: muted });
+    await portalApi.patch('/channels/' + channelId + '/mute', { is_muted: muted });
     setChannels((current) =>
       current.map((channel) => (channel.id === channelId ? { ...channel, is_muted: muted } : channel)),
     );
@@ -627,7 +489,7 @@ export function usePortalChannels() {
   }, []);
 
   const sendTyping = useCallback(async (channelId: string) => {
-    await portalApi.post(`/channels/${channelId}/typing`).catch(() => {});
+    await portalApi.post('/channels/' + channelId + '/typing').catch(() => {});
   }, []);
 
   return {
