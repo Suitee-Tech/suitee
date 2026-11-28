@@ -21,6 +21,7 @@ import {
   type Supplier,
   type SupplierKind,
 } from "../../services/supplier.service";
+import { NativeSelect } from "../../ui/native-select";
 
 const SUPPLIER_QUERY_KEY = "suppliers";
 
@@ -173,15 +174,15 @@ export function SupplierFields({
         <label htmlFor={`${idPrefix}-kind`} className="mb-1 block text-label font-bold text-foreground">
           Vínculo
         </label>
-        <select
+        <NativeSelect
           id={`${idPrefix}-kind`}
           value={form.kind}
           onChange={(event) => update({ kind: event.target.value as SupplierKind })}
-          className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-label focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="text-label"
         >
           <option value="externo">Externo (terceirizado)</option>
           <option value="interno">Interno (equipe da imobiliária)</option>
-        </select>
+        </NativeSelect>
       </div>
 
       <div>

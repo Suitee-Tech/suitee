@@ -55,6 +55,7 @@ import {
  type ModalState,
  type ViewState,
 } from "./presentation";
+import { NativeSelect } from "../../ui/native-select";
 
 type MutationState = {
  isPending: boolean;
@@ -624,7 +625,7 @@ export function RentalDetailView({
  className="w-48 pl-8 pr-3 py-1.5 bg-card border border-border rounded-lg text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  </div>
- <select
+ <NativeSelect
  value={chargePeriod}
  onChange={(e) => setChargePeriod(e.target.value as any)}
  className="bg-card border border-border text-foreground text-xs font-medium rounded-lg px-2.5 py-1.5 outline-none"
@@ -634,8 +635,8 @@ export function RentalDetailView({
  <option value="this_month">Este mês</option>
  <option value="last_3">Últimos 3 meses</option>
  <option value="last_6">Últimos 6 meses</option>
- </select>
- <select
+ </NativeSelect>
+ <NativeSelect
  value={chargeSortBy}
  onChange={(e) => setChargeSortBy(e.target.value as any)}
  className="bg-card border border-border text-foreground text-xs font-medium rounded-lg px-2.5 py-1.5 outline-none"
@@ -645,7 +646,7 @@ export function RentalDetailView({
  <option value="date_asc">Vencimento (mais antigo)</option>
  <option value="value_desc">Valor (maior)</option>
  <option value="value_asc">Valor (menor)</option>
- </select>
+ </NativeSelect>
  <div className="text-caption text-muted-foreground font-medium">
  {filteredCharges.length} de {charges.length}
  </div>
@@ -916,7 +917,7 @@ export function RentalDetailView({
  className="w-48 pl-8 pr-3 py-1.5 bg-card border border-border rounded-lg text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  </div>
- <select
+ <NativeSelect
  value={repassePeriod}
  onChange={(e) => setRepassePeriod(e.target.value as any)}
  className="bg-card border border-border text-foreground text-xs font-medium rounded-lg px-2.5 py-1.5 outline-none"
@@ -926,8 +927,8 @@ export function RentalDetailView({
  <option value="last_3">Últimos 3 meses</option>
  <option value="last_6">Últimos 6 meses</option>
  <option value="last_12">Últimos 12 meses</option>
- </select>
- <select
+ </NativeSelect>
+ <NativeSelect
  value={repasseSortBy}
  onChange={(e) => setRepasseSortBy(e.target.value as any)}
  className="bg-card border border-border text-foreground text-xs font-medium rounded-lg px-2.5 py-1.5 outline-none"
@@ -937,7 +938,7 @@ export function RentalDetailView({
  <option value="month_asc">Competência (mais antiga)</option>
  <option value="value_desc">Valor líquido (maior)</option>
  <option value="value_asc">Valor líquido (menor)</option>
- </select>
+ </NativeSelect>
  </div>
  </div>
 

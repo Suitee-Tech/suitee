@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { NativeSelect } from "../ui/native-select";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input, inputClassNames } from "../ui/input";
@@ -283,17 +284,16 @@ export function AddPartyDialog({
                   {roleLabel[role]}
                 </div>
               ) : (
-                <select
+                <NativeSelect
                   value={role}
                   onChange={(e) => setRole(e.target.value as PartyRole)}
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
                   {roles.map((r) => (
                     <option key={r} value={r}>
                       {roleLabel[r]}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               )}
             </div>
 

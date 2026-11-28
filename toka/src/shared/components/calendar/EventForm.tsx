@@ -18,6 +18,7 @@ import {
   type AppointmentFieldErrors,
   type AppointmentFormValues,
 } from "./appointmentForm";
+import { NativeSelect } from "../../ui/native-select";
 
 /**
  * Formulário de compromisso da agenda — extraído de `pages/Calendar` para ser o
@@ -478,11 +479,11 @@ export function EventForm({
           <label htmlFor={`${fieldId}-type`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Tipo
           </label>
-          <select
+          <NativeSelect
             id={`${fieldId}-type`}
             value={form.type}
             onChange={(e) => updateField("type", e.target.value)}
-            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+            className="bg-muted rounded-xl"
           >
             {!ALL_TYPES.includes(form.type) && <option value={form.type}>{form.type}</option>}
             {ALL_TYPES.map((t) => (
@@ -490,18 +491,18 @@ export function EventForm({
                 {TYPE_CONFIG[t]?.label ?? t}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
 
         <div>
           <label htmlFor={`${fieldId}-status`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Status
           </label>
-          <select
+          <NativeSelect
             id={`${fieldId}-status`}
             value={form.status}
             onChange={(e) => updateField("status", e.target.value)}
-            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+            className="bg-muted rounded-xl"
           >
             {!(form.status in STATUS_CONFIG) && <option value={form.status}>{form.status}</option>}
             {Object.keys(STATUS_CONFIG).map((s) => (
@@ -509,7 +510,7 @@ export function EventForm({
                 {STATUS_CONFIG[s as AppointmentStatus].label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
 
         <div className="sm:col-span-2">

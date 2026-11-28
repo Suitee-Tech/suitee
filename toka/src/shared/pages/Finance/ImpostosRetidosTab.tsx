@@ -16,6 +16,7 @@ import {
   type TaxObligationKind,
   type TaxObligationStatus,
 } from '../../services/taxObligation.service';
+import { NativeSelect } from "../../ui/native-select";
 
 const KINDS: TaxObligationKind[] = ['IRRF', 'INSS', 'ISS', 'OUTROS'];
 
@@ -190,7 +191,7 @@ export function ImpostosRetidosTab() {
             <label htmlFor="tax-status" className="mb-1 block text-xs font-bold text-muted-foreground">
               Status
             </label>
-            <select
+            <NativeSelect
               id="tax-status"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
@@ -201,13 +202,13 @@ export function ImpostosRetidosTab() {
                   {option.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div>
             <label htmlFor="tax-kind" className="mb-1 block text-xs font-bold text-muted-foreground">
               Tipo
             </label>
-            <select
+            <NativeSelect
               id="tax-kind"
               value={kindFilter}
               onChange={(event) => setKindFilter(event.target.value as TaxObligationKind | 'ALL')}
@@ -219,7 +220,7 @@ export function ImpostosRetidosTab() {
                   {KIND_LABEL[kind]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div>
             <label htmlFor="tax-competence" className="mb-1 block text-xs font-bold text-muted-foreground">

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Crown, Download, FileSignature, FileText, Loader2, Plus, Send, User, UserPlus, X } from "lucide-react";
+import { NativeSelect } from "../../../../shared/ui/native-select";
 import { clsx } from "clsx";
 import { useNavigate } from "react-router";
 
@@ -450,10 +451,10 @@ export function ContractSignatureSection({
 
             <div className="mb-4">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">Papel na assinatura</label>
-              <select
+              <NativeSelect
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                className="sm:w-auto"
               >
                 {dealDetails?.type === "SALE" ? (
                   <>
@@ -472,7 +473,7 @@ export function ContractSignatureSection({
                     <option value="testemunha">Testemunha</option>
                   </>
                 )}
-              </select>
+              </NativeSelect>
             </div>
 
             {selectedLead && !manualEntryMode && (

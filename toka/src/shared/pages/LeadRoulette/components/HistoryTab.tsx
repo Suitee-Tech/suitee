@@ -4,6 +4,7 @@ import { History, Shield, ArrowRight } from "lucide-react";
 import { Button } from "../../../ui/button";
 import { ResponsiveTable } from "../../../ui/responsive-table";
 import React from "react";
+import { NativeSelect } from "../../../ui/native-select";
 
 type RouletteHistory = {
   id: string;
@@ -174,7 +175,7 @@ export function HistoryTab({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
                 Ação
-                <select
+                <NativeSelect
                   value={auditAction}
                   onChange={(e) => setAuditAction(e.target.value)}
                   className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors"
@@ -186,7 +187,7 @@ export function HistoryTab({
                   <option value="broker.paused">broker.paused</option>
                   <option value="lead.escalated">lead.escalated</option>
                   <option value="lead.escalation_capped">lead.escalation_capped</option>
-                </select>
+                </NativeSelect>
               </label>
               <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
                 Alvo (broker/lead ID)

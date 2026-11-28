@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, UploadCloud, XCircle } from 
 import { getImgproxyUrl } from "../services/imgproxy";
 import { toGatewayUrl } from "../services/api";
 import { detectVideoPlatform } from "../services/video-platform";
+import { NativeSelect } from "../ui/native-select";
 
 type Props = {
   control: any;
@@ -349,16 +350,16 @@ export function PropertyMediaSection({
                     placeholder="URL do vídeo (YouTube, Vimeo...)"
                   />
                   <div className="flex gap-2">
-                    <select
+                    <NativeSelect
                       {...register(`videos.${idx}.platform`)}
-                      className="bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      className="bg-muted text-foreground rounded-xl"
                     >
                       {videoPlatforms.map((p) => (
                         <option key={p} value={p}>
                           {p}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                     <div className="flex gap-1 ml-auto">
                       <button
                         type="button"

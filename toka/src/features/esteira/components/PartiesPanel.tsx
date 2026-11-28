@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DealDTO, PartyDTO } from "../../../shared/services/deal.service";
+import { NativeSelect } from "../../../shared/ui/native-select";
 import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { AddPartyDialog } from "../../../shared/components/AddPartyDialog";
@@ -680,13 +681,13 @@ export function PartiesPanel({
                             <div className="px-3 py-2 bg-card flex flex-col gap-0.5">
                               <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Papel</dt>
                               <dd className="font-semibold text-foreground">
-                                <select
+                                <NativeSelect
                                   value={p.role}
                                   onChange={async (e) => {
                                     await updatePartyRole(deal.id, p.id, e.target.value as any);
                                     await onRefresh();
                                   }}
-                                  className="w-full bg-transparent text-foreground font-semibold outline-none cursor-pointer hover:text-primary transition-colors"
+                                  className="bg-transparent font-semibold cursor-pointer hover:text-primary transition-colors"
                                 >
                                   {(deal.type === "SALE"
                                     ? (["buyer", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"] as const)
@@ -696,7 +697,7 @@ export function PartiesPanel({
                                       {roleOptionLabel[r] ?? r}
                                     </option>
                                   ))}
-                                </select>
+                                </NativeSelect>
                               </dd>
                             </div>
                           </dl>

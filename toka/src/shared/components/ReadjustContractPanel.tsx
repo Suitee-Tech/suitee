@@ -16,6 +16,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
+import { NativeSelect } from "../ui/native-select";
 
 /**
  * Painel lateral de reajuste do contrato.
@@ -181,16 +182,15 @@ export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: 
                   <label htmlFor="readjust-index" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
                     Índice
                   </label>
-                  <select
+                  <NativeSelect
                     id="readjust-index"
                     value={indexName}
                     onChange={(event) => setIndexName(event.target.value)}
-                    className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-primary-500"
                   >
                     {["IGPM", "IPCA", "INCC", "IGP-DI", "IPC-FIPE", "OUTROS"].map((item) => (
                       <option key={item} value={item}>{item}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
                 <div>
                   <label htmlFor="readjust-pct" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">

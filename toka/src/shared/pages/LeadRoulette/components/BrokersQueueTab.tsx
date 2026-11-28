@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { Users, Clock, RefreshCw, Search, Settings, Building2, UserCheck, Activity, Loader2 } from "lucide-react";
 import { Button } from "../../../ui/button";
 import { MediaImage } from "../../../components/MediaImage";
+import { NativeSelect } from "../../../ui/native-select";
 
 type BrokerRow = {
   id: string;
@@ -141,7 +142,7 @@ export function BrokersQueueTab({
               />
             </div>
             <div className="flex gap-2">
-              <select
+              <NativeSelect
                 value={brokersStatusFilter}
                 onChange={(e) => setBrokersStatusFilter(e.target.value as "all" | "online" | "paused" | "slaPaused")}
                 className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
@@ -150,8 +151,8 @@ export function BrokersQueueTab({
                 <option value="online">Online</option>
                 <option value="paused">Em pausa</option>
                 <option value="slaPaused">Pausado (SLA)</option>
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 value={brokersRoleFilter}
                 onChange={(e) => setBrokersRoleFilter(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
@@ -162,8 +163,8 @@ export function BrokersQueueTab({
                     {roleLabel(o.role)} ({o.count})
                   </option>
                 ))}
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 value={brokersSort}
                 onChange={(e) => setBrokersSort(e.target.value as "queue" | "name" | "load" | "last")}
                 className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
@@ -172,7 +173,7 @@ export function BrokersQueueTab({
                 <option value="name">Ordenar: Nome</option>
                 <option value="load">Ordenar: Carga</option>
                 <option value="last">Ordenar: Último lead</option>
-              </select>
+              </NativeSelect>
               <Button
                 type="button"
                 variant="outline"

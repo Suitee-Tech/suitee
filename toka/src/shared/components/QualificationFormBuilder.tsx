@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { NativeSelect } from "../ui/native-select";
 
 type FieldType =
   | "text"
@@ -394,7 +395,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
           <div className="rounded-xl border border-border bg-muted/20 p-4">
             <div className="text-xs font-bold text-muted-foreground">Integração com regiões</div>
             <div className="mt-3">
-              <select
+              <NativeSelect
                 value={qualRouting.regionFieldId || ""}
                 onChange={(e) => {
                   const v = e.target.value || null;
@@ -409,7 +410,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                     {f.label}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               <div className="mt-2 text-xs text-muted-foreground">
                 O valor deste campo é usado como localização do lead para o filtro por região na roleta.
               </div>
@@ -452,12 +453,12 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                       </label>
                       {field.helpText && <p className="text-xs text-muted-foreground mb-2">{field.helpText}</p>}
                       {field.type === "select" || field.type === "multiselect" ? (
-                        <select className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none">
+                        <NativeSelect>
                           <option value="">{field.placeholder || "Selecione..."}</option>
                           {field.options.map((opt, i) => (
                             <option key={i}>{opt}</option>
                           ))}
-                        </select>
+                        </NativeSelect>
                       ) : field.type === "textarea" ? (
                         <textarea
                           rows={3}
@@ -640,7 +641,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
 
                             <div>
                               <label className="block text-xs font-bold text-foreground mb-1.5">Tipo do Campo</label>
-                              <select
+                              <NativeSelect
                                 value={field.type}
                                 onChange={(e) => {
                                   const newType = e.target.value as FieldType;
@@ -657,7 +658,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                                     {val.label}
                                   </option>
                                 ))}
-                              </select>
+                              </NativeSelect>
                             </div>
 
                             <div>
@@ -771,7 +772,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                               <div className="grid grid-cols-2 gap-3 mt-2">
                                 <div>
                                   <label className="block text-micro font-bold text-status-warning mb-1">Campo Pai</label>
-                                  <select
+                                  <NativeSelect
                                     value={field.conditionalOn}
                                     onChange={(e) => {
                                       const parent = selectFields.find((sf) => sf.id === e.target.value);
@@ -789,11 +790,11 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                                           {sf.label}
                                         </option>
                                       ))}
-                                  </select>
+                                  </NativeSelect>
                                 </div>
                                 <div>
                                   <label className="block text-micro font-bold text-status-warning mb-1">Valor Igual a</label>
-                                  <select
+                                  <NativeSelect
                                     value={field.conditionalValue || ""}
                                     onChange={(e) => updateField(field.id, { conditionalValue: e.target.value })}
                                     className="w-full px-3 py-1.5 bg-card border border-status-warning/30 rounded-lg text-xs focus:ring-2 focus:ring-amber-600/20 focus:border-status-warning outline-none"
@@ -803,7 +804,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                                         {opt}
                                       </option>
                                     ))}
-                                  </select>
+                                  </NativeSelect>
                                 </div>
                               </div>
                             )}
@@ -842,7 +843,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-foreground mb-1.5">Tipo</label>
-                      <select
+                      <NativeSelect
                         value={newFieldType}
                         onChange={(e) => setNewFieldType(e.target.value as FieldType)}
                         className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
@@ -852,7 +853,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
                             {val.label}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     </div>
                   </div>
 
