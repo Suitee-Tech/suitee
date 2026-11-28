@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Check, Bell } from "lucide-react";
 import { Link } from "react-router";
 import {
   getPortalNotificationLink,
-  portalNotificationService,
   type PortalNotification,
 } from "../services/portal-notification.service";
 import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
@@ -21,78 +19,22 @@ import {
   playAlertChime,
   showSystemNotification,
 } from "../../../shared/notifications/systemNotifications";
+import { usePortalNotifications } from "../hooks/usePortalNotifications";
 
 export function PortalNotifications() {
   const sys = useSystemNotifications();
-  const [notifications, setNotifications] = useState<PortalNotification[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [hasError, setHasError] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(0);
-  const limit = 20;
-  const unreadCount = useMemo(() => notifications.filter((n) => !n.is_read).length, [notifications]);
-  const hasMore =
-    total === 0 ? notifications.length > 0 && notifications.length % limit === 0 : notifications.length < total;
-
-  const fetchNotifications = async () => {
-    setLoading(true);
-    setHasError(false);
-    setOffset(0);
-    try {
-      const listRes = await portalNotificationService.getList(limit, 0);
-      setNotifications(listRes.items || []);
-      setTotal(listRes.total || 0);
-    } catch {
-      setHasError(true);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadMore = async () => {
-    if (isLoadingMore) return;
-    const nextOffset = offset + limit;
-    if (total > 0 && nextOffset >= total) return;
-    setIsLoadingMore(true);
-    try {
-      const listRes = await portalNotificationService.getList(limit, nextOffset);
-      setNotifications((prev) => {
-        const ids = new Set(prev.map((n) => n.id));
-        const next = (listRes.items || []).filter((n) => !ids.has(n.id));
-        return [...prev, ...next];
-      });
-      setOffset(nextOffset);
-      setTotal(listRes.total || total);
-    } catch {
-      // loadMore é "best effort" — a lista anterior permanece visível
-    } finally {
-      setIsLoadingMore(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchNotifications();
-  }, []);
-
-  const handleMarkAsRead = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      await portalNotificationService.markAsRead(id);
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
-    } catch {
-      // markAsRead é best-effort — a UI já atualizou otimisticamente
-    }
-  };
-
-  const handleMarkAllAsRead = async () => {
-    try {
-      await portalNotificationService.markAllAsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    } catch {
-      // markAllAsRead é best-effort
-    }
-  };
+  const {
+    notifications,
+    loading,
+    hasError,
+    isLoadingMore,
+    hasMore,
+    unreadCount,
+    fetchNotifications,
+    handleMarkAsRead,
+    handleMarkAllAsRead,
+    loadMore,
+  } = usePortalNotifications();
 
   if (loading) {
     return (
@@ -214,7 +156,7 @@ function NotificationList({
       {notifications.map((n) => (
         <div
           key={n.id}
-          className={`p-4 bg-card border border-border rounded-2xl shadow-sm transition-colors ${!n.is_read ? "border-status-ok/20 bg-status-ok-soft/20" : ""}`}
+          className={"p-4 bg-card border border-border rounded-2xl shadow-sm transition-colors" + (!n.is_read ? " border-status-ok/20 bg-status-ok-soft/20" : "")}
         >
           <div className="flex gap-3">
             {/* Indicador de não lida */}
@@ -228,7 +170,7 @@ function NotificationList({
                 const to = getPortalNotificationLink(n);
                 const content = (
                   <>
-                    <p className={`text-title ${!n.is_read ? "font-bold text-foreground" : "font-semibold text-foreground/80"}`}>
+                    <p className={"text-title " + (!n.is_read ? "font-bold text-foreground" : "font-semibold text-foreground/80")}>
                       {n.title}
                     </p>
                     <p className="text-label text-muted-foreground mt-1">{n.message}</p>
