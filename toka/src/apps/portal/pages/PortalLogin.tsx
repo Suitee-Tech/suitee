@@ -82,7 +82,7 @@ export function PortalLogin() {
 
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1.5">
-                    {method === "email" ? "Seu e-mail cadastrado" : "Seu telefone cadastrado"}
+                    {method === "email" ? "Seu e-mail cadastrado" : "Seu número de WhatsApp cadastrado"}
                   </label>
                   <input
                     type={method === "email" ? "email" : "tel"}
@@ -96,6 +96,11 @@ export function PortalLogin() {
                   {method === "email" && (
                     <p className="mt-2 text-xs text-muted-foreground">
                       Apenas clientes convidados pela imobiliária recebem acesso. Se você não recebeu o código, entre em contato.
+                    </p>
+                  )}
+                  {method === "whatsapp" && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      O código será enviado por WhatsApp.
                     </p>
                   )}
                 </div>

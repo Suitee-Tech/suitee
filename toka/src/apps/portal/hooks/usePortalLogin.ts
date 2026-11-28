@@ -120,7 +120,11 @@ export function usePortalLogin(): UsePortalLoginReturn {
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (error: unknown) {
       const message = extractPortalErrorMessage(error, "Erro ao solicitar o código.");
-      toast.error(message);
+      if (method === "whatsapp") {
+        toast.error("Envio por WhatsApp indisponível no momento. Tente pelo e-mail.", { description: message !== "Erro ao solicitar o código." ? message : undefined });
+      } else {
+        toast.error(message);
+      }
     } finally {
       setIsSubmitting(false);
     }

@@ -4,6 +4,7 @@ import {
   Bell,
   BellOff,
   Menu,
+  MessageCircle,
   MoreHorizontal,
   Pin,
   PinOff,
@@ -93,6 +94,12 @@ export function PortalChatHeader({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <h2 className="truncate text-sm font-bold text-foreground md:text-base">{channelName}</h2>
+            {channel.type === 'whatsapp' && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                <MessageCircle className="size-3 shrink-0" aria-hidden="true" />
+                WhatsApp
+              </span>
+            )}
             {channel.is_pinned && <Pin className="size-3.5 shrink-0 text-status-warning" />}
             {channel.is_muted && <BellOff className="size-3.5 shrink-0 text-muted-foreground" />}
           </div>
