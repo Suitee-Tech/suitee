@@ -4,6 +4,7 @@
  * Foco: imóvel recomendado hero + status do atendimento + visita + atalhos
  */
 import { Link } from "react-router";
+import { clsx } from "clsx";
 import { type PortalOverviewLead } from "../services/portal.service";
 import { ChevronRight, ArrowRight } from "lucide-react";
 import { NotificationCenter } from "../components/NotificationCenter";
@@ -60,29 +61,31 @@ function LeadJourneyProgress({ lead }: { lead: PortalOverviewLead }) {
             <div key={step.key} className="flex flex-col items-center gap-1.5" style={{ flex: "1 1 0", minWidth: 0 }}>
               {/* Bolinha */}
               <div
-                className={`relative z-10 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all shrink-0 ${
+                className={clsx(
+                  "relative z-10 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all shrink-0",
                   isDone
                     ? "bg-primary border-primary text-primary-foreground"
                     : isCurrent
                     ? "bg-background border-primary shadow-[0_0_0_3px] shadow-primary/20"
-                    : "bg-background border-border"
-                }`}
+                    : "bg-background border-border",
+                )}
               >
                 {isDone ? (
                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                 ) : (
-                  <span className={`text-[10px] font-bold ${isCurrent ? "text-primary" : "text-muted-foreground/50"}`}>
+                  <span className={clsx("text-[10px] font-bold", isCurrent ? "text-primary" : "text-muted-foreground/50")}>
                     {i + 1}
                   </span>
                 )}
               </div>
               {/* Label */}
               <span
-                className={`text-[10px] font-semibold leading-tight text-center w-full px-0.5 ${
-                  isDone || isCurrent ? "text-primary" : "text-muted-foreground/50"
-                }`}
+                className={clsx(
+                  "text-[10px] font-semibold leading-tight text-center w-full px-0.5",
+                  isDone || isCurrent ? "text-primary" : "text-muted-foreground/50",
+                )}
               >
                 {step.label}
               </span>
@@ -172,13 +175,14 @@ export function PortalDashboardLead({
             {/* Header do card: agência + badge colorido */}
             <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-4 border-b border-border">
               <AgencyIdentity tenantId={activeOverviewLead.tenant_id} showSiteLink />
-              <span className={`rounded-full px-2.5 py-1 text-caption font-bold shrink-0 ${
+              <span className={clsx(
+                "rounded-full px-2.5 py-1 text-caption font-bold shrink-0",
                 ["Visita", "Atendimento", "Visita agendada"].some((s) => effectiveLeadStatus(activeOverviewLead).includes(s))
                   ? "bg-status-ok-soft text-status-ok border border-status-ok/20"
                   : effectiveLeadStatus(activeOverviewLead).toLowerCase().includes("contato")
                     ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
-                    : "bg-primary/10 text-primary"
-              }`}>
+                    : "bg-primary/10 text-primary",
+              )}>
                 {leadStatusLabel(effectiveLeadStatus(activeOverviewLead))}
               </span>
             </div>

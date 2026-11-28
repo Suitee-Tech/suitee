@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { clsx } from "clsx";
 import { Link } from "react-router";
 import { CalendarDays, ChevronRight, Heart, Home, MessageSquareText } from "lucide-react";
 import { usePortalOverview } from "../hooks/usePortalOverview";
@@ -73,13 +74,14 @@ export function PortalLeads() {
                           {leadLocationLabel(lead) || "Atendimento imobiliário"}
                         </p>
                       </div>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-caption font-bold ${
+                      <span className={clsx(
+                        "shrink-0 rounded-full border px-2 py-0.5 text-caption font-bold",
                         leadStatusTone(effectiveLeadStatus(lead)) === "critical"
                           ? "border-status-critical/30 bg-status-critical-soft text-status-critical"
                           : leadStatusTone(effectiveLeadStatus(lead)) === "positive"
                             ? "border-status-ok/30 bg-status-ok-soft text-status-ok"
-                            : "border-border bg-muted text-muted-foreground"
-                      }`}>
+                            : "border-border bg-muted text-muted-foreground",
+                      )}>
                         {leadStatusLabel(effectiveLeadStatus(lead))}
                       </span>
                     </div>
