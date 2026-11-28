@@ -1,7 +1,7 @@
 /**
  * LeadHeroPropertyCard — Card Hero do imóvel recomendado para a persona Lead.
  *
- * Ramo A (!rec): card de visita/contato sem imóvel recomendado.
+ * Ramo A (!rec): delega para LeadHeroNoProperty.
  * Ramo B (rec existe): card hero com carousel, badge de compatibilidade, CTAs.
  */
 import { Link } from "react-router";
@@ -15,36 +15,13 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import { portalService, type PortalPropertySummary, type PortalOverviewLead } from "../../services/portal.service";
+import { portalService, type PortalOverviewLead } from "../../services/portal.service";
 import { PropertyMediaCarousel } from "../PropertyMediaCarousel";
 import { PortalVisitActions } from "../PortalVisitActions";
 import { describeListingPrice, isRentListing } from "../../../../shared/utils/listingPrice";
 import type { PortalCopy } from "../../lib/portalPersona";
-
-// ── Helpers puros de exibição ────────────────────────────────────────────────
-
-export function matchLabel(score?: number): string {
-  if (typeof score !== "number") return "Selecionado para você";
-  if (score >= 80) return "Excelente combinação";
-  if (score >= 60) return "Boa combinação";
-  return "Combinação possível";
-}
-
-export function matchReason(property: PortalPropertySummary): string {
-  const reasons = property.match_reasons;
-  if (!reasons) return "Escolhido com base no seu interesse";
-  const matches = [
-    { value: reasons.business ?? 0, weight: reasons.used_weights.business ?? 0, label: "tipo de negócio" },
-    { value: reasons.price, weight: reasons.used_weights.price, label: "orçamento" },
-    { value: reasons.location, weight: reasons.used_weights.location, label: "região" },
-    { value: reasons.bedrooms, weight: reasons.used_weights.bedrooms, label: "quartos" },
-    { value: reasons.area, weight: reasons.used_weights.area, label: "área" },
-  ]
-    .filter((item) => item.weight > 0)
-    .sort((a, b) => b.value / b.weight - a.value / a.weight);
-  const best = matches[0];
-  return best ? "Combina com seu " + best.label : "Escolhido com base no seu interesse";
-}
+import { matchLabel, matchReason } from "./leadHeroHelpers";
+import { LeadHeroNoProperty } from "./LeadHeroNoProperty";
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -61,83 +38,17 @@ export interface LeadHeroPropertyCardProps {
 
 // ── Componente ───────────────────────────────────────────────────────────────
 
-export function LeadHeroPropertyCard({
-  lead,
-  copy,
-  chatOpening,
-  cancelLoading,
-  dealIdByLead,
-  handleOpenChat,
-  openVisitPicker,
-  handleCancelVisit,
-}: LeadHeroPropertyCardProps) {
+export function LeadHeroPropertyCard(props: LeadHeroPropertyCardProps) {
+  const { lead, dealIdByLead, handleOpenChat, openVisitPicker, handleCancelVisit } = props;
   const recId = lead.recommended_property_id;
   const recMatch = recId ? lead.matched_properties?.find((m) => m.property.id === recId) : undefined;
   const rec = lead.recommended_property || recMatch?.property;
 
   // ── Ramo A: sem imóvel recomendado ────────────────────────────────────────
-  if (!recId || !rec) {
-    return (
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <div className="flex items-center gap-2 mb-3">
-          <CalendarDays className="w-4 h-4 text-primary" />
-          <h2 className="text-base font-bold text-foreground">{copy.visitsTitle}</h2>
-        </div>
-        <p className="text-sm text-muted-foreground mb-4">
-          {copy.propertyVisitCta
-            ? "Visitas agendadas pela imobiliária aparecem aqui. Você pode alterar o horário ou cancelar quando precisar."
-            : copy.visitsEmptyBody}
-        </p>
-
-        {/* Corretor */}
-        {lead.broker_name && (
-          <div className="flex items-center gap-2 mb-3 p-3 rounded-xl border border-border bg-muted/50">
-            {lead.broker_avatar ? (
-              <img src={lead.broker_avatar} alt={lead.broker_name} className="w-8 h-8 rounded-full object-cover" />
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center">
-                <UserRound className="w-4 h-4 text-primary" />
-              </div>
-            )}
-            <div>
-              <p className="text-caption text-muted-foreground">Seu corretor</p>
-              <p className="text-sm font-semibold text-foreground">{lead.broker_name}</p>
-            </div>
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => handleOpenChat(lead)}
-            disabled={chatOpening}
-            className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-2.5 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
-          >
-            {chatOpening ? (
-              <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-            ) : (
-              <MessageSquareText className="w-4 h-4 text-muted-foreground" />
-            )}
-            Falar com meu corretor
-          </button>
-          {lead.visit_request?.status ? (
-            <PortalVisitActions
-              lead={lead}
-              dealId={dealIdByLead.get(lead.id)}
-              loadCalendar={() => portalService.downloadLeadVisitCalendar(lead.id)}
-              cancelLoading={cancelLoading === lead.id}
-              onReschedule={openVisitPicker}
-              onCancel={handleCancelVisit}
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground self-center">{copy.visitsEmptyBody}</p>
-          )}
-        </div>
-      </div>
-    );
-  }
+  if (!recId || !rec) return <LeadHeroNoProperty {...props} />;
 
   // ── Ramo B: imóvel recomendado ────────────────────────────────────────────
+  const { copy, chatOpening, cancelLoading } = props;
   const valor = describeListingPrice(
     rec ? (isRentListing(rec.listing_type) ? rec.rent_price : rec.sale_price) : 0,
     rec?.listing_type,
