@@ -77,6 +77,7 @@ export function useMessages() {
   const [newChannelName, setNewChannelName] = useState("");
   const [newChannelType, setNewChannelType] = useState<ChannelType>("group");
   const [newChannelDescription, setNewChannelDescription] = useState("");
+  const [newExternalPhone, setNewExternalPhone] = useState("");
 
   // ─── Estado de busca de participantes ────────────────────────────────────
   const [participantSearch, setParticipantSearch] = useState("");
@@ -742,9 +743,11 @@ export function useMessages() {
         name: newChannelName.trim(),
         type: newChannelType,
         description: newChannelDescription.trim() || undefined,
+        external_phone: newChannelType === "whatsapp" && newExternalPhone.trim() ? newExternalPhone.trim() : undefined,
       });
       setNewChannelName("");
       setNewChannelDescription("");
+      setNewExternalPhone("");
       setIsCreating(false);
 
       setChannels((prev) => {
@@ -1011,6 +1014,8 @@ export function useMessages() {
     setNewChannelDescription,
     newChannelType,
     setNewChannelType,
+    newExternalPhone,
+    setNewExternalPhone,
     handleCreateChannel,
     isLoading,
     fetchChannels,

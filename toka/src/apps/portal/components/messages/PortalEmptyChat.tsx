@@ -25,7 +25,7 @@ export function PortalEmptyChat({ channels, onShowChannels, onOpenContact }: Por
           onShowChannels();
           if (!channels.length) onOpenContact();
         }}
-        className="mt-5 md:hidden"
+        className="mt-5 w-full min-h-11 inline-flex items-center justify-center rounded-xl md:hidden"
       >
         {channels.length ? 'Ver conversas' : 'Falar com a imobiliária'}
       </Button>
