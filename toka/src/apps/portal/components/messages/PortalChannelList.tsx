@@ -86,7 +86,9 @@ export function PortalChannelList({
       <div className="flex-1 overflow-y-auto">
         <PortalContactChooser onOpened={onMobileClose} />
         {isLoadingChannels && allChannels.length === 0 ? (
-          <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary-500" /></div>
+          <div role="status" aria-label="Carregando conversas" className="flex justify-center py-16">
+            <Loader2 className="size-6 animate-spin text-primary-500" aria-hidden="true" />
+          </div>
         ) : channels.length === 0 && channelSearch ? (
           <PortalEmpty
             icon={MessageSquare}

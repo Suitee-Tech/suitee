@@ -53,7 +53,9 @@ function MessageTimeline({
   return (
     <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6">
       {isLoadingMessages && messages.length === 0 && (
-        <div className="flex justify-center py-14"><Loader2 className="size-6 animate-spin text-primary-500" /></div>
+        <div role="status" aria-label="Carregando mensagens" className="flex justify-center py-14">
+          <Loader2 className="size-6 animate-spin text-primary-500" aria-hidden="true" />
+        </div>
       )}
 
       {Boolean(messagesError) && !isLoadingMessages && (
@@ -99,16 +101,23 @@ function MessageTimeline({
         />
       ))}
 
-      {Object.keys(typingUsers).length > 0 && (
-        <div className="mb-2 flex items-center gap-2 pl-9 text-caption text-muted-foreground">
-          <span className="flex gap-0.5">
-            <span className="size-1.5 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.2s]" />
-            <span className="size-1.5 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.1s]" />
-            <span className="size-1.5 animate-bounce rounded-full bg-primary-400" />
-          </span>
-          {String(Object.values(typingUsers)[0] || 'A equipe')} está digitando…
-        </div>
-      )}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="min-h-[1.5rem]"
+      >
+        {Object.keys(typingUsers).length > 0 && (
+          <div className="mb-2 flex items-center gap-2 pl-9 text-caption text-muted-foreground">
+            <span className="flex gap-0.5" aria-hidden="true">
+              <span className="size-1.5 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.2s]" />
+              <span className="size-1.5 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.1s]" />
+              <span className="size-1.5 animate-bounce rounded-full bg-primary-400" />
+            </span>
+            {String(Object.values(typingUsers)[0] || 'A equipe')} está digitando…
+          </div>
+        )}
+      </div>
       <div ref={messagesEndRef} />
     </div>
   );

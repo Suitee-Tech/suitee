@@ -13,8 +13,8 @@ export function PortalProtectedRoute() {
   if (isLoading || isRecovering) {
     return (
       <div className="flex h-screen items-center justify-center bg-muted">
-        <div className="flex flex-col items-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-600" />
+        <div role="status" aria-label="Carregando" className="flex flex-col items-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-600" aria-hidden="true" />
           <p className="mt-4 text-sm text-muted-foreground">Carregando...</p>
         </div>
       </div>
