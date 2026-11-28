@@ -89,6 +89,8 @@ graphify-out/.graphify_python
 graphify-out/.graphify_root
 # Local safety snapshots created by incremental Graphify rebuilds.
 graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+# Memória de queries internas — não deve entrar no repo público
+graphify-out/memory/
 
 # ====== Environment & Secrets ======
 .env
