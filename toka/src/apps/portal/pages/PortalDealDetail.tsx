@@ -39,10 +39,11 @@ import {
   type PortalDealTone,
 } from "./PortalDealDetail.presentation";
 import { portalCopy, resolvePortalPersona } from "../lib/portalPersona";
-import type { PortalDeal } from "../hooks/usePortalDealDetail";
-import type { PortalAppointment } from "../hooks/usePortalDealDetail";
-import type { PortalChecklist } from "../hooks/usePortalDealDetail";
-import type { SignatureView } from "../hooks/usePortalDealDetail";
+import type { PortalAppointment, PortalSignatureView } from "../services/portal.service";
+
+type DealDetailReturn = ReturnType<typeof usePortalDealDetail>;
+type PortalDeal = NonNullable<DealDetailReturn["deal"]>;
+type PortalChecklist = DealDetailReturn["checklist"];
 
 const TONE_STYLES: Record<PortalDealTone, { card: string; icon: string; badge: string }> = {
   neutral: {
@@ -232,7 +233,7 @@ interface DealStageTimelineProps {
   chatLoadingDeal: boolean;
   isSubmittingProposal: boolean;
   signatureRealtimeNonce: string | null;
-  signatureView: SignatureView | null;
+  signatureView: PortalSignatureView | null;
   appointmentPropertyLabel: string;
   visitsCopy: string;
   userEmail: string | undefined;
