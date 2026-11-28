@@ -3,154 +3,20 @@
  *
  * Foco: imóvel recomendado hero + status do atendimento + visita + atalhos
  */
-import { Link } from "react-router";
-import { clsx } from "clsx";
 import { type PortalOverviewLead } from "../services/portal.service";
-import { ChevronRight, ArrowRight } from "lucide-react";
 import { NotificationCenter } from "../components/NotificationCenter";
 import { SystemNotificationPermissionPrompt } from "../../../shared/components/SystemNotificationPermissionPrompt";
 import { RelationshipSwitcher } from "../components/RelationshipSwitcher";
-import { AgencyIdentity } from "../components/AgencyIdentity";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { AppointmentPickerDialog, type AppointmentPickerValues } from "../components/AppointmentPickerDialog";
-import { Button } from "../../../shared/ui/button";
 import { PortalPage } from "../shell/PortalPage";
 import { isVisitClosed, visitPickerDefaults } from "./portalVisitPresentation";
-import {
-  effectiveLeadStatus,
-  leadJourney,
-  leadRelationDate,
-  leadStatusLabel,
-  nextLeadAction,
-  relationshipDateLabel,
-  roleLabelForLead,
-} from "../lib/portalRelationship";
 import type { PortalCopy } from "../lib/portalPersona";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { LeadHeroPropertyCard } from "../components/dashboard/LeadHeroPropertyCard";
 import { LeadMatchedPropertiesList } from "../components/dashboard/LeadMatchedPropertiesList";
 import { LeadQuickActionsGrid } from "../components/dashboard/LeadQuickActionsGrid";
-
-/** Stepper de jornada do lead */
-function LeadJourneyProgress({ lead }: { lead: PortalOverviewLead }) {
-  const steps = leadJourney(effectiveLeadStatus(lead));
-  const currentIdx = steps.findIndex((s) => s.state === "current");
-  const doneCount = steps.filter((s) => s.state === "done").length;
-
-  return (
-    <div className="relative">
-      {/* Linha de conexão atrás das bolinhas */}
-      <div className="absolute top-[14px] left-0 right-0 h-px bg-border" aria-hidden="true" />
-      {/* Preenchimento proporcional */}
-      <div
-        className="absolute top-[14px] left-0 h-px bg-primary transition-all duration-500"
-        style={{
-          width: currentIdx >= 0
-            ? `${((doneCount + 0.5) / steps.length) * 100}%`
-            : `${(doneCount / steps.length) * 100}%`,
-        }}
-        aria-hidden="true"
-      />
-
-      {/* Bolinhas + labels */}
-      <div className="relative flex justify-between gap-0">
-        {steps.map((step, i) => {
-          const isDone = step.state === "done";
-          const isCurrent = step.state === "current";
-          return (
-            <div key={step.key} className="flex flex-col items-center gap-1.5" style={{ flex: "1 1 0", minWidth: 0 }}>
-              {/* Bolinha */}
-              <div
-                className={clsx(
-                  "relative z-10 w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all shrink-0",
-                  isDone
-                    ? "bg-primary border-primary text-primary-foreground"
-                    : isCurrent
-                    ? "bg-background border-primary shadow-[0_0_0_3px] shadow-primary/20"
-                    : "bg-background border-border",
-                )}
-              >
-                {isDone ? (
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <span className={clsx("text-[10px] font-bold", isCurrent ? "text-primary" : "text-muted-foreground/50")}>
-                    {i + 1}
-                  </span>
-                )}
-              </div>
-              {/* Label */}
-              <span
-                className={clsx(
-                  "text-[10px] font-semibold leading-tight text-center w-full px-0.5",
-                  isDone || isCurrent ? "text-primary" : "text-muted-foreground/50",
-                )}
-              >
-                {step.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/** Card principal do atendimento: header agência, badge de status, próxima ação, stepper, meta corretor e CTA */
-function LeadMainCard({ lead }: { lead: PortalOverviewLead }) {
-  return (
-    <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
-      {/* Header do card: agência + badge colorido */}
-      <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-4 border-b border-border">
-        <AgencyIdentity tenantId={lead.tenant_id} showSiteLink />
-        <span className={clsx(
-          "rounded-full px-2.5 py-1 text-caption font-bold shrink-0",
-          ["Visita", "Atendimento", "Visita agendada"].some((s) => effectiveLeadStatus(lead).includes(s))
-            ? "bg-status-ok-soft text-status-ok border border-status-ok/20"
-            : effectiveLeadStatus(lead).toLowerCase().includes("contato")
-              ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
-              : "bg-primary/10 text-primary",
-        )}>
-          {leadStatusLabel(effectiveLeadStatus(lead))}
-        </span>
-      </div>
-
-      <div className="p-5 space-y-4">
-        {/* PRÓXIMA AÇÃO — callout visual */}
-        <div className="flex items-start gap-3 rounded-xl bg-primary/[0.08] border border-primary/15 p-4">
-          <div className="mt-0.5 shrink-0 w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center">
-            <ArrowRight className="w-4 h-4 text-primary" />
-          </div>
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-primary mb-0.5">Próxima ação</p>
-            <p className="text-sm font-bold text-foreground leading-snug">{nextLeadAction(lead).title}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{nextLeadAction(lead).description}</p>
-          </div>
-        </div>
-
-        {/* STEPPER VISUAL de etapas */}
-        <LeadJourneyProgress lead={lead} />
-
-        {/* Meta: corretor + data */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>{roleLabelForLead(lead)}</span>
-          {leadRelationDate(lead) && (
-            <span>Atualizado em {relationshipDateLabel(leadRelationDate(lead))}</span>
-          )}
-        </div>
-
-        {/* CTA: Button outline w-full */}
-        <Button variant="outline" className="w-full" asChild>
-          <Link to={"/portal/atendimentos/" + lead.id}>
-            Ver atendimento completo
-            <ChevronRight className="ml-1 size-4" />
-          </Link>
-        </Button>
-      </div>
-    </div>
-  );
-}
+import { LeadMainCard } from "../components/dashboard/LeadMainCard";
 
 export interface PortalDashboardLeadProps {
   greeting: string;
