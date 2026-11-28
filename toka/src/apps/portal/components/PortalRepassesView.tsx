@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { useMemo } from "react";
 import { ArrowLeft, Download, Loader2, Receipt as ReceiptIcon } from "lucide-react";
 import { clsx } from "clsx";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "./PortalState";
-import { portalService, type PortalTransfer, type PortalTransferStatus } from "../services/portal.service";
+import { type PortalTransfer, type PortalTransferStatus } from "../services/portal.service";
 import { PDFDownloadButton } from "./PDFDownloadButton";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { usePortalRepasses } from "../hooks/usePortalRepasses";
 
 function formatCurrencyBRL(value: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -18,7 +18,7 @@ function formatReferenceMonth(yyyymm: string): string {
   const [y, m] = yyyymm.split("-");
   const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
   const idx = parseInt(m, 10) - 1;
-  if (idx >= 0 && idx < 12 && y) return `${months[idx]}/${y}`;
+  if (idx >= 0 && idx < 12 && y) return months[idx] + "/" + y;
   return yyyymm;
 }
 
@@ -31,73 +31,18 @@ const STATUS_LABEL: Record<PortalTransferStatus, { label: string; tone: "warn" |
 };
 
 export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: string } = {}) {
-  const navigate = useNavigate();
-  const [transfers, setTransfers] = useState<PortalTransfer[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"" | PortalTransferStatus>("");
-  const [yearFilter, setYearFilter] = useState<number | "">("");
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-
-  const availableYears = useMemo(() => {
-    const set = new Set<number>();
-    set.add(new Date().getFullYear());
-    for (const t of transfers) {
-      const y = parseInt((t.reference_month || "").slice(0, 4), 10);
-      if (Number.isFinite(y)) set.add(y);
-    }
-    return Array.from(set).sort((a, b) => b - a);
-  }, [transfers]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    portalService
-      .getMyTransfers({
-        status: statusFilter || undefined,
-        year: typeof yearFilter === "number" ? yearFilter : undefined,
-        limit: 100,
-      })
-      .then((data) => {
-        if (cancelled) return;
-        setTransfers(Array.isArray(data) ? data : []);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(err?.message || "Erro ao carregar repasses.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [statusFilter, yearFilter]);
-
-  const handleDownload = async (transfer: PortalTransfer) => {
-    setDownloadingId(transfer.id);
-    try {
-      const url = portalService.getMyTransferReceiptUrl(transfer.id);
-      const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = `repasse-${transfer.reference_month}-${transfer.id.slice(0, 8)}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(blobUrl);
-    } catch {
-      setError("Erro ao baixar comprovante.");
-    } finally {
-      setDownloadingId(null);
-    }
-  };
+  const {
+    transfers,
+    loading,
+    error,
+    statusFilter,
+    setStatusFilter,
+    yearFilter,
+    setYearFilter,
+    downloadingId,
+    availableYears,
+    handleDownload,
+  } = usePortalRepasses();
 
   if (loading && transfers.length === 0) {
     return (
@@ -114,8 +59,6 @@ export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: s
           title="Não foi possível carregar"
           description={error}
           onRetry={() => {
-            setError(null);
-            setLoading(true);
             setStatusFilter((s) => s);
           }}
         />
@@ -288,7 +231,7 @@ function TransferCard({ transfer, downloading, onDownload }: TransferCardProps) 
 
       <dl className="grid grid-cols-2 gap-2 text-caption mb-4">
         <BreakdownRow label="Aluguel bruto" value={transfer.gross_rent} positive />
-        <BreakdownRow label={`Taxa adm (${transfer.admin_fee_percent.toFixed(1)}%)`} value={-transfer.admin_fee_amount} />
+        <BreakdownRow label={"Taxa adm (" + transfer.admin_fee_percent.toFixed(1) + "%)"} value={-transfer.admin_fee_amount} />
         {intermediationAmount(transfer) > 0 && (
           <BreakdownRow label="Intermediação (comissão do 1º aluguel)" value={-intermediationAmount(transfer)} />
         )}
@@ -303,7 +246,7 @@ function TransferCard({ transfer, downloading, onDownload }: TransferCardProps) 
         <p className="text-caption text-muted-foreground mb-4">
           A intermediação é descontada do próprio aluguel nos primeiros meses da locação
           {intermediationCommissionFunded(transfer) > 0
-            ? `; ${formatCurrencyBRL(intermediationCommissionFunded(transfer))} foram para comissões de corretores.`
+            ? "; " + formatCurrencyBRL(intermediationCommissionFunded(transfer)) + " foram para comissões de corretores."
             : "."}
         </p>
       )}
@@ -321,11 +264,14 @@ function TransferCard({ transfer, downloading, onDownload }: TransferCardProps) 
           (() => {
             const [y, m] = transfer.reference_month.split("-");
             if (!y || !m) return null;
+            const urlStr = "/client-portal/owner-statements?year=" + y + "&month=" + parseInt(m, 10) + "&format=pdf";
+            const filenameStr = "demonstrativo-" + transfer.reference_month + ".pdf";
+            const labelStr = "Demonstrativo de " + formatReferenceMonth(transfer.reference_month);
             return (
               <PDFDownloadButton
-                url={`/client-portal/owner-statements?year=${y}&month=${parseInt(m, 10)}&format=pdf`}
-                filename={`demonstrativo-${transfer.reference_month}.pdf`}
-                label={`Demonstrativo de ${formatReferenceMonth(transfer.reference_month)}`}
+                url={urlStr}
+                filename={filenameStr}
+                label={labelStr}
                 variant="outline"
                 size="sm"
                 className="w-full"
@@ -357,4 +303,3 @@ function BreakdownRow({ label, value, positive }: { label: string; value: number
     </>
   );
 }
-
