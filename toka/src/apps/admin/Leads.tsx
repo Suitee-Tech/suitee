@@ -356,8 +356,10 @@ export function Leads() {
 
             {/* flex-wrap: os três selects usam w-full no mobile; numa linha
                 sem quebra eles somavam ~3× a largura disponível e vazavam
-                para fora do conteúdo do board. */}
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                para fora do conteúdo do board.
+                sm:w-auto + sm:flex-nowrap: no desktop os selects ficam em linha
+                e cada um usa apenas o espaço do seu conteúdo. */}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-nowrap">
               {canSeeShared && (
                 <div className="flex bg-card p-1 rounded-md border border-border" role="group" aria-label="Origem dos leads">
                   <button
@@ -391,7 +393,7 @@ export function Leads() {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
                 aria-label="Filtrar por status do lead"
-                className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
+                className="w-full sm:w-auto sm:shrink-0 px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Todos os Status</option>
                 <option value="Novo">Novo</option>
@@ -407,7 +409,7 @@ export function Leads() {
                 value={leadTypeFilter}
                 onChange={(e) => setLeadTypeFilter(e.target.value as any)}
                 aria-label="Filtrar por tipo de lead"
-                className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
+                className="w-full sm:w-auto sm:shrink-0 px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Tipo de Lead</option>
                 <option value="captacao">Captação</option>
@@ -418,7 +420,7 @@ export function Leads() {
                 value={isClientFilter as any}
                 onChange={(e) => setIsClientFilter(e.target.value === "Todos" ? "Todos" : e.target.value === "true")}
                 aria-label="Filtrar leads ou clientes"
-                className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
+                className="w-full sm:w-auto sm:shrink-0 px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Leads e Clientes</option>
                 <option value="false">Leads</option>
