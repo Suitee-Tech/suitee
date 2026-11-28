@@ -112,6 +112,7 @@ export interface CreateChannelDTO {
   participants?: string[];
   entity_id?: string;
   entity_type?: string;
+  external_phone?: string;
 }
 
 export interface SendMessageDTO {

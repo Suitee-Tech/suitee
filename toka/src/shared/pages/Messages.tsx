@@ -44,6 +44,8 @@ export function Messages() {
     setNewChannelDescription,
     newChannelType,
     setNewChannelType,
+    newExternalPhone,
+    setNewExternalPhone,
     handleCreateChannel,
     isLoading,
     fetchMessages,
@@ -398,6 +400,8 @@ export function Messages() {
         setNewChannelDescription={setNewChannelDescription}
         newChannelType={newChannelType}
         setNewChannelType={setNewChannelType}
+        newExternalPhone={newExternalPhone}
+        setNewExternalPhone={setNewExternalPhone}
         handleCreateChannel={handleCreateChannel}
         isLoading={isLoading}
         channels={channels}
