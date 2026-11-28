@@ -109,7 +109,12 @@ export function PortalMessages() {
 
         {/* Painel lateral — mobile (overlay) */}
         {showMobileChannels && (
-          <div className="absolute inset-0 z-50 md:hidden">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Lista de conversas"
+            className="absolute inset-0 z-50 md:hidden"
+          >
             <button
               type="button"
               className="absolute inset-0 bg-black/30"
