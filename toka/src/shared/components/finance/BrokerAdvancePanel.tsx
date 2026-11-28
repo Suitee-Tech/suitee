@@ -9,6 +9,7 @@ import { MoneyInput } from '../../ui/money-input';
 import { Textarea } from '../../ui/textarea';
 import { brokerAdvanceService, type BrokerAdvance } from '../../services/brokerAdvance.service';
 import { FinancialActionNotice, FinancialActionPanel, PanelSection } from './FinancialActionPanel';
+import { NativeSelect } from '../../ui/native-select';
 
 export interface BrokerAdvancePanelProps {
   /**
@@ -108,11 +109,10 @@ export function BrokerAdvancePanel({ brokers, onClose, onCreated }: BrokerAdvanc
           {hasBrokerCatalog ? (
             <div className="space-y-1.5">
               <Label htmlFor="advance-broker">Corretor</Label>
-              <select
+              <NativeSelect
                 id="advance-broker"
                 value={brokerId}
                 onChange={(event) => setBrokerId(event.target.value)}
-                className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
               >
                 <option value="">Selecione o corretor…</option>
                 {brokers.map((broker) => (
@@ -120,7 +120,7 @@ export function BrokerAdvancePanel({ brokers, onClose, onCreated }: BrokerAdvanc
                     {broker.name?.trim() || broker.id}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
           ) : (
             <div className="space-y-1.5">

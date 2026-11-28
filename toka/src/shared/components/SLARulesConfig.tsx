@@ -27,6 +27,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { leadService, SLATier, EscalationStep, NotifChannel } from "../services/lead.service";
 import { Button } from "../ui/button";
+import { NativeSelect } from "../ui/native-select";
 
 type DistMethod = "sequential" | "load_balance" | "weighted" | "priority";
 
@@ -783,16 +784,17 @@ export function SLARulesConfig() {
                           className="w-full px-3 py-1 bg-card border border-border rounded-lg text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                         />
                       </div>
-                      <select
+                      <NativeSelect
+                        compact
                         value={step.action}
                         onChange={(e) => updateEscalation(step.id, { action: e.target.value as any })}
-                        className="px-2 py-1 bg-card border border-border rounded-lg text-micro font-bold focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
+                        className="font-bold"
                       >
                         <option value="notify_manager">Notificar Gerente</option>
                         <option value="redirect_team">Redirecionar Equipe</option>
                         <option value="notify_whatsapp">Alerta WhatsApp</option>
                         <option value="auto_assign_supervisor">Atribuir Supervisor</option>
-                      </select>
+                      </NativeSelect>
                       <Button
                         variant="ghost"
                         size="icon"

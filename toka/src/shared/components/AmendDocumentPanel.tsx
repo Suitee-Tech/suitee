@@ -29,6 +29,7 @@ import { useContractVariableData } from "../hooks/useContractVariableData";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
+import { NativeSelect } from "../ui/native-select";
 
 /**
  * Painel lateral do aditivo.
@@ -477,13 +478,12 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                   documento.
                 </p>
               ) : (
-                <select
+                <NativeSelect
                   value={selectedTemplate?.id ?? ""}
                   onChange={(event) => {
                     const template = templates.find((item) => item.id === event.target.value);
                     if (template) handlePickTemplate(template);
                   }}
-                  className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-primary-500"
                 >
                   <option value="">Selecione um modelo…</option>
                   {templates.map((template) => (
@@ -491,7 +491,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                       {template.name}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               )}
 
               {editorFile && variableFormOpen && (

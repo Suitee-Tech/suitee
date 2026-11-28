@@ -2,6 +2,7 @@ import { Button } from "../../../../shared/ui/button";
 import { Input } from "../../../../shared/ui/input";
 import { Textarea } from "../../../../shared/ui/textarea";
 import { Card, CardContent } from "../../../../shared/ui/card";
+import { NativeSelect } from "../../../../shared/ui/native-select";
 import { toast } from "sonner";
 import { type CreateTicketRequest, type CreateMaintenanceTicketRequest } from "../../services/portal.service";
 import { type ChamadosTab } from "../../hooks/usePortalChamados";
@@ -48,15 +49,14 @@ export function CriarChamadoForm({
                 placeholder="Categoria (ex.: Banheiro)"
                 className="h-11"
               />
-              <select
+              <NativeSelect
                 value={maintenanceForm.priority || "Media"}
                 onChange={(e) => setMaintenanceForm((p) => ({ ...p, priority: e.target.value }))}
-                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
               >
                 <option value="Baixa">Baixa</option>
                 <option value="Media">Média</option>
                 <option value="Alta">Alta</option>
-              </select>
+              </NativeSelect>
             </div>
             <Textarea
               value={maintenanceForm.description}
@@ -84,41 +84,38 @@ export function CriarChamadoForm({
           <>
             <div className="grid grid-cols-2 gap-3">
               {tab === "all" ? (
-                <select
+                <NativeSelect
                   value={form.type}
                   onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
-                  className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
                 >
                   <option value="support">Suporte</option>
                   <option value="billing">Financeiro</option>
                   <option value="documentation">Documentação</option>
                   <option value="general">Geral</option>
-                </select>
+                </NativeSelect>
               ) : (
                 <div className="h-11 rounded-xl border border-input px-3 text-sm text-foreground bg-muted flex items-center">
                   {tab === "billing" ? "Financeiro" : "Suporte"}
                 </div>
               )}
-              <select
+              <NativeSelect
                 value={form.category}
                 onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
               >
                 <option value="general">Geral</option>
                 <option value="documentation">Documentação</option>
                 <option value="billing">Cobrança</option>
                 <option value="technical">Técnico</option>
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 value={form.priority}
                 onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
-                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground"
               >
                 <option value="low">Baixa</option>
                 <option value="medium">Média</option>
                 <option value="high">Alta</option>
                 <option value="urgent">Urgente</option>
-              </select>
+              </NativeSelect>
             </div>
 
             <Input

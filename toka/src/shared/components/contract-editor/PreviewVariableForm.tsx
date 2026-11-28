@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle, FileText, Users, Hash, Type, List } from "lucide-react";
 import { Button } from "../../ui/button";
+import { NativeSelect } from "../../ui/native-select";
 import { getVariableByKey } from "../../contracts/contractVariables";
 import {
   formatContractDateValue,
@@ -395,17 +396,17 @@ export function PreviewVariableForm({
                           <label htmlFor={`contract-variable-format-${key}`} className="block text-caption font-medium text-muted-foreground">
                             Formato da data no contrato
                           </label>
-                          <select
+                          <NativeSelect
                             id={`contract-variable-format-${key}`}
+                            compact
                             aria-label={`Formato da data no contrato: ${key}`}
                             value={dateFormats[key] || date.format}
                             onChange={(event) => setDateFormats((previous) => ({ ...previous, [key]: event.target.value as ContractDateFormat }))}
-                            className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300"
                           >
                             <option value="br">Português brasileiro — DD/MM/AAAA</option>
                             <option value="written">Português brasileiro — por extenso</option>
                             <option value="iso">ISO — AAAA-MM-DD</option>
-                          </select>
+                          </NativeSelect>
                           <p className="text-caption text-muted-foreground">
                             No contrato: <output aria-label={`Data no contrato: ${key}`} className="font-medium text-foreground">{dateOutputValue(key, dateFormats[key] || date.format) || 'A preencher'}</output>
                           </p>

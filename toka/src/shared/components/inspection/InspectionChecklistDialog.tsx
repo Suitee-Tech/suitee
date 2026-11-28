@@ -30,6 +30,7 @@ import {
   type ConditionValue,
   type RoomTemplate,
 } from "./inspectionTemplates";
+import { NativeSelect } from "../../ui/native-select";
 
 type FindingState = Required<Pick<Finding, "id" | "room" | "description" | "condition">> & {
   notes: string;
@@ -524,11 +525,12 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
           className="flex-1 px-2 py-1 text-sm font-medium bg-transparent border-0 border-b border-transparent focus:border-primary focus:outline-none disabled:opacity-70"
         />
 
-        <select
+        <NativeSelect
+          compact
           value={item.condition}
           onChange={(e) => onChange({ condition: e.target.value as ConditionValue })}
           disabled={readOnly}
-          className={clsx("text-caption font-bold px-2 py-1 rounded border tabular-nums shrink-0", conditionStyle(item.condition))}
+          className={clsx("font-bold tabular-nums shrink-0", conditionStyle(item.condition))}
         >
           <option value="">— Condição —</option>
           {CONDITION_VALUES.map((c) => (
@@ -536,7 +538,7 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
               {c}
             </option>
           ))}
-        </select>
+        </NativeSelect>
 
         {!readOnly && (
           <button

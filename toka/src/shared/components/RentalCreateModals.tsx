@@ -27,6 +27,7 @@ import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
 import { buildContractIssues, showContractIssueToasts, type ContractIssue } from "../utils/contractIssues";
 import { useCreateChargeMutation } from "../hooks/useContracts";
+import { NativeSelect } from "../ui/native-select";
 
 // ContractIssuesBanner renders the pre-condition gaps for a contract with
 // per-issue navigation CTAs. Shared by both modals in this file so the
@@ -573,20 +574,18 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  Mês
  </label>
  <div className="relative">
- <select
+ <NativeSelect
  id={`${formId}-due-month`}
  aria-required="true"
  value={form.dueMonth}
  onChange={(e) => updateField("dueMonth", e.target.value)}
- className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  >
  {MONTHS.map((m) => (
  <option key={m} value={m}>
  {m}
  </option>
  ))}
- </select>
- <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+ </NativeSelect>
  </div>
  </div>
  <div>
@@ -594,19 +593,17 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  Ano
  </label>
  <div className="relative">
- <select
+ <NativeSelect
  id={`${formId}-due-year`}
  aria-required="true"
  value={form.dueYear}
  onChange={(e) => updateField("dueYear", e.target.value)}
- className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none appearance-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  >
  <option value="2025">2025</option>
  <option value="2026">2026</option>
  <option value="2027">2027</option>
  <option value="2028">2028</option>
- </select>
- <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+ </NativeSelect>
  </div>
  </div>
  </div>
