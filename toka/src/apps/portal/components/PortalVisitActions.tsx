@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { clsx } from "clsx";
 import { AddToCalendarButton } from "../../../shared/components/AddToCalendarButton";
 import { ConfirmDialog } from "../../../shared/components/ConfirmDialog";
 import { portalService, type PortalOverviewLead } from "../services/portal.service";
@@ -34,7 +35,7 @@ export function PortalVisitActions({ lead, dealId, loadCalendar, cancelLoading, 
     ? `Imóvel ${visit.property_id}` : lead.recommended_property?.title || "Imóvel da visita";
   return <div className="w-full flex flex-col gap-2">
     {/* Badge de status da visita — full-width, centralizado */}
-    <span className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${visitStatusClass(visit)}`}>
+    <span className={clsx("w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold", visitStatusClass(visit))}>
       {visitStatusLabel(visit)} · {schedule}
     </span>
     {/* Botões full-width */}

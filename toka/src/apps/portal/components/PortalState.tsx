@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import { AlertCircle, RefreshCw, LucideIcon } from "lucide-react";
+import { clsx } from "clsx";
 import { Skeleton } from "../../../shared/ui/skeleton";
 
 interface PortalLoadingProps {
@@ -10,7 +11,7 @@ interface PortalLoadingProps {
 
 export function PortalLoading({ rows = 3, header = true, className = "" }: PortalLoadingProps) {
   return (
-    <div className={`space-y-3 px-5 pb-24 pt-8 ${className}`} aria-busy="true" aria-live="polite" role="status">
+    <div className={clsx("space-y-3 px-5 pb-24 pt-8", className)} aria-busy="true" aria-live="polite" role="status">
       <span className="sr-only">Carregando conteúdo</span>
       {header && (
         <div className="space-y-2">
@@ -36,7 +37,7 @@ interface PortalEmptyProps {
 export function PortalEmpty({ icon: Icon, title, description, action, className = "" }: PortalEmptyProps) {
   return (
     <div
-      className={`flex flex-col items-center justify-center text-center px-6 py-10 bg-card rounded-2xl border border-border shadow-token-sm ${className}`}
+      className={clsx("flex flex-col items-center justify-center text-center px-6 py-10 bg-card rounded-2xl border border-border shadow-token-sm", className)}
     >
       <div className="w-14 h-14 rounded-full bg-muted border border-border flex items-center justify-center mb-4">
         <Icon className="w-6 h-6 text-muted-foreground" strokeWidth={1.5} />
@@ -66,7 +67,7 @@ export function PortalError({
   return (
     <div
       role="alert"
-      className={`flex flex-col items-center justify-center text-center px-6 py-10 bg-card rounded-2xl border border-status-critical/20 shadow-token-sm ${className}`}
+      className={clsx("flex flex-col items-center justify-center text-center px-6 py-10 bg-card rounded-2xl border border-status-critical/20 shadow-token-sm", className)}
     >
       <div className="w-14 h-14 rounded-full bg-status-critical-soft border border-status-critical/20 flex items-center justify-center mb-4">
         <AlertCircle className="w-6 h-6 text-status-critical" strokeWidth={1.5} />
@@ -97,7 +98,7 @@ interface PortalSectionProps {
 
 export function PortalSection({ title, subtitle, action, children, className = "" }: PortalSectionProps) {
   return (
-    <section className={`bg-card rounded-2xl border border-border shadow-token-sm ${className}`}>
+    <section className={clsx("bg-card rounded-2xl border border-border shadow-token-sm", className)}>
       {(title || action) && (
         <header className="flex items-start justify-between gap-3 px-4 py-3 border-b border-border">
           <div className="min-w-0">

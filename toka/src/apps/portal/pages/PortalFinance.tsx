@@ -278,8 +278,8 @@ export function PortalFinance() {
                 ))}
               {bill.status === "PAID" && (
                 <PDFDownloadButton
-                  url={`/client-portal/charges/${bill.id}/receipt`}
-                  filename={`recibo-${bill.id}.pdf`}
+                  url={"/client-portal/charges/" + bill.id + "/receipt"}
+                  filename={"recibo-" + bill.id + ".pdf"}
                   label="Baixar recibo"
                   variant="ghost"
                   size="sm"
