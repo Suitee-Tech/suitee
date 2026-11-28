@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { ChevronLeft, ChevronRight, Expand, ImageOff } from "lucide-react";
 
 import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from "../../../shared/ui/carousel";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "../../../shared/ui/dialog";
 import { getImgproxyUrl } from "../../../shared/services/imgproxy";
 import { toGatewayUrl } from "../../../shared/services/api";
 import { cn } from "../../../shared/ui/utils";
+import { useCarouselIndex } from "./hooks/useCarouselIndex";
+import { GalleryViewer } from "./GalleryViewer";
 
 export type PropertyGalleryImage = { url: string; description?: string };
 
@@ -19,23 +20,6 @@ type Props = {
 
 /** Distância a partir da qual um gesto é arraste (troca de foto) e não toque. */
 const SWIPE_TOLERANCE = 8;
-
-/** Índice da foto visível, acompanhando o Embla (arraste, seta ou teclado). */
-function useCarouselIndex(api?: CarouselApi): number {
-  const [index, setIndex] = useState(0);
-  useEffect(() => {
-    if (!api) return;
-    const onSelect = () => setIndex(api.selectedScrollSnap());
-    onSelect();
-    api.on("select", onSelect);
-    api.on("reInit", onSelect);
-    return () => {
-      api.off("select", onSelect);
-      api.off("reInit", onSelect);
-    };
-  }, [api]);
-  return index;
-}
 
 /**
  * Galeria do imóvel no portal do cliente.
@@ -241,95 +225,17 @@ export function PropertyGallery({ images, fallbackUrl, alt, className }: Props) 
       )}
 
       {/* Tela cheia: a foto é o que decide, então ela ocupa a tela. */}
-      <Dialog open={viewerOpen} onOpenChange={handleViewerOpenChange}>
-        <DialogContent
-          showCloseButton={false}
-          aria-describedby={undefined}
-          // Ocupa a tela inteira: `inset-0` + altura de viewport dinâmica, sem a
-          // animação de zoom/fade padrão (num visualizador de foto ela deixava a
-          // página aparecendo em volta e por baixo durante a abertura).
-          className="inset-0 top-0 left-0 h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none border-0 bg-black p-0 text-white data-[state=closed]:animate-none data-[state=open]:animate-none sm:max-w-none"
-        >
-          <DialogTitle className="sr-only">{`Fotos de ${alt || "imóvel"}`}</DialogTitle>
-          <div className="flex h-full w-full flex-col">
-            <div className="flex items-center justify-between px-4 py-3">
-              <span className="text-caption font-semibold text-white/70 tabular-nums" aria-live="polite">
-                {`${viewerIndex + 1}/${total}`}
-              </span>
-              <DialogClose className="rounded-full p-2 text-white/80 transition hover:bg-white/10 hover:text-white">
-                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
-                </svg>
-                <span className="sr-only">Fechar</span>
-              </DialogClose>
-            </div>
-
-            <Carousel opts={{ loop: true, startIndex }} setApi={setViewerApi} className="min-h-0 flex-1">
-              <CarouselContent className="h-full ml-0">
-                {items.map((image, index) => (
-                  <CarouselItem
-                    key={`viewer-${image.url}-${index}`}
-                    className="flex h-full items-center justify-center pl-0"
-                    aria-label={slideLabel(index, image.description)}
-                  >
-                    <img
-                      src={imageUrl(image.url, 1600, 1200)}
-                      alt={image.description || alt || `Foto ${index + 1}`}
-                      className="max-h-full max-w-full object-contain"
-                      loading="lazy"
-                      decoding="async"
-                      draggable={false}
-                    />
-                  </CarouselItem>
-                ))}
-              </CarouselContent>
-              {hasCarousel && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => viewerApi?.scrollPrev()}
-                    aria-label="Foto anterior"
-                    className="absolute left-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
-                  >
-                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => viewerApi?.scrollNext()}
-                    aria-label="Próxima foto"
-                    className="absolute right-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
-                  >
-                    <ChevronRight className="h-5 w-5" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </Carousel>
-
-            <div className="flex flex-col items-center gap-3 px-6 pb-8 pt-3 text-center">
-              {items[viewerIndex]?.description && (
-                <p className="text-sm font-semibold text-white">{items[viewerIndex].description}</p>
-              )}
-              {hasCarousel && (
-                <div className="flex items-center gap-1.5">
-                  {items.map((image, index) => (
-                    <button
-                      key={`dot-${image.url}-${index}`}
-                      type="button"
-                      onClick={() => viewerApi?.scrollTo(index)}
-                      aria-label={`Ir para foto ${index + 1}`}
-                      aria-current={index === viewerIndex}
-                      className={cn(
-                        "h-1.5 rounded-full transition-all",
-                        index === viewerIndex ? "w-6 bg-white" : "w-1.5 bg-white/40 hover:bg-white/70",
-                      )}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <GalleryViewer
+        items={items}
+        alt={alt}
+        open={viewerOpen}
+        startIndex={startIndex}
+        hasCarousel={hasCarousel}
+        onOpenChange={handleViewerOpenChange}
+        onApiChange={setViewerApi}
+        slideLabel={slideLabel}
+        imageUrl={imageUrl}
+      />
     </div>
   );
 }
