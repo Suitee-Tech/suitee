@@ -163,7 +163,7 @@ function DealRecommendedProperty({
               key={prop.id}
               className="min-w-[220px] w-[220px] bg-card rounded-2xl border border-border shadow-sm overflow-hidden snap-start shrink-0"
             >
-              <div className="relative h-32 bg-muted">
+              <div className="relative h-32 bg-muted overflow-hidden">
                 {prop?.images?.length || prop.image_url ? (
                   <PropertyMediaCarousel
                     images={prop?.images}

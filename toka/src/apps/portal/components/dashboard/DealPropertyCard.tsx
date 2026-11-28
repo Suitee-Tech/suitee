@@ -47,7 +47,7 @@ export function DealPropertyCard({
   return (
     <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
       {/* Foto */}
-      <div className="relative h-48 bg-muted">
+      <div className="relative h-48 bg-muted overflow-hidden">
         {isPropertyLoading ? (
           <Skeleton className="w-full h-full rounded-none" />
         ) : propertyError ? (
