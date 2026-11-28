@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, Gavel, Plus, Trash2 } from 'lucide-react';
+import { Gavel, Plus, Trash2 } from 'lucide-react';
 import { ExpandableSidePanel } from '../ExpandableSidePanel';
 import { Button } from '../../ui/button';
 import { MoneyInput } from '../../ui/money-input';
@@ -30,6 +30,7 @@ import {
   todayISO,
 } from './delinquencyUi';
 import { formatCurrencyBRL } from '../../utils/format';
+import { NativeSelect } from "../../ui/native-select";
 
 const JUDICIAL_STATUSES: JudicialStatus[] = [
   'EM_TRAMITE',
@@ -341,21 +342,15 @@ export function JudicialPanel({
             <label className={LABEL_CLASS} htmlFor="judicial-status">
               Andamento
             </label>
-            <div className="relative">
-              <select
-                id="judicial-status"
+            <NativeSelect id="judicial-status"
                 value={status}
-                onChange={(event) => setStatus(event.target.value as JudicialStatus)}
-                className={`${FIELD_CLASS} appearance-none`}
-              >
-                {JUDICIAL_STATUSES.map((option) => (
-                  <option key={option} value={option}>
-                    {JUDICIAL_STATUS_LABEL[option]}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+                onChange={(event) => setStatus(event.target.value as JudicialStatus)}>
+              {JUDICIAL_STATUSES.map((option) => (
+              <option key={option} value={option}>
+              {JUDICIAL_STATUS_LABEL[option]}
+              </option>
+              ))}
+            </NativeSelect>
           </div>
           <div>
             <label className={LABEL_CLASS} htmlFor="judicial-next-hearing">
@@ -397,21 +392,15 @@ export function JudicialPanel({
                 <label className={LABEL_CLASS} htmlFor="judicial-outcome-status">
                   Resultado da decisão *
                 </label>
-                <div className="relative">
-                  <select
-                    id="judicial-outcome-status"
+                <NativeSelect id="judicial-outcome-status"
                     value={outcomeStatus}
-                    onChange={(event) => setOutcomeStatus(event.target.value as JudicialOutcomeStatus)}
-                    className={`${FIELD_CLASS} appearance-none`}
-                  >
-                    {JUDICIAL_OUTCOMES.map((option) => (
-                      <option key={option} value={option}>
-                        {JUDICIAL_OUTCOME_LABEL[option]}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
+                    onChange={(event) => setOutcomeStatus(event.target.value as JudicialOutcomeStatus)}>
+                  {JUDICIAL_OUTCOMES.map((option) => (
+                  <option key={option} value={option}>
+                  {JUDICIAL_OUTCOME_LABEL[option]}
+                  </option>
+                  ))}
+                </NativeSelect>
               </div>
 
               <PanelNotice>{JUDICIAL_OUTCOME_EFFECT[outcomeStatus]}</PanelNotice>

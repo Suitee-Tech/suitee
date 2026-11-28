@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { Activity, Users } from "lucide-react";
 import { Button } from "../../../ui/button";
+import { NativeSelect } from "../../../ui/native-select";
 
 const LEAD_STAGES = [
   { value: "NEW", label: "Novo" },
@@ -59,7 +60,7 @@ export function SimulationTab({
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="flex-1">
               <label className="block text-xs font-bold text-muted-foreground mb-1">Stage</label>
-              <select
+              <NativeSelect
                 value={simStage}
                 onChange={(e) => setSimStage(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
@@ -69,7 +70,7 @@ export function SimulationTab({
                     {stage.label} ({stage.value})
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
             <div className="w-full sm:w-40">
               <label className="block text-xs font-bold text-muted-foreground mb-1">Quantidade</label>

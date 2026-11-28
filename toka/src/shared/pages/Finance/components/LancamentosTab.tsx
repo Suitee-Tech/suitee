@@ -23,6 +23,7 @@ import type { FinanceDraftDispatch, FinanceFiltersDispatch } from "../state";
 import { LancamentoPreviewPanel } from "./LancamentoPreviewPanel";
 import { RecentLaunchesTable } from "./RecentLaunchesTable";
 import { ParticipantRow } from "./ParticipantRow";
+import { NativeSelect } from "../../../ui/native-select";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -374,7 +375,7 @@ export function LancamentosTab({
                     <label className="block text-sm font-medium text-foreground mb-1.5">
                       Contrato / Imóvel <span className="text-status-critical">*</span>
                     </label>
-                    <select
+                    <NativeSelect
                       value={selectedContractId}
                       onChange={handleContractChange}
                       onBlur={() => markTouched("contractId")}
@@ -392,7 +393,7 @@ export function LancamentosTab({
                           {s.id} - {s.title} ({s.client})
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                     {formTouched.contractId && formErrors.contractId && (
                       <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
                         <AlertCircle className="w-3 h-3" /> {formErrors.contractId}
@@ -448,7 +449,7 @@ export function LancamentosTab({
                     <label className="block text-sm font-medium text-foreground mb-1.5">
                       {lancamentoOrigem === "venda" ? "Parcelas" : "Recorrencia"}
                     </label>
-                    <select
+                    <NativeSelect
                       value={paymentPlanLabel}
                       onChange={(e) => draftDispatch({ type: "SET_PAYMENT_PLAN", label: e.target.value })}
                       className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
@@ -468,7 +469,7 @@ export function LancamentosTab({
                           <option value="Anual">Anual</option>
                         </>
                       )}
-                    </select>
+                    </NativeSelect>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-1.5">
@@ -487,11 +488,11 @@ export function LancamentosTab({
                   <label className="block text-sm font-medium text-foreground mb-1.5">
                     Categoria / Conta
                   </label>
-                  <select className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
+                  <NativeSelect>
                     <option>Receitas com Vendas</option>
                     <option>Receitas com Locação</option>
                     <option>Taxas Administrativas</option>
-                  </select>
+                  </NativeSelect>
                 </div>
 
                 {discountSummary && (
@@ -709,7 +710,7 @@ export function LancamentosTab({
                   <label className="block text-sm font-medium text-foreground mb-1.5">
                     Contrato de Origem <span className="text-status-critical">*</span>
                   </label>
-                  <select
+                  <NativeSelect
                     value={selectedContractId}
                     onChange={handleContractChange}
                     onBlur={() => markTouched("contractId")}
@@ -727,7 +728,7 @@ export function LancamentosTab({
                         {s.id} - {s.title}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   {formTouched.contractId && formErrors.contractId && (
                     <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3" /> {formErrors.contractId}
@@ -746,7 +747,7 @@ export function LancamentosTab({
                   <label className="block text-sm font-medium text-foreground mb-1.5">
                     Corretor / Parceiro <span className="text-status-critical">*</span>
                   </label>
-                  <select
+                  <NativeSelect
                     value={selectedBeneficiaryId}
                     onChange={handleBeneficiaryChange}
                     onBlur={() => markTouched("beneficiary")}
@@ -782,7 +783,7 @@ export function LancamentosTab({
                     ) : (
                       <option disabled>Nenhum corretor disponível</option>
                     )}
-                  </select>
+                  </NativeSelect>
                   {formTouched.beneficiary && formErrors.beneficiary && (
                     <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3" /> {formErrors.beneficiary}
@@ -889,10 +890,10 @@ export function LancamentosTab({
                   <label className="block text-sm font-medium text-foreground mb-1.5">
                     Condicao de Pagamento
                   </label>
-                  <select className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
+                  <NativeSelect>
                     <option>A vista (Ato do recebimento)</option>
                     <option>Parcelado (Conforme cliente pagar)</option>
-                  </select>
+                  </NativeSelect>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1.5">

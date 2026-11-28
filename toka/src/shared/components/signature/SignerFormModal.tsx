@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/dialog";
 import { Button } from "../../ui/button";
+import { NativeSelect } from "../../ui/native-select";
 
 export type SignerFormValues = {
   name: string;
@@ -132,10 +133,9 @@ export function SignerFormModal({
           {mode === "add" && (
             <>
               <Field label="Papel">
-                <select
+                <NativeSelect
                   value={values.role ?? "comprador"}
                   onChange={(e) => set("role", e.target.value)}
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 >
                   <option value="comprador">Comprador</option>
                   <option value="vendedor">Vendedor</option>
@@ -146,20 +146,19 @@ export function SignerFormModal({
                   <option value="testemunha">Testemunha</option>
                   <option value="locador">Locador</option>
                   <option value="locatario">Locatário</option>
-                </select>
+                </NativeSelect>
               </Field>
               <Field label="Autenticação">
-                <select
+                <NativeSelect
                   value={(values.auth ?? ["email"])[0] ?? "email"}
                   onChange={(e) => set("auth", [e.target.value])}
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 >
                   <option value="email">Token por e-mail</option>
                   <option value="sms">Token por SMS</option>
                   <option value="whatsapp">Token por WhatsApp</option>
                   <option value="selfie">Selfie</option>
                   <option value="icp_brasil">ICP-Brasil</option>
-                </select>
+                </NativeSelect>
               </Field>
             </>
           )}

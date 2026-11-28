@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, Shield } from 'lucide-react';
+import { Shield } from 'lucide-react';
 import { ExpandableSidePanel } from '../ExpandableSidePanel';
 import { Button } from '../../ui/button';
 import { MoneyInput } from '../../ui/money-input';
@@ -26,6 +26,7 @@ import {
   formatDateTime,
 } from './delinquencyUi';
 import { formatCurrencyBRL } from '../../utils/format';
+import { NativeSelect } from "../../ui/native-select";
 
 const GUARANTEE_TYPES: GuaranteeType[] = ['SEGURO_FIANCA', 'FIADOR', 'CAUCAO'];
 /**
@@ -220,21 +221,15 @@ export function GuaranteePanel({
                 <label className={LABEL_CLASS} htmlFor="guarantee-status">
                   Novo status *
                 </label>
-                <div className="relative">
-                  <select
-                    id="guarantee-status"
+                <NativeSelect id="guarantee-status"
                     value={nextStatus}
-                    onChange={(event) => setNextStatus(event.target.value as GuaranteeActivationStatus)}
-                    className={`${FIELD_CLASS} appearance-none`}
-                  >
-                    {STATUS_OPTIONS.map((option) => (
-                      <option key={option} value={option}>
-                        {GUARANTEE_STATUS_LABEL[option]}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
+                    onChange={(event) => setNextStatus(event.target.value as GuaranteeActivationStatus)}>
+                  {STATUS_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                  {GUARANTEE_STATUS_LABEL[option]}
+                  </option>
+                  ))}
+                </NativeSelect>
               </div>
               {(nextStatus === 'REJECTED' || nextStatus === 'CANCELLED') && (
                 <PanelNotice>
@@ -344,21 +339,15 @@ export function GuaranteePanel({
               <label className={LABEL_CLASS} htmlFor="guarantee-type">
                 Tipo de Garantia *
               </label>
-              <div className="relative">
-                <select
-                  id="guarantee-type"
+              <NativeSelect id="guarantee-type"
                   value={type}
-                  onChange={(event) => setType(event.target.value as GuaranteeType)}
-                  className={`${FIELD_CLASS} appearance-none`}
-                >
-                  {GUARANTEE_TYPES.map((option) => (
-                    <option key={option} value={option}>
-                      {GUARANTEE_TYPE_LABEL[option]}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
+                  onChange={(event) => setType(event.target.value as GuaranteeType)}>
+                {GUARANTEE_TYPES.map((option) => (
+                <option key={option} value={option}>
+                {GUARANTEE_TYPE_LABEL[option]}
+                </option>
+                ))}
+              </NativeSelect>
             </div>
 
             <div>

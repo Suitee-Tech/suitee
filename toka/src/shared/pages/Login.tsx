@@ -62,6 +62,7 @@ const step3Schema = z.object({
 });
 
 import { forgotPassword } from "../services/auth.service";
+import { NativeSelect } from "../ui/native-select";
 
 const forgotPasswordEmailSchema = z.string().email("E-mail inválido");
 
@@ -769,7 +770,7 @@ export function Login() {
  <label htmlFor="signup-role" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Cargo / Função</label>
  <div className="relative">
  <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
- <select
+ <NativeSelect
  id="signup-role"
  value={regData.role}
  onChange={(e) => updateRegData('role', e.target.value)}
@@ -782,7 +783,7 @@ export function Login() {
  <option value="Gerente">Gerente de Vendas / Locação</option>
  <option value="Corretor">Corretor / Captador</option>
  <option value="Secretário">Secretário / Administrativo</option>
- </select>
+ </NativeSelect>
  <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground rotate-90" />
  </div>
  {fieldErrors.role && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.role}</p>}

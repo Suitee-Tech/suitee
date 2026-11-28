@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { Settings, X, Activity, Users } from "lucide-react";
 import { Button } from "../../../ui/button";
 import { SLARulesConfig } from "../../../components/SLARulesConfig";
+import { NativeSelect } from "../../../ui/native-select";
 
 const LEAD_STAGES = [
   { value: "NEW", label: "Novo" },
@@ -113,7 +114,7 @@ export function ConfigTab({
             <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
               <div className="flex-1">
                 <label className="block text-xs font-bold text-muted-foreground mb-1">Etapa (status do lead)</label>
-                <select
+                <NativeSelect
                   value={newStage}
                   onChange={(e) => setNewStage(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
@@ -123,7 +124,7 @@ export function ConfigTab({
                       {stage.label} ({stage.value})
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
               <div className="flex gap-2">
                 <Button

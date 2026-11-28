@@ -10,6 +10,7 @@ import { COLOR_PRESETS } from "./_constants";
 import { SettingsInput, Badge } from "./_shared";
 import { permissionsForCatalogRole } from "./accessProfiles";
 import { notifyApiError } from "../../services/errorToast";
+import { NativeSelect } from "../../ui/native-select";
 
 /**
  * Editor de PERFIL DE ACESSO — o componente único das duas telas.
@@ -180,7 +181,7 @@ export function AccessProfileEditor({
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-muted-foreground uppercase">Baseado em</label>
-                <select
+                <NativeSelect
                   value={baseRole}
                   onChange={(event) => applyBaseRole(event.target.value)}
                   aria-label="Perfil base"
@@ -191,7 +192,7 @@ export function AccessProfileEditor({
                       {ROLE_LABELS[role]}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
             </div>
 

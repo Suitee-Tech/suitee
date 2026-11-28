@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { NativeSelect } from "../ui/native-select";
 import {
   BadgeCheck,
   Banknote,
@@ -445,15 +446,14 @@ export function PartyDueDiligenceCard({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <label className="space-y-1 sm:max-w-xs">
               <span className="text-xs font-semibold text-muted-foreground">Status geral da parte</span>
-              <select
+              <NativeSelect
                 value={status}
                 onChange={(event) => setStatus(event.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               >
                 <option value="PENDING">Pendente</option>
                 <option value="APPROVED">Aprovado</option>
                 <option value="REJECTED">Reprovado</option>
-              </select>
+              </NativeSelect>
             </label>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
@@ -577,21 +577,21 @@ function CriterionEvidenceCard({
       {onReview && (
         <div className="mt-2 flex items-center gap-2 text-micro">
           <span className="shrink-0 font-semibold text-muted-foreground">Status</span>
-          <select
+          <NativeSelect
+            compact
             value={review?.status ?? "pending"}
             onChange={(event) =>
               void onReview(criterion, event.target.value as DueDiligenceCriterionStatus)
             }
             disabled={reviewing}
             aria-label={`Status do critério ${meta.label}`}
-            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary"
           >
             {(Object.keys(CRITERION_REVIEW_META) as DueDiligenceCriterionStatus[]).map((status) => (
               <option key={status} value={status}>
                 {CRITERION_REVIEW_META[status].label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           {reviewing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />}
         </div>
       )}

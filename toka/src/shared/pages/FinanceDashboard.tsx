@@ -17,6 +17,7 @@ import {
   type CashFlowGranularity,
   type KPIs,
 } from '../services/financialReport.service';
+import { NativeSelect } from "../ui/native-select";
 
 type PeriodPreset = 'month' | 'last3' | 'year' | 'custom';
 
@@ -142,7 +143,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
           )}
           <div className="flex-1" />
           <span className="text-xs text-muted-foreground">Granularidade:</span>
-          <select
+          <NativeSelect
             aria-label="Granularidade"
             value={granularity}
             onChange={(e) => setGranularity(e.target.value as CashFlowGranularity)}
@@ -151,7 +152,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
             <option value="day">Diária</option>
             <option value="week">Semanal</option>
             <option value="month">Mensal</option>
-          </select>
+          </NativeSelect>
         </div>
       </Card>
 

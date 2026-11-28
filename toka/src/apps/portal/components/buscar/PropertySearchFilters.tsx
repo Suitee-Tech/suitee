@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import { Search as SearchIcon, X } from "lucide-react";
+import { NativeSelect } from "../../../../shared/ui/native-select";
 
 export interface PropertySearchFiltersProps {
   query: string;
@@ -62,7 +63,7 @@ export function PropertySearchFilters({
 
       <div className="mt-3 flex max-w-3xl flex-wrap items-end gap-2">
         <label className="sr-only" htmlFor="portal-filter-type">Tipo de imóvel</label>
-        <select
+        <NativeSelect
           id="portal-filter-type"
           value={propertyType}
           onChange={(event) => onPropertyTypeChange(event.target.value)}
@@ -74,7 +75,7 @@ export function PropertySearchFilters({
           <option value="house">Casa</option>
           <option value="land">Terreno</option>
           <option value="commercial">Comercial</option>
-        </select>
+        </NativeSelect>
         <label className="sr-only" htmlFor="portal-filter-city">Cidade ou bairro</label>
         <input
           id="portal-filter-city"

@@ -20,6 +20,7 @@ import {
   type BrokerAdvance,
   type BrokerAdvanceStatus,
 } from '../../services/brokerAdvance.service';
+import { NativeSelect } from "../../ui/native-select";
 
 const STATUS_LABEL: Record<BrokerAdvanceStatus, string> = {
   OPEN: 'Em aberto',
@@ -160,7 +161,7 @@ export function AdiantamentosTab() {
             <label htmlFor="advance-broker-filter" className="mb-1 block text-xs font-bold text-muted-foreground">
               Corretor
             </label>
-            <select
+            <NativeSelect
               id="advance-broker-filter"
               value={brokerFilter}
               onChange={(event) => setBrokerFilter(event.target.value)}
@@ -172,13 +173,13 @@ export function AdiantamentosTab() {
                   {broker.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div>
             <label htmlFor="advance-status-filter" className="mb-1 block text-xs font-bold text-muted-foreground">
               Status
             </label>
-            <select
+            <NativeSelect
               id="advance-status-filter"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
@@ -189,7 +190,7 @@ export function AdiantamentosTab() {
                   {option.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           {filtered && (
             <Button

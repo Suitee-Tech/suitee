@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
+import { NativeSelect } from "../../../../shared/ui/native-select";
 import { toast } from "sonner";
 import { flags } from "../../../../shared/config/flags";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
@@ -140,15 +141,14 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <div className="text-xs font-semibold text-muted-foreground">Status</div>
-                  <select
+                  <NativeSelect
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
-                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   >
                     <option value="PENDING">Pendente</option>
                     <option value="APPROVED">Aprovado</option>
                     <option value="REJECTED">Reprovado</option>
-                  </select>
+                  </NativeSelect>
                 </div>
                 <div className="space-y-1">
                   <div className="text-xs font-semibold text-muted-foreground">Score Serasa</div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
 import { clsx } from "clsx";
 import { paymentGatewayService, type AuditResponse, type WebhookAuditEntry } from "../../services/paymentGateway.service";
+import { NativeSelect } from "../../ui/native-select";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -182,7 +183,7 @@ export function PaymentGatewayAuditPanel() {
 
       {/* Controles */}
       <div className="flex items-center justify-between">
-        <select
+        <NativeSelect
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
           className="text-xs px-2 py-1.5 bg-card border border-border rounded-lg"
@@ -190,7 +191,7 @@ export function PaymentGatewayAuditPanel() {
           {FILTER_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
-        </select>
+        </NativeSelect>
         <button
           type="button"
           onClick={() => { setLoading(true); load(); }}

@@ -27,6 +27,7 @@ import {
   parseFieldInput,
   toDateInputValue,
 } from "./review/review-utils";
+import { NativeSelect } from "../ui/native-select";
 
 type Decision = "pending" | "apply" | "keep" | "ignore";
 type RowState = { decision: Decision; value: string };
@@ -453,12 +454,13 @@ export function ReviewExtractedDataDialog({
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <label className="flex items-center gap-1.5 text-micro font-semibold text-muted-foreground">
                 <span className="sr-only">Decisão para {field.label || field.name}</span>
-                <select
+                <NativeSelect
+                  compact
                   value={row.decision}
                   onChange={(event) => handleDecision(field, event.target.value as Decision)}
                   onFocus={() => setActiveField(field.name)}
-                  className="h-8 rounded-md border border-border bg-card px-2 text-caption font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                   aria-label={`Decisão de ${field.label || field.name}`}
+                  className="font-semibold text-foreground"
                 >
                   <option value="pending" disabled>
                     Pendente — escolha
@@ -470,7 +472,7 @@ export function ReviewExtractedDataDialog({
                     Manter atual
                   </option>
                   <option value="ignore">Ignorar</option>
-                </select>
+                </NativeSelect>
               </label>
               {hasExtracted && value !== field.value && (
                 <button

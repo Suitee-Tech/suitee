@@ -2,6 +2,7 @@ import { X, Users } from "lucide-react";
 import { Button } from "../../../ui/button";
 import { formatCurrency } from "../presentation";
 import { COMMISSION_BROKER_ROLE_OPTIONS } from "../formatters";
+import { NativeSelect } from "../../../ui/native-select";
 
 export function ParticipantRow({
   id,
@@ -35,7 +36,7 @@ export function ParticipantRow({
         <Users className="w-4 h-4 text-muted-foreground" />
       </div>
       <div className="flex-1 min-w-0">
-        <select
+        <NativeSelect
           value={brokerId || ""}
           onChange={(event) => handleParticipantBrokerChange(id, event.target.value)}
           className="w-full px-0 py-0 bg-transparent border-none text-sm font-medium text-foreground focus:outline-none focus:ring-0 cursor-pointer"
@@ -49,8 +50,8 @@ export function ParticipantRow({
               {broker.name}
             </option>
           ))}
-        </select>
-        <select
+        </NativeSelect>
+        <NativeSelect
           value={role}
           onChange={(event) => handleParticipantRoleChange(id, event.target.value)}
           aria-label="Papel financeiro"
@@ -61,7 +62,7 @@ export function ParticipantRow({
               {option.label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       <div className="flex items-center gap-3 shrink-0">
         <div className="relative w-20">

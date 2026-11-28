@@ -67,6 +67,7 @@ import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ResponsiveTable } from "../ui/responsive-table";
+import { NativeSelect } from "../ui/native-select";
 
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
@@ -971,7 +972,7 @@ export function ContractDetails() {
                         <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
                           Categoria
                         </label>
-                        <select
+                        <NativeSelect
                           value={newDoc.category}
                           onChange={(e) => setNewDoc((prev) => ({ ...prev, category: e.target.value as DocumentCategory }))}
                           className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none appearance-none"
@@ -981,13 +982,13 @@ export function ContractDetails() {
                           <option value="financeiro">Financeiro</option>
                           <option value="juridico">Jurídico</option>
                           <option value="outros">Outros</option>
-                        </select>
+                        </NativeSelect>
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
                           Tipo de Arquivo
                         </label>
-                        <select
+                        <NativeSelect
                           value={newDoc.file_type}
                           onChange={(e) => setNewDoc((prev) => ({ ...prev, file_type: e.target.value }))}
                           className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none appearance-none"
@@ -997,7 +998,7 @@ export function ContractDetails() {
                           <option value="image/png">PNG</option>
                           <option value="application/zip">ZIP</option>
                           <option value="application/msword">DOC</option>
-                        </select>
+                        </NativeSelect>
                       </div>
                     </div>
                     <div>

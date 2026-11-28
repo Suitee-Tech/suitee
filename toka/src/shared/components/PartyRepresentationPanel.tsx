@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { NativeSelect } from "../ui/native-select";
 import type { PartyDTO, PartyRepresentationDTO, RepresentationType, PartyRole } from "../services/deal.service";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
@@ -101,31 +102,29 @@ export function PartyRepresentationPanel({
 
             <div className="space-y-1">
               <Label>Tipo de representação</Label>
-              <select
+              <NativeSelect
                 value={type}
                 onChange={(e) => {
                   const next = e.target.value as any;
                   setType(next);
                   setRepresentativeId("");
                 }}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               >
                 <option value="">Sem representação</option>
                 <option value="attorney">{typeLabel.attorney}</option>
                 <option value="legal_representative">{typeLabel.legal_representative}</option>
                 <option value="guardian">{typeLabel.guardian}</option>
                 <option value="curator">{typeLabel.curator}</option>
-              </select>
+              </NativeSelect>
             </div>
 
             {type !== "" && (
               <>
                 <div className="space-y-1">
                   <Label>Representante</Label>
-                  <select
+                  <NativeSelect
                     value={representativeId}
                     onChange={(e) => setRepresentativeId(e.target.value)}
-                    className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   >
                     <option value="">Selecione…</option>
                     {availableRepresentatives.map((p) => (
@@ -133,7 +132,7 @@ export function PartyRepresentationPanel({
                         {p.name || p.email || p.id}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   {availableRepresentatives.length === 0 && (
                     <div className="text-xs text-muted-foreground">
                       Adicione uma parte com papel {typeLabel[type]} para aparecer aqui.

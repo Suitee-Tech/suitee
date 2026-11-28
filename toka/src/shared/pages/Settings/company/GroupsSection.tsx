@@ -12,6 +12,7 @@ import { SectionCard, SettingsInput, Badge } from "../_shared";
 import { AccessProfileEditor } from "../AccessProfileEditor";
 import { isAccessProfileId, roleDisplayName } from "../accessProfiles";
 import { notifyApiError } from "../../../services/errorToast";
+import { NativeSelect } from "../../../ui/native-select";
 
 interface Props {
   companyId: string;
@@ -263,7 +264,7 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase">Perfil de acesso</label>
-              <select
+              <NativeSelect
                 value={groupRole}
                 onChange={(event) => setGroupRole(event.target.value)}
                 disabled={Boolean(editingGroup?.is_default)}
@@ -286,7 +287,7 @@ export function GroupsSection({ companyId, groups, canManageGroups, onReload }: 
                     ))}
                   </optgroup>
                 )}
-              </select>
+              </NativeSelect>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-caption text-muted-foreground">
                   {editingGroup?.is_default
