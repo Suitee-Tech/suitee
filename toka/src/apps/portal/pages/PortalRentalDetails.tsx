@@ -69,7 +69,7 @@ export function PortalRentalDetails() {
   return (
     <PortalPage>
       <PortalPageHeader
-        title={`Locação #${r.id.slice(0, 8)}`}
+        title={"Locação #" + r.id.slice(0, 8)}
         subtitle={rentalRoleLabel(my_role)}
       />
       <div className="px-5 pt-4 space-y-4">
@@ -143,7 +143,7 @@ function RentalSummaryCard({ rental: r }: { rental: PortalRental }) {
         <Field icon={DollarSign} label="Aluguel" value={formatCurrencyBRL0(monthly)} />
         <Field icon={Calendar} label="Início" value={r.start_date ? new Date(r.start_date).toLocaleDateString("pt-BR") : "—"} />
         <Field icon={Calendar} label="Fim previsto" value={r.end_date ? new Date(r.end_date).toLocaleDateString("pt-BR") : "—"} />
-        <Field icon={Building2} label="Imóvel" value={`#${r.property_id.slice(0, 8)}`} />
+        <Field icon={Building2} label="Imóvel" value={"#" + r.property_id.slice(0, 8)} />
       </div>
     </div>
   );

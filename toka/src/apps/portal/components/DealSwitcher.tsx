@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { ChevronDown, Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DealDTO } from "../../../shared/services/deal.service";
@@ -63,9 +64,10 @@ export function DealSwitcher({
                     onSelect(d.id);
                     setOpen(false);
                   }}
-                  className={`w-full text-left rounded-2xl border px-4 py-3 transition-colors ${
-                    selected ? "border-status-ok/30 bg-status-ok-soft/40" : "border-border bg-card hover:bg-muted/50"
-                  }`}
+                  className={clsx(
+                    "w-full text-left rounded-2xl border px-4 py-3 transition-colors",
+                    selected ? "border-status-ok/30 bg-status-ok-soft/40" : "border-border bg-card hover:bg-muted/50",
+                  )}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">

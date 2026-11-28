@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { clsx } from "clsx";
 import { Check, ChevronDown, Home, MessagesSquare } from "lucide-react";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../shared/ui/dialog";
@@ -46,9 +47,10 @@ function DealRow({
     <button
       type="button"
       onClick={onSelect}
-      className={`w-full rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-        selected ? "border-primary/40 bg-primary-50/50" : "border-border bg-card hover:bg-muted/50"
-      }`}
+      className={clsx(
+        "w-full rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        selected ? "border-primary/40 bg-primary-50/50" : "border-border bg-card hover:bg-muted/50",
+      )}
       aria-pressed={selected}
     >
       <div className="flex items-start justify-between gap-3">
@@ -82,9 +84,10 @@ function LeadRow({
     <button
       type="button"
       onClick={onSelect}
-      className={`w-full rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-        selected ? "border-primary/40 bg-primary-50/50" : "border-border bg-card hover:bg-muted/50"
-      }`}
+      className={clsx(
+        "w-full rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        selected ? "border-primary/40 bg-primary-50/50" : "border-border bg-card hover:bg-muted/50",
+      )}
       aria-pressed={selected}
     >
       <div className="flex items-start justify-between gap-3">
@@ -95,7 +98,7 @@ function LeadRow({
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <AgencyIdentity tenantId={lead.tenant_id} compact />
-            <span className={`rounded-full border px-2 py-0.5 text-caption font-bold ${toneClass(leadStatusTone(effectiveLeadStatus(lead)))}`}>
+            <span className={clsx("rounded-full border px-2 py-0.5 text-caption font-bold", toneClass(leadStatusTone(effectiveLeadStatus(lead))))}>
               {leadStatusLabel(effectiveLeadStatus(lead))}
             </span>
             {current ? (
