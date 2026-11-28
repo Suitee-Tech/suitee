@@ -20,6 +20,7 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { paymentGatewayService, type GatewayStatus, type GatewayTestResult, type SimulateResult } from "../../services/paymentGateway.service";
 import { PaymentGatewayAuditPanel } from "./PaymentGatewayAuditPanel";
+import { NativeSelect } from "../../ui/native-select";
 
 // Swagger UI: em dev o Vite proxia /api/v1/* → localhost:8080 (gateway).
 // Em prod, gateway e frontend ficam na mesma origem via PUBLIC_GATEWAY_URL.
@@ -314,7 +315,7 @@ function SimulateSection() {
         </div>
         <div>
           <label htmlFor="sim-event-type" className="block text-xs font-medium mb-1">Tipo do evento</label>
-          <select
+          <NativeSelect
             id="sim-event-type"
             value={eventType}
             onChange={(e) => setEventType(e.target.value)}
@@ -323,7 +324,7 @@ function SimulateSection() {
             <option value="payment.confirmed">payment.confirmed</option>
             <option value="payment.failed">payment.failed</option>
             <option value="payment.refunded">payment.refunded</option>
-          </select>
+          </NativeSelect>
         </div>
       </div>
       <Button onClick={handleSimulate} disabled={loading} variant="outline">

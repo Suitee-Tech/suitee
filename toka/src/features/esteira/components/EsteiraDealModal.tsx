@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
+import { NativeSelect } from "../../../shared/ui/native-select";
 import { Share2, X, ChevronsUpDown, Check, UserPlus, Handshake, Key } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -682,7 +683,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                <div className="text-xs font-semibold text-muted-foreground">Tipo de parte</div>
-               <select
+               <NativeSelect
                 value={p.role}
                 onChange={(ev) => {
                  const role = ev.target.value as any;
@@ -695,14 +696,13 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
                   return next;
                  });
                 }}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                >
                 {partyRoleOptions.map((r) => (
                  <option key={r} value={r}>
                   {roleLabel[r] ?? r}
                  </option>
                 ))}
-               </select>
+               </NativeSelect>
               </div>
 
               <div className="space-y-1 sm:col-span-2">

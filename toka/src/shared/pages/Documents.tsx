@@ -73,6 +73,7 @@ import { getDocumentOrigin, type DocumentOriginId } from "../documents/origins";
 import { describeSignatureProgress, getSignatureStateMeta, resolveSignatureState } from "../documents/signature";
 import { createDocumentReferenceResolver } from "../documents/references";
 import { toGatewayUrl } from "../services/api";
+import { NativeSelect } from "../ui/native-select";
 
 /**
  * A Central de Documentos carrega o acervo do tenant de uma vez e resolve
@@ -599,7 +600,7 @@ export function Documents() {
               />
               <label className="ml-auto inline-flex items-center gap-1.5 text-caption font-bold text-muted-foreground">
                 Ordenar
-                <select
+                <NativeSelect
                   aria-label="Ordenar documentos"
                   value={viewPrefs.sort}
                   onChange={(e) => setViewPrefs({ sort: e.target.value as DocumentSortId })}
@@ -610,7 +611,7 @@ export function Documents() {
                       {option.label}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
               {hasActiveFilters && (
                 <button
@@ -1134,7 +1135,7 @@ function DocumentDetailDrawer({
           >
             Tipo de documento
           </label>
-          <select
+          <NativeSelect
             id="document-category"
             value={category}
             onChange={(e) => setCategory(e.target.value as DocumentCategory)}
@@ -1145,7 +1146,7 @@ function DocumentDetailDrawer({
                 {option.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           <p className="text-caption text-muted-foreground mt-1">
             Corrija o tipo quando o arquivo não corresponder ao rótulo sugerido na importação.
           </p>

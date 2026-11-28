@@ -5,6 +5,7 @@ import { SupplierPicker } from "../suppliers/SupplierPicker";
 import { inspectionService, type Inspection } from "../../services/inspection.service";
 import type { Supplier } from "../../services/supplier.service";
 import type { Contract } from "../../contracts/types";
+import { NativeSelect } from "../../ui/native-select";
 
 export function InspectionScheduleForm({ contract, inspection, onSaved, onCancel }: {
   inspection?: Inspection;
@@ -48,9 +49,9 @@ export function InspectionScheduleForm({ contract, inspection, onSaved, onCancel
   return <div className="space-y-4 p-5 border-b border-border">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div><label htmlFor={`${id}-type`} className="block text-label font-bold mb-1">Tipo</label>
-        <select id={`${id}-type`} value={type} onChange={(e) => setType(e.target.value)} className="w-full rounded-lg border border-border bg-card p-2">
+        <NativeSelect id={`${id}-type`} value={type} onChange={(e) => setType(e.target.value)} className="w-full rounded-lg border border-border bg-card p-2">
           <option value="ENTRY">Entrada</option><option value="EXIT">Saída</option><option value="PERIODIC">Periódica</option>
-        </select></div>
+        </NativeSelect></div>
       <div><label htmlFor={`${id}-date`} className="block text-label font-bold mb-1">Data e horário</label>
         <input id={`${id}-date`} type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-lg border border-border bg-card p-2" /></div>
     </div>

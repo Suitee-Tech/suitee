@@ -46,6 +46,7 @@ import { MoneyInput } from "../ui/money-input";
 import { formatCep, parseCep } from "../utils/masks";
 import { Button } from "../ui/button";
 import { notifyApiError } from "../services/errorToast";
+import { NativeSelect } from "../ui/native-select";
 
 interface PropertyModalProps {
   isOpen: boolean;
@@ -691,32 +692,32 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                 <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   <Building2 className="w-4 h-4 text-muted-foreground" /> Tipo
                 </label>
-                <select
+                <NativeSelect
                   {...register("type")}
-                  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  className="bg-muted text-foreground rounded-xl font-medium"
                 >
                   {PROPERTY_TYPES.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
 
               <div>
                 <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   Status
                 </label>
-                <select
+                <NativeSelect
                   {...register("status")}
-                  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  className="bg-muted text-foreground rounded-xl font-medium"
                 >
                   {PROPERTY_STATUSES.map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4 md:col-span-2">
@@ -1193,13 +1194,13 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                         />
                       </div>
                       <div className="w-32">
-                        <select
+                        <NativeSelect
                           {...register(`capturingBrokers.${index}.role` as const)}
-                          className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                          className="bg-muted text-foreground rounded-xl"
                         >
                           <option value="captador">Captador</option>
                           <option value="co_captador">Co-Captador</option>
-                        </select>
+                        </NativeSelect>
                       </div>
                       <button
                         type="button"

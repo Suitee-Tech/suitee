@@ -9,6 +9,7 @@ import { clsx } from "clsx";
 import { DocumentInput, type DocumentMode } from "../../ui/document-input";
 import { PhoneInput } from "../../ui/phone-input";
 import { CepInput } from "../../ui/cep-input";
+import { NativeSelect } from "../../ui/native-select";
 
 export interface TabRef {
   save: () => Promise<void>;
@@ -229,7 +230,7 @@ export function SettingsSelect({
   const describedBy = [field.descriptionId, error ? errorId : undefined].filter(Boolean).join(" ") || undefined;
   return (
     <>
-    <select
+    <NativeSelect
       id={id}
       aria-label={ariaLabel ?? field.label}
       aria-describedby={describedBy}
@@ -244,7 +245,7 @@ export function SettingsSelect({
           {opt.label}
         </option>
       ))}
-    </select>
+    </NativeSelect>
     {error && (
       <p id={errorId} role="alert" className="text-micro text-status-critical font-medium mt-1">{error}</p>
     )}

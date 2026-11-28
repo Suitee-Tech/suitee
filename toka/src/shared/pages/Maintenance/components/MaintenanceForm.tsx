@@ -6,6 +6,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { PropertyPicker } from "../../../components/PropertyPicker";
 import type { Property } from "../../../services/property.service";
 import { clsx } from "clsx";
+import { NativeSelect } from "../../../ui/native-select";
 
 interface MaintenanceFormProps {
   contracts: Array<{ id: string; display_id?: string; type?: string; property_id?: string; customer_id?: string; client?: string; deal_id?: string }>;
@@ -85,18 +86,22 @@ export function MaintenanceForm({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-bold text-foreground mb-1.5">Tipo *</label>
-            <select name="type" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none" required>
+            <NativeSelect
+              name="type" required
+            >
               <option value="Manutenção">Manutenção</option>
               <option value="Vistoria">Vistoria</option>
-            </select>
+            </NativeSelect>
           </div>
           <div>
             <label className="block text-sm font-bold text-foreground mb-1.5">Prioridade *</label>
-            <select name="priority" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none" required>
+            <NativeSelect
+              name="priority" required
+            >
               <option value="Baixa">Baixa</option>
               <option value="Média">Média</option>
               <option value="Alta">Alta</option>
-            </select>
+            </NativeSelect>
           </div>
         </div>
 
@@ -185,7 +190,7 @@ export function MaintenanceForm({
           </div>
           <div>
             <label className="block text-sm font-bold text-foreground mb-1.5">Perfil Solicitante *</label>
-            <select
+            <NativeSelect
               name="profile"
               value={requesterProfile}
               onChange={(event) => setRequesterProfile(event.target.value)}
@@ -195,7 +200,7 @@ export function MaintenanceForm({
               <option value="Inquilino">Inquilino</option>
               <option value="Proprietário">Proprietário</option>
               <option value="Sistema">Sistema</option>
-            </select>
+            </NativeSelect>
           </div>
         </div>
 

@@ -31,6 +31,7 @@ import { clsx } from "clsx";
 import { useDealsContext } from "../../context/DealsContext";
 import { useAgentsContext } from "../../context/AgentsContext";
 import { ResponsiveTable } from "../../ui/responsive-table";
+import { NativeSelect } from "../../ui/native-select";
 
 const STATUS_OPTIONS: { value: CommissionStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "Todos status" },
@@ -294,7 +295,7 @@ export function ComissoesTab() {
           </div>
           <div>
             <label className="block text-xs font-bold text-muted-foreground mb-1">Status</label>
-            <select
+            <NativeSelect
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
               className="px-3 py-2 rounded-lg border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 outline-none text-sm"
@@ -304,11 +305,11 @@ export function ComissoesTab() {
                   {s.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div>
             <label className="block text-xs font-bold text-muted-foreground mb-1">Corretor</label>
-            <select
+            <NativeSelect
               value={brokerFilter}
               onChange={(e) => setBrokerFilter(e.target.value)}
               className="px-3 py-2 rounded-lg border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 outline-none text-sm max-w-[200px]"
@@ -319,7 +320,7 @@ export function ComissoesTab() {
                   {b.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div>
             <label className="block text-xs font-bold text-muted-foreground mb-1">De</label>

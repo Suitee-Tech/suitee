@@ -61,6 +61,7 @@ import { leadSchema, type LeadFormData } from "./leadFormSchema";
 import { parseMoneyBR0 } from "../../shared/utils/format";
 import { MoneyInput } from "../../shared/ui/money-input";
 import { notifyApiError } from "../../shared/services/errorToast";
+import { NativeSelect } from "../../shared/ui/native-select";
 
 type ViewMode = "board" | "list";
 
@@ -386,7 +387,7 @@ export function Leads() {
                 </div>
               )}
               <Filter className="w-4 h-4 text-muted-foreground hidden sm:block" />
-              <select
+              <NativeSelect
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
                 aria-label="Filtrar por status do lead"
@@ -401,8 +402,8 @@ export function Leads() {
                 <option value="Proposta Enviada">Proposta Enviada</option>
                 <option value="Convertido">Convertido</option>
                 <option value="Perdido">Perdido</option>
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 value={leadTypeFilter}
                 onChange={(e) => setLeadTypeFilter(e.target.value as any)}
                 aria-label="Filtrar por tipo de lead"
@@ -412,8 +413,8 @@ export function Leads() {
                 <option value="captacao">Captação</option>
                 <option value="compra_venda">Compra e Venda</option>
                 <option value="locacao">Locação</option>
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 value={isClientFilter as any}
                 onChange={(e) => setIsClientFilter(e.target.value === "Todos" ? "Todos" : e.target.value === "true")}
                 aria-label="Filtrar leads ou clientes"
@@ -422,7 +423,7 @@ export function Leads() {
                 <option value="Todos">Leads e Clientes</option>
                 <option value="false">Leads</option>
                 <option value="true">Clientes</option>
-              </select>
+              </NativeSelect>
             </div>
           </div>
         </div>
@@ -1360,7 +1361,7 @@ function NewLeadPanel({
 
             <div>
               <label htmlFor={`${fieldId}-status`} className="text-sm font-bold text-foreground">Status</label>
-              <select
+              <NativeSelect
                 {...register("status")}
                 id={`${fieldId}-status`}
                 className={clsx(
@@ -1371,7 +1372,7 @@ function NewLeadPanel({
                 <option value="Novo">Novo</option>
                 <option value="Em Atendimento">Em Atendimento</option>
                 <option value="Qualificado">Qualificado</option>
-              </select>
+              </NativeSelect>
             </div>
           </div>
           )}
@@ -1380,7 +1381,7 @@ function NewLeadPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor={`${fieldId}-source`} className="text-sm font-bold text-foreground">Origem</label>
-              <select
+              <NativeSelect
                 {...register("source")}
                 id={`${fieldId}-source`}
                 className={clsx(
@@ -1394,7 +1395,7 @@ function NewLeadPanel({
                 <option value="Redes Sociais">Redes Sociais</option>
                 <option value="Campanha">Campanha</option>
                 <option value="Outros">Outros</option>
-              </select>
+              </NativeSelect>
             </div>
 
             <div>

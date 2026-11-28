@@ -22,6 +22,7 @@ import {
 } from "../components/PartnerModals";
 import { SharedPortfolioModal } from "../components/SharedPortfolioModal";
 import { CounterpartyLancamentosLink } from "../components/lancamentos/CounterpartyLancamentosLink";
+import { NativeSelect } from "../ui/native-select";
 
 const statuses: Record<PartnershipStatus, string> = {
   pending: "Convite pendente",
@@ -160,7 +161,7 @@ export function Partners() {
         />
         <label className="flex items-center gap-2 text-label">
           Situação
-          <select
+          <NativeSelect
             aria-label="Situação"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -172,7 +173,7 @@ export function Partners() {
                 {label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
       </div>
       {query.isPending ? (

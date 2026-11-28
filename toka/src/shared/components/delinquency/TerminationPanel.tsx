@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, FileText, Info } from 'lucide-react';
+import { FileText, Info } from 'lucide-react';
 import { ExpandableSidePanel } from '../ExpandableSidePanel';
 import { Button } from '../../ui/button';
 import { collectionService, type Collection } from '../../services/collection.service';
@@ -25,6 +25,7 @@ import {
   todayISO,
 } from './delinquencyUi';
 import { formatCurrencyBRL } from '../../utils/format';
+import { NativeSelect } from "../../ui/native-select";
 
 /** Cobranças que ainda exigem dinheiro: as quitadas/canceladas/estornadas saem da conta. */
 const OPEN_CHARGE_STATUSES = new Set(['PENDING', 'OVERDUE', 'PARTIALLY_PAID']);
@@ -290,21 +291,15 @@ export function TerminationPanel({
             <label className={LABEL_CLASS} htmlFor="termination-type">
               Tipo de Rescisão *
             </label>
-            <div className="relative">
-              <select
-                id="termination-type"
+            <NativeSelect id="termination-type"
                 value={terminationType}
-                onChange={(event) => setTerminationType(event.target.value)}
-                className={`${FIELD_CLASS} appearance-none`}
-              >
-                {TERMINATION_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+                onChange={(event) => setTerminationType(event.target.value)}>
+              {TERMINATION_TYPES.map((type) => (
+              <option key={type} value={type}>
+              {type}
+              </option>
+              ))}
+            </NativeSelect>
           </div>
           <div>
             <label className={LABEL_CLASS} htmlFor="termination-date">

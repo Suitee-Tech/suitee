@@ -96,6 +96,7 @@ import { collectPages } from "../../shared/services/collectPages";
 import { formatBRL, formatLeadDate } from "../../shared/lib/leads/format";
 import { leadStatusLabel } from "../../shared/lib/leads/labels";
 import { resolveContractCommissionPct, resolveLeadChargeAmount } from "./leadFinancialReferences";
+import { NativeSelect } from "../../shared/ui/native-select";
 
 const PIPELINE_STAGES: LeadStatus[] = [
   "Novo",
@@ -951,7 +952,7 @@ export function LeadDetails() {
                       <div>
                         <Label>Fonte / Origem</Label>
                         {isEditing ? (
-                          <select
+                          <NativeSelect
                             value={lead.source || ""}
                             onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500"
@@ -962,7 +963,7 @@ export function LeadDetails() {
                                 {v}
                               </option>
                             ))}
-                          </select>
+                          </NativeSelect>
                         ) : (
                           <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ""] || "Não informado"}</p>
                         )}

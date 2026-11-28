@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { NativeSelect } from "../../../../shared/ui/native-select";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
 import { Button } from "../../../../shared/ui/button";
@@ -1549,11 +1550,11 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 {activeScope.templateId ? "Modelo selecionado (rascunho)" : "Modelo de documentos"}
               </label>
               <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-                <select
+                <NativeSelect
                   id="config-template"
                   value={activeScope.templateId}
                   onChange={(e) => activeScope.setTemplateId(e.target.value as ChecklistTemplateId | "")}
-                  className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  className="min-w-0 flex-1"
                 >
                   <option value="">Selecione um modelo…</option>
                   {templates.map((tpl) => (
@@ -1561,7 +1562,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                       {tpl.label} ({tpl.items.length} docs)
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
                 <Button
                   size="sm"
                   className="h-9 shrink-0"
@@ -1661,17 +1662,17 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                   <div className="flex gap-3">
-                    <select
+                    <NativeSelect
                       value={newItemCategory}
                       onChange={(e) => setNewItemCategory(e.target.value as ChecklistItemCategory)}
-                      className="flex-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                      className="flex-1"
                     >
                       {(Object.entries(CHECKLIST_CATEGORY_LABELS) as [ChecklistItemCategory, string][]).map(([k, v]) => (
                         <option key={k} value={k}>
                           {v}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                     <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
                       <input
                         type="checkbox"
@@ -1798,10 +1799,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                       </div>
                     ) : (
                       <>
-                        <select
+                        <NativeSelect
                           value={requesting?.partyId ?? ""}
                           onChange={(e) => setRequesting((r) => (r ? { ...r, partyId: e.target.value || undefined } : r))}
-                          className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                         >
                           <option value="">Selecione a parte…</option>
                           {parties.map((p) => (
@@ -1809,7 +1809,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                               {(roleOptionLabel[p.role] ?? p.role)} — {p.name || p.email || p.id}
                             </option>
                           ))}
-                        </select>
+                        </NativeSelect>
                         {!requesting?.partyId && (
                           <p className="text-xs text-status-warning font-medium">
                             Selecione a parte que vai receber a solicitação no Portal.
@@ -2028,16 +2028,16 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                               className="sm:col-span-3 w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                             />
                           )}
-                          <select
+                          <NativeSelect
                             value={f.type}
                             onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, type: e.target.value } : x)))}
                             disabled={!requesting?.partyId}
-                            className="sm:col-span-2 h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            className="sm:col-span-2"
                           >
                             <option value="text">Texto</option>
                             <option value="date">Data</option>
                             <option value="number">Número</option>
-                          </select>
+                          </NativeSelect>
                           <label className="sm:col-span-1 flex items-center gap-2 text-xs font-bold text-foreground justify-start sm:justify-center">
                             <input
                               type="checkbox"

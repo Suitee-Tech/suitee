@@ -28,6 +28,7 @@ import type { ReminderRule } from "../../services/reminderRule.service";
 import type { ModalState } from "./presentation";
 import type { RentalChargeConfig } from "../../rentals/types";
 import { parseMoneyBR } from "../../utils/format";
+import { NativeSelect } from "../../ui/native-select";
 
 type SettingsTab = "plano" | "contas" | "regua";
 
@@ -729,7 +730,7 @@ export function RentalSettingsPanel({
  <div>
  <label className="block text-sm font-medium text-foreground mb-1">Índice de Reajuste *</label>
  <div className="relative">
- <select
+ <NativeSelect
  value={reajusteForm.index}
  onChange={(e) => setReajusteForm((f) => ({ ...f, index: e.target.value }))}
  className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none transition-all"
@@ -738,7 +739,7 @@ export function RentalSettingsPanel({
  <option value="IPCA">IPCA</option>
  <option value="INPC">INPC</option>
  <option value="MANUAL">Manual</option>
- </select>
+ </NativeSelect>
  <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
  </div>
  </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { ChevronDown, Phone, RefreshCw } from 'lucide-react';
+import { Phone, RefreshCw } from 'lucide-react';
 import { ExpandableSidePanel } from '../ExpandableSidePanel';
 import { Button } from '../../ui/button';
 import { collectionService, type Collection } from '../../services/collection.service';
@@ -9,6 +9,7 @@ import { serverMessage } from '../../lib/serverMessage';
 import { DelinquencyPanelHeader } from './DelinquencyPanelHeader';
 import { PanelNotice } from './PanelNotice';
 import { BODY_CLASS, FIELD_CLASS, FOOTER_CLASS, LABEL_CLASS, TEXTAREA_CLASS, formatDateTime } from './delinquencyUi';
+import { NativeSelect } from "../../ui/native-select";
 
 const ACTION_TYPES = ['Ligação Telefônica', 'Mensagem WhatsApp', 'E-mail', 'Notificação Extrajudicial'];
 
@@ -134,21 +135,15 @@ export function ProcedurePanel({
               <label className={LABEL_CLASS} htmlFor="procedure-type">
                 Tipo de Procedimento *
               </label>
-              <div className="relative">
-                <select
-                  id="procedure-type"
+              <NativeSelect id="procedure-type"
                   value={actionType}
-                  onChange={(event) => setActionType(event.target.value)}
-                  className={`${FIELD_CLASS} appearance-none`}
-                >
-                  {ACTION_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
+                  onChange={(event) => setActionType(event.target.value)}>
+                {ACTION_TYPES.map((type) => (
+                <option key={type} value={type}>
+                {type}
+                </option>
+                ))}
+              </NativeSelect>
             </div>
             <div>
               <label className={LABEL_CLASS} htmlFor="procedure-description">

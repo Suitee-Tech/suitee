@@ -27,6 +27,7 @@ import { SignatureStatusBadge } from "../../components/signature/SignatureStatus
 import type { Contract } from "../../contracts/types";
 import { formatISODateBR } from "../../utils/format";
 import type { ModalState } from "./presentation";
+import { NativeSelect } from "../../ui/native-select";
 
 type ContractTypeFilter = "Todos" | "locacao";
 type ContractStatusFilter = "Todos" | "Ativos";
@@ -165,36 +166,36 @@ export function RentalListView({
  <div className="flex items-center gap-3">
  <div className="flex items-center gap-2">
  <span className="text-xs font-medium text-muted-foreground">Tipo:</span>
- <select
+ <NativeSelect
  value={contractTypeFilter}
  onChange={(e) => setContractTypeFilter(e.target.value as any)}
  className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
  >
  <option value="Todos">Todos</option>
  <option value="locacao">Locação</option>
- </select>
+ </NativeSelect>
  </div>
  <div className="flex items-center gap-2">
  <span className="text-xs font-medium text-muted-foreground">Status:</span>
- <select
+ <NativeSelect
    value={statusFilter}
    onChange={(e) => setStatusFilter(e.target.value as any)}
    className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
  >
    <option value="Todos">Todos</option>
    <option value="Ativos">Ativos</option>
- </select>
+ </NativeSelect>
  </div>
  <div className="flex items-center gap-2">
  <span className="text-xs font-medium text-muted-foreground">Ordenar por:</span>
- <select
+ <NativeSelect
    value={sortBy}
    onChange={(e) => setSortBy(e.target.value as any)}
    className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
  >
    <option value="Inquilino">Inquilino</option>
    <option value="Valor">Valor</option>
- </select>
+ </NativeSelect>
  </div>
  </div>
  <div className="text-xs text-muted-foreground font-medium ml-auto hidden xl:block">{filteredContracts.length} contratos</div>

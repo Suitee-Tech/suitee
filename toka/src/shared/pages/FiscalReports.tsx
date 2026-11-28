@@ -31,6 +31,7 @@ import { ResponsiveTable } from "../ui/responsive-table";
 import { getCompany } from "../services/auth.service";
 import { Can } from "../../lib/permissions/Can";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { NativeSelect } from "../ui/native-select";
 
 const currentYear = new Date().getFullYear();
 /** Anos oferecidos no seletor: o ano corrente e os três anteriores. */
@@ -335,7 +336,7 @@ export function FiscalReports() {
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             <span className="hidden sm:inline">Ano-calendário</span>
             <div className="relative">
-              <select
+              <NativeSelect
                 aria-label="Ano-calendário"
                 value={year}
                 onChange={(event) => setYear(Number(event.target.value))}
@@ -346,7 +347,7 @@ export function FiscalReports() {
                     {option}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             </div>
           </label>
@@ -650,7 +651,7 @@ export function FiscalReports() {
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="sr-only">Filtrar por tipo</span>
                     <div className="relative">
-                      <select
+                      <NativeSelect
                         aria-label="Filtrar por tipo"
                         value={historyType}
                         onChange={(event) => setHistoryType(event.target.value)}
@@ -661,7 +662,7 @@ export function FiscalReports() {
                             {option.label}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                       <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                     </div>
                   </label>
