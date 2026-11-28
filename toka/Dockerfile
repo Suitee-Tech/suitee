@@ -7,7 +7,10 @@ WORKDIR /app
 # package.json, so corepack reads it from there — do NOT use pnpm@latest
 # here; the lockfile and packageManager field define the reviewed toolchain.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN corepack enable
+# Install pnpm directly (bypass Corepack network download that fails in
+# air-gapped / NAT-restricted build environments). Version is kept in sync
+# with the "packageManager" field in package.json.
+RUN npm install -g pnpm@10.15.0 --prefer-offline 2>/dev/null || npm install -g pnpm@10.15.0
 RUN pnpm install --frozen-lockfile
 
 # Build-time env
