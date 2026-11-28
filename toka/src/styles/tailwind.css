@@ -278,15 +278,26 @@
 }
 
 /* NativeSelect — suprime a seta nativa do navegador.
- * React 19 não serializa vendor-prefix inline styles (WebkitAppearance),
- * e Tailwind v4 `appearance-none` gera apenas `appearance: none` sem
- * `-webkit-appearance`. Esta regra garante que o triângulo nativo (▼)
- * seja ocultado em Chromium/WebKit/Safari independente do ambiente. */
+ * Problema: lightningcss (usado pelo @tailwindcss/vite) stripa
+ * `-webkit-appearance: none` por considerá-lo redundante com o standard.
+ * Fix A — CSS variable: `-webkit-appearance: var(--_ns)` não pode ser
+ *   eliminado pelo lightningcss pois o valor é dinâmico (resolve em runtime).
+ * Fix B — `::picker-icon { display:none }`: cobre Chrome 135+ Customizable Select.
+ * Fix C — `background-image: none`: remove seta desenhada via background-image.
+ */
 @layer base {
+  :root {
+    --_ns: none;
+  }
+
   select[data-slot="native-select"] {
-    -webkit-appearance: none;
+    -webkit-appearance: var(--_ns);
     -moz-appearance: none;
     appearance: none;
     background-image: none;
+  }
+
+  select[data-slot="native-select"]::picker-icon {
+    display: none;
   }
 }
