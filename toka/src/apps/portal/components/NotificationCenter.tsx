@@ -1,114 +1,39 @@
-import { useEffect, useState } from "react";
 import { Bell, Check, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../shared/ui/popover";
 import { Button } from "../../../shared/ui/button";
-import { getPortalNotificationLink, portalNotificationService, PortalNotification } from "../services/portal-notification.service";
-import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
+import { getPortalNotificationLink, PortalNotification } from "../services/portal-notification.service";
 import { SystemNotificationControls } from "../../../shared/components/SystemNotificationControls";
 import { EmailPreferencesPanel } from "../../../shared/components/EmailPreferencesPanel";
 import { portalEmailPrefsService } from "../services/portal-email-prefs.service";
-import { useSystemNotifications } from "../../../shared/notifications/useSystemNotifications";
-import {
-  playAlertChime,
-  shouldNotifyFromDocumentState,
-  showSystemNotification,
-  subscribeSystemNotificationClick,
-} from "../../../shared/notifications/systemNotifications";
+import { playAlertChime, showSystemNotification } from "../../../shared/notifications/systemNotifications";
+import { useNotificationCenter } from "../hooks/useNotificationCenter";
 
 export function NotificationCenter() {
-  const [notifications, setNotifications] = useState<PortalNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [isOpen, setIsOpen] = useState(false);
-  const [view, setView] = useState<"inbox" | "preferences">("inbox");
-  const [isLoading, setIsLoading] = useState(true);
-  const [hasError, setHasError] = useState(false);
-  const { onNotification } = usePortalWebSocket();
-  const navigate = useNavigate();
-  const sys = useSystemNotifications();
-
-  // Clique numa notificação de sistema navega pelo router (SPA, sem reload).
-  useEffect(() => subscribeSystemNotificationClick((to) => navigate(to)), [navigate]);
-
-  const fetchNotifications = async () => {
-    setIsLoading(true);
-    setHasError(false);
-    try {
-      const [listRes, count] = await Promise.all([portalNotificationService.getList(10, 0), portalNotificationService.getUnreadCount()]);
-      setNotifications(listRes.items || []);
-      setUnreadCount(count || 0);
-    } catch {
-      setHasError(true);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchNotifications();
-  }, []);
-
-  useEffect(() => {
-    const unsubscribe = onNotification((payload: PortalNotification) => {
-      setNotifications((prev) => [payload, ...prev].slice(0, 10));
-      setUnreadCount((prev) => prev + 1);
-
-      const hidden = shouldNotifyFromDocumentState();
-      if (sys.sound && !hidden) playAlertChime();
-      if (hidden && sys.enabled) {
-        const to = getPortalNotificationLink(payload);
-        void showSystemNotification({
-          title: payload.title,
-          body: payload.message || payload.content || "",
-          tag: `portal:${payload.type}:${payload.id}`,
-          link: to ? to.pathname + (to.search || "") : payload.link,
-          sound: sys.sound,
-        });
-      }
-    });
-    return () => unsubscribe();
-  }, [onNotification, sys.enabled, sys.sound]);
-
-  useEffect(() => {
-    if (!isOpen) setView("inbox");
-  }, [isOpen]);
-
-  const handleMarkAsRead = async (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      await portalNotificationService.markAsRead(id);
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
-      setUnreadCount((prev) => Math.max(0, prev - 1));
-    } catch {}
-  };
-
-  const handleOpenNotification = async (n: PortalNotification) => {
-    try {
-      if (!n.is_read) {
-        await portalNotificationService.markAsRead(n.id);
-        setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
-        setUnreadCount((prev) => Math.max(0, prev - 1));
-      }
-    } catch {}
-    setIsOpen(false);
-  };
-
-  const handleMarkAllAsRead = async () => {
-    try {
-      await portalNotificationService.markAllAsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      setUnreadCount(0);
-    } catch {}
-  };
+  const {
+    notifications,
+    unreadCount,
+    isOpen,
+    setIsOpen,
+    view,
+    setView,
+    isLoading,
+    hasError,
+    fetchNotifications,
+    handleMarkAsRead,
+    handleOpenNotification,
+    handleMarkAllAsRead,
+    sys,
+  } = useNotificationCenter();
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={unreadCount > 0 ? `Notificações: ${unreadCount} não lidas` : "Notificações"}
+          aria-label={unreadCount > 0 ? "Notificações: " + unreadCount + " não lidas" : "Notificações"}
           className="relative w-10 h-10 rounded-full bg-card border border-border flex items-center justify-center text-muted-foreground hover:bg-muted/50 transition-colors"
         >
           <Bell className="w-5 h-5" />
@@ -121,7 +46,7 @@ export function NotificationCenter() {
             <h3 className="text-title font-bold text-foreground">Notificações</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {unreadCount > 0
-                ? `${unreadCount} não lida${unreadCount === 1 ? "" : "s"}`
+                ? unreadCount + " não lida" + (unreadCount === 1 ? "" : "s")
                 : "Tudo em dia"}
             </p>
           </div>
@@ -142,11 +67,10 @@ export function NotificationCenter() {
             role="tab"
             aria-selected={view === "inbox"}
             onClick={() => setView("inbox")}
-            className={`flex items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
-              view === "inbox"
+            className={"flex items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold transition-colors " +
+              (view === "inbox"
                 ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
+                : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             Notificações
             {unreadCount > 0 && (
@@ -160,11 +84,10 @@ export function NotificationCenter() {
             role="tab"
             aria-selected={view === "preferences"}
             onClick={() => setView("preferences")}
-            className={`border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
-              view === "preferences"
+            className={"border-b-2 px-3 py-2 text-sm font-semibold transition-colors " +
+              (view === "preferences"
                 ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
+                : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             Preferências
           </button>
@@ -197,13 +120,12 @@ export function NotificationCenter() {
                 </div>
               ) : (
                 <div className="divide-y divide-border">
-                  {notifications.map((n) => (
+                  {notifications.map((n: PortalNotification) => (
                     <div key={n.id} className={!n.is_read ? "bg-primary/5" : ""}>
                       <div className="flex gap-2.5 p-4">
                         <span
-                          className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                            n.is_read ? "bg-transparent" : "bg-status-ok"
-                          }`}
+                          className={"mt-1.5 h-2 w-2 shrink-0 rounded-full " +
+                            (n.is_read ? "bg-transparent" : "bg-status-ok")}
                           aria-hidden="true"
                         />
                         <div className="min-w-0 flex-1">
@@ -211,7 +133,7 @@ export function NotificationCenter() {
                             const to = getPortalNotificationLink(n);
                             const content = (
                               <>
-                                <p className={`text-sm ${!n.is_read ? "font-semibold text-foreground" : "text-foreground/80"}`}>
+                                <p className={"text-sm " + (!n.is_read ? "font-semibold text-foreground" : "text-foreground/80")}>
                                   {n.title}
                                 </p>
                                 <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{n.message}</p>
