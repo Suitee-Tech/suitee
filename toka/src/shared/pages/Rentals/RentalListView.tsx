@@ -169,7 +169,7 @@ export function RentalListView({
  <NativeSelect
  value={contractTypeFilter}
  onChange={(e) => setContractTypeFilter(e.target.value as any)}
- className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
+ className="bg-card border border-border text-foreground text-sm font-medium rounded-lg pl-3 pr-8 py-2 outline-none"
  >
  <option value="Todos">Todos</option>
  <option value="locacao">Locação</option>
@@ -180,7 +180,7 @@ export function RentalListView({
  <NativeSelect
    value={statusFilter}
    onChange={(e) => setStatusFilter(e.target.value as any)}
-   className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
+   className="bg-card border border-border text-foreground text-sm font-medium rounded-lg pl-3 pr-8 py-2 outline-none"
  >
    <option value="Todos">Todos</option>
    <option value="Ativos">Ativos</option>
@@ -191,7 +191,7 @@ export function RentalListView({
  <NativeSelect
    value={sortBy}
    onChange={(e) => setSortBy(e.target.value as any)}
-   className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
+   className="bg-card border border-border text-foreground text-sm font-medium rounded-lg pl-3 pr-8 py-2 outline-none"
  >
    <option value="Inquilino">Inquilino</option>
    <option value="Valor">Valor</option>
