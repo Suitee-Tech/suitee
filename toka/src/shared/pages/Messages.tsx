@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { MessageSquare, Plus } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import { type Message, type Attachment } from "../services/message.service";
+import { type Message, type Attachment, type MessageTemplate } from "../services/message.service";
 import { getAccessToken, toGatewayUrl, withGatewayToken } from "../services/api";
 import { toast } from "sonner";
 import { messageService } from "../services/message.service";
@@ -124,7 +124,7 @@ export function Messages() {
     type: "mention" | "hashtag" | "command" | null;
     query: string;
     position: number;
-    results: any[];
+    results: Array<{ id: string; name: string; desc?: string }>;
   }>({ type: null, query: "", position: 0, results: [] });
 
   const [emojiCategory, setEmojiCategory] = useState(0);
@@ -201,7 +201,7 @@ export function Messages() {
     if (type) {
       const fetchAutocomplete = async () => {
         try {
-          let results: any[] = [];
+          let results: Array<{ id: string; name: string; desc?: string }> = [];
           if (type === "command") {
             results = [
               { id: "/encerrar", name: "/encerrar", desc: "Encerra o canal" },
@@ -307,7 +307,7 @@ export function Messages() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ─── Template handler (UI) ────────────────────────────────────────────────
-  const handleTemplateSelect = (template: any) => {
+  const handleTemplateSelect = (template: MessageTemplate) => {
     setMessageText(template.content);
     setShowTemplates(false);
     textareaRef.current?.focus();
