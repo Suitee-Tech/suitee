@@ -148,6 +148,31 @@ export function propertyAddress(property: PortalPropertyView): string {
   return propertyLocation(property);
 }
 
+// ─── Formatting helpers ────────────────────────────────────────────────────
+
+/** DD/MM/YYYY from ISO date string "YYYY-MM-DD". */
+export function formatBRDate(iso?: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return d + "/" + m + "/" + y;
+}
+
+/** Area value without trailing zeros (300 instead of 300.00). */
+export function formatArea(value?: number): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
+}
+
+/** Human-readable label for a snake_case/kebab-case amenity key. */
+export function amenityLabel(value: string): string {
+  const raw = String(value ?? "").replace(/[_-]+/g, " ").trim();
+  if (!raw) return "";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+// ─── Match labels ───────────────────────────────────────────────────────────
+
 export function propertyMatchLabel(score?: number): string {
   if (typeof score !== "number") return "Selecionado para você";
   if (score >= 80) return "Excelente combinação";
