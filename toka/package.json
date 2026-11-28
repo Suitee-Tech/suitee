@@ -137,5 +137,11 @@
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^4.1.12",
     "workbox-window": "^7.4.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "follow-redirects": ">=1.16.3",
+      "minimatch": ">=3.1.5"
+    }
   }
 }
