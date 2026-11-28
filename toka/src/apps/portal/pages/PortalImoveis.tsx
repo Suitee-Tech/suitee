@@ -26,7 +26,7 @@ export function PortalImoveis() {
   } = usePortalImoveis();
 
   return (
-    <PortalPage className="overflow-x-hidden">
+    <PortalPage width="xl" className="overflow-x-hidden">
       <PortalPageHeader title={copy.propertiesTitle} />
 
       <div className="px-5 pt-4 space-y-4">
