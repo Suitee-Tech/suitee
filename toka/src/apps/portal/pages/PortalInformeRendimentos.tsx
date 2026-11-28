@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
-import { ArrowLeft, Download, FileBarChart, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
+import { Download, FileBarChart, Loader2 } from "lucide-react";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
-import { portalService, type PortalInforme } from "../services/portal.service";
+import { type PortalInforme } from "../services/portal.service";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { usePortalInformeRendimentos } from "../hooks/usePortalInformeRendimentos";
 
 function formatCurrencyBRL(value: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -21,67 +20,17 @@ const STATUS_LABEL: Record<string, { label: string; tone: "warn" | "ok" | "fail"
 };
 
 export function PortalInformeRendimentos() {
-  const navigate = useNavigate();
-  const [informes, setInformes] = useState<PortalInforme[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [yearFilter, setYearFilter] = useState<number | "">("");
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-
-  const availableYears = useMemo(() => {
-    const set = new Set<number>();
-    set.add(new Date().getFullYear() - 1);
-    for (const inf of informes) {
-      if (Number.isFinite(inf.year)) set.add(inf.year);
-    }
-    return Array.from(set).sort((a, b) => b - a);
-  }, [informes]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    portalService
-      .getMyInformes(typeof yearFilter === "number" ? yearFilter : undefined)
-      .then((data) => {
-        if (cancelled) return;
-        setInformes(Array.isArray(data) ? data : []);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(err?.message || "Erro ao carregar informes.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [yearFilter]);
-
-  const handleDownload = async (informe: PortalInforme) => {
-    setDownloadingId(informe.id);
-    try {
-      const url = portalService.getMyInformePdfUrl(informe.id);
-      const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = blobUrl;
-      a.download = `informe-rendimentos-${informe.year}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(blobUrl);
-    } catch {
-      setError("Erro ao baixar o informe.");
-    } finally {
-      setDownloadingId(null);
-    }
-  };
+  const {
+    informes,
+    loading,
+    error,
+    yearFilter,
+    setYearFilter,
+    availableYears,
+    downloadingId,
+    handleDownload,
+    retry,
+  } = usePortalInformeRendimentos();
 
   if (loading && informes.length === 0) {
     return (
@@ -97,11 +46,7 @@ export function PortalInformeRendimentos() {
         <PortalError
           title="Não foi possível carregar"
           description={error}
-          onRetry={() => {
-            setError(null);
-            setLoading(true);
-            setYearFilter((y) => y);
-          }}
+          onRetry={retry}
         />
       </PortalPage>
     );
