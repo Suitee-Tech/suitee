@@ -141,7 +141,8 @@
   "pnpm": {
     "overrides": {
       "follow-redirects": ">=1.16.3",
-      "minimatch": ">=11.0.1"
+      "minimatch": ">=11.0.1",
+      "dompurify": ">=3.5.0"
     }
   }
 }
