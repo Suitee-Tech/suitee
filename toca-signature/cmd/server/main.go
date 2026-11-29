@@ -21,6 +21,7 @@ import (
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
+	"github.com/oginoino/toca/toca-signature/internal/documenso"
 	"github.com/oginoino/toca/toca-signature/internal/pdf"
 	"github.com/oginoino/toca/toca-signature/internal/repository"
 	"github.com/oginoino/toca/toca-signature/internal/service"
@@ -120,19 +121,32 @@ func main() {
 	} else {
 		log.Println("[INFO] P1-14: CLICKSIGN_CREDENTIALS_ENC_KEY ausente — credenciais por tenant desligadas (fallback global)")
 	}
-	clicksignClient := clicksign.NewClient(credsProvider)
+	// SIGNATURE_PROVIDER controla qual backend de assinatura é usado.
+	// Valores: "clicksign" (padrão) | "documenso"
+	// Durante a migração, ambos podem rodar em paralelo — a env define o default.
+	var signatureProvider clicksign.API
+	signatureProviderName := strings.ToLower(strings.TrimSpace(config.GetEnv("SIGNATURE_PROVIDER", "clicksign")))
+	switch signatureProviderName {
+	case "documenso":
+		log.Println("[INFO] SIGNATURE_PROVIDER=documenso — usando Documenso como provider de assinatura eletrônica")
+		signatureProvider = documenso.NewClient(documenso.NewEnvDocumensoCredentialProvider())
+	default:
+		if signatureProviderName != "clicksign" {
+			log.Printf("[WARN] SIGNATURE_PROVIDER=%q desconhecido — usando clicksign como fallback", signatureProviderName)
+		} else {
+			log.Println("[INFO] SIGNATURE_PROVIDER=clicksign (padrão)")
+		}
+		signatureProvider = clicksign.NewClient(credsProvider)
+	}
+
 	dealClient := clients.NewDealClient()
 	envelopeRepo := repository.NewEnvelopePostgresRepository(pgDB)
 
-	// Pick the PDF rendering strategy from env. With GOTENBERG_URL set, HTML
-	// contracts are rendered to PDF before being uploaded to Clicksign.
-	// WithDB enables the atomic publish+commit path for both services:
-	// webhook handlers (WebhookService) and the operator Reconcile path
-	// (EnvelopeService) now write the envelope row and the matching
-	// outbox events in a single Postgres transaction. See audit P0.1
-	// follow-up + signature/internal/service/{webhook,envelope}_service.go.
-	envelopeService := service.NewEnvelopeService(envelopeRepo, clicksignClient, credsProvider, dealClient, pdf.NewFromEnv(), eventBus).WithDB(pgDB)
-	webhookService := service.NewWebhookService(envelopeRepo, eventBus).WithDB(pgDB).WithClicksign(clicksignClient)
+	// Pick the PDF rendering strategy from env. Com GOTENBERG_URL configurado,
+	// contratos HTML/DOCX são convertidos em PDF antes de serem enviados ao provider.
+	// WithDB habilita o caminho de publish+commit atômico para ambos os serviços.
+	envelopeService := service.NewEnvelopeService(envelopeRepo, signatureProvider, credsProvider, dealClient, pdf.NewFromEnv(), eventBus).WithDB(pgDB)
+	webhookService := service.NewWebhookService(envelopeRepo, eventBus).WithDB(pgDB).WithClicksign(signatureProvider)
 
 	// Subscribe to signature.requested. Only do this if RabbitMQ is up —
 	// the InMemory bus would never deliver these because the publisher
