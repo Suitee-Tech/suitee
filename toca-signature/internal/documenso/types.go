@@ -1,0 +1,230 @@
+// Package documenso implementa o adapter para a Documenso API v2-beta,
+// satisfazendo a mesma interface clicksign.API usada pelo EnvelopeService.
+//
+// Referência: https://documenso.com/api-reference
+// Versão da API alvo: v2-beta (estável no Documenso CE ≥ 1.9.x)
+package documenso
+
+import (
+	"fmt"
+	"time"
+)
+
+// ─── Documento ───────────────────────────────────────────────────────────────
+
+// DocumentStatus espelha os status de um documento Documenso.
+type DocumentStatus string
+
+const (
+	DocumentStatusDraft     DocumentStatus = "DRAFT"
+	DocumentStatusPending   DocumentStatus = "PENDING"
+	DocumentStatusCompleted DocumentStatus = "COMPLETED"
+	DocumentStatusDeclined  DocumentStatus = "DECLINED"
+	DocumentStatusCancelled DocumentStatus = "CANCELLED"
+)
+
+// DocumentVisibility controla quem pode ver o documento no Documenso.
+type DocumentVisibility string
+
+const (
+	DocumentVisibilityEveryone   DocumentVisibility = "EVERYONE"
+	DocumentVisibilityManagersMe DocumentVisibility = "MANAGERS_AND_ME"
+	DocumentVisibilityAdmin      DocumentVisibility = "ADMIN"
+)
+
+// CreateDocumentRequest é o payload para POST /api/v2-beta/documents.
+type CreateDocumentRequest struct {
+	Title        string             `json:"title"`
+	Visibility   DocumentVisibility `json:"visibility,omitempty"`
+	GlobalAccess bool               `json:"globalAccessAuth,omitempty"`
+}
+
+// CreateDocumentResponse é a resposta de POST /api/v2-beta/documents.
+type CreateDocumentResponse struct {
+	DocumentID   int64  `json:"documentId"`
+	UploadURL    string `json:"uploadUrl"` // URL S3 pré-assinada para o PDF
+	DocumentData struct {
+		ID         string `json:"id"`
+		DocumentID int64  `json:"documentId"`
+	} `json:"documentData"`
+}
+
+// DocumentMeta é a metadata de um documento retornada pelo GET.
+type DocumentMeta struct {
+	ID         int64          `json:"id"`
+	ExternalID string         `json:"externalId,omitempty"`
+	Title      string         `json:"title"`
+	Status     DocumentStatus `json:"status"`
+	CreatedAt  time.Time      `json:"createdAt"`
+	UpdatedAt  time.Time      `json:"updatedAt"`
+	// URL do PDF assinado — disponível apenas quando status=COMPLETED.
+	SignedDocumentURL string `json:"signedDocumentUrl,omitempty"`
+}
+
+// SendDocumentRequest é o payload para POST /api/v2-beta/documents/{id}/send.
+type SendDocumentRequest struct {
+	// SendEmail controla se Documenso envia o email de convite (default: true).
+	// Quando false, apenas cria a sessão — o toca-comm envia por OpenWA ou Resend.
+	SendEmail bool `json:"sendEmail"`
+}
+
+// ─── Recipients (signatários) ─────────────────────────────────────────────────
+
+// RecipientRole espelha o papel do signatário no Documenso.
+type RecipientRole string
+
+const (
+	RecipientRoleSigner  RecipientRole = "SIGNER"
+	RecipientRoleViewer  RecipientRole = "VIEWER"
+	RecipientRoleCC      RecipientRole = "CC"
+	RecipientRoleApprove RecipientRole = "APPROVER"
+)
+
+// RecipientStatus espelha o estado de um signatário.
+type RecipientStatus string
+
+const (
+	RecipientStatusPending   RecipientStatus = "PENDING"
+	RecipientStatusSigned    RecipientStatus = "SIGNED"
+	RecipientStatusDeclined  RecipientStatus = "DECLINED"
+	RecipientStatusViewed    RecipientStatus = "VIEWED"
+	RecipientStatusCompleted RecipientStatus = "COMPLETED"
+)
+
+// AddRecipientRequest é o payload para POST /api/v2-beta/documents/{id}/recipients.
+type AddRecipientRequest struct {
+	Name  string        `json:"name"`
+	Email string        `json:"email"`
+	Role  RecipientRole `json:"role"`
+}
+
+// UpdateRecipientRequest é o payload para PATCH /api/v2-beta/documents/{id}/recipients/{id}.
+type UpdateRecipientRequest struct {
+	Name  string `json:"name,omitempty"`
+	Email string `json:"email,omitempty"`
+}
+
+// RecipientResource espelha um signatário retornado pela API Documenso.
+type RecipientResource struct {
+	ID             int64           `json:"id"`
+	DocumentID     int64           `json:"documentId"`
+	Name           string          `json:"name"`
+	Email          string          `json:"email"`
+	Role           RecipientRole   `json:"role"`
+	Status         RecipientStatus `json:"status"`
+	SigningToken   string          `json:"signingToken"`  // token único para a signing page
+	SigningURL     string          `json:"signingUrl"`    // URL da signing page
+	SignedAt       *time.Time      `json:"signedAt,omitempty"`
+	ReadStatus     string          `json:"readStatus,omitempty"` // "OPENED" | "NOT_OPENED"
+	SigningStatus  string          `json:"signingStatus,omitempty"`
+}
+
+// ─── Fields (campos de assinatura) ───────────────────────────────────────────
+
+// FieldType define o tipo de campo no documento.
+type FieldType string
+
+const (
+	FieldTypeSignature FieldType = "SIGNATURE"
+	FieldTypeDate      FieldType = "DATE"
+	FieldTypeText      FieldType = "TEXT"
+	FieldTypeEmail     FieldType = "EMAIL"
+	FieldTypeName      FieldType = "NAME"
+	FieldTypeInitials  FieldType = "INITIALS"
+	FieldTypeCheckbox  FieldType = "CHECKBOX"
+)
+
+// AddFieldRequest é o payload para POST /api/v2-beta/documents/{id}/fields.
+type AddFieldRequest struct {
+	RecipientID int64     `json:"recipientId"`
+	Type        FieldType `json:"type"`
+	// Posição em fração da página (0–1). O Documenso aceita coordenadas
+	// normalizadas; se não informadas, o campo é adicionado fora do PDF e
+	// precisa de posicionamento manual pelo signatário.
+	PageNumber int     `json:"pageNumber"`
+	PageX      float64 `json:"pageX"`
+	PageY      float64 `json:"pageY"`
+	PageWidth  float64 `json:"pageWidth"`
+	PageHeight float64 `json:"pageHeight"`
+}
+
+// ─── Webhooks ─────────────────────────────────────────────────────────────────
+
+// WebhookEventType enumera os eventos que o Documenso envia.
+type WebhookEventType string
+
+const (
+	// Nível documento
+	WebhookEventDocumentCreated   WebhookEventType = "document.created"
+	WebhookEventDocumentSent      WebhookEventType = "document.sent"
+	WebhookEventDocumentOpened    WebhookEventType = "document.opened"
+	WebhookEventDocumentSigned    WebhookEventType = "document.signed"
+	WebhookEventDocumentCompleted WebhookEventType = "document.completed"
+	WebhookEventDocumentDeclined  WebhookEventType = "document.declined"
+	WebhookEventDocumentCancelled WebhookEventType = "document.cancelled"
+	// Nível recipient
+	WebhookEventRecipientCompleted WebhookEventType = "recipient.completed"
+)
+
+// WebhookPayload é o envelope raiz do POST Documenso → toca-signature.
+// Header de autenticação: X-Documenso-Secret: <valor configurado no Documenso>
+type WebhookPayload struct {
+	Event     WebhookEventType       `json:"event"`
+	CreatedAt time.Time              `json:"createdAt"`
+	WebhookID string                 `json:"webhookId"`
+	// Data contém o documento ou recipient, dependendo do evento.
+	Data WebhookData `json:"data"`
+}
+
+// WebhookData é o campo "data" genérico do payload Documenso.
+type WebhookData struct {
+	// Documento
+	ID                int64          `json:"id,omitempty"`
+	Status            DocumentStatus `json:"status,omitempty"`
+	Title             string         `json:"title,omitempty"`
+	ExternalID        string         `json:"externalId,omitempty"`
+	SignedDocumentURL string         `json:"signedDocumentUrl,omitempty"`
+	// Recipient (preenchido nos eventos document.signed, document.declined, recipient.completed)
+	Recipient *RecipientResource `json:"recipient,omitempty"`
+	// Recipients lista completa (em document.completed)
+	Recipients []RecipientResource `json:"recipients,omitempty"`
+}
+
+// ─── Mapeamento Clicksign ↔ Documenso ────────────────────────────────────────
+//
+// O EnvelopeService mantém IDs internos no formato clicksign.API.
+// O adapter documenso.API serializa/deserializa para o formato Documenso.
+//
+// Mapeamento de IDs:
+//   EnvelopeID (nosso)  ←→  DocumentID Documenso (int64, convertido para string)
+//   SignerID    (nosso)  ←→  RecipientID Documenso (int64, convertido para string)
+//   DocumentID  (nosso)  ←→  DocumentID Documenso (mesmo valor — 1 PDF por envelope)
+
+// ─── Erros ───────────────────────────────────────────────────────────────────
+
+// APIError representa um erro retornado pela Documenso API.
+type APIError struct {
+	Method  string
+	URL     string
+	Status  int
+	Message string
+	Body    string
+}
+
+func (e *APIError) Error() string {
+	if e == nil {
+		return ""
+	}
+	target := e.URL
+	if e.Message != "" {
+		return fmt.Sprintf("documenso %s %s status=%d message=%q", e.Method, target, e.Status, e.Message)
+	}
+	return fmt.Sprintf("documenso %s %s status=%d body=%s", e.Method, target, e.Status, e.Body)
+}
+
+// documensoErrorBody é o shape do JSON de erro da API Documenso.
+type documensoErrorBody struct {
+	Message string `json:"message"`
+	Code    string `json:"code,omitempty"`
+	Status  int    `json:"status,omitempty"`
+}
