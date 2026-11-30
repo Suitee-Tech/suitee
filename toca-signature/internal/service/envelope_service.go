@@ -1359,9 +1359,17 @@ func (s *EnvelopeService) RefreshSignedDocumentURL(ctx context.Context, tenantID
 		return "", ErrEnvelopeNotFound
 	}
 	if env.ExternalEnvelopeID == "" {
-		// Envelope was never registered with Clicksign — nothing to
-		// refresh. Empty string keeps the contract behaving like
-		// "still being prepared".
+		// Envelope was never registered with provider — nothing to refresh.
+		return "", nil
+	}
+	// Terminal envelopes (CANCELED, REFUSED, FINISHED) cannot produce a
+	// new signed PDF; calling the remote provider is pointless and can
+	// cause context-reuse errors (the envelope's context may come from a
+	// DB transaction that has already been committed). Return early:
+	// - FINISHED: the signed URL should already be stored; "" means "not yet"
+	// - CANCELED/REFUSED: no signed document will ever appear
+	switch env.Status {
+	case envelope.StatusCanceled, envelope.StatusRefused:
 		return "", nil
 	}
 	return s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID, contractID), nil
