@@ -1,6 +1,10 @@
 // Package pdf — Certifier generates a digital signature certification page
 // and stamps all pages with a footer watermark using pdfcpu, then merges
-// both artifacts into a single certified PDF via the Gotenberg merge endpoint.
+// both artifacts into a single certified PDF.
+//
+// The cert page is generated via pdfcpu (pure Go, no Chromium/Gotenberg
+// dependency). Gotenberg is used only as a fallback for the merge step if
+// pdfcpu's MergeRaw fails.
 package pdf
 
 import (
@@ -45,13 +49,15 @@ type AuditEvent struct {
 	Data      map[string]interface{}
 }
 
-// Certifier generates certification pages via Gotenberg and stamps PDFs using pdfcpu.
+// Certifier generates certification pages via pdfcpu and stamps PDFs using pdfcpu.
+// It optionally holds a Gotenberg URL as a fallback for the merge step.
 type Certifier struct {
 	gotenbergURL string
 	httpClient   *http.Client
 }
 
-// NewCertifier creates a new Certifier pointing at the given Gotenberg base URL.
+// NewCertifier creates a new Certifier. gotenbergURL is optional (empty string
+// disables Gotenberg fallback and pdfcpu MergeRaw is used exclusively).
 func NewCertifier(gotenbergURL string) *Certifier {
 	return &Certifier{
 		gotenbergURL: strings.TrimRight(gotenbergURL, "/"),
@@ -65,91 +71,68 @@ func SHA256OfPDF(pdfBytes []byte) string {
 	return fmt.Sprintf("%x", sum)
 }
 
-// GenerateCertPage renders the HTML certification template via Gotenberg → PDF bytes.
-func (c *Certifier) GenerateCertPage(ctx context.Context, info CertInfo) ([]byte, error) {
-	if c.gotenbergURL == "" {
-		return nil, fmt.Errorf("certifier: gotenberg URL not configured")
-	}
-	html := renderCertHTML(info)
-	body, contentType, err := buildHTMLForm(html)
-	if err != nil {
-		return nil, fmt.Errorf("certifier: build cert HTML form: %w", err)
-	}
-
-	url := c.gotenbergURL + "/forms/chromium/convert/html"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("certifier: build request: %w", err)
-	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Gotenberg-Trace", "cert-"+info.ContractID)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("certifier: gotenberg request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	pdfBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("certifier: read gotenberg response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("certifier: gotenberg status=%d body=%s", resp.StatusCode, truncate(string(pdfBytes), 300))
-	}
-	return pdfBytes, nil
+// GenerateCertPage generates the certification page PDF using pdfcpu (pure Go).
+// The Gotenberg/Chromium path has been removed because Chromium cold-start
+// exceeds --chromium-start-timeout on constrained hosts.
+func (c *Certifier) GenerateCertPage(_ context.Context, info CertInfo) ([]byte, error) {
+	return generateCertPagePdfcpu(info)
 }
 
 // StampPagesWithFooter stamps all pages of pdfBytes with a footer line using pdfcpu.
 // Falls back gracefully (returns pdfBytes unchanged) when pdfcpu is unavailable.
-func (c *Certifier) StampPagesWithFooter(ctx context.Context, pdfBytes []byte, info CertInfo) ([]byte, error) {
+func (c *Certifier) StampPagesWithFooter(_ context.Context, pdfBytes []byte, info CertInfo) ([]byte, error) {
 	return stampFooterPdfcpu(pdfBytes, info)
 }
 
-// AppendCertPage merges mainPDF and certPDF into a single PDF via
-// Gotenberg /forms/pdfengines/merge. The cert page appears at the end.
+// AppendCertPage merges mainPDF and certPDF into a single PDF.
+// Primary path: pdfcpu MergeRaw (pure Go, fast, no external process).
+// Fallback path: Gotenberg /forms/pdfengines/merge (if pdfcpu fails and
+// gotenbergURL is set).
 func (c *Certifier) AppendCertPage(ctx context.Context, mainPDF, certPDF []byte) ([]byte, error) {
+	// Primary: pdfcpu pure-Go merge.
+	merged, err := mergePDFsPdfcpu(mainPDF, certPDF)
+	if err == nil {
+		return merged, nil
+	}
+
+	// Fallback: Gotenberg pdfengines merge.
 	if c.gotenbergURL == "" {
-		return nil, fmt.Errorf("certifier: gotenberg URL not configured")
+		return nil, fmt.Errorf("certifier: pdfcpu merge failed (%w) and gotenberg URL not configured", err)
 	}
 
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-
-	// Gotenberg merge preserves order based on form-file order.
-	// File names are alphabetically sorted by Gotenberg, so we prefix them
-	// to enforce order: "0001_main.pdf" before "0002_cert.pdf".
-	if err := addPDFPart(w, "0001_main.pdf", mainPDF); err != nil {
-		return nil, fmt.Errorf("certifier: add main PDF part: %w", err)
+	if err2 := addPDFPart(w, "0001_main.pdf", mainPDF); err2 != nil {
+		return nil, fmt.Errorf("certifier: add main PDF part: %w", err2)
 	}
-	if err := addPDFPart(w, "0002_cert.pdf", certPDF); err != nil {
-		return nil, fmt.Errorf("certifier: add cert PDF part: %w", err)
+	if err2 := addPDFPart(w, "0002_cert.pdf", certPDF); err2 != nil {
+		return nil, fmt.Errorf("certifier: add cert PDF part: %w", err2)
 	}
-	if err := w.Close(); err != nil {
-		return nil, fmt.Errorf("certifier: close multipart: %w", err)
+	if err2 := w.Close(); err2 != nil {
+		return nil, fmt.Errorf("certifier: close multipart: %w", err2)
 	}
 
 	url := c.gotenbergURL + "/forms/pdfengines/merge"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &buf)
-	if err != nil {
-		return nil, fmt.Errorf("certifier: build merge request: %w", err)
+	req, err2 := http.NewRequestWithContext(ctx, http.MethodPost, url, &buf)
+	if err2 != nil {
+		return nil, fmt.Errorf("certifier: build merge request: %w", err2)
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("certifier: gotenberg merge request: %w", err)
+	resp, err2 := c.httpClient.Do(req)
+	if err2 != nil {
+		return nil, fmt.Errorf("certifier: gotenberg merge request: %w", err2)
 	}
 	defer resp.Body.Close()
 
-	merged, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("certifier: read gotenberg merge response: %w", err)
+	gMerged, err2 := io.ReadAll(resp.Body)
+	if err2 != nil {
+		return nil, fmt.Errorf("certifier: read gotenberg merge response: %w", err2)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("certifier: gotenberg merge status=%d body=%s", resp.StatusCode, truncate(string(merged), 300))
+		return nil, fmt.Errorf("certifier: gotenberg merge status=%d body=%s", resp.StatusCode, truncate(string(gMerged), 300))
 	}
-	return merged, nil
+	return gMerged, nil
 }
 
 // Certify is the high-level helper: stamps footer on each page, generates the
@@ -170,13 +153,13 @@ func (c *Certifier) Certify(ctx context.Context, pdfBytes []byte, info CertInfo)
 		stamped = pdfBytes
 	}
 
-	// Step 2: generate certification page.
+	// Step 2: generate certification page (pure pdfcpu, no Chromium).
 	certPDF, err := c.GenerateCertPage(ctx, info)
 	if err != nil {
 		return stamped, fmt.Errorf("certifier: generate cert page: %w", err)
 	}
 
-	// Step 3: merge stamped PDF + cert page.
+	// Step 3: merge stamped PDF + cert page (pdfcpu primary, Gotenberg fallback).
 	merged, err := c.AppendCertPage(ctx, stamped, certPDF)
 	if err != nil {
 		return stamped, fmt.Errorf("certifier: append cert page: %w", err)
@@ -184,7 +167,8 @@ func (c *Certifier) Certify(ctx context.Context, pdfBytes []byte, info CertInfo)
 	return merged, nil
 }
 
-// addPDFPart writes a PDF file part into the multipart writer.
+// addPDFPart writes a PDF file part into the multipart writer (used for
+// Gotenberg fallback merge).
 func addPDFPart(w *multipart.Writer, filename string, data []byte) error {
 	fw, err := w.CreateFormFile("files", filename)
 	if err != nil {
