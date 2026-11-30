@@ -76,6 +76,9 @@ type Signer struct {
 	Status              SignerStatus `json:"status"`
 	SignedAt            *time.Time   `json:"signed_at,omitempty"`
 	RequestSignatureKey string       `json:"request_signature_key,omitempty"`
+	// SigningURL é a URL de assinatura deste signatário no provider ativo.
+	// Documenso: https://<base>/sign/<token>. Clicksign: vazio (usa widget embed).
+	SigningURL string `json:"signing_url,omitempty"`
 	// Group is the 1-based signing group (Clicksign `group` attribute).
 	// Signers in the same group sign in parallel; lower groups must finish
 	// before higher groups are notified. 0/omitted = no ordering (legacy
@@ -125,6 +128,10 @@ type SignatureEnvelope struct {
 	// sem botão de reenviar. Com o carimbo, o envelope terminal ainda não
 	// anunciado volta para a varredura e o evento sai uma única vez.
 	TerminalEventPublishedAt *time.Time `json:"terminal_event_published_at,omitempty"`
+	// Provider é o backend de assinatura que gerou este envelope: "clicksign" ou "documenso".
+	// Preenchido em tempo de criação e persistido; permite que o frontend saiba
+	// qual widget ou link de assinatura renderizar.
+	Provider string `json:"provider,omitempty"`
 }
 
 // MainDocument returns the first document in the envelope (the contract PDF),
