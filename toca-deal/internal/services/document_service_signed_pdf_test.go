@@ -129,6 +129,9 @@ type fakeStorage struct {
 	presignErr   error
 	internalURL  string
 	resolveCalls int
+	// existsResult controls what Exists() returns. Defaults to false so that
+	// tests which don't set it behave like a fresh (empty) storage backend.
+	existsResult bool
 }
 
 func (s *fakeStorage) Upload(_ context.Context, _, filename, _ string, content io.Reader) (string, error) {
@@ -160,6 +163,9 @@ func (s *fakeStorage) GetPresignedPutURL(_ context.Context, _, _ string, _ time.
 	return "", nil
 }
 func (s *fakeStorage) IsPrivate(_ string) bool { return true }
+func (s *fakeStorage) Exists(_ context.Context, _, _ string) (bool, error) {
+	return s.existsResult, nil
+}
 func (s *fakeStorage) ResolveInternalURL(raw string) (string, error) {
 	s.resolveCalls++
 	if s.internalURL != "" {
@@ -269,7 +275,7 @@ func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 			FileURL:  "http://fake-storage/already/uploaded.pdf",
 		}},
 	}
-	stor := &fakeStorage{}
+	stor := &fakeStorage{existsResult: true} // file already in storage → idempotency guard fires
 	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
