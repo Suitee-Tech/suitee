@@ -162,14 +162,27 @@ export function ClientSignaturePanel({
               Progresso: {view.signed_count} de {view.total_count} assinatura(s).
             </p>
           )}
-          {isDocumenso && signingURL ? (
-            <DocumensoSignButton
-              signingURL={signingURL}
-              onSigned={() => {
-                toast.success("Obrigado! Assim que sua assinatura for confirmada, o status será atualizado.");
-                setRefreshNonce((n) => n + 1);
-              }}
-            />
+          {isDocumenso ? (
+            signingURL ? (
+              <DocumensoSignButton
+                signingURL={signingURL}
+                onSigned={() => {
+                  toast.success("Obrigado! Assim que sua assinatura for confirmada, o status será atualizado.");
+                  setRefreshNonce((n) => n + 1);
+                }}
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Preparando o link de assinatura… Aguarde alguns instantes e atualize a página.
+                <Button
+                  variant="link"
+                  onClick={() => setRefreshNonce((n) => n + 1)}
+                  className="ml-2 h-auto p-0 align-baseline text-foreground underline"
+                >
+                  Atualizar agora
+                </Button>
+              </p>
+            )
           ) : signerKey ? (
             <ClicksignWidget
               signerKey={signerKey}
