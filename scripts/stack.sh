@@ -355,11 +355,6 @@ up_stack() {
   # sucesso (exit 0). Verificamos se os únicos containers problemáticos são
   # exactly esses one-shot containers — nesse caso, não é uma falha real.
   if [[ "$up_exit" -ne 0 ]]; then
-  # docker compose up --wait retorna exit 1 quando qualquer container está em
-  # estado "exited", mesmo que seja um one-shot container que terminou com
-  # sucesso (exit 0). Verificamos se os únicos containers problemáticos são
-  # exactly esses one-shot containers — nesse caso, não é uma falha real.
-  if [[ "$up_exit" -ne 0 ]]; then
     # Containers que exitaram com código diferente de 0 (falha real)
     local failed_containers
     failed_containers=$(docker compose \
