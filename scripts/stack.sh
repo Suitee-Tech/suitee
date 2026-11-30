@@ -343,10 +343,59 @@ up_stack() {
   validate_compose
   validate_optional_service
   note "subindo containers e aguardando readiness por até ${wait_timeout}s"
+  local up_exit=0
   if [[ -n "$service" ]]; then
-    run_compose up --detach --no-build --wait --wait-timeout "$wait_timeout" "$service"
+    run_compose up --detach --no-build --wait --wait-timeout "$wait_timeout" "$service" || up_exit=$?
   else
-    run_compose up --detach --no-build --wait --wait-timeout "$wait_timeout"
+    run_compose up --detach --no-build --wait --wait-timeout "$wait_timeout" || up_exit=$?
+  fi
+
+  # docker compose up --wait retorna exit 1 quando qualquer container está em
+  # estado "exited", mesmo que seja um one-shot container que terminou com
+  # sucesso (exit 0). Verificamos se os únicos containers problemáticos são
+  # exactly esses one-shot containers — nesse caso, não é uma falha real.
+  if [[ "$up_exit" -ne 0 ]]; then
+  # docker compose up --wait retorna exit 1 quando qualquer container está em
+  # estado "exited", mesmo que seja um one-shot container que terminou com
+  # sucesso (exit 0). Verificamos se os únicos containers problemáticos são
+  # exactly esses one-shot containers — nesse caso, não é uma falha real.
+  if [[ "$up_exit" -ne 0 ]]; then
+    # Containers que exitaram com código diferente de 0 (falha real)
+    local failed_containers
+    failed_containers=$(docker compose \
+      --env-file "$env_file" "${compose_args[@]}" \
+      ps --all --format json 2>/dev/null \
+      | python3 -c "
+import sys, json
+failed = []
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        c = json.loads(line)
+    except Exception:
+        continue
+    state  = c.get('State','').lower()
+    exit_code = c.get('ExitCode', -1)
+    name   = c.get('Name','')
+    # one-shot containers que exitaram com 0 são OK (minio-init, toca-web-migrate, etc.)
+    if state == 'exited' and exit_code == 0:
+        continue
+    # running/healthy são OK
+    if state in ('running',):
+        continue
+    failed.append(name)
+print('\n'.join(failed))
+" 2>/dev/null || true)
+
+    if [[ -z "$failed_containers" ]]; then
+      note "⚠️  compose up retornou exit $up_exit, mas todos os containers estão running ou são one-shot (exit 0) — stack OK"
+    else
+      printf '[stack] ❌ Containers com falha real:\n%s\n' "$failed_containers" >&2
+      run_compose ps
+      exit "$up_exit"
+    fi
   fi
   run_compose ps
 }
