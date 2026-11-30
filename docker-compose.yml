@@ -1253,6 +1253,10 @@ services:
       NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: ${DOCUMENSO_ENCRYPTION_SECONDARY_KEY:-12345678901234567890123456789012}
     volumes:
       - documenso_data:/data
+      # Monta os scripts de patch pt-BR que rodam na inicialização do container
+      - ./docker/documenso/patch-ptbr.sh:/docker-patches/patch-ptbr.sh:ro
+      - ./docker/documenso/start-wrapper.sh:/docker-patches/start-wrapper.sh:ro
+    command: ["sh", "/docker-patches/start-wrapper.sh"]
     healthcheck:
       # Documenso v2 não tem /health — testa se a aplicação responde na porta 3000
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ 2>&1 | grep -q '<!DOCTYPE html>' && exit 0 || exit 1"]
