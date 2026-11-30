@@ -160,7 +160,7 @@ type AddFieldRequest struct {
 type WebhookEventType string
 
 const (
-	// Nível documento
+	// Nível documento — formato legado (Documenso v1) com ponto e lowercase
 	WebhookEventDocumentCreated   WebhookEventType = "document.created"
 	WebhookEventDocumentSent      WebhookEventType = "document.sent"
 	WebhookEventDocumentOpened    WebhookEventType = "document.opened"
@@ -168,24 +168,48 @@ const (
 	WebhookEventDocumentCompleted WebhookEventType = "document.completed"
 	WebhookEventDocumentDeclined  WebhookEventType = "document.declined"
 	WebhookEventDocumentCancelled WebhookEventType = "document.cancelled"
-	// Nível recipient
+	// Nível recipient — legado
 	WebhookEventRecipientCompleted WebhookEventType = "recipient.completed"
+
+	// Formato atual (Documenso v2) — uppercase com underscore
+	WebhookEventV2DocumentCreated          WebhookEventType = "DOCUMENT_CREATED"
+	WebhookEventV2DocumentSent             WebhookEventType = "DOCUMENT_SENT"
+	WebhookEventV2DocumentOpened           WebhookEventType = "DOCUMENT_OPENED"
+	WebhookEventV2DocumentSigned           WebhookEventType = "DOCUMENT_SIGNED"
+	WebhookEventV2DocumentCompleted        WebhookEventType = "DOCUMENT_COMPLETED"
+	WebhookEventV2DocumentDeclined         WebhookEventType = "DOCUMENT_REJECTED"
+	WebhookEventV2DocumentCancelled        WebhookEventType = "DOCUMENT_CANCELLED"
+	WebhookEventV2RecipientCompleted       WebhookEventType = "DOCUMENT_RECIPIENT_COMPLETED"
 )
 
 // WebhookPayload é o envelope raiz do POST Documenso → toca-signature.
 // Header de autenticação: X-Documenso-Secret: <valor configurado no Documenso>
+//
+// O Documenso v1 usava campo "data"; o v2 usa "payload".
+// Ambos são aceitos aqui (json marshaling usa o primeiro campo encontrado).
 type WebhookPayload struct {
-	Event     WebhookEventType       `json:"event"`
-	CreatedAt time.Time              `json:"createdAt"`
-	WebhookID string                 `json:"webhookId"`
-	// Data contém o documento ou recipient, dependendo do evento.
-	Data WebhookData `json:"data"`
+	Event     WebhookEventType `json:"event"`
+	CreatedAt time.Time        `json:"createdAt"`
+	WebhookID string           `json:"webhookId"`
+	// Data é o campo v1; Payload é o campo v2. Um será preenchido.
+	Data    WebhookData `json:"data"`
+	Payload WebhookData `json:"payload"`
 }
 
-// WebhookData é o campo "data" genérico do payload Documenso.
+// EffectiveData retorna o campo de dados preenchido (v2 usa "payload", v1 usa "data").
+func (w *WebhookPayload) EffectiveData() WebhookData {
+	// v2: Payload preenchido
+	if w.Payload.ID != 0 || w.Payload.EnvelopeID != "" {
+		return w.Payload
+	}
+	return w.Data
+}
+
+// WebhookData é o campo "data"/"payload" genérico do payload Documenso.
 type WebhookData struct {
 	// Documento
 	ID                int64          `json:"id,omitempty"`
+	EnvelopeID        string         `json:"envelopeId,omitempty"`
 	Status            DocumentStatus `json:"status,omitempty"`
 	Title             string         `json:"title,omitempty"`
 	ExternalID        string         `json:"externalId,omitempty"`
