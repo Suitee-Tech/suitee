@@ -619,8 +619,15 @@ func doMultipart(ctx context.Context, hc *clients.HTTPClient, path string, paylo
 		if filename == "" {
 			filename = "document.pdf"
 		}
+		// Documenso uses the filename as the EnvelopeItem title, and when sending
+		// the completion email it appends ".pdf" to that title automatically:
+		//   fileNameToUse = envelopeItem.title + '.pdf'
+		// If we send "contrato-<id>.pdf" the email attachment becomes
+		// "contrato-<id>.pdf.pdf". Strip the extension here so Documenso
+		// adds it once and the attachment is named "contrato-<id>.pdf".
+		filenameForPart := strings.TrimSuffix(filename, ".pdf")
 		fileHeader := textproto.MIMEHeader{}
-		fileHeader.Set("Content-Disposition", fmt.Sprintf(`form-data; name="files"; filename="%s"`, filename))
+		fileHeader.Set("Content-Disposition", fmt.Sprintf(`form-data; name="files"; filename="%s"`, filenameForPart))
 		fileHeader.Set("Content-Type", "application/pdf")
 		filePart, err := mw.CreatePart(fileHeader)
 		if err != nil {

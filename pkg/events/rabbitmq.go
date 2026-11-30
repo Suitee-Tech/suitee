@@ -34,7 +34,7 @@ const (
 	handlerRetryMax   = 60 * time.Second
 
 	deliveryHandlerTimeout = 60 * time.Second
-	publishConfirmTimeout  = 5 * time.Second
+	publishConfirmTimeout  = 15 * time.Second
 )
 
 // subscription holds info needed to re-subscribe after reconnect
