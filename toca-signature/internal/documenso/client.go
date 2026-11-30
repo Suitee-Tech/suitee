@@ -342,9 +342,35 @@ func (c *Client) UpdateSigner(ctx context.Context, tenantID, envelopeID, signerK
 	return &signer, nil
 }
 
-// AddRequirement adiciona um campo de assinatura ao envelope.
+// AddRequirement adiciona campos de assinatura ao envelope Documenso.
 // API v2: POST /api/v2/envelope/field/create-many
+//
+// Mapeamento Clicksign → Documenso:
+//   - Action "agree" (qualification/role): cria 1 SIGNATURE + 1 DATE escalonados por signatário.
+//   - Action "provide_evidence" (autenticação, ex: email OTP): no-op no Documenso,
+//     pois a autenticação por email é configurada nativamente no nível do recipient/envelope.
+//     Retorna um RequirementResource sintético sem chamar a API.
 func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string, req clicksign.RequirementRequest, rels clicksign.RequirementRelationships) (*clicksign.RequirementResource, error) {
+	// Autenticação (provide_evidence) é no-op: Documenso gerencia auth nativamente.
+	// Criar campos redundantes aqui causaria sobreposição de fields no documento.
+	if req.Action == clicksign.RequirementActionProvideEvidence {
+		logger.FromContext(ctx).Info("documenso: AddRequirement provide_evidence ignorado (auth nativa)",
+			"tenant_id", tenantID,
+			"envelope_id", envelopeID,
+			"auth", req.Auth,
+		)
+		var recipientID int64
+		if rels.Signer != nil {
+			rid, _ := strconv.ParseInt(rels.Signer.Data.ID, 10, 64)
+			recipientID = rid
+		}
+		return &clicksign.RequirementResource{
+			ID:         strconv.FormatInt(recipientID, 10),
+			Type:       "fields",
+			Attributes: req,
+		}, nil
+	}
+
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -385,16 +411,16 @@ func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string
 				"recipientId": recipientID,
 				"type":        "SIGNATURE",
 				"page":        1,
-				"positionX":   5.0,   // 5% da largura (margem esquerda)
-				"positionY":   posY,  // linha escalonada por índice
-				"width":       30.0,  // 30% da largura
-				"height":      7.0,   // 7% da altura
+				"positionX":   5.0,  // 5% da largura (margem esquerda)
+				"positionY":   posY, // linha escalonada por índice
+				"width":       30.0, // 30% da largura
+				"height":      7.0,  // 7% da altura
 			},
 			{
 				"recipientId": recipientID,
 				"type":        "DATE",
 				"page":        1,
-				"positionX":   37.0,  // à direita da assinatura
+				"positionX":   37.0, // à direita da assinatura
 				"positionY":   posY,
 				"width":       20.0,
 				"height":      7.0,
@@ -407,6 +433,14 @@ func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string
 	if err := doJSON(ctx, tc.http, http.MethodPost, path, fieldReq, &resp); err != nil {
 		return nil, fmt.Errorf("documenso AddRequirement %s: %w", envelopeID, err)
 	}
+
+	logger.FromContext(ctx).Info("documenso: campos de assinatura criados",
+		"tenant_id", tenantID,
+		"envelope_id", envelopeID,
+		"recipient_id", recipientID,
+		"signer_index", req.SignerIndex,
+		"pos_y", posY,
+	)
 
 	// Monta RequirementResource sintético
 	return &clicksign.RequirementResource{
