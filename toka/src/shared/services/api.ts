@@ -97,12 +97,19 @@ export const toGatewayUrl = (resourceUrl: string): string => {
  return u.toString();
  }
 
+ // S3 presigned URLs must NOT be rewritten: the HMAC signature (X-Amz-Signature)
+ // is computed against the original host/path. Rewriting localhost:9000 -> localhost:8080
+ // invalidates the signature and causes 403/404 from MinIO/S3.
+ if (u.searchParams.has('X-Amz-Signature') || u.searchParams.has('x-amz-signature')) {
+  return u.toString();
+ }
+
  // Se vier apontando para um host/porta interno (ex.: toca-core, localhost:8086), reescreve para o origin do gateway
  const isInternalHost = u.hostname.startsWith('toca-') || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
  if (u.origin !== gatewayOrigin && isInternalHost) {
- const gw = new URL(gatewayOrigin);
- u.protocol = gw.protocol;
- u.host = gw.host;
+  const gw = new URL(gatewayOrigin);
+  u.protocol = gw.protocol;
+  u.host = gw.host;
  }
  return u.toString();
  } catch {
