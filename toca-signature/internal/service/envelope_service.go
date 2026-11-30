@@ -356,6 +356,7 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	}
 	env.ExternalEnvelopeID = csEnv.ID
 	env.Status = envelope.StatusDraft
+	env.Provider = signatureProviderName(ctx)
 	log.Info("create envelope ok", "external_id", csEnv.ID)
 	if err := s.repo.Create(ctx, env); err != nil {
 		// We have a leaked envelope on Clicksign, but no local row to
@@ -655,6 +656,11 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		}
 		env.Signers[i].ClicksignSignerKey = csSigner.ID
 		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
+		if csSigner.Attributes.RequestSignatureKey != "" {
+			if baseURL := os.Getenv("DOCUMENSO_BASE_URL"); baseURL != "" {
+				env.Signers[i].SigningURL = baseURL + "/sign/" + csSigner.Attributes.RequestSignatureKey
+			}
+		}
 
 		authAtoms := expandAuthMethods(env.Signers[i].Auth)
 		for docIdx := range env.Documents {
