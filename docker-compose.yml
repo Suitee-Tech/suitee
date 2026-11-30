@@ -577,8 +577,10 @@ services:
       - DOCUMENSO_PUBLIC_URL=${DOCUMENSO_PUBLIC_URL:-http://localhost:${DOCUMENSO_PORT:-3010}}
       - DOCUMENSO_API_KEY=${DOCUMENSO_API_KEY:-}
       - DOCUMENSO_WEBHOOK_SECRET=${DOCUMENSO_WEBHOOK_SECRET:-}
-      # Banco do Documenso: lido para fazer download do PDF assinado (CE/local storage).
-      - DOCUMENSO_DATABASE_URL=${DOCUMENSO_DATABASE_URL:-}
+      # Banco do Documenso: lido para download do PDF assinado e geração do certificado de assinatura.
+      - DOCUMENSO_DATABASE_URL=${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      # URL base para link de verificação na página de certificação do PDF assinado.
+      - VERIFY_BASE_URL=${VERIFY_BASE_URL:-http://localhost:3000/verify}
       # URL interna deste serviço: usada para construir o link proxy de PDF.
       - TOCA_SIGNATURE_SELF_URL=http://toca-toca-signature-1:8093
     depends_on:
