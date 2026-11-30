@@ -88,6 +88,27 @@ fi
 
 echo "[pt-BR patch] ✅ Done."
 
+# 6. Patch constants/app.js — fix LocalJobProvider internal URL
+# Node listens on :3000 inside container; NEXT_PUBLIC_WEBAPP_URL points to :3010 (external only).
+# Without this fix, all BackgroundJobs (seal-document, webhooks, emails) stay PENDING forever.
+APP_CONSTANTS="/app/apps/remix/build/server/hono/packages/lib/constants/app.js"
+if [ -f "$APP_CONSTANTS" ]; then
+  node -e "
+const fs = require('fs');
+const p = process.argv[1];
+let c = fs.readFileSync(p, 'utf8');
+const old = \"const NEXT_PRIVATE_INTERNAL_WEBAPP_URL = () => env('NEXT_PRIVATE_INTERNAL_WEBAPP_URL') ?? NEXT_PUBLIC_WEBAPP_URL();\";
+const nw  = \"const NEXT_PRIVATE_INTERNAL_WEBAPP_URL = () => env('NEXT_PRIVATE_INTERNAL_WEBAPP_URL') ?? 'http://localhost:3000';\";
+if (c.includes(old)) {
+  c = c.replace(old, nw);
+  fs.writeFileSync(p, c, 'utf8');
+  console.log('[pt-BR patch] ✅ constants/app.js: internal URL fixed to localhost:3000');
+} else {
+  console.log('[pt-BR patch] ✓ constants/app.js: internal URL already patched');
+}
+  " \"\$APP_CONSTANTS\"
+fi
+
 # 4. Patch middleware.js — reset 'lang=en' cookie to force pt-BR on browsers with old cookie
 # The Remix-serialized value of JSON.stringify('en') in base64 is 'ImVuIg=='
 MIDDLEWARE_JS="/app/apps/remix/build/server/hono/server/middleware.js"

@@ -1243,6 +1243,10 @@ services:
       NEXT_PRIVATE_SIGNING_PASSPHRASE: ${DOCUMENSO_SIGNING_PASSPHRASE:-}
       # Permite o toca-signature receber webhooks internos (bypass SSRF para serviços na mesma rede)
       NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS: toca-toca-signature-1
+      # URL interna do Documenso para self-calls do LocalJobProvider.
+      # O Node.js escuta na porta 3000 dentro do container (3010 é só o mapeamento externo).
+      # Sem isso, os background jobs (seal-document, webhooks) ficam PENDING para sempre.
+      NEXT_PRIVATE_INTERNAL_WEBAPP_URL: http://localhost:3000
       # ── Storage ──────────────────────────────────────────────────────────
       # Usar armazenamento local por padrão; configurar S3 para produção.
       NEXT_PRIVATE_UPLOAD_TRANSPORT: local
