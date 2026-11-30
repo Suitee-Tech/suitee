@@ -55,6 +55,9 @@ func (s *proofStorageStub) GetPresignedPutURL(context.Context, string, string, t
 }
 
 func (s *proofStorageStub) IsPrivate(bucket string) bool { return bucket == ProofBucket }
+func (s *proofStorageStub) Exists(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
 
 func (s *proofStorageStub) Download(_ context.Context, _, filename string) (io.ReadCloser, string, int64, error) {
 	s.downloadName = filename

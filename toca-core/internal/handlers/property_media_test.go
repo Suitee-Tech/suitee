@@ -51,6 +51,7 @@ func (m *storageMock) GetPresignedPutURL(ctx context.Context, bucket, filename s
 }
 
 func (m *storageMock) IsPrivate(bucket string) bool { return false }
+func (m *storageMock) Exists(_ context.Context, _, _ string) (bool, error) { return false, nil }
 
 func TestPropertyMedia_UploadImage(t *testing.T) {
 	gin.SetMode(gin.TestMode)

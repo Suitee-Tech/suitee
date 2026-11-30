@@ -48,6 +48,9 @@ func (f *fakeStorageService) GetPresignedPutURL(context.Context, string, string,
 	return "", nil
 }
 func (f *fakeStorageService) IsPrivate(bucket string) bool { return false }
+func (f *fakeStorageService) Exists(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
 
 var _ storage.Service = (*fakeStorageService)(nil)
 
