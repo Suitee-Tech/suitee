@@ -20,7 +20,7 @@ const acceptHeader = "application/vnd.api+json"
 // tests replace the network layer with a fake without spinning up an HTTP
 // server. The concrete *Client below is the only production implementation.
 type API interface {
-	CreateEnvelope(ctx context.Context, tenantID, name string) (*EnvelopeResource, error)
+	CreateEnvelope(ctx context.Context, tenantID, name string, sequential bool) (*EnvelopeResource, error)
 	GetEnvelope(ctx context.Context, tenantID, envelopeID string) (*EnvelopeResource, error)
 	// ListSigners returns every signer attached to the envelope with the
 	// read-only status fields populated (status, signed_at, viewed_at).
@@ -116,7 +116,8 @@ func (c *Client) httpFor(ctx context.Context, tenantID string) (*tenantClient, e
 	return tc, nil
 }
 
-func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string) (*EnvelopeResource, error) {
+func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string, sequential bool) (*EnvelopeResource, error) {
+	_ = sequential // Clicksign does not support signing order at the envelope level
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
