@@ -538,6 +538,11 @@ services:
       - PUBLIC_GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
       - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL:-}
       - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
+      # Documenso provider (SIGNATURE_PROVIDER=documenso para ativar)
+      - SIGNATURE_PROVIDER=${SIGNATURE_PROVIDER:-clicksign}
+      - DOCUMENSO_BASE_URL=${DOCUMENSO_PUBLIC_URL:-http://documenso:3000}
+      - DOCUMENSO_API_KEY=${DOCUMENSO_API_KEY:-}
+      - DOCUMENSO_WEBHOOK_SECRET=${DOCUMENSO_WEBHOOK_SECRET:-}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -1155,6 +1160,61 @@ services:
     networks:
       - toca-network
 
+  # Documenso — plataforma de assinatura eletrônica self-hosted (alternativa ao Clicksign).
+  # Habilitar com: docker compose --profile documenso up
+  #
+  # Integração com a stack:
+  #   - Mesmo banco PostgreSQL (schema isolado: DATABASE_URL aponta para db=documenso)
+  #   - Email via Resend SMTP relay (mesma chave EMAIL_API_KEY do projeto)
+  #   - Webhooks recebidos pelo toca-signature em /api/v1/webhooks/documenso
+  #   - toca-signature usa SIGNATURE_PROVIDER=documenso para rotear envelopes
+  #   - toca-comm envia notificação WhatsApp/email com o signing URL do recipient
+  documenso:
+    image: documenso/documenso:1.9.3
+    container_name: documenso
+    profiles:
+      - documenso  # habilitar com: docker compose --profile documenso up
+    restart: unless-stopped
+    ports:
+      - "${DOCUMENSO_PORT:-3001}:3000"
+    environment:
+      # ── App ──────────────────────────────────────────────────────────────
+      NEXTAUTH_SECRET: ${DOCUMENSO_NEXTAUTH_SECRET:?DOCUMENSO_NEXTAUTH_SECRET required}
+      NEXTAUTH_URL: ${DOCUMENSO_PUBLIC_URL:-http://localhost:3001}
+      NEXT_PUBLIC_WEBAPP_URL: ${DOCUMENSO_PUBLIC_URL:-http://localhost:3001}
+      # ── Banco — schema dedicado no mesmo Postgres da stack ────────────────
+      DATABASE_URL: ${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/documenso}
+      # ── Email via Resend SMTP relay ───────────────────────────────────────
+      # Resend oferece SMTP na porta 587; credenciais: user=resend, pass=API_KEY
+      NEXT_PRIVATE_SMTP_HOST: smtp.resend.com
+      NEXT_PRIVATE_SMTP_PORT: "587"
+      NEXT_PRIVATE_SMTP_USERNAME: resend
+      NEXT_PRIVATE_SMTP_PASSWORD: ${EMAIL_API_KEY:?EMAIL_API_KEY required (Resend SMTP relay)}
+      NEXT_PRIVATE_SMTP_SECURE: "false"
+      NEXT_PRIVATE_SMTP_FROM_ADDRESS: ${DOCUMENSO_FROM_EMAIL:-contratos@suitee.com.br}
+      NEXT_PRIVATE_SMTP_FROM_NAME: ${DOCUMENSO_FROM_NAME:-Suitee — Assinatura}
+      # ── Signing ──────────────────────────────────────────────────────────
+      NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS: ${DOCUMENSO_SIGNING_CERT:-}
+      NEXT_PRIVATE_SIGNING_LOCAL_FILE_PASSPHRASE: ${DOCUMENSO_SIGNING_PASSPHRASE:-}
+      # ── Storage ──────────────────────────────────────────────────────────
+      # Usar armazenamento local por padrão; configurar S3 para produção.
+      NEXT_PRIVATE_UPLOAD_TRANSPORT: local
+      NEXT_PRIVATE_UPLOAD_LOCAL_PATH: /data/documents
+    volumes:
+      - documenso_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - toca-network
+
+
 volumes:
   postgres_data:
   redis_data:
@@ -1166,6 +1226,7 @@ volumes:
   loki_data:
   docling_models:
   clamav_db:
+  documenso_data:
   openwa_data:
 
 networks:

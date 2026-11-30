@@ -22,6 +22,17 @@ type ExternalChannelDispatcher interface {
 	DispatchEmail(ctx context.Context, tenantID, userID, subject, bodyHTML string) error
 }
 
+// DirectWhatsAppDispatcher é uma extensão opcional do ExternalChannelDispatcher
+// para envio WhatsApp direto para um número de telefone (signatários externos
+// que não são corretores e portanto não estão no CRM).
+//
+// O OpenWAExternalDispatcher implementa esta interface.
+// Código que precisa do envio direto (ex.: event_consumer com envelope_activated)
+// faz type-assertion: dd, ok := dispatcher.(DirectWhatsAppDispatcher)
+type DirectWhatsAppDispatcher interface {
+	DispatchDirectWhatsApp(ctx context.Context, tenantID, phone, msg string) error
+}
+
 // ────────────────────────────────────────────────────────────────────────────────
 // OpenWAExternalDispatcher — implementação real via OpenWA (Baileys).
 //
@@ -153,6 +164,30 @@ func (d *OpenWAExternalDispatcher) DispatchEmail(ctx context.Context, tenantID, 
 	if err := d.emailService.SendRawEmail(ctx, email, subject, bodyHTML); err != nil {
 		return fmt.Errorf("openwa_dispatcher email: %w", err)
 	}
+	return nil
+}
+
+// DispatchDirectWhatsApp envia uma mensagem WhatsApp diretamente para o
+// número de telefone informado, sem resolução via CRM.
+// Usado para signatários externos que não são corretores.
+func (d *OpenWAExternalDispatcher) DispatchDirectWhatsApp(ctx context.Context, tenantID, phone, msg string) error {
+	if !d.openWA.IsConfigured() {
+		logger.InfoContext(ctx, "openwa_dispatcher: OpenWA not configured, skipping direct WA",
+			"tenant_id", tenantID, "phone", phone)
+		return nil
+	}
+	if phone == "" {
+		logger.WarnContext(ctx, "openwa_dispatcher: empty phone for direct WA, skipping",
+			"tenant_id", tenantID)
+		return nil
+	}
+	if _, err := d.openWA.Send(ctx, tenantID, phone, msg); err != nil {
+		logger.WarnContext(ctx, "openwa_dispatcher: direct WA send failed (degraded)",
+			"tenant_id", tenantID, "phone", phone, "error", err.Error())
+		return nil // degradação silenciosa
+	}
+	logger.InfoContext(ctx, "openwa_dispatcher: direct WA dispatched",
+		"tenant_id", tenantID, "phone", phone)
 	return nil
 }
 
