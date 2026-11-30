@@ -20,6 +20,7 @@ import (
 	"github.com/oginoino/toca/toca-signature/internal/documenso"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
+	"github.com/oginoino/toca/toca-signature/internal/pdf"
 	"github.com/oginoino/toca/toca-signature/internal/service"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -39,6 +40,12 @@ type Deps struct {
 	// DocumensoDBReader é o leitor direto do banco do Documenso para o
 	// proxy de PDF assinado. Nil = endpoint proxy desligado.
 	DocumensoDBReader *documenso.DBReader
+	// Certifier enriches the signed PDF with a certification page and footer
+	// stamp. Nil = certification disabled (raw PDF served).
+	Certifier *pdf.Certifier
+	// AuditReader reads the DocumentAuditLog for certification data.
+	// Nil = certification disabled.
+	AuditReader *documenso.AuditReader
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *gin.Engine {
@@ -83,6 +90,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		config.GetEnv("DOCUMENSO_WEBHOOK_SECRET", ""),
 	)
 	r.POST("/webhooks/documenso", documensoWebhookHandler.Receive)
+
+	// Wire certifier when configured.
+	if deps.Certifier != nil && deps.AuditReader != nil {
+		documensoProxyHandler.WithCertifier(deps.Certifier, deps.AuditReader)
+	}
 
 	// Proxy de PDF assinado para Documenso CE (armazenamento local sem S3).
 	// Rota pública-interna: não carrega JWT (toca-deal faz GET simples), mas
