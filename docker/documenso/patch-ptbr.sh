@@ -87,3 +87,46 @@ if (changed) {
 fi
 
 echo "[pt-BR patch] ✅ Done."
+
+# 4. Patch middleware.js — reset 'lang=en' cookie to force pt-BR on browsers with old cookie
+# The Remix-serialized value of JSON.stringify('en') in base64 is 'ImVuIg=='
+MIDDLEWARE_JS="/app/apps/remix/build/server/hono/server/middleware.js"
+if [ -f "$MIDDLEWARE_JS" ]; then
+  node -e "
+const fs = require('fs');
+const p = process.argv[1];
+let c = fs.readFileSync(p, 'utf8');
+const old = '  // PRE-HANDLER CODE: Place code here to execute BEFORE the route handler runs.\n  const redirectPath = handleRedirects(c);';
+if (c.includes(old)) {
+  const nuevo = '  // PRE-HANDLER CODE: Place code here to execute BEFORE the route handler runs.\n  // Reset lang=en cookie to force pt-BR default (Suitee is a Brazilian platform)\n  const rawCookies = req.header(\"cookie\") ?? \"\";\n  if (rawCookies.includes(\"lang=ImVuIg\")) {\n    setCookie(c, \"lang\", \"\", { path: \"/\", maxAge: 0, httpOnly: true });\n  }\n  const redirectPath = handleRedirects(c);';
+  c = c.replace(old, nuevo);
+  fs.writeFileSync(p, c, 'utf8');
+  console.log('[pt-BR patch] ✅ middleware.js patched');
+} else {
+  console.log('[pt-BR patch] ✓ middleware.js already patched');
+}
+  " "$MIDDLEWARE_JS"
+fi
+
+# 5. Patch server-build: treat lang='en' as unset (en was old default, now pt-BR)
+if [ -n "$SERVER_BUILD" ] && [ -f "$SERVER_BUILD" ]; then
+  node -e "
+const fs = require('fs');
+const p = process.argv[1];
+let c = fs.readFileSync(p, 'utf8');
+let changed = false;
+
+// root loader: also override lang=en
+const r1old = '  let lang = await langCookie.parse(cookieHeader);\n  if (!APP_I18N_OPTIONS.supportedLangs.includes(lang)) {\n    lang = \"pt-BR\";\n  }';
+const r1new = '  let lang = await langCookie.parse(cookieHeader);\n  if (!APP_I18N_OPTIONS.supportedLangs.includes(lang) || lang === \"en\") {\n    lang = \"pt-BR\";\n  }';
+if (c.includes(r1old)) { c = c.replace(r1old, r1new); changed = true; }
+
+// handleRequest: also override lang=en
+const r2old = '  let language = await langCookie.parse(request.headers.get(\"cookie\") ?? \"\");\n  if (!APP_I18N_OPTIONS.supportedLangs.includes(language)) {\n    language = \"pt-BR\";\n  }';
+const r2new = '  let language = await langCookie.parse(request.headers.get(\"cookie\") ?? \"\");\n  if (!APP_I18N_OPTIONS.supportedLangs.includes(language) || language === \"en\") {\n    language = \"pt-BR\";\n  }';
+if (c.includes(r2old)) { c = c.replace(r2old, r2new); changed = true; }
+
+if (changed) { fs.writeFileSync(p, c, 'utf8'); console.log('[pt-BR patch] ✅ server-build: lang=en override patched'); }
+else { console.log('[pt-BR patch] ✓ server-build: lang=en override already patched'); }
+  " "$SERVER_BUILD"
+fi
