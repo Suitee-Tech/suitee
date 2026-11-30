@@ -175,11 +175,14 @@ func escapeObjectName(name string) string {
 }
 
 func (s *SupabaseStorage) Upload(ctx context.Context, bucket, filename string, contentType string, content io.Reader) (string, error) {
-	// For small files, buffering is ok. For large files, stream it.
-	// Supabase expects a multipart/form-data or binary upload. Here we use standard binary upload.
+	// Use PUT /object/{bucket}/{path} so Supabase performs an upsert internally.
+	// POST would trigger an ON CONFLICT (name, bucket_id) query that fails with
+	// PostgreSQL error 42P10 (invalid_column_reference) when the storage schema
+	// uses partial/conditional unique indexes (Supabase Storage >= v1.54 with
+	// versioning columns). PUT is the idiomatic upsert path for Supabase Storage.
 	endpoint := fmt.Sprintf("/object/%s/%s", bucket, escapeObjectName(filename))
 
-	req, err := s.buildReq(ctx, http.MethodPost, endpoint, content)
+	req, err := s.buildReq(ctx, http.MethodPut, endpoint, content)
 	if err != nil {
 		return "", fmt.Errorf("failed to create upload request: %w", err)
 	}
