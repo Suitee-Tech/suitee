@@ -3,6 +3,7 @@ import { Eye, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../../shared/ui/button";
 import { ClicksignWidget } from "../../../../shared/components/signature/ClicksignWidget";
+import { DocumensoSignButton } from "../../../../shared/components/signature/DocumensoSignButton";
 import { SignatureStatusBadge } from "../../../../shared/components/signature/SignatureStatusBadge";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { downloadUrlAsFile } from "../../../../shared/components/signature/useSignedContractDocument";
@@ -58,6 +59,9 @@ export function ClientSignaturePanel({
   const role = view?.my_signer?.role ?? mySignerInfo.role ?? "";
   const myStatus = view?.my_signer?.status ?? mySignerInfo.status ?? "PENDING";
   const signerKey = view?.my_signer?.request_signature_key;
+  const signingURL = view?.my_signer?.signing_url ?? "";
+  const provider = view?.provider ?? "clicksign";
+  const isDocumenso = provider === "documenso";
   const alreadySigned = myStatus === "SIGNED";
   const otherSigners = view?.other_signers ?? [];
 
@@ -140,7 +144,7 @@ export function ClientSignaturePanel({
             </div>
           );
         })()
-      ) : !signerKey ? (
+      ) : !signerKey && !signingURL ? (
         <p className="text-xs text-muted-foreground">
           Estamos finalizando a preparação do envelope. Atualize esta página em alguns segundos.
           <Button
@@ -158,15 +162,36 @@ export function ClientSignaturePanel({
               Progresso: {view.signed_count} de {view.total_count} assinatura(s).
             </p>
           )}
-          <ClicksignWidget
-            signerKey={signerKey}
-            environment={view.environment === "production" ? "production" : "sandbox"}
-            onSigned={() => {
-              toast.success("Assinatura registrada! Aguardando os demais signatários.");
-              setRefreshNonce((n) => n + 1);
-            }}
-            onClose={() => setRefreshNonce((n) => n + 1)}
-          />
+          {isDocumenso && signingURL ? (
+            <DocumensoSignButton
+              signingURL={signingURL}
+              onSigned={() => {
+                toast.success("Obrigado! Assim que sua assinatura for confirmada, o status será atualizado.");
+                setRefreshNonce((n) => n + 1);
+              }}
+            />
+          ) : signerKey ? (
+            <ClicksignWidget
+              signerKey={signerKey}
+              environment={view.environment === "production" ? "production" : "sandbox"}
+              onSigned={() => {
+                toast.success("Assinatura registrada! Aguardando os demais signatários.");
+                setRefreshNonce((n) => n + 1);
+              }}
+              onClose={() => setRefreshNonce((n) => n + 1)}
+            />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Estamos finalizando a preparação do envelope. Atualize esta página em alguns segundos.
+              <Button
+                variant="link"
+                onClick={() => setRefreshNonce((n) => n + 1)}
+                className="ml-2 h-auto p-0 align-baseline text-foreground underline"
+              >
+                Atualizar agora
+              </Button>
+            </p>
+          )}
         </div>
       )}
     </div>
