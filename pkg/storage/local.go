@@ -93,3 +93,16 @@ func (s *LocalStorage) IsPrivate(bucket string) bool {
 	// Local storage currently exposes everything under /uploads
 	return false
 }
+
+// Exists returns true when the file at filename exists in the local bucket directory.
+func (s *LocalStorage) Exists(_ context.Context, bucket, filename string) (bool, error) {
+	path := filepath.Join(s.baseDir, bucket, filename)
+	_, err := os.Stat(path)
+	if err == nil {
+		return true, nil
+	}
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return false, err
+}
