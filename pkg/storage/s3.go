@@ -176,3 +176,16 @@ func (s *S3Storage) GetPresignedPutURL(ctx context.Context, bucket, filename str
 func (s *S3Storage) IsPrivate(bucket string) bool {
 	return s.privateBuckets[bucket]
 }
+
+// Exists returns true when the object at key filename exists in the bucket.
+func (s *S3Storage) Exists(ctx context.Context, bucket, filename string) (bool, error) {
+	_, err := s.client.StatObject(ctx, bucket, filename, minio.StatObjectOptions{})
+	if err != nil {
+		errResponse := minio.ToErrorResponse(err)
+		if errResponse.Code == "NoSuchKey" || errResponse.StatusCode == 404 {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}

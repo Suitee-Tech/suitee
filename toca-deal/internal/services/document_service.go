@@ -803,17 +803,31 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	}
 
 	// Idempotência verdadeira: só pula o download quando o row já carrega o
-	// PDF assinado. UploadDocxForContract também popula StorageKey (rascunho
-	// DOCX) antes do envelope ser enviado, então StorageKey != "" sozinho
-	// flipava o status para Assinado mantendo o arquivo no DOCX — a UI então
-	// abria o rascunho no SuperDoc em vez do PDF assinado.
+	// PDF assinado E o arquivo fisicamente existe no MinIO. UploadDocxForContract
+	// também popula StorageKey (rascunho DOCX) antes do envelope ser enviado,
+	// então StorageKey != "" sozinho flipava o status para Assinado mantendo o
+	// arquivo no DOCX — a UI então abria o rascunho no SuperDoc em vez do PDF
+	// assinado.
+	// IMPORTANT: also verify the file actually exists in MinIO — a previous
+	// PersistSignedContractPDF call may have written metadata to the DB (setting
+	// StorageKey + SignedSourceHash) but failed to write the bytes to MinIO (e.g.
+	// due to ClamAV unavailability or a crash mid-upload). Without the existence
+	// check the idempotency guard would short-circuit and leave the stale DB row
+	// pointing to a key that doesn't exist in object storage.
 	if d.StorageKey != "" && strings.EqualFold(d.FileType, "application/pdf") && d.SignedSourceHash == sourceHash {
-		if d.Status != document.StatusAssinado {
-			d.Status = document.StatusAssinado
-			d.UpdatedAt = time.Now()
-			return s.repo.Update(ctx, d)
+		if exists, _ := s.storage.Exists(ctx, documentBucket, d.StorageKey); exists {
+			if d.Status != document.StatusAssinado {
+				d.Status = document.StatusAssinado
+				d.UpdatedAt = time.Now()
+				return s.repo.Update(ctx, d)
+			}
+			return nil
 		}
-		return nil
+		// File metadata is in DB but object is missing from MinIO — fall through
+		// to re-download and re-upload. Reset the hash guard so the Upload()
+		// below regenerates a new stable storage key.
+		log.Printf("PersistSignedContractPDF: StorageKey %q not found in MinIO for contract %s — re-persisting", d.StorageKey, contractID)
+		d.SignedSourceHash = ""
 	}
 
 	// Short timeout (10s) so a slow/unreachable Clicksign CDN can't pin a
