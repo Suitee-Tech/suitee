@@ -39,19 +39,21 @@ type CreateDocumentRequest struct {
 	GlobalAccess bool               `json:"globalAccessAuth,omitempty"`
 }
 
-// CreateDocumentResponse é a resposta de POST /api/v2-beta/documents.
+// CreateDocumentResponse é a resposta de POST /api/v2/envelope/create (API v2).
+// A API v2 retorna {"id": "string"} em vez de {"documentId": int64}.
 type CreateDocumentResponse struct {
-	DocumentID   int64  `json:"documentId"`
-	UploadURL    string `json:"uploadUrl"` // URL S3 pré-assinada para o PDF
+	EnvelopeID string `json:"id"`          // API v2: envelope ID como string
+	DocumentID int64  `json:"documentId"`  // API v1-beta: legado, pode ser zero
+	UploadURL  string `json:"uploadUrl"`   // URL S3 pré-assinada (se houver)
 	DocumentData struct {
 		ID         string `json:"id"`
 		DocumentID int64  `json:"documentId"`
 	} `json:"documentData"`
 }
 
-// DocumentMeta é a metadata de um documento retornada pelo GET.
+// DocumentMeta é a metadata de um envelope retornada pelo GET /api/v2/envelope/{id}.
 type DocumentMeta struct {
-	ID         int64          `json:"id"`
+	ID         string         `json:"id"`
 	ExternalID string         `json:"externalId,omitempty"`
 	Title      string         `json:"title"`
 	Status     DocumentStatus `json:"status"`
@@ -59,6 +61,8 @@ type DocumentMeta struct {
 	UpdatedAt  time.Time      `json:"updatedAt"`
 	// URL do PDF assinado — disponível apenas quando status=COMPLETED.
 	SignedDocumentURL string `json:"signedDocumentUrl,omitempty"`
+	// Recipients incluídos quando o endpoint retorna recipients embutidos.
+	Recipients []RecipientResource `json:"recipients,omitempty"`
 }
 
 // SendDocumentRequest é o payload para POST /api/v2-beta/documents/{id}/send.
@@ -111,12 +115,14 @@ type RecipientResource struct {
 	Name           string          `json:"name"`
 	Email          string          `json:"email"`
 	Role           RecipientRole   `json:"role"`
+	// Status: em DRAFT é vazio; depois de distribute vira PENDING/SIGNED/DECLINED.
+	// A API v2 usa signingStatus para o estado de assinatura.
 	Status         RecipientStatus `json:"status"`
-	SigningToken   string          `json:"signingToken"`  // token único para a signing page
-	SigningURL     string          `json:"signingUrl"`    // URL da signing page
+	SigningToken   string          `json:"token"`          // API v2: campo "token" (não "signingToken")
+	SigningURL     string          `json:"signingUrl"`     // URL da signing page (disponível após distribute)
 	SignedAt       *time.Time      `json:"signedAt,omitempty"`
-	ReadStatus     string          `json:"readStatus,omitempty"` // "OPENED" | "NOT_OPENED"
-	SigningStatus  string          `json:"signingStatus,omitempty"`
+	ReadStatus     string          `json:"readStatus,omitempty"`    // "OPENED" | "NOT_OPENED"
+	SigningStatus  string          `json:"signingStatus,omitempty"` // "SIGNED" | "NOT_SIGNED"
 }
 
 // ─── Fields (campos de assinatura) ───────────────────────────────────────────
