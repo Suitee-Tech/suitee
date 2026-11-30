@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -1163,7 +1164,13 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	c = &copyContract
 	now := time.Now()
 	c.Status = contract.StatusPending
-	c.SignatureProvider = "clicksign"
+	// Use the active signature provider from env (documenso or clicksign).
+	// Defaults to "clicksign" for backward compatibility.
+	activeProvider := strings.ToLower(strings.TrimSpace(os.Getenv("SIGNATURE_PROVIDER")))
+	if activeProvider == "" {
+		activeProvider = "clicksign"
+	}
+	c.SignatureProvider = activeProvider
 	c.ExternalEnvelopeID = "" // The next send must not inherit the previous attempt.
 	c.SentForSignatureAt = &now
 	c.SignatureLockedAt = &now
