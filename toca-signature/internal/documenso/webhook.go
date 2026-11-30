@@ -82,25 +82,33 @@ func ToClicksignPayload(p *WebhookPayload) (*clicksign.WebhookPayload, error) {
 		},
 	}
 
+	// Usar EffectiveData para suportar v1 (campo "data") e v2 (campo "payload")
+	data := p.EffectiveData()
+
 	// Envelope (documento Documenso → envelope Clicksign)
-	if p.Data.ID != 0 {
+	// Usar EnvelopeID (v2) como identificador principal; fallback para ID numérico (v1)
+	envelopeKey := data.EnvelopeID
+	if envelopeKey == "" && data.ID != 0 {
+		envelopeKey = fmt.Sprintf("%d", data.ID)
+	}
+	if envelopeKey != "" {
 		out.Envelope = &clicksign.WebhookEnvelope{
-			ID:     fmt.Sprintf("%d", p.Data.ID),
-			Status: mapDocumentStatus(p.Data.Status),
+			ID:     envelopeKey,
+			Status: mapDocumentStatus(data.Status),
 		}
 
 		// URL do documento assinado — disponível em document.completed
-		if p.Data.SignedDocumentURL != "" {
+		if data.SignedDocumentURL != "" {
 			out.Document = &clicksign.WebhookDocument{
-				Key:           fmt.Sprintf("%d", p.Data.ID),
-				SignedFileURL: p.Data.SignedDocumentURL,
-				DownloadURL:   p.Data.SignedDocumentURL,
+				Key:           envelopeKey,
+				SignedFileURL: data.SignedDocumentURL,
+				DownloadURL:   data.SignedDocumentURL,
 			}
 		}
 	}
 
 	// Recipient (signatário Documenso → signer Clicksign)
-	if r := p.Data.Recipient; r != nil {
+	if r := data.Recipient; r != nil {
 		out.Signer = &clicksign.WebhookSigner{
 			Key:   fmt.Sprintf("%d", r.ID),
 			Email: r.Email,
@@ -119,6 +127,7 @@ func ToClicksignPayload(p *WebhookPayload) (*clicksign.WebhookPayload, error) {
 // (string que o clicksign.WebhookEvent.Name usa).
 func mapEventName(evt WebhookEventType) (string, error) {
 	switch evt {
+	// Formato legado v1 (lowercase com ponto)
 	case WebhookEventDocumentSent:
 		return "envelope_started", nil
 	case WebhookEventDocumentOpened:
@@ -134,6 +143,23 @@ func mapEventName(evt WebhookEventType) (string, error) {
 	case WebhookEventDocumentCreated, WebhookEventRecipientCompleted:
 		// Eventos informativos — sem ação no EnvelopeService.
 		return "noop", nil
+
+	// Formato atual v2 (uppercase com underscore)
+	case WebhookEventV2DocumentSent:
+		return "envelope_started", nil
+	case WebhookEventV2DocumentOpened:
+		return "envelope_opened", nil
+	case WebhookEventV2DocumentSigned:
+		return "sign", nil
+	case WebhookEventV2DocumentCompleted:
+		return "auto_close", nil
+	case WebhookEventV2DocumentDeclined:
+		return "refusal", nil
+	case WebhookEventV2DocumentCancelled:
+		return "envelope_canceled", nil
+	case WebhookEventV2DocumentCreated, WebhookEventV2RecipientCompleted:
+		return "noop", nil
+
 	default:
 		return "", fmt.Errorf("unknown documenso event: %q", evt)
 	}
