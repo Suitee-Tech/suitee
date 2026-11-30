@@ -69,8 +69,15 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	webhookHandler := handlers.NewWebhookHandler(deps.WebhookService, deps.Creds, parseAllowedIPs())
 	configHandler := handlers.NewConfigHandler(deps.Creds)
 
-	// Public webhook — NO JWT, gated by HMAC + IP allowlist inside the handler.
+	// Public webhooks — NO JWT.
+	// Clicksign: gated by HMAC + IP allowlist.
+	// Documenso: gated by X-Documenso-Secret (tempo constante).
 	r.POST("/webhooks/clicksign", webhookHandler.Receive)
+	documensoWebhookHandler := handlers.NewDocumensoWebhookHandler(
+		deps.WebhookService,
+		config.GetEnv("DOCUMENSO_WEBHOOK_SECRET", ""),
+	)
+	r.POST("/webhooks/documenso", documensoWebhookHandler.Receive)
 
 	// Internal routes — usadas pelo toca-deal (SignatureClient).
 	//
