@@ -1,0 +1,21 @@
+{
+  "event": "DOCUMENT_SIGNED",
+  "createdAt": "2026-11-30T17:00:00Z",
+  "webhookId": "wh-signed-v2-1",
+  "payload": {
+    "id": 55,
+    "status": "PENDING",
+    "externalId": "cs-env-2",
+    "recipient": [
+      {
+        "id": 9,
+        "name": "Carlos Pereira",
+        "email": "carlos@exemplo.com",
+        "role": "SIGNER",
+        "status": "SIGNED",
+        "signingOrder": 1,
+        "signedAt": "2026-11-30T17:00:00Z"
+      }
+    ]
+  }
+}

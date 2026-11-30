@@ -230,18 +230,19 @@ type WebhookData struct {
 type recipient = RecipientResource
 
 // EffectiveRecipient decodifica RawRecipient tolerando tanto um objeto único
-// ({"id":1,...}) quanto um array ([{"id":1,...}]). Retorna nil se vazio.
+// ({"id":1,...}) quanto um array ([{"id":1,...}]). Retorna nil se vazio ou null.
 func (d *WebhookData) EffectiveRecipient() *RecipientResource {
 	if len(d.RawRecipient) == 0 {
 		return nil
 	}
 	raw := d.RawRecipient
-	// Detectar se é array
+	// Detectar o primeiro caractere não-branco
 	for _, b := range raw {
 		if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
 			continue
 		}
-		if b == '[' {
+		switch b {
+		case '[':
 			// É array — pegar o primeiro elemento
 			var arr []recipient
 			if err := json.Unmarshal(raw, &arr); err != nil || len(arr) == 0 {
@@ -249,6 +250,9 @@ func (d *WebhookData) EffectiveRecipient() *RecipientResource {
 			}
 			r := arr[0]
 			return &r
+		case 'n':
+			// É "null" — tratar como ausente
+			return nil
 		}
 		break
 	}
