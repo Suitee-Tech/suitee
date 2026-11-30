@@ -1202,7 +1202,7 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		// a publicação não pode depender do contexto da requisição: num timeout
 		// de gateway o contexto chega cancelado, o evento não sairia e o contrato
 		// ficaria marcado como enviado sem ninguém criar o envelope.
-		publishCtx, cancelPublish := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		publishCtx, cancelPublish := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancelPublish()
 		if err := s.eventBus.Publish(publishCtx, evt); err != nil {
 			// O evento é o ÚNICO caminho para o envelope existir. Devolver
