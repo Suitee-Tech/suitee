@@ -323,6 +323,9 @@ export interface PortalSignerView {
   status: string;
   signed_at?: string;
   request_signature_key?: string;
+  /** URL de assinatura direta do signer. Preenchida apenas para my_signer.
+   * Documenso: https://<base>/sign/<token>.  Clicksign: vazio (usa widget embed). */
+  signing_url?: string;
 }
 
 export interface PortalSignatureView {
@@ -337,6 +340,8 @@ export interface PortalSignatureView {
   other_signers: PortalSignerView[];
   signed_count: number;
   total_count: number;
+  /** Provider do envelope: "clicksign" | "documenso". Ausente = clicksign (retrocompat). */
+  provider?: string;
 }
 
 export type PortalMyRentalRole = 'tenant' | 'owner' | 'both' | '';
