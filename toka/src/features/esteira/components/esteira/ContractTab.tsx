@@ -865,7 +865,7 @@ export function ContractTab({
 
       const updated = await contractService.sendForSignature(contract.id, req);
       setContract(updated);
-      toast.success("Contrato enviado para Clicksign. Aguardando assinaturas.");
+      toast.success("Contrato enviado para assinatura eletrônica. Aguardando assinaturas.");
       onRefresh();
     } catch (error: any) {
       const message =

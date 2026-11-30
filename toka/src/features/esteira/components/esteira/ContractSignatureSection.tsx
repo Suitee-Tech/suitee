@@ -244,7 +244,7 @@ export function ContractSignatureSection({
                 onClick={() => setCancelConfirmOpen(true)}
                 loading={cancelBusy}
                 loadingText="Cancelando…"
-                title="Cancela a assinatura na Clicksign. Não pode ser desfeito."
+                title="Cancela a assinatura eletrônica. Não pode ser desfeito."
                 className="gap-1 border-status-critical/30 bg-status-critical-soft text-xs font-bold text-status-critical hover:bg-status-critical/15 hover:text-status-critical"
               >
                 <X className="w-3 h-3" />
@@ -258,7 +258,7 @@ export function ContractSignatureSection({
                 onClick={handleReconcile}
                 loading={reconcileBusy}
                 loadingText="Sincronizando…"
-                title="Resincronizar com a Clicksign — útil se o estado parou de atualizar."
+                title="Resincronizar com o provedor — útil se o estado parou de atualizar."
                 className="gap-1 text-xs font-bold"
               >
                 <Download className="w-3 h-3" />
@@ -288,7 +288,7 @@ export function ContractSignatureSection({
             <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-status-critical">Cancelar a assinatura deste contrato?</p>
               <p className="text-xs text-status-critical/80 mt-0.5">
-                Esta ação encerra o envelope na Clicksign. Os assinantes não poderão mais assinar. Não pode ser desfeito.
+                Esta ação encerra o envelope de assinatura. Os assinantes não poderão mais assinar. Não pode ser desfeito.
               </p>
             </div>
             <div className="flex gap-2 shrink-0">
