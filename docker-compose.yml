@@ -109,6 +109,37 @@ services:
     networks:
       - toca-network
 
+  minio-init:
+    # One-shot service: applies CORS to toca-documents bucket on every stack start.
+    # Uses amazon/aws-cli (tiny) so we don't need awslocal installed on the host.
+    image: amazon/aws-cli:2.15.17
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY:-minioadmin}
+      - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY:-minioadmin}
+      - AWS_DEFAULT_REGION=${S3_REGION:-us-east-1}
+      - S3_BUCKET=${S3_BUCKET:-toca-documents}
+      - S3_ENDPOINT_URL=http://minio:4566
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        BUCKET="$${S3_BUCKET:-toca-documents}"
+        ENDPOINT="$${S3_ENDPOINT_URL:-http://minio:4566}"
+        echo "[minio-init] Ensuring bucket $$BUCKET..."
+        aws --endpoint-url="$$ENDPOINT" s3 mb "s3://$$BUCKET" 2>/dev/null || true
+        echo "[minio-init] Applying CORS..."
+        aws --endpoint-url="$$ENDPOINT" s3api put-bucket-cors \
+          --bucket "$$BUCKET" \
+          --cors-configuration '{"CORSRules":[{"AllowedHeaders":["*"],"AllowedMethods":["GET","PUT","POST","DELETE","HEAD"],"AllowedOrigins":["*"],"ExposeHeaders":["ETag","Content-Length","Content-Type"],"MaxAgeSeconds":3600}]}'
+        echo "[minio-init] CORS applied OK."
+        aws --endpoint-url="$$ENDPOINT" s3api get-bucket-cors --bucket "$$BUCKET"
+    networks:
+      - toca-network
+    restart: "no"
+
   imgproxy:
     image: darthsim/imgproxy:latest@sha256:3f0a711b1b24ac40f33e35dff7b5b2855ced5fc01d309c05d6db7951f5995953
     ports:
