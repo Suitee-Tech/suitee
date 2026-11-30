@@ -180,6 +180,24 @@ func main() {
 	sweeper := service.NewReconcileSweeper(envelopeService, envelopeRepo, 0)
 	go sweeper.Start(sweeperCtx)
 
+	// Wire digital-signature certification when Documenso provider + Gotenberg
+	// are both configured. Certification enriches the signed PDF with:
+	//   - Footer stamp on every page (pdfcpu watermark)
+	//   - Certification page appended at the end (HTML → Gotenberg → PDF)
+	var certifier *pdf.Certifier
+	var auditReader *documenso.AuditReader
+	if signatureProviderName == "documenso" && documensoDBReader != nil {
+		gotenbergURL := strings.TrimSpace(config.GetEnv("GOTENBERG_URL", ""))
+		if gotenbergURL != "" {
+			certifier = pdf.NewCertifier(gotenbergURL)
+			docDBDSN := strings.TrimSpace(os.Getenv("DOCUMENSO_DATABASE_URL"))
+			auditReader = documenso.NewAuditReader(docDBDSN)
+			log.Println("[INFO] Documenso: PDF certification enabled (pdfcpu stamp + Gotenberg cert page)")
+		} else {
+			log.Println("[INFO] Documenso: PDF certification DISABLED (GOTENBERG_URL not set)")
+		}
+	}
+
 	r := routes.SetupRouter(cfg, pgDB, routes.Deps{
 		Repo:              envelopeRepo,
 		Creds:             credsProvider,
@@ -187,6 +205,8 @@ func main() {
 		EnvelopeService:   envelopeService,
 		CredentialAdmin:   credsAdmin,
 		DocumensoDBReader: documensoDBReader,
+		Certifier:         certifier,
+		AuditReader:       auditReader,
 	})
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-signature"))
