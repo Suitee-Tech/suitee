@@ -55,7 +55,9 @@ type DocumensoCredentialProvider interface {
 // Client implementa clicksign.API usando a Documenso API v2-beta.
 // É seguro para uso concorrente.
 type Client struct {
-	creds DocumensoCredentialProvider
+	creds       DocumensoCredentialProvider
+	db          *DBReader // nil when DOCUMENSO_DATABASE_URL not set
+	selfBaseURL string    // URL interna deste serviço (toca-signature) para proxy de PDF
 
 	mu    sync.RWMutex
 	cache map[string]*tenantClient
@@ -72,6 +74,22 @@ func NewClient(creds DocumensoCredentialProvider) *Client {
 	return &Client{
 		creds: creds,
 		cache: make(map[string]*tenantClient),
+	}
+}
+
+// NewClientWithDB cria um Client com acesso direto ao banco do Documenso para
+// download do PDF assinado. selfBaseURL é a URL interna do próprio toca-signature
+// (ex: http://toca-toca-signature-1:8093), usada para construir o link proxy.
+func NewClientWithDB(creds DocumensoCredentialProvider, dbDSN, selfBaseURL string) *Client {
+	var dr *DBReader
+	if dbDSN != "" {
+		dr = NewDBReader(dbDSN)
+	}
+	return &Client{
+		creds:       creds,
+		db:          dr,
+		selfBaseURL: strings.TrimRight(selfBaseURL, "/"),
+		cache:       make(map[string]*tenantClient),
 	}
 }
 
@@ -201,6 +219,9 @@ func (c *Client) ListSigners(ctx context.Context, tenantID, envelopeID string) (
 
 // ListDocuments retorna o documento assinado (Documenso tem 1 PDF por documento).
 // O DocumentResource retornado tem SignedURL() preenchido quando status=COMPLETED.
+// Quando o Documenso usa armazenamento local (sem S3), signedDocumentUrl fica vazio
+// no payload da API — nesse caso usamos o proxy interno do toca-signature para
+// servir o PDF diretamente do banco do Documenso.
 func (c *Client) ListDocuments(ctx context.Context, tenantID, envelopeID string) ([]clicksign.DocumentResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
@@ -213,21 +234,41 @@ func (c *Client) ListDocuments(ctx context.Context, tenantID, envelopeID string)
 		return nil, fmt.Errorf("documenso ListDocuments %s: %w", envelopeID, err)
 	}
 
+	signedURL := doc.SignedDocumentURL
+	// Documenso CE com armazenamento local não popula signedDocumentUrl.
+	// Quando o envelope está COMPLETED, construímos uma URL para o proxy
+	// interno do toca-signature que lê o PDF diretamente do banco.
+	if signedURL == "" && doc.Status == DocumentStatusCompleted && c.selfBaseURL != "" {
+		// Rota sem auth — acessível pela rede Docker interna apenas
+		// (toca-deal faz GET simples sem Authorization header).
+		signedURL = c.selfBaseURL + "/internal/documenso/signed-pdf/" + envelopeID
+	}
+
 	res := clicksign.DocumentResource{
 		ID:   envelopeID,
 		Type: "documents",
 		Attributes: clicksign.DocumentAttributes{
 			Status:        mapDocumentStatus(doc.Status),
-			SignedFileURL: doc.SignedDocumentURL,
-			DownloadURL:   doc.SignedDocumentURL,
+			SignedFileURL: signedURL,
+			DownloadURL:   signedURL,
 		},
 		Links: clicksign.DocumentLinks{
 			Files: clicksign.DocumentLinkFiles{
-				Signed: doc.SignedDocumentURL,
+				Signed: signedURL,
 			},
 		},
 	}
 	return []clicksign.DocumentResource{res}, nil
+}
+
+// DownloadSignedPDF retorna os bytes do PDF assinado para o envelope dado,
+// lendo diretamente do banco do Documenso. Retorna ErrNoSignedPDF quando
+// o envelope ainda não foi selado ou o banco não está configurado.
+func (c *Client) DownloadSignedPDF(ctx context.Context, envelopeID string) ([]byte, error) {
+	if c.db == nil {
+		return nil, ErrNoSignedPDF
+	}
+	return c.db.DownloadSignedPDF(ctx, envelopeID)
 }
 
 // UploadDocument faz o upload do PDF para um envelope Documenso via API v2.
