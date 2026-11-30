@@ -2192,6 +2192,79 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// ───────────────────────────────────────────────────────────────────────
+	// signature.envelope_activated — Documenso/Clicksign envelope ativado.
+	//
+	// Enviamos uma mensagem WhatsApp para cada signatário que tenha um
+	// PhoneNumber preenchido no payload, usando o SigningURL personalizado
+	// gerado pelo provider (Documenso: /sign/<token>; Clicksign: embed link).
+	//
+	// ATENÇÃO: signatários externos NÃO são brokers — NÃO resolvemos via CRM.
+	// Enviamos direto para o phoneNumber do signer via externalDispatcher
+	// com userID vazio + dispatcher customizado, ou aproveitamos o método
+	// Send do OpenWAService caso o dispatcher esteja disponível.
+	//
+	// Degradação silenciosa: se OpenWA não estiver configurado (dev/test),
+	// o dispatcher já faz o skip internamente sem propagar erro.
+	err = c.eventBus.SubscribeWithQueue(
+		"comm_signature_envelope_activated",
+		"signature.envelope_activated",
+		func(ctx context.Context, evt events.Event) error {
+			b, _ := json.Marshal(evt.Payload())
+			var payload struct {
+				TenantID string `json:"tenant_id"`
+				Signers  []struct {
+					Name        string `json:"name"`
+					PhoneNumber string `json:"phone_number"`
+					SigningURL  string `json:"signing_url"`
+					Email       string `json:"email"`
+				} `json:"signers"`
+			}
+			if err := json.Unmarshal(b, &payload); err != nil {
+				return err
+			}
+			if payload.TenantID == "" {
+				return nil
+			}
+			// Notificar cada signatário com telefone via WhatsApp.
+			// Usa externalDispatcher que já tem lógica de degradação e log.
+			for _, sg := range payload.Signers {
+				if sg.PhoneNumber == "" {
+					continue
+				}
+				name := sg.Name
+				if name == "" {
+					name = "Prezado(a)"
+				}
+				msgLines := []string{
+					"📄 " + name + ", você tem um documento aguardando sua assinatura.",
+				}
+				if sg.SigningURL != "" {
+					msgLines = append(msgLines, "\n🔗 Acesse para assinar: "+sg.SigningURL)
+				}
+				msg := strings.Join(msgLines, "")
+				// DispatchWhatsApp com userID vazio retorna ErrNoRecipient;
+				// para signatários externos precisamos de caminho direto.
+				// O OpenWAExternalDispatcher resolve via CRM (corretor) — não
+				// serve aqui. Usamos DispatchDirectWhatsApp quando disponível,
+				// caso contrário logamos e seguimos (degradação silenciosa).
+				if dd, ok := c.externalDispatcher.(DirectWhatsAppDispatcher); ok {
+					if dispErr := dd.DispatchDirectWhatsApp(ctx, payload.TenantID, sg.PhoneNumber, msg); dispErr != nil {
+						logger.WarnContext(ctx, "envelope_activated: WA direct dispatch failed (degraded)",
+							"tenant_id", payload.TenantID, "phone", sg.PhoneNumber, "error", dispErr.Error())
+					}
+				} else {
+					logger.InfoContext(ctx, "envelope_activated: dispatcher has no direct WA — skipping phone notification",
+						"tenant_id", payload.TenantID, "phone", sg.PhoneNumber)
+				}
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		return err
+	}
+
 	// signature.* fan-out — every transition from toca-signature gets
 	// broadcast tenant-wide as a generic "signature_update". Both admin
 	// (ContractTab) and portal (ClientSignaturePanel) listen and invalidate
