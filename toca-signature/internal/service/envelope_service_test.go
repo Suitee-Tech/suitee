@@ -191,7 +191,7 @@ type fakeClicksign struct {
 	listDocsResponse []clicksign.DocumentResource
 }
 
-func (f *fakeClicksign) CreateEnvelope(_ context.Context, _, _ string) (*clicksign.EnvelopeResource, error) {
+func (f *fakeClicksign) CreateEnvelope(_ context.Context, _, _ string, _ bool) (*clicksign.EnvelopeResource, error) {
 	f.createCalls++
 	if f.createErr != nil {
 		return nil, f.createErr

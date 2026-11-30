@@ -151,3 +151,57 @@ if (changed) { fs.writeFileSync(p, c, 'utf8'); console.log('[pt-BR patch] ✅ se
 else { console.log('[pt-BR patch] ✓ server-build: lang=en override already patched'); }
   " "$SERVER_BUILD"
 fi
+
+# 7. Configure Suitee branding in Documenso DB
+# Sets brandingEnabled=true and uploads the Suitee logo as BYTES_64 to OrganisationGlobalSettings
+# and TeamGlobalSettings so the signing page shows the Suitee logo instead of the Documenso wordmark.
+SUITEE_LOGO_SRC="/data/suitee-logo.png"
+if [ ! -f "$SUITEE_LOGO_SRC" ]; then
+  # Copy from the baked-in location inside the client build (placed by docker cp at deploy time)
+  if [ -f "/app/apps/remix/build/client/suitee-logo.png" ]; then
+    cp /app/apps/remix/build/client/suitee-logo.png "$SUITEE_LOGO_SRC"
+  fi
+fi
+
+if [ -f "$SUITEE_LOGO_SRC" ]; then
+  node -e "
+const fs   = require('fs');
+const { Client } = require('pg');
+
+const logoB64 = fs.readFileSync('$SUITEE_LOGO_SRC').toString('base64');
+const payload  = JSON.stringify({ type: 'BYTES_64', data: logoB64 });
+
+const dbUrl = process.env.NEXT_PRIVATE_DATABASE_URL || process.env.NEXT_PRIVATE_DIRECT_DATABASE_URL;
+const client = new Client(dbUrl);
+
+client.connect().then(async () => {
+  // Organisation branding
+  const orgRes = await client.query(
+    'SELECT \"organisationGlobalSettingsId\" FROM \"Organisation\" WHERE id = \$1',
+    ['org_suitee_admin_1']
+  );
+  if (orgRes.rows.length > 0) {
+    const sid = orgRes.rows[0].organisationGlobalSettingsId;
+    await client.query(
+      'UPDATE \"OrganisationGlobalSettings\" SET \"brandingEnabled\"=true, \"brandingLogo\"=\$1, \"brandingUrl\"=\$2 WHERE id=\$3',
+      [payload, 'https://suitee.com.br', sid]
+    );
+    console.log('[branding patch] ✅ Organisation branding set');
+  }
+  // Team branding (team id = 3, name Suitee Admin)
+  const tRes = await client.query('SELECT \"teamGlobalSettingsId\" FROM \"Team\" WHERE id=3');
+  if (tRes.rows.length > 0) {
+    const tsid = tRes.rows[0].teamGlobalSettingsId;
+    await client.query(
+      'UPDATE \"TeamGlobalSettings\" SET \"brandingEnabled\"=true, \"brandingLogo\"=\$1, \"brandingUrl\"=\$2 WHERE id=\$3',
+      [payload, 'https://suitee.com.br', tsid]
+    );
+    console.log('[branding patch] ✅ Team branding set');
+  }
+  await client.end();
+}).catch(e => console.error('[branding patch] DB error:', e.message));
+"
+  echo "[pt-BR patch] ✅ Suitee branding configured."
+else
+  echo "[pt-BR patch] ⚠ suitee-logo.png not found — branding skipped."
+fi
