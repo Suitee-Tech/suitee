@@ -541,6 +541,9 @@ services:
       # Documenso provider (SIGNATURE_PROVIDER=documenso para ativar)
       - SIGNATURE_PROVIDER=${SIGNATURE_PROVIDER:-clicksign}
       - DOCUMENSO_BASE_URL=${DOCUMENSO_INTERNAL_URL:-http://documenso:3000}
+      # URL pública do Documenso (acessível pelo browser do cliente).
+      # Usar DOCUMENSO_PORT para compor: http://localhost:DOCUMENSO_PORT
+      - DOCUMENSO_PUBLIC_URL=${DOCUMENSO_PUBLIC_URL:-http://localhost:${DOCUMENSO_PORT:-3010}}
       - DOCUMENSO_API_KEY=${DOCUMENSO_API_KEY:-}
       - DOCUMENSO_WEBHOOK_SECRET=${DOCUMENSO_WEBHOOK_SECRET:-}
     depends_on:
