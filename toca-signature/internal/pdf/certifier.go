@@ -55,7 +55,7 @@ type Certifier struct {
 func NewCertifier(gotenbergURL string) *Certifier {
 	return &Certifier{
 		gotenbergURL: strings.TrimRight(gotenbergURL, "/"),
-		httpClient:   &http.Client{Timeout: 60 * time.Second},
+		httpClient:   &http.Client{Timeout: 3 * time.Minute},
 	}
 }
 
