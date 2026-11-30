@@ -1,11 +1,18 @@
 #!/bin/sh
-# Patch Documenso to use pt-BR as default language
+# Patch Documenso to use pt-BR as forced default language
 # This runs at container startup before the main server
+#
+# Strategy:
+#   1. Force pt-BR as default locale in constants (locales.js, organisations.js)
+#   2. Force pt-BR as default when no lang cookie exists in the root loader
+#      and the SSR handleRequest — ignoring Accept-Language header entirely.
+#      Users who want another language can change it in their profile settings
+#      (which sets the lang cookie, taking priority over this default).
 
 LOCALES_JS="/app/apps/remix/build/server/hono/packages/lib/constants/locales.js"
 ORGS_JS="/app/apps/remix/build/server/hono/packages/lib/utils/organisations.js"
 
-# Find server-build file (name may vary with hash)
+# Find server-build file (name may vary with hash on updates)
 SERVER_BUILD=$(find /app/apps/remix/build/server/assets -name "server-build-*.js" 2>/dev/null | head -1)
 
 echo "[pt-BR patch] Starting language patch..."
@@ -34,25 +41,39 @@ fi
 
 # 3. Patch server-build (all in one node call)
 if [ -n "$SERVER_BUILD" ] && [ -f "$SERVER_BUILD" ]; then
-  node - "$SERVER_BUILD" << 'NODESCRIPT'
+  node -e "
 const fs = require('fs');
-const path = process.argv[1];
+const path = '$SERVER_BUILD';
 let c = fs.readFileSync(path, 'utf8');
 let changed = false;
 
-// sourceLang/defaultLocale
-if (c.includes('sourceLang: "en"')) {
-  c = c.replace(/sourceLang: "en"/g, 'sourceLang: "pt-BR"')
-       .replace(/defaultLocale: "en-US"/g, 'defaultLocale: "pt-BR"')
-       .replace(/\.catch\("en"\)/g, '.catch("pt-BR")');
+// --- Basic constants ---
+if (c.includes('sourceLang: \"en\"')) {
+  c = c.replace(/sourceLang: \"en\"/g, 'sourceLang: \"pt-BR\"')
+       .replace(/defaultLocale: \"en-US\"/g, 'defaultLocale: \"pt-BR\"')
+       .replace(/\\.catch\\(\"en\"\\)/g, '.catch(\"pt-BR\")');
   changed = true;
 }
 
-// parseLanguageFromLocale - add exact match before split
-const old = 'const parseLanguageFromLocale = (locale) => {\n  const [language, _country] = locale.split("-");\n  const foundSupportedLanguage = APP_I18N_OPTIONS.supportedLangs.find((lang) => lang === language);\n  if (!foundSupportedLanguage) {\n    return null;\n  }\n  return foundSupportedLanguage;\n};';
-if (c.includes(old)) {
-  const nuevo = 'const parseLanguageFromLocale = (locale) => {\n  const normalized = locale.trim().split(";")[0].trim();\n  const exactMatch = APP_I18N_OPTIONS.supportedLangs.find((lang) => lang === normalized);\n  if (exactMatch) return exactMatch;\n  const [language, _country] = normalized.split("-");\n  const foundSupportedLanguage = APP_I18N_OPTIONS.supportedLangs.find((lang) => lang === language);\n  if (!foundSupportedLanguage) {\n    return null;\n  }\n  return foundSupportedLanguage;\n};';
-  c = c.replace(old, nuevo);
+// --- parseLanguageFromLocale: add exact match (pt-BR) before splitting ---
+const oldParse = 'const parseLanguageFromLocale = (locale) => {\\\n  const [language, _country] = locale.split(\"-\");\\\n  const foundSupportedLanguage = APP_I18N_OPTIONS.supportedLangs.find((lang) => lang === language);\\\n  if (!foundSupportedLanguage) {\\\n    return null;\\\n  }\\\n  return foundSupportedLanguage;\\\n};';
+if (c.includes(oldParse)) {
+  const newParse = 'const parseLanguageFromLocale = (locale) => {\\\n  const normalized = locale.trim().split(\";\")[0].trim();\\\n  const exactMatch = APP_I18N_OPTIONS.supportedLangs.find((lang) => lang === normalized);\\\n  if (exactMatch) return exactMatch;\\\n  const [language, _country] = normalized.split(\"-\");\\\n  const foundSupportedLanguage = APP_I18N_OPTIONS.supportedLangs.find((lang) => lang === language);\\\n  if (!foundSupportedLanguage) {\\\n    return null;\\\n  }\\\n  return foundSupportedLanguage;\\\n};';
+  c = c.replace(oldParse, newParse);
+  changed = true;
+}
+
+// --- handleRequest: force pt-BR when no lang cookie (SSR streaming) ---
+const oldHandle = '  if (!APP_I18N_OPTIONS.supportedLangs.includes(language)) {\\\n    language = extractLocaleData({\\\n      headers: request.headers\\\n    }).lang;\\\n  }';
+if (c.includes(oldHandle)) {
+  c = c.replace(oldHandle, '  if (!APP_I18N_OPTIONS.supportedLangs.includes(language)) {\\\n    language = \"pt-BR\";\\\n  }');
+  changed = true;
+}
+
+// --- root loader: force pt-BR when no lang cookie ---
+const oldLoader = '  if (!APP_I18N_OPTIONS.supportedLangs.includes(lang)) {\\\n    lang = extractLocaleData({\\\n      headers: request.headers\\\n    }).lang;\\\n  }';
+if (c.includes(oldLoader)) {
+  c = c.replace(oldLoader, '  if (!APP_I18N_OPTIONS.supportedLangs.includes(lang)) {\\\n    lang = \"pt-BR\";\\\n  }');
   changed = true;
 }
 
@@ -60,9 +81,9 @@ if (changed) {
   fs.writeFileSync(path, c, 'utf8');
   console.log('[pt-BR patch] ✅ server-build patched');
 } else {
-  console.log('[pt-BR patch] ✓ server-build already patched');
+  console.log('[pt-BR patch] ✓ server-build already up to date');
 }
-NODESCRIPT
+"
 fi
 
 echo "[pt-BR patch] ✅ Done."
