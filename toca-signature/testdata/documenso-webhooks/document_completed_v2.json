@@ -1,0 +1,12 @@
+{
+  "event": "DOCUMENT_COMPLETED",
+  "createdAt": "2026-11-30T18:00:00Z",
+  "webhookId": "wh-completed-v2-1",
+  "payload": {
+    "id": 55,
+    "status": "COMPLETED",
+    "externalId": "cs-env-2",
+    "signedDocumentUrl": "https://cdn.documenso.com/signed/55.pdf",
+    "recipients": []
+  }
+}
