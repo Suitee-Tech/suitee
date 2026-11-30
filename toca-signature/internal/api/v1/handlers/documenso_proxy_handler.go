@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/toca-signature/internal/documenso"
@@ -93,7 +95,11 @@ func (h *DocumensoProxyHandler) ServeSignedPDF(c *gin.Context) {
 // contractID from the envelope title or query param, then delegates to
 // Certifier.Certify. On any error it returns the original pdfBytes.
 func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pdfBytes []byte) []byte {
-	ctx := c.Request.Context()
+	// Use a background context with a generous timeout so that Gotenberg can
+	// finish even if the original HTTP request context is cancelled (e.g. client
+	// proxy timeout). Chromium cold-start can take ~90 s.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
 
 	// contractID can be passed as ?contract_id= or derived from the envelope title.
 	contractID := strings.TrimSpace(c.Query("contract_id"))
