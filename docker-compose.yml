@@ -1203,7 +1203,9 @@ services:
       NEXT_PRIVATE_SMTP_FROM_NAME: ${DOCUMENSO_FROM_NAME:-Suitee — Assinatura}
       # ── Signing ──────────────────────────────────────────────────────────
       NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS: ${DOCUMENSO_SIGNING_CERT:-}
-      NEXT_PRIVATE_SIGNING_LOCAL_FILE_PASSPHRASE: ${DOCUMENSO_SIGNING_PASSPHRASE:-}
+      NEXT_PRIVATE_SIGNING_PASSPHRASE: ${DOCUMENSO_SIGNING_PASSPHRASE:-}
+      # Permite o toca-signature receber webhooks internos (bypass SSRF para serviços na mesma rede)
+      NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS: toca-toca-signature-1
       # ── Storage ──────────────────────────────────────────────────────────
       # Usar armazenamento local por padrão; configurar S3 para produção.
       NEXT_PRIVATE_UPLOAD_TRANSPORT: local
