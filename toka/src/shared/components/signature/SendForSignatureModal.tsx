@@ -86,7 +86,12 @@ interface InlineAttachmentDraft {
 }
 
 export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Props) {
-  const isDocumenso = (contract.signature_provider ?? "clicksign").toLowerCase() === "documenso";
+  // Determine the active provider: prefer contract field, fall back to build-time env,
+  // then default to clicksign for backward compatibility.
+  const envProvider = (import.meta.env.VITE_SIGNATURE_PROVIDER ?? "").toLowerCase();
+  const contractProvider = (contract.signature_provider ?? "").toLowerCase();
+  const resolvedProvider = contractProvider || envProvider || "clicksign";
+  const isDocumenso = resolvedProvider === "documenso";
   const activeAuthMethods = isDocumenso ? AUTH_METHODS_DOCUMENSO : AUTH_METHODS;
 
   const [authBySigner, setAuthBySigner] = useState<Record<string, SignerAuthMethod[]>>({});
