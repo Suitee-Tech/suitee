@@ -6,6 +6,7 @@
 package documenso
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -206,6 +207,10 @@ func (w *WebhookPayload) EffectiveData() WebhookData {
 }
 
 // WebhookData é o campo "data"/"payload" genérico do payload Documenso.
+//
+// O campo "recipient" pode ser um objeto único (Documenso v1) ou um array
+// (Documenso v2+). RawRecipient mantém o JSON bruto para parsing flexível;
+// use EffectiveRecipient() para obter o primeiro RecipientResource seguro.
 type WebhookData struct {
 	// Documento
 	ID                int64          `json:"id,omitempty"`
@@ -214,10 +219,51 @@ type WebhookData struct {
 	Title             string         `json:"title,omitempty"`
 	ExternalID        string         `json:"externalId,omitempty"`
 	SignedDocumentURL string         `json:"signedDocumentUrl,omitempty"`
-	// Recipient (preenchido nos eventos document.signed, document.declined, recipient.completed)
-	Recipient *RecipientResource `json:"recipient,omitempty"`
+	// RawRecipient é o JSON bruto de "recipient" — pode ser objeto ou array.
+	// Nunca acesse diretamente; use EffectiveRecipient().
+	RawRecipient json.RawMessage `json:"recipient,omitempty"`
 	// Recipients lista completa (em document.completed)
 	Recipients []RecipientResource `json:"recipients,omitempty"`
+}
+
+// recipient é um alias interno para evitar recursão em UnmarshalJSON.
+type recipient = RecipientResource
+
+// EffectiveRecipient decodifica RawRecipient tolerando tanto um objeto único
+// ({"id":1,...}) quanto um array ([{"id":1,...}]). Retorna nil se vazio.
+func (d *WebhookData) EffectiveRecipient() *RecipientResource {
+	if len(d.RawRecipient) == 0 {
+		return nil
+	}
+	raw := d.RawRecipient
+	// Detectar se é array
+	for _, b := range raw {
+		if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+			continue
+		}
+		if b == '[' {
+			// É array — pegar o primeiro elemento
+			var arr []recipient
+			if err := json.Unmarshal(raw, &arr); err != nil || len(arr) == 0 {
+				return nil
+			}
+			r := arr[0]
+			return &r
+		}
+		break
+	}
+	// É objeto único
+	var r recipient
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil
+	}
+	return &r
+}
+
+// Recipient retorna o primeiro recipient (compatibilidade com código legado).
+// Prefira EffectiveRecipient() para novo código.
+func (d *WebhookData) Recipient() *RecipientResource {
+	return d.EffectiveRecipient()
 }
 
 // ─── Mapeamento Clicksign ↔ Documenso ────────────────────────────────────────
