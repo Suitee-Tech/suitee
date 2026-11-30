@@ -136,7 +136,7 @@ func (c *Client) InvalidateCache(tenantID string) {
 
 // CreateEnvelope cria um envelope Documenso via API v2 (multipart/form-data).
 // Retorna um EnvelopeResource com ID = envelope ID retornado pela API.
-func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string) (*clicksign.EnvelopeResource, error) {
+func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string, sequential bool) (*clicksign.EnvelopeResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -145,11 +145,17 @@ func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string) (*cl
 	// API v2: POST /api/v2/envelope/create com multipart/form-data
 	// payload é um JSON com os campos do envelope; sem arquivo PDF ainda.
 	// language: pt-BR garante que os emails de assinatura saiam em português.
-	payloadJSON, err := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"title":    name,
 		"type":     "DOCUMENT",
 		"language": "pt-BR",
-	})
+	}
+	if sequential {
+		payload["meta"] = map[string]any{
+			"signingOrder": "SEQUENTIAL",
+		}
+	}
+	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("documenso CreateEnvelope: marshal payload: %w", err)
 	}
@@ -327,15 +333,17 @@ func (c *Client) AddSigner(ctx context.Context, tenantID, envelopeID string, req
 		return nil, err
 	}
 
+	signerData := map[string]any{
+		"name":  req.Name,
+		"email": req.Email,
+		"role":  "SIGNER",
+	}
+	if req.Group > 0 {
+		signerData["signingOrder"] = req.Group
+	}
 	addReq := map[string]any{
 		"envelopeId": envelopeID,
-		"data": []map[string]any{
-			{
-				"name":  req.Name,
-				"email": req.Email,
-				"role":  "SIGNER",
-			},
-		},
+		"data":       []map[string]any{signerData},
 	}
 	var resp struct {
 		Data []RecipientResource `json:"data"`

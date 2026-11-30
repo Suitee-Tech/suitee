@@ -185,7 +185,7 @@ func TestClient_CreateEnvelope_JSONAPIContract(t *testing.T) {
 	defer server.Close()
 
 	client := newTestClient(t, server, credential.AuthSchemeBearer)
-	envelope, err := client.CreateEnvelope(context.Background(), "tenant-1", "Contrato sandbox")
+	envelope, err := client.CreateEnvelope(context.Background(), "tenant-1", "Contrato sandbox", false)
 	if err != nil {
 		t.Fatalf("CreateEnvelope: %v", err)
 	}

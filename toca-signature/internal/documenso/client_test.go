@@ -80,7 +80,7 @@ func TestCreateEnvelope_Success(t *testing.T) {
 	})
 
 	c := newClient(t, srv.URL)
-	env, err := c.CreateEnvelope(context.Background(), "tenant-1", "Contrato de Locação 2026")
+	env, err := c.CreateEnvelope(context.Background(), "tenant-1", "Contrato de Locação 2026", false)
 	if err != nil {
 		t.Fatalf("CreateEnvelope: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestCreateEnvelope_APIError(t *testing.T) {
 	})
 
 	c := newClient(t, srv.URL)
-	_, err := c.CreateEnvelope(context.Background(), "tenant-1", "Contrato")
+	_, err := c.CreateEnvelope(context.Background(), "tenant-1", "Contrato", false)
 	if err == nil {
 		t.Fatal("esperado erro, got nil")
 	}
