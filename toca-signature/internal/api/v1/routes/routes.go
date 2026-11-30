@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-signature/docs"
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-signature/internal/documenso"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 	"github.com/oginoino/toca/toca-signature/internal/service"
@@ -35,6 +36,9 @@ type Deps struct {
 	// CredentialAdmin é o provider por tenant do P1-14 (gravação/rotação
 	// via endpoint admin). Nil = endpoints administrativos desligados.
 	CredentialAdmin *credential.DBCredentialProvider
+	// DocumensoDBReader é o leitor direto do banco do Documenso para o
+	// proxy de PDF assinado. Nil = endpoint proxy desligado.
+	DocumensoDBReader *documenso.DBReader
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *gin.Engine {
@@ -68,6 +72,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	envelopeHandler := handlers.NewEnvelopeHandler(deps.Repo, deps.EnvelopeService)
 	webhookHandler := handlers.NewWebhookHandler(deps.WebhookService, deps.Creds, parseAllowedIPs())
 	configHandler := handlers.NewConfigHandler(deps.Creds)
+	documensoProxyHandler := handlers.NewDocumensoProxyHandler(deps.DocumensoDBReader)
 
 	// Public webhooks — NO JWT.
 	// Clicksign: gated by HMAC + IP allowlist.
@@ -78,6 +83,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		config.GetEnv("DOCUMENSO_WEBHOOK_SECRET", ""),
 	)
 	r.POST("/webhooks/documenso", documensoWebhookHandler.Receive)
+
+	// Proxy de PDF assinado para Documenso CE (armazenamento local sem S3).
+	// Rota pública-interna: não carrega JWT (toca-deal faz GET simples), mas
+	// só é acessível dentro da rede Docker interna. O envelopeId já é opaco.
+	r.GET("/internal/documenso/signed-pdf/:envelopeId", documensoProxyHandler.ServeSignedPDF)
 
 	// Internal routes — usadas pelo toca-deal (SignatureClient).
 	//
@@ -105,6 +115,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		// `envelope_finished` webhook came without the URL ready.
 		internal.POST("/envelopes/by-contract/:contractId/refresh-signed-url",
 			envelopeHandler.RefreshSignedDocumentURLInternal)
+		// Proxy de PDF assinado para Documenso CE (armazenamento local sem S3).
+		// toca-deal usa este endpoint para baixar o PDF e persistir no MinIO.
+		internal.GET("/documenso/signed-pdf/:envelopeId",
+			documensoProxyHandler.ServeSignedPDF)
 	}
 
 	// P0/A11: o plano de assinatura é de operador. O portal do cliente consome
