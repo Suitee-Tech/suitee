@@ -30,7 +30,7 @@ import { documentService, type DocumentDTO } from "../../services/document.servi
 const AUTH_METHODS: { value: SignerAuthMethod; label: string; hint?: string }[] = [
   { value: "email", label: "E-mail (token)", hint: "Padrão. Sem custo extra." },
   { value: "whatsapp", label: "WhatsApp (token)", hint: "Útil para clientes que pouco abrem e-mail." },
-  { value: "sms", label: "SMS (token)", hint: "Pode ter custo adicional pelo plano Clicksign." },
+  { value: "sms", label: "SMS (token)", hint: "Pode ter custo adicional dependendo do plano contratado." },
   { value: "selfie", label: "Selfie", hint: "Captura biometria pela câmera." },
   { value: "selfie+document", label: "Selfie + Documento oficial", hint: "Maior garantia jurídica. Custo extra (R$1,50–R$4,50)." },
 ];
@@ -307,7 +307,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
               <div className="min-w-0">
                 <h2 className="text-lg font-bold text-foreground">Enviar contrato para assinatura</h2>
                 <p className="text-sm text-muted-foreground mt-0.5">
-                  Configure autenticação, ordem de assinatura e documentos antes de despachar o envelope pela Clicksign.
+                  Configure autenticação, ordem de assinatura e documentos antes de despachar o envelope para assinatura eletrônica.
                 </p>
               </div>
             </div>
@@ -626,7 +626,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
             {noSigners
               ? "Adicione signatários para liberar o envio."
               : allValid
-                ? "Pronto para enviar pela Clicksign."
+                ? "Pronto para enviar para assinatura."
                 : "Resolva as pendências dos signatários para continuar."}
           </p>
           <div className="flex items-center gap-2">
@@ -635,7 +635,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
             </Button>
             <Button onClick={handleSubmit} disabled={!allValid || submitting || noSigners}>
               {submitting ? <Loader2 className="mr-2 w-4 h-4 animate-spin" /> : null}
-              Enviar pela Clicksign
+              Enviar para assinatura
             </Button>
           </div>
         </div>

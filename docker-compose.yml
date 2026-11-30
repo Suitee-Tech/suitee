@@ -1186,13 +1186,16 @@ services:
       # Documenso v2 usa NEXT_PRIVATE_DATABASE_URL + NEXT_PRIVATE_DIRECT_DATABASE_URL (Prisma)
       NEXT_PRIVATE_DATABASE_URL: ${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       NEXT_PRIVATE_DIRECT_DATABASE_URL: ${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
-      # ── Email via Resend SMTP relay ───────────────────────────────────────
-      # Resend oferece SMTP na porta 587; credenciais: user=resend, pass=API_KEY
-      NEXT_PRIVATE_SMTP_HOST: smtp.resend.com
-      NEXT_PRIVATE_SMTP_PORT: "587"
-      NEXT_PRIVATE_SMTP_USERNAME: resend
-      NEXT_PRIVATE_SMTP_PASSWORD: ${EMAIL_API_KEY:?EMAIL_API_KEY required (Resend SMTP relay)}
-      NEXT_PRIVATE_SMTP_SECURE: "false"
+      # ── Email — Resend em beta/produção, Inbucket (Mailpit) em local ─────
+      # Local (APP_ENV=development): SMTP_HOST=host.docker.internal SMTP_PORT=54325
+      #   → Inbucket do Supabase, acessível em http://localhost:54324
+      # Beta/Produção: SMTP_HOST=smtp.resend.com SMTP_PORT=587 USERNAME=resend
+      #   → Resend relay com EMAIL_API_KEY
+      NEXT_PRIVATE_SMTP_HOST: ${DOCUMENSO_SMTP_HOST:-${SMTP_HOST:-host.docker.internal}}
+      NEXT_PRIVATE_SMTP_PORT: "${DOCUMENSO_SMTP_PORT:-${SMTP_PORT:-54325}}"
+      NEXT_PRIVATE_SMTP_USERNAME: ${DOCUMENSO_SMTP_USERNAME:-}
+      NEXT_PRIVATE_SMTP_PASSWORD: ${DOCUMENSO_SMTP_PASSWORD:-${EMAIL_API_KEY:-}}
+      NEXT_PRIVATE_SMTP_SECURE: "${DOCUMENSO_SMTP_SECURE:-false}"
       NEXT_PRIVATE_SMTP_FROM_ADDRESS: ${DOCUMENSO_FROM_EMAIL:-contratos@suitee.com.br}
       NEXT_PRIVATE_SMTP_FROM_NAME: ${DOCUMENSO_FROM_NAME:-Suitee — Assinatura}
       # ── Signing ──────────────────────────────────────────────────────────
@@ -1209,11 +1212,12 @@ services:
     volumes:
       - documenso_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1"]
+      # Documenso v2 não tem /health — testa se a aplicação responde na porta 3000
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ 2>&1 | grep -q '<!DOCTYPE html>' && exit 0 || exit 1"]
       interval: 30s
-      timeout: 10s
+      timeout: 15s
       retries: 5
-      start_period: 60s
+      start_period: 90s
     networks:
       - toca-network
 

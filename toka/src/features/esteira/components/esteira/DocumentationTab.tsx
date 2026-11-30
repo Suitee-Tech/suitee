@@ -2683,7 +2683,7 @@ function DealDocumentsSection({ dealId }: { dealId: string }) {
                           {persistencePending && (
                             <span
                               className="inline-flex items-center gap-1 py-0.5 px-1.5 rounded-full border text-micro font-bold bg-status-info-soft text-status-info border-status-info/30"
-                              title="O arquivo está sendo baixado da Clicksign — atualize a página em alguns segundos."
+                              title="O arquivo está sendo gerado — atualize a página em alguns segundos."
                             >
                               <Clock className="w-3 h-3" />
                               Aguardando arquivo
@@ -2713,7 +2713,7 @@ function DealDocumentsSection({ dealId }: { dealId: string }) {
                           ? undefined
                           : persistenceFailed
                             ? "Persistência falhou — aguarde o backfill ou contate o suporte"
-                            : "Aguardando download da Clicksign"
+                            : "Aguardando geração do arquivo"
                       }
                     >
                       Abrir
