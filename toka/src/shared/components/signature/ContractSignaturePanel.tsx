@@ -174,6 +174,9 @@ export function ContractSignaturePanel({
     return map;
   }, [activeEnvelope?.signers]);
 
+  const provider = activeEnvelope?.provider ?? "clicksign";
+  const isDocumenso = provider === "documenso";
+
   const signersByEmail = useMemo(() => {
     const map = new Map<string, SignatureEnvelopeSigner>();
     for (const signer of activeEnvelope?.signers ?? []) {
@@ -317,22 +320,37 @@ export function ContractSignaturePanel({
             const meta = STATUS_META[turn] ?? STATUS_META[rawStatus] ?? STATUS_META.PENDING;
             const label = turn === "WAITING_TURN" ? waitingTurnLabel(signerGroup, progress.activeGroup) : meta.label;
             const { Icon } = meta;
+            const signedAt = envelopeSigner?.signed_at ?? signatory.signed_at;
+            const signerSignatureUrl = envelopeSigner?.signature_url;
             return (
               <div key={signatory.id} className="rounded-lg border border-border bg-muted p-4">
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <span className="inline-block rounded bg-primary-50 px-2 py-1 text-xs font-semibold uppercase tracking-wider text-primary-600">
                     {signatory.role}
                   </span>
-                  {envelopeSigner && !isFinished && (
-                    <button
-                      type="button"
-                      onClick={() => setSignerEditing(envelopeSigner)}
-                      className="text-muted-foreground transition-colors hover:text-foreground"
-                      title="Editar dados do signatário"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {signerSignatureUrl && turn !== "SIGNED" && (
+                      <a
+                        href={signerSignatureUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-bold text-primary-600 hover:underline"
+                        title="Abrir página de assinatura"
+                      >
+                        {isDocumenso ? "Assinar" : "Abrir"}
+                      </a>
+                    )}
+                    {envelopeSigner && !isFinished && (
+                      <button
+                        type="button"
+                        onClick={() => setSignerEditing(envelopeSigner)}
+                        className="text-muted-foreground transition-colors hover:text-foreground"
+                        title="Editar dados do signatário"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="text-lg font-bold text-foreground">{signatory.name}</p>
                 <p className="text-sm text-muted-foreground">{signatory.email}</p>
@@ -349,7 +367,7 @@ export function ContractSignaturePanel({
                   <p className={clsx("flex items-center gap-1 text-xs font-medium", meta.className)}>
                     <Icon className="h-3 w-3" />
                     {label}
-                    {signatory.signed_at && turn === "SIGNED" ? ` em ${new Date(signatory.signed_at).toLocaleString("pt-BR")}` : ""}
+                    {signedAt && turn === "SIGNED" ? ` em ${new Date(signedAt).toLocaleString("pt-BR")}` : ""}
                   </p>
                   {turn === "WAITING_TURN" && (
                     <p className="mt-1 text-xs text-muted-foreground">

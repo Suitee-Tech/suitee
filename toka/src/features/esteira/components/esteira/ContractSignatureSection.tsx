@@ -214,6 +214,9 @@ export function ContractSignatureSection({
   const findEnvelopeSigner = (signerId: string) =>
     envelope?.signers?.find((signer) => signer.signer_id === signerId);
 
+  const provider = envelope?.provider ?? "clicksign";
+  const isDocumenso = provider === "documenso";
+
   return (
     <>
       <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
@@ -546,12 +549,15 @@ export function ContractSignatureSection({
                     </div>
                     <div className="divide-y divide-border">
                       {items.map((signer) => {
+                        const envSgn = findEnvelopeSignerFor(signer);
                         const status = effectiveSignerStatus(signer);
                         const isSigned = status === "SIGNED";
                         const canInvite = !isSigned && !!signer.email && !!dealDetails?.id && !!signer.id;
                         const signerGroup = groupForSigner(signer);
                         const groupActive = signerGroup > 0 && signerGroup === activeGroup;
                         const groupWaiting = signerGroup > 0 && activeGroup > 0 && signerGroup > activeGroup && !isSigned;
+                        const signedAt = envSgn?.signed_at ?? signer.signed_at;
+                        const signatureUrl = envSgn?.signature_url ?? signer.signature_url;
                         return (
                           <div key={signer.id} className="px-4 py-3 flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -567,6 +573,11 @@ export function ContractSignatureSection({
                                 <div className="min-w-0">
                                   <div className="text-sm font-bold text-foreground truncate">{signer.name || signer.email || signer.id}</div>
                                   <div className="text-xs text-muted-foreground truncate">{signer.email}</div>
+                                  {isSigned && signedAt && (
+                                    <div className="text-xs text-status-ok mt-0.5">
+                                      Assinou em {new Date(signedAt).toLocaleString("pt-BR")}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -583,15 +594,15 @@ export function ContractSignatureSection({
                                 <SignatureStatusBadge kind="signer" status={status} size="sm" />
                               </div>
                               <div className="flex gap-2">
-                                {signer.signature_url && (
+                                {signatureUrl && (
                                   <Button
                                     type="button"
                                     variant="secondary"
                                     size="sm"
-                                    onClick={() => window.open(signer.signature_url, "_blank")}
+                                    onClick={() => window.open(signatureUrl, "_blank")}
                                     className="text-xs font-bold"
                                   >
-                                    Abrir
+                                    {isDocumenso ? "Assinar" : "Abrir"}
                                   </Button>
                                 )}
                                 {envelope?.id && !isSigned && (
@@ -600,8 +611,7 @@ export function ContractSignatureSection({
                                     variant="outline"
                                     size="sm"
                                     onClick={() => {
-                                      const envSigner = findEnvelopeSigner(signer.id);
-                                      if (envSigner) setSignerEditing(envSigner);
+                                      if (envSgn) setSignerEditing(envSgn);
                                     }}
                                     title="Editar nome/email/telefone/CPF do signatário"
                                     className="gap-1 text-xs font-bold"
