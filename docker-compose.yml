@@ -456,7 +456,7 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
-      - STORAGE_PROVIDER=supabase
+      - STORAGE_PROVIDER=s3
       - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
       - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
@@ -546,6 +546,10 @@ services:
       - DOCUMENSO_PUBLIC_URL=${DOCUMENSO_PUBLIC_URL:-http://localhost:${DOCUMENSO_PORT:-3010}}
       - DOCUMENSO_API_KEY=${DOCUMENSO_API_KEY:-}
       - DOCUMENSO_WEBHOOK_SECRET=${DOCUMENSO_WEBHOOK_SECRET:-}
+      # Banco do Documenso: lido para fazer download do PDF assinado (CE/local storage).
+      - DOCUMENSO_DATABASE_URL=${DOCUMENSO_DATABASE_URL:-}
+      # URL interna deste serviço: usada para construir o link proxy de PDF.
+      - TOCA_SIGNATURE_SELF_URL=http://toca-toca-signature-1:8093
     depends_on:
       rabbitmq:
         condition: service_healthy

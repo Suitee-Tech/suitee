@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"mime"
+	"net/url"
 	"path/filepath"
 	"time"
 
@@ -126,11 +127,21 @@ func (s *S3Storage) GetURL(bucket, filename string) string {
 
 func (s *S3Storage) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
 	reqParams := make(map[string][]string)
-	url, err := s.client.PresignedGetObject(ctx, bucket, filename, expiry, reqParams)
+	u, err := s.client.PresignedGetObject(ctx, bucket, filename, expiry, reqParams)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate presigned URL: %w", err)
 	}
-	return url.String(), nil
+	// Rewrite host to the public endpoint so browsers can reach the URL.
+	// The minio-go client signs with the internal host (cfg.Endpoint); if a
+	// separate public-facing address is configured we swap just the scheme+host
+	// while keeping the signed path and query intact.
+	if s.cfg.PublicEndpoint != "" {
+		if pub, parseErr := url.Parse(s.cfg.PublicEndpoint); parseErr == nil && pub.Host != "" {
+			u.Scheme = pub.Scheme
+			u.Host = pub.Host
+		}
+	}
+	return u.String(), nil
 }
 
 func (s *S3Storage) Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
