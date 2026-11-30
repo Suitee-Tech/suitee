@@ -22,6 +22,9 @@ type SignatureEnvelopeSignerDTO struct {
 	Status              string `json:"status"`
 	SignedAt            string `json:"signed_at,omitempty"`
 	RequestSignatureKey string `json:"request_signature_key,omitempty"`
+	// SigningURL é a URL de assinatura deste signatário específico.
+	// Documenso: https://<base>/sign/<token>. Clicksign: vazio (usa widget embed).
+	SigningURL string `json:"signing_url,omitempty"`
 }
 
 type SignatureEnvelopeDTO struct {
@@ -34,6 +37,8 @@ type SignatureEnvelopeDTO struct {
 	Status             string                       `json:"status"`
 	Signers            []SignatureEnvelopeSignerDTO `json:"signers,omitempty"`
 	FinishedAt         string                       `json:"finished_at,omitempty"`
+	// Provider indica qual backend gerou o envelope: "clicksign" | "documenso"
+	Provider string `json:"provider,omitempty"`
 }
 
 type CreateSignatureEnvelopeRequest struct {

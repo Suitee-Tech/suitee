@@ -1343,6 +1343,10 @@ type PortalSignatureView struct {
 	OtherSigners   []PortalSignerView
 	SignedCount    int
 	TotalCount     int
+	// Provider indica qual backend gerou o envelope: "clicksign" | "documenso".
+	// O frontend usa este campo para decidir se monta o widget embed (Clicksign)
+	// ou exibe um botão de link direto (Documenso).
+	Provider string
 }
 
 type PortalSignerView struct {
@@ -1355,6 +1359,9 @@ type PortalSignerView struct {
 	// uses. Only populated for the calling user (MySigner) — never leaks
 	// for other signers (would let one signer hijack another's flow).
 	RequestSignatureKey string
+	// SigningURL é a URL de assinatura do provider ativo (Documenso ou Clicksign embed).
+	// Apenas preenchido para MySigner — nunca exposto para OtherSigners.
+	SigningURL string
 }
 
 // GetPortalSignatureView builds the per-user signature payload for the
@@ -1400,6 +1407,7 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 			view.EnvelopeID = env.ID
 			view.EnvelopeStatus = env.Status
 			view.Environment = env.Environment
+			view.Provider = env.Provider
 			envSigners = make(map[string]clients.SignatureEnvelopeSignerDTO, len(env.Signers))
 			for _, s := range env.Signers {
 				envSigners[s.SignerID] = s
@@ -1442,6 +1450,7 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 			// calling user — never for other signers.
 			if env, ok := envSigners[sig.ID]; ok {
 				signer.RequestSignatureKey = env.RequestSignatureKey
+				signer.SigningURL = env.SigningURL
 			}
 			view.MySigner = &signer
 		} else {

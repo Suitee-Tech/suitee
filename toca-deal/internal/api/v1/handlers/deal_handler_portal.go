@@ -416,6 +416,9 @@ type ClientPortalSignerDTO struct {
 	// populated for the calling user's record (MySigner) — never leaks
 	// for OtherSigners.
 	RequestSignatureKey string `json:"request_signature_key,omitempty"`
+	// SigningURL é a URL de assinatura do provider ativo. Apenas MySigner.
+	// Documenso: https://<base>/sign/<token>. Clicksign: vazio (usa widget embed).
+	SigningURL string `json:"signing_url,omitempty"`
 }
 
 type ClientPortalSignatureDTO struct {
@@ -430,6 +433,8 @@ type ClientPortalSignatureDTO struct {
 	OtherSigners   []ClientPortalSignerDTO `json:"other_signers"`
 	SignedCount    int                     `json:"signed_count"`
 	TotalCount     int                     `json:"total_count"`
+	// Provider indica qual backend: "clicksign" | "documenso".
+	Provider string `json:"provider,omitempty"`
 }
 
 // GetMyDealSignature godoc
@@ -493,6 +498,7 @@ func (h *DealHandler) GetMyDealSignature(c *gin.Context) {
 		TotalCount:     view.TotalCount,
 		OtherSigners:   make([]ClientPortalSignerDTO, 0, len(view.OtherSigners)),
 	}
+	dto.Provider = view.Provider
 	if view.MySigner != nil {
 		dto.MySigner = &ClientPortalSignerDTO{
 			SignerID:            view.MySigner.SignerID,
@@ -501,6 +507,7 @@ func (h *DealHandler) GetMyDealSignature(c *gin.Context) {
 			Status:              view.MySigner.Status,
 			SignedAt:            view.MySigner.SignedAt,
 			RequestSignatureKey: view.MySigner.RequestSignatureKey,
+			SigningURL:          view.MySigner.SigningURL,
 		}
 	}
 	for _, s := range view.OtherSigners {
