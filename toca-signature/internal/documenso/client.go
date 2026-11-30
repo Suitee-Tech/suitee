@@ -558,6 +558,11 @@ func (c *Client) CancelEnvelope(ctx context.Context, tenantID, envelopeID string
 // ResendNotification reenvia a notificação de assinatura.
 // Se signerKey for vazio, reenvio para todos os recipients pendentes.
 // API v2: POST /api/v2/envelope/redistribute — requer recipients como []int64.
+//
+// NOTA: O Documenso gerencia o envio sequencial nativamente via /distribute.
+// Quando signerKey é vazio (broadcast), apenas recipients que JÁ deveriam ter
+// recebido o convite (grupo ativo) são redistribuídos — evitando lembretes
+// prematuros para signatários de grupos futuros em envelopes sequenciais.
 func (c *Client) ResendNotification(ctx context.Context, tenantID, envelopeID, signerKey string) error {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
@@ -574,13 +579,26 @@ func (c *Client) ResendNotification(ctx context.Context, tenantID, envelopeID, s
 		}
 		recipientIDs = []int64{rid}
 	} else {
-		// Busca todos os recipients do envelope e redistribui para todos
+		// Busca todos os recipients do envelope e redistribui apenas para os PENDING
+		// (não SIGNED/DECLINED) — o Documenso gerencia a ordem sequencial via distribute;
+		// um redistribute para todos quebraria a ordem enviando lembretes a grupos futuros.
 		var doc DocumentMeta
 		if err := doJSON(ctx, tc.http, http.MethodGet, "/api/v2/envelope/"+envelopeID, nil, &doc); err != nil {
 			return fmt.Errorf("documenso ResendNotification (get envelope) %s: %w", envelopeID, err)
 		}
+		// Se o envelope acabou de ser distribuído (status PENDING), o Documenso já
+		// enviou os emails para o grupo ativo — não precisamos redistribuir.
+		if doc.Status == DocumentStatusPending {
+			logger.FromContext(ctx).Info("documenso: ResendNotification ignorado — envelope recém-distribuído (status PENDING); emails já enviados pelo distribute",
+				"envelope_id", envelopeID,
+			)
+			return nil
+		}
 		for _, r := range doc.Recipients {
-			recipientIDs = append(recipientIDs, r.ID)
+			// Só redistribui para recipients que ainda não assinaram
+			if r.SigningStatus != "SIGNED" && r.SigningStatus != "DECLINED" {
+				recipientIDs = append(recipientIDs, r.ID)
+			}
 		}
 	}
 
