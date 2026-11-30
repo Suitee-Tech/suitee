@@ -125,11 +125,24 @@ func main() {
 	// Valores: "clicksign" (padrão) | "documenso"
 	// Durante a migração, ambos podem rodar em paralelo — a env define o default.
 	var signatureProvider clicksign.API
+	var documensoDBReader *documenso.DBReader
 	signatureProviderName := strings.ToLower(strings.TrimSpace(config.GetEnv("SIGNATURE_PROVIDER", "clicksign")))
 	switch signatureProviderName {
 	case "documenso":
 		log.Println("[INFO] SIGNATURE_PROVIDER=documenso — usando Documenso como provider de assinatura eletrônica")
-		signatureProvider = documenso.NewClient(documenso.NewEnvDocumensoCredentialProvider())
+		documensoDBDSN := strings.TrimSpace(os.Getenv("DOCUMENSO_DATABASE_URL"))
+		// TOCA_SIGNATURE_SELF_URL é a URL interna deste serviço usada para
+		// construir o link proxy de PDF para o toca-deal.
+		// Ex: http://toca-toca-signature-1:8093
+		selfURL := strings.TrimSpace(config.GetEnv("TOCA_SIGNATURE_SELF_URL", ""))
+		docClient := documenso.NewClientWithDB(documenso.NewEnvDocumensoCredentialProvider(), documensoDBDSN, selfURL)
+		signatureProvider = docClient
+		if documensoDBDSN != "" {
+			documensoDBReader = documenso.NewDBReader(documensoDBDSN)
+			log.Println("[INFO] Documenso: banco configurado — proxy de PDF assinado ativo")
+		} else {
+			log.Println("[WARN] Documenso: DOCUMENSO_DATABASE_URL não configurado — proxy de PDF assinado INATIVO")
+		}
 	default:
 		if signatureProviderName != "clicksign" {
 			log.Printf("[WARN] SIGNATURE_PROVIDER=%q desconhecido — usando clicksign como fallback", signatureProviderName)
@@ -168,11 +181,12 @@ func main() {
 	go sweeper.Start(sweeperCtx)
 
 	r := routes.SetupRouter(cfg, pgDB, routes.Deps{
-		Repo:            envelopeRepo,
-		Creds:           credsProvider,
-		WebhookService:  webhookService,
-		EnvelopeService: envelopeService,
-		CredentialAdmin: credsAdmin,
+		Repo:              envelopeRepo,
+		Creds:             credsProvider,
+		WebhookService:    webhookService,
+		EnvelopeService:   envelopeService,
+		CredentialAdmin:   credsAdmin,
+		DocumensoDBReader: documensoDBReader,
 	})
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-signature"))
