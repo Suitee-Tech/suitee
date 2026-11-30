@@ -215,6 +215,7 @@ export function createDocumentReferenceResolver(
     }
     if (lower === "system") return { label: "Sistema", detail: value, kind: "system" };
     if (lower === "clicksign") return { label: "Clicksign", detail: "Assinatura digital", kind: "system" };
+    if (lower === "documenso") return { label: "Documenso", detail: "Assinatura digital", kind: "system" };
 
     const member = memberByAccountId.get(value) ?? memberByEmail.get(lower);
     if (member) {
