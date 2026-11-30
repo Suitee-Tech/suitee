@@ -363,6 +363,21 @@ func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string
 	// API v2: campos renomeados em relação à v2-beta
 	// pageNumber → page, pageX → positionX, pageY → positionY, pageWidth → width, pageHeight → height
 	// Os valores são percentuais (0-100) da dimensão da página.
+	//
+	// Posicionamento escalonado por signatário: cada índice ocupa uma linha
+	// diferente na parte inferior da página, evitando sobreposição quando há
+	// múltiplos signatários. O DATE é colocado à direita da assinatura.
+	type signerRow struct{ y float64 }
+	signerRows := []signerRow{{78}, {85}, {91}}
+	row := req.SignerIndex
+	if row < 0 || row >= len(signerRows) {
+		row = row % len(signerRows)
+		if row < 0 {
+			row = 0
+		}
+	}
+	posY := signerRows[row].y
+
 	fieldReq := map[string]any{
 		"envelopeId": envelopeID,
 		"data": []map[string]any{
@@ -370,10 +385,19 @@ func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string
 				"recipientId": recipientID,
 				"type":        "SIGNATURE",
 				"page":        1,
-				"positionX":   60, // 60% da largura
-				"positionY":   85, // 85% da altura (perto do rodapé)
-				"width":       30, // 30% da largura
-				"height":      8,  // 8% da altura
+				"positionX":   5.0,   // 5% da largura (margem esquerda)
+				"positionY":   posY,  // linha escalonada por índice
+				"width":       30.0,  // 30% da largura
+				"height":      7.0,   // 7% da altura
+			},
+			{
+				"recipientId": recipientID,
+				"type":        "DATE",
+				"page":        1,
+				"positionX":   37.0,  // à direita da assinatura
+				"positionY":   posY,
+				"width":       20.0,
+				"height":      7.0,
 			},
 		},
 	}

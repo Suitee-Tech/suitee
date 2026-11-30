@@ -88,7 +88,7 @@ export function SignedDocumentsSection({ contract, title = "Documentos assinados
           <div>
             <h3 className="text-sm font-bold text-foreground">{title}</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              PDF final emitido pela Clicksign — inclui as assinaturas, evidências de autenticação e log de auditoria.
+              PDF com assinaturas digitais — inclui evidências de autenticação e log de auditoria.
             </p>
           </div>
         </div>
