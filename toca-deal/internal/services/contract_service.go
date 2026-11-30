@@ -1181,46 +1181,25 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		}
 	}
 
-	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
-		return nil, err
-	}
-
-	// A criação do envelope NÃO acontece nesta requisição.
+	// A criação do envelope NÃO acontece nesta requisição — "requisição rápida,
+	// trabalho pesado no worker". A publicação do evento usa o outbox transacional
+	// (saveContractRevisionWithEvents): o UPDATE do contrato e o INSERT no outbox
+	// acontecem na mesma transação Postgres, garantindo que o evento nunca seja
+	// perdido mesmo que o processo reinicie antes de publicar no RabbitMQ.
+	// O drainer do outbox é um goroutine de background — a requisição HTTP retorna
+	// em <1s independente do broker estar lento ou frio.
 	//
-	// Renderizar o contrato em PDF e criar o envelope no provedor leva ~27s
-	// (medido: Gotenberg/Chromium 27,2s para o PDF), muito acima do tempo de um
-	// request — o cliente interno cortava em 15s e o gateway devolvia 504, com o
-	// contrato ainda revertido para rascunho. A tentativa síncrona foi removida:
-	// o evento publicado abaixo é consumido pelo toca-signature, que cria o
-	// envelope com o tempo que precisar. A tela de contrato já acompanha o
-	// envelope por polling enquanto está em PENDING_SIGNATURE.
-	//
-	// Requisição rápida, trabalho pesado no worker.
-	if s.eventBus != nil {
-		evt := buildSignatureRequestedEvent(c, req, now)
-		// O evento é o caminho que GARANTE o envelope (o worker o consome), então
-		// a publicação não pode depender do contexto da requisição: num timeout
-		// de gateway o contexto chega cancelado, o evento não sairia e o contrato
-		// ficaria marcado como enviado sem ninguém criar o envelope.
-		publishCtx, cancelPublish := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancelPublish()
-		if err := s.eventBus.Publish(publishCtx, evt); err != nil {
-			// O evento é o ÚNICO caminho para o envelope existir. Devolver
-			// sucesso aqui deixaria o contrato travado em PENDING_SIGNATURE sem
-			// ninguém para criar nada — o estado sem saída que gerou os 409.
-			// Melhor falhar: o operador tenta de novo.
-			sentUpdatedAt := c.UpdatedAt
-			c.Status = contract.StatusDraft
-			c.SignatureLockedAt = nil
-			c.SentForSignatureAt = nil
-			c.UpdatedAt = time.Now()
-			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			if updateErr := s.contractRepo.UpdateIfUnchanged(recoveryCtx, c, sentUpdatedAt); updateErr != nil {
-				log.Printf("signature.requested publish failed; contract recovery update failed: %v", updateErr)
-			}
-			return c, err
-		}
+	// Sem DB+RabbitMQ (testes / InMemoryBus), recai no path síncrono-legado que
+	// chama Publish diretamente; nesse caso um erro de publish é fatal porque
+	// o contrato ficaria preso em PENDING_SIGNATURE sem envelope.
+	evt := buildSignatureRequestedEvent(c, req, now)
+	if err := s.saveContractRevisionWithEvents(ctx, c, false, &expectedUpdatedAt, evt); err != nil {
+		// saveContractRevisionWithEvents already rolled back the tx on failure.
+		// Revert the in-memory copy so the HTTP handler returns a draft.
+		c.Status = contract.StatusDraft
+		c.SignatureLockedAt = nil
+		c.SentForSignatureAt = nil
+		return c, err
 	}
 
 	return c, nil
