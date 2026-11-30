@@ -28,11 +28,15 @@ import { formatCpf, formatPhoneBR, parseCpf, parsePhoneBR } from "../../utils/ma
 import { documentService, type DocumentDTO } from "../../services/document.service";
 
 const AUTH_METHODS: { value: SignerAuthMethod; label: string; hint?: string }[] = [
-  { value: "email", label: "E-mail (token)", hint: "Padrão. Sem custo extra." },
+  { value: "email", label: "E-mail (link mágico)", hint: "Autenticação por link enviado ao e-mail do signatário." },
   { value: "whatsapp", label: "WhatsApp (token)", hint: "Útil para clientes que pouco abrem e-mail." },
   { value: "sms", label: "SMS (token)", hint: "Pode ter custo adicional dependendo do plano contratado." },
   { value: "selfie", label: "Selfie", hint: "Captura biometria pela câmera." },
-  { value: "selfie+document", label: "Selfie + Documento oficial", hint: "Maior garantia jurídica. Custo extra (R$1,50–R$4,50)." },
+  { value: "selfie+document", label: "Selfie + Documento oficial", hint: "Maior garantia jurídica. Requer biometria e documento." },
+];
+
+const AUTH_METHODS_DOCUMENSO: { value: SignerAuthMethod; label: string; hint?: string }[] = [
+  { value: "email", label: "E-mail (link mágico)", hint: "Autenticação padrão do Documenso — link enviado ao e-mail do signatário." },
 ];
 
 const ROLE_LABEL: Record<string, string> = {
@@ -82,6 +86,9 @@ interface InlineAttachmentDraft {
 }
 
 export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Props) {
+  const isDocumenso = (contract.signature_provider ?? "clicksign").toLowerCase() === "documenso";
+  const activeAuthMethods = isDocumenso ? AUTH_METHODS_DOCUMENSO : AUTH_METHODS;
+
   const [authBySigner, setAuthBySigner] = useState<Record<string, SignerAuthMethod[]>>({});
   const [groupBySigner, setGroupBySigner] = useState<Record<string, number>>({});
   const [draftBySigner, setDraftBySigner] = useState<Record<string, DraftSigner>>({});
@@ -98,7 +105,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
     const groups: Record<string, number> = {};
     const drafts: Record<string, DraftSigner> = {};
     for (const sig of contract.signatories) {
-      defaults[sig.id] = sig.auth_methods?.length ? (sig.auth_methods as SignerAuthMethod[]) : ["email"];
+      defaults[sig.id] = isDocumenso ? ["email"] : sig.auth_methods?.length ? (sig.auth_methods as SignerAuthMethod[]) : ["email"];
       groups[sig.id] = sig.group ?? GROUP_NONE;
       drafts[sig.id] = {
         documentation: sig.documentation ? formatCpf(sig.documentation) : "",
@@ -396,45 +403,54 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                             <SelectContent>
                               {GROUP_OPTIONS.map((g) => (
                                 <SelectItem key={g} value={String(g)}>
-                                  {g === 0 ? "Sem ordem (paralelo)" : `Grupo ${g}`}
+                                  {g === 0 ? "Sem ordem (simultâneo)" : "Sequência — Grupo " + String(g)}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                           <p className="text-xs text-muted-foreground">
-                            {group === 0 ? "Será notificado junto com os demais sem ordem." : `Assina junto com outros do Grupo ${group}.`}
+                            {group === 0 ? "Será notificado ao mesmo tempo que os demais (paralelo)." : "Assina junto com outros do Grupo " + String(group) + " — após os grupos anteriores concluírem."}
                           </p>
                         </div>
 
                         <div className="space-y-2">
                           <Label className="flex items-center gap-1.5">
                             <ShieldCheck className="w-3.5 h-3.5 text-muted-foreground" />
-                            Métodos de autenticação
+                            Autenticação
                           </Label>
-                          <div className="grid gap-1.5">
-                            {AUTH_METHODS.map((m) => {
-                              const id = `auth-${sig.id}-${m.value}`;
-                              const checked = selected.includes(m.value);
-                              return (
-                                <label
-                                  key={m.value}
-                                  htmlFor={id}
-                                  className={[
-                                    "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm transition-colors",
-                                    checked
-                                      ? "border-primary-200 bg-primary-50/60 dark:border-primary-700 dark:bg-primary-900/20"
-                                      : "border-border bg-card hover:bg-muted/40",
-                                  ].join(" ")}
-                                >
-                                  <Checkbox id={id} checked={checked} onCheckedChange={() => toggleMethod(sig.id, m.value)} />
-                                  <div className="min-w-0">
-                                    <div className="font-medium text-foreground">{m.label}</div>
-                                    {m.hint && <p className="text-xs text-muted-foreground mt-0.5">{m.hint}</p>}
-                                  </div>
-                                </label>
-                              );
-                            })}
-                          </div>
+                          {isDocumenso ? (
+                            <div className="rounded-lg border border-status-info/20 bg-status-info-soft px-3 py-2 flex items-start gap-2">
+                              <Info className="w-3.5 h-3.5 text-status-info mt-0.5 shrink-0" />
+                              <p className="text-xs text-status-info">
+                                O Documenso utiliza autenticação por e-mail (link mágico). Nenhuma configuração adicional é necessária.
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="grid gap-1.5">
+                              {activeAuthMethods.map((m) => {
+                                const id = "auth-" + sig.id + "-" + m.value;
+                                const checked = selected.includes(m.value);
+                                return (
+                                  <label
+                                    key={m.value}
+                                    htmlFor={id}
+                                    className={[
+                                      "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm transition-colors",
+                                      checked
+                                        ? "border-primary-200 bg-primary-50/60 dark:border-primary-700 dark:bg-primary-900/20"
+                                        : "border-border bg-card hover:bg-muted/40",
+                                    ].join(" ")}
+                                  >
+                                    <Checkbox id={id} checked={checked} onCheckedChange={() => toggleMethod(sig.id, m.value)} />
+                                    <div className="min-w-0">
+                                      <div className="font-medium text-foreground">{m.label}</div>
+                                      {m.hint && <p className="text-xs text-muted-foreground mt-0.5">{m.hint}</p>}
+                                    </div>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       </div>
 

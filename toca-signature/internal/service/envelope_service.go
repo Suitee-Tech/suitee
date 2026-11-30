@@ -347,7 +347,14 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	// before any subsequent step so a webhook arriving mid-pipeline can
 	// still find us via external_envelope_id.
 	envName := envelopeName(contract)
-	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, envName)
+	sequential := false
+	for _, sg := range env.Signers {
+		if sg.Group > 0 {
+			sequential = true
+			break
+		}
+	}
+	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, envName, sequential)
 	if err != nil {
 		log.Error("create envelope failed", "error", err)
 		env.MarkError(fmt.Sprintf("create envelope: %v", err))
@@ -631,7 +638,7 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 	log.Info("clicksign distrato pipeline starting", "signers", len(env.Signers), "environment", creds.Environment)
 
 	// 5. Cria o envelope na Clicksign e persiste a linha local.
-	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, fmt.Sprintf("Distrato %s", contractID))
+	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, fmt.Sprintf("Distrato %s", contractID), false)
 	if err != nil {
 		log.Error("create distrato envelope failed", "error", err)
 		env.MarkError(fmt.Sprintf("create envelope: %v", err))
