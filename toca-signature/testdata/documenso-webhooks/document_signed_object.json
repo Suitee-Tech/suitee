@@ -1,0 +1,19 @@
+{
+  "event": "document.signed",
+  "createdAt": "2026-11-30T17:00:00Z",
+  "webhookId": "wh-signed-obj-1",
+  "data": {
+    "id": 42,
+    "status": "PENDING",
+    "externalId": "cs-env-1",
+    "recipient": {
+      "id": 7,
+      "name": "João Silva",
+      "email": "joao@exemplo.com",
+      "role": "SIGNER",
+      "status": "SIGNED",
+      "signingOrder": 1,
+      "signedAt": "2026-11-30T17:00:00Z"
+    }
+  }
+}

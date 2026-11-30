@@ -1,0 +1,31 @@
+{
+  "event": "document.completed",
+  "createdAt": "2026-11-30T18:00:00Z",
+  "webhookId": "wh-completed-1",
+  "data": {
+    "id": 42,
+    "status": "COMPLETED",
+    "externalId": "cs-env-1",
+    "signedDocumentUrl": "https://cdn.documenso.com/signed/42.pdf",
+    "recipients": [
+      {
+        "id": 7,
+        "name": "João Silva",
+        "email": "joao@exemplo.com",
+        "role": "SIGNER",
+        "status": "SIGNED",
+        "signingOrder": 1,
+        "signedAt": "2026-11-30T17:00:00Z"
+      },
+      {
+        "id": 8,
+        "name": "Leandra Costa",
+        "email": "leandra@exemplo.com",
+        "role": "SIGNER",
+        "status": "SIGNED",
+        "signingOrder": 2,
+        "signedAt": "2026-11-30T17:30:00Z"
+      }
+    ]
+  }
+}

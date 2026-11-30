@@ -273,20 +273,22 @@ func TestToClicksignPayload_DocumentCompleted(t *testing.T) {
 
 func TestToClicksignPayload_DocumentSigned(t *testing.T) {
 	now := time.Now()
+	// RawRecipient aceita tanto objeto único quanto array; testamos objeto único aqui.
+	recipientJSON := jsonBody(t, documenso.RecipientResource{
+		ID:       7,
+		Name:     "João Silva",
+		Email:    "joao@exemplo.com",
+		Status:   documenso.RecipientStatusSigned,
+		SignedAt: &now,
+	})
 	payload := &documenso.WebhookPayload{
 		Event:     documenso.WebhookEventDocumentSigned,
 		CreatedAt: time.Now(),
 		WebhookID: "wh-456",
 		Data: documenso.WebhookData{
-			ID:     42,
-			Status: documenso.DocumentStatusPending,
-			Recipient: &documenso.RecipientResource{
-				ID:      7,
-				Name:    "João Silva",
-				Email:   "joao@exemplo.com",
-				Status:  documenso.RecipientStatusSigned,
-				SignedAt: &now,
-			},
+			ID:           42,
+			Status:       documenso.DocumentStatusPending,
+			RawRecipient: recipientJSON,
 		},
 	}
 

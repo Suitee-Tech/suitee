@@ -68,7 +68,8 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 	sites-smoke sites-url sites-hosts sites-migrate sites-reset sites-mail \
 	swagger-all test-coverage test-coverage-gate \
 	openwa-restart openwa-logs openwa-status \
-	comm-build comm-test comm-up comm-logs comm-openwa-reset comm-health comm-migrate
+	comm-build comm-test comm-up comm-logs comm-openwa-reset comm-health comm-migrate \
+	signature-build signature-test signature-test-documenso signature-up signature-logs signature-rebuild
 
 ## Discoverability -----------------------------------------------------------
 
@@ -96,12 +97,22 @@ help:
 	@printf '  openwa-restart     reinicia apenas o container openwa\n'
 	@printf '  openwa-logs        logs do container openwa\n'
 	@printf '  openwa-status      status do container openwa\n'
+	@printf '\ntoca-signature / Documenso:\n'
+	@printf '  signature-build          build Go local do toca-signature (sem Docker)\n'
+	@printf '  signature-test           todos os testes unitários de toca-signature\n'
+	@printf '  signature-test-documenso testes do pacote documenso (verbose)\n'
+	@printf '  signature-rebuild        recompila binário e reinicia container (rápido)\n'
+	@printf '  signature-up             build Docker + recria container toca-signature\n'
+	@printf '  signature-logs           logs do container toca-signature\n'
 	@printf '\nExemplos:\n'
 	@printf '  make up\n'
 	@printf '  make comm-up                      # rebuild + deploy apenas o toca-comm\n'
 	@printf '  make comm-test                    # testa toca-comm localmente\n'
 	@printf '  make comm-openwa-reset            # reinicia openwa sem perder API key\n'
 	@printf '  make comm-health                  # health check rápido\n'
+	@printf '  make signature-test               # valida toca-signature localmente\n'
+	@printf '  make signature-test-documenso     # foco nos testes do webhook Documenso\n'
+	@printf '  make signature-rebuild            # recompila e reinicia container rapidamente\n'
 	@printf '  make logs SERVICE=toca-financial FOLLOW=0\n'
 	@printf '  make build ENV=test SERVICE=gateway\n'
 	@printf '  make up SUPABASE_LOCAL=0  # usa banco já configurado, sem Supabase CLI\n'
@@ -582,6 +593,62 @@ comm-migrate: ## Aplica migrations + reinicia toca-comm
 	@printf '[comm] Recriando toca-comm...\n'
 	@docker compose -f docker-compose.yml --env-file .env up toca-comm -d --no-build --force-recreate
 	@printf '[comm] ✅ Migrations aplicadas e toca-comm reiniciado\n'
+
+## toca-signature / Documenso — build, deploy e teste rápido -----------------
+#
+#   make signature-build         → compila toca-signature (Go GOWORK=off) localmente
+#   make signature-test          → todos os testes unitários de toca-signature
+#   make signature-test-documenso → apenas pacote documenso (webhook/tipos/mapping)
+#   make signature-up            → build Docker + recria container toca-signature
+#   make signature-rebuild       → recompila, copia binário e reinicia container
+#   make signature-logs          → logs do container toca-signature
+#
+# Exemplo de uso rápido:
+#   make signature-test                    # valida sem Docker
+#   make signature-test-documenso          # foco no Documenso webhook
+#   make signature-rebuild                 # deploy imediato sem rebuild Docker completo
+
+signature-build: ## Build Go local do toca-signature (rápido, sem Docker)
+	@printf '[signature] Compilando toca-signature (GOWORK=off)...\n'
+	@cd toca-signature && GOWORK=off go build ./... && printf '[signature] Build OK\n'
+
+signature-test: ## Testes unitários Go do toca-signature (todos os pacotes)
+	@printf '[signature] Rodando todos os testes...\n'
+	@cd toca-signature && GOWORK=off go test ./... -count=1 -timeout 120s \
+		&& printf '[signature] ✅ Todos os testes passaram\n'
+
+signature-test-documenso: ## Testes do pacote documenso: webhook, tipos, mapeamento (verbose)
+	@printf '[signature] Rodando testes documenso (verbose)...\n'
+	@cd toca-signature && GOWORK=off go test ./internal/documenso/... -v -count=1 -timeout 60s \
+		&& printf '[signature] ✅ documenso OK\n'
+
+signature-up: signature-build ## Build Docker + deploy do container toca-signature
+	@printf '[signature] Construindo imagem Docker toca-signature...\n'
+	@docker compose -f docker-compose.yml --env-file .env build toca-signature --progress=plain
+	@printf '[signature] Recriando container toca-signature...\n'
+	@docker compose -f docker-compose.yml --env-file .env up toca-signature -d --no-build --force-recreate
+	@printf '[signature] Container toca-signature iniciado. Aguardando health check...\n'
+	@timeout 30 bash -c 'until curl -sf http://localhost:8093/health > /dev/null; do sleep 1; done' \
+		&& printf '[signature] ✅ toca-signature healthy\n' \
+		|| printf '[signature] ⚠️  health check não respondeu em 30s — verifique: make signature-logs\n'
+
+## Recompila o binário Go, copia para o container e reinicia (mais rápido que signature-up).
+## Útil para iterar rapidamente sem rebuildar a imagem Docker completa.
+signature-rebuild: ## Recompila binário Go e reinicia container toca-signature
+	@printf '[signature] Compilando binário para linux/arm64...\n'
+	@cd toca-signature && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+		go build -mod=readonly -o /tmp/toca-signature ./cmd/server/
+	@printf '[signature] Copiando binário para container...\n'
+	@docker cp /tmp/toca-signature toca-toca-signature-1:/app/server
+	@printf '[signature] Reiniciando container...\n'
+	@docker restart toca-toca-signature-1
+	@printf '[signature] Aguardando health check...\n'
+	@timeout 20 bash -c 'until curl -sf http://localhost:8093/health > /dev/null; do sleep 1; done' \
+		&& printf '[signature] ✅ toca-signature reiniciado e healthy\n' \
+		|| printf '[signature] ⚠️  health check não respondeu em 20s — verifique: make signature-logs\n'
+
+signature-logs: ## Logs do container toca-signature (FOLLOW=0 para não seguir)
+	@$(STACK) logs SERVICE=toca-signature
 
 ## Documentation and coverage ------------------------------------------------
 
