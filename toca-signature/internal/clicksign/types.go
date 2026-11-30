@@ -177,10 +177,15 @@ const (
 // RequirementRequest is the payload sent to POST /envelopes/:id/requirements.
 // Both "qualification" (role) and "authentication" (auth method) requirements
 // share this same shape — what differs is `action` and `auth`/`role`.
+//
+// SignerIndex is a zero-based position hint used by provider-specific adapters
+// (e.g. Documenso) to place signature fields without overlapping when there are
+// multiple signers. It is not sent to Clicksign (omitempty + not in JSON tag).
 type RequirementRequest struct {
-	Action RequirementAction `json:"action"`
-	Auth   string            `json:"auth,omitempty"` // email|whatsapp|sms|selfie|...
-	Role   string            `json:"role,omitempty"` // sign|witness|...
+	Action      RequirementAction `json:"action"`
+	Auth        string            `json:"auth,omitempty"`  // email|whatsapp|sms|selfie|...
+	Role        string            `json:"role,omitempty"`  // sign|witness|...
+	SignerIndex int               `json:"-"`               // zero-based signer order (Documenso field placement)
 }
 
 // RequirementRelationships links a requirement to the document and signer it

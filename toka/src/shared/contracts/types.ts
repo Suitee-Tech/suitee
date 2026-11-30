@@ -133,6 +133,8 @@ export interface SignatureEnvelopeSigner {
   signed_at?: string;
   request_signature_key?: string;
   group?: number;
+  /** URL de assinatura individual (Documenso: /sign/{token}) */
+  signature_url?: string;
 }
 
 export interface SignatureEnvelopeDocument {
@@ -149,6 +151,8 @@ export interface SignatureEnvelope {
   deal_id?: string;
   external_envelope_id?: string;
   environment: "sandbox" | "production";
+  /** Provedor de assinatura: "clicksign" (padrão) | "documenso" */
+  provider?: string;
   status: SignatureEnvelopeStatus;
   signers: SignatureEnvelopeSigner[];
   documents?: SignatureEnvelopeDocument[];

@@ -431,8 +431,9 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 			// Qualification (role) per document.
 			if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
 				clicksign.RequirementRequest{
-					Action: clicksign.RequirementActionAgree,
-					Role:   string(env.Signers[i].Role),
+					Action:      clicksign.RequirementActionAgree,
+					Role:        string(env.Signers[i].Role),
+					SignerIndex: i,
 				},
 				clicksign.RequirementRelationships{
 					Document: docRel(docKey),
@@ -679,7 +680,7 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		for docIdx := range env.Documents {
 			docKey := env.Documents[docIdx].ClicksignDocumentKey
 			if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
-				clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(env.Signers[i].Role)},
+				clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(env.Signers[i].Role), SignerIndex: i},
 				clicksign.RequirementRelationships{Document: docRel(docKey), Signer: signerRel(csSigner.ID)},
 			); err != nil {
 				env.MarkError(fmt.Sprintf("add qualification req for %s (doc %s): %v", signerID, docKey, err))
@@ -971,7 +972,7 @@ func (s *EnvelopeService) AddSignerToEnvelope(ctx context.Context, tenantID, env
 	for docIdx := range env.Documents {
 		docKey := env.Documents[docIdx].ClicksignDocumentKey
 		if _, err := s.clicksign.AddRequirement(ctx, tenantID, env.ExternalEnvelopeID,
-			clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(role)},
+			clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(role), SignerIndex: len(env.Signers)},
 			clicksign.RequirementRelationships{
 				Document: docRel(docKey),
 				Signer:   signerRel(csSigner.ID),

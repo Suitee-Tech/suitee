@@ -55,6 +55,8 @@ const SIGNER_ALIASES: Record<string, SignatureSignerStatus> = {
   REJECTED: "REFUSED",
   ASSINADO: "SIGNED",
   PENDENTE: "PENDING",
+  /** Documenso envia OPENED quando o signatário abre o link pela primeira vez */
+  OPENED: "VIEWED",
 };
 
 const TONE_CLASS: Record<StatusTone, string> = {
