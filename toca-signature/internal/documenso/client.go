@@ -16,7 +16,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"sync"
@@ -114,33 +116,38 @@ func (c *Client) InvalidateCache(tenantID string) {
 
 // ─── Implementação clicksign.API ──────────────────────────────────────────────
 
-// CreateEnvelope cria um documento Documenso (equivalente ao envelope Clicksign).
-// Retorna um EnvelopeResource com ID = strconv.FormatInt(documentID, 10).
+// CreateEnvelope cria um envelope Documenso via API v2 (multipart/form-data).
+// Retorna um EnvelopeResource com ID = envelope ID retornado pela API.
 func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string) (*clicksign.EnvelopeResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	req := CreateDocumentRequest{
-		Title:      name,
-		Visibility: DocumentVisibilityEveryone,
+	// API v2: POST /api/v2/envelope/create com multipart/form-data
+	// payload é um JSON com os campos do envelope; sem arquivo PDF ainda.
+	payloadJSON, err := json.Marshal(map[string]any{
+		"title": name,
+		"type":  "DOCUMENT",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("documenso CreateEnvelope: marshal payload: %w", err)
 	}
+
 	var resp CreateDocumentResponse
-	if err := doJSON(ctx, tc.http, http.MethodPost, "/api/v2-beta/documents", req, &resp); err != nil {
+	if err := doMultipart(ctx, tc.http, "/api/v2/envelope/create", payloadJSON, nil, "", tc.creds.APIKey, &resp); err != nil {
 		return nil, fmt.Errorf("documenso CreateEnvelope: %w", err)
 	}
 
-	docID := strconv.FormatInt(resp.DocumentID, 10)
-	logger.FromContext(ctx).Info("documenso: documento criado",
+	logger.FromContext(ctx).Info("documenso: envelope criado",
 		"tenant_id", tenantID,
-		"document_id", docID,
+		"envelope_id", resp.EnvelopeID,
 		"title", name,
 	)
 
 	return &clicksign.EnvelopeResource{
-		ID:   docID,
-		Type: "documents",
+		ID:   resp.EnvelopeID,
+		Type: "envelopes",
 		Attributes: clicksign.EnvelopeAttributes{
 			Name:   name,
 			Status: "draft",
@@ -148,7 +155,7 @@ func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string) (*cl
 	}, nil
 }
 
-// GetEnvelope retorna o estado atual de um documento Documenso.
+// GetEnvelope retorna o estado atual de um envelope Documenso.
 func (c *Client) GetEnvelope(ctx context.Context, tenantID, envelopeID string) (*clicksign.EnvelopeResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
@@ -156,14 +163,14 @@ func (c *Client) GetEnvelope(ctx context.Context, tenantID, envelopeID string) (
 	}
 
 	var doc DocumentMeta
-	path := "/api/v2-beta/documents/" + envelopeID
+	path := "/api/v2/envelope/" + envelopeID
 	if err := doJSON(ctx, tc.http, http.MethodGet, path, nil, &doc); err != nil {
 		return nil, fmt.Errorf("documenso GetEnvelope %s: %w", envelopeID, err)
 	}
 
 	return &clicksign.EnvelopeResource{
 		ID:   envelopeID,
-		Type: "documents",
+		Type: "envelopes",
 		Attributes: clicksign.EnvelopeAttributes{
 			Name:   doc.Title,
 			Status: mapDocumentStatus(doc.Status),
@@ -171,21 +178,22 @@ func (c *Client) GetEnvelope(ctx context.Context, tenantID, envelopeID string) (
 	}, nil
 }
 
-// ListSigners retorna os recipients (signatários) de um documento Documenso.
+// ListSigners retorna os recipients (signatários) de um envelope Documenso.
 func (c *Client) ListSigners(ctx context.Context, tenantID, envelopeID string) ([]clicksign.SignerResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	var recipients []RecipientResource
-	path := "/api/v2-beta/documents/" + envelopeID + "/recipients"
-	if err := doJSON(ctx, tc.http, http.MethodGet, path, nil, &recipients); err != nil {
+	// API v2: GET /api/v2/envelope/{envelopeId} retorna o envelope completo com recipients
+	var doc DocumentMeta
+	path := "/api/v2/envelope/" + envelopeID
+	if err := doJSON(ctx, tc.http, http.MethodGet, path, nil, &doc); err != nil {
 		return nil, fmt.Errorf("documenso ListSigners %s: %w", envelopeID, err)
 	}
 
-	out := make([]clicksign.SignerResource, 0, len(recipients))
-	for _, r := range recipients {
+	out := make([]clicksign.SignerResource, 0, len(doc.Recipients))
+	for _, r := range doc.Recipients {
 		out = append(out, recipientToSigner(r))
 	}
 	return out, nil
@@ -200,7 +208,7 @@ func (c *Client) ListDocuments(ctx context.Context, tenantID, envelopeID string)
 	}
 
 	var doc DocumentMeta
-	path := "/api/v2-beta/documents/" + envelopeID
+	path := "/api/v2/envelope/" + envelopeID
 	if err := doJSON(ctx, tc.http, http.MethodGet, path, nil, &doc); err != nil {
 		return nil, fmt.Errorf("documenso ListDocuments %s: %w", envelopeID, err)
 	}
@@ -222,12 +230,8 @@ func (c *Client) ListDocuments(ctx context.Context, tenantID, envelopeID string)
 	return []clicksign.DocumentResource{res}, nil
 }
 
-// UploadDocument faz o upload do PDF para um documento Documenso.
-// O Documenso usa upload S3 pré-assinado: primeiro criamos o documento
-// (CreateEnvelope já fez isso) e obtemos a uploadUrl, depois fazemos PUT do PDF.
-//
-// Nesta implementação o envelopeID já existe (criado por CreateEnvelope).
-// O req.ContentBase64 é o PDF em data URL (data:application/pdf;base64,...).
+// UploadDocument faz o upload do PDF para um envelope Documenso via API v2.
+// A API v2 usa POST /api/v2/envelope/item/create-many com multipart/form-data.
 func (c *Client) UploadDocument(ctx context.Context, tenantID, envelopeID string, req clicksign.DocumentRequest) (*clicksign.DocumentResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
@@ -240,32 +244,31 @@ func (c *Client) UploadDocument(ctx context.Context, tenantID, envelopeID string
 		return nil, fmt.Errorf("documenso UploadDocument: decodificar PDF: %w", err)
 	}
 
-	// Obtém a uploadUrl do documento já criado
-	var createResp CreateDocumentResponse
-	createPath := "/api/v2-beta/documents/" + envelopeID + "/upload-url"
-	if err := doJSON(ctx, tc.http, http.MethodGet, createPath, nil, &createResp); err != nil {
-		// Fallback: o upload URL vem do CreateDocument. Nesta versão,
-		// o EnvelopeService chama CreateEnvelope + UploadDocument separadamente.
-		// Se a rota de upload URL não existir, fazemos o upload direto.
-		return c.uploadPDFDirect(ctx, tc, envelopeID, req.Filename, pdfBytes)
+	// API v2: POST /api/v2/envelope/item/create-many com multipart/form-data
+	// payload: {"envelopeId": "<id>"}
+	// files: arquivo PDF
+	payloadJSON, err := json.Marshal(map[string]any{
+		"envelopeId": envelopeID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("documenso UploadDocument: marshal payload: %w", err)
 	}
 
-	if createResp.UploadURL != "" {
-		if err := putToS3(ctx, createResp.UploadURL, pdfBytes); err != nil {
-			return nil, fmt.Errorf("documenso UploadDocument: PUT para S3: %w", err)
-		}
+	var resp map[string]any
+	if err := doMultipart(ctx, tc.http, "/api/v2/envelope/item/create-many", payloadJSON, pdfBytes, req.Filename, tc.creds.APIKey, &resp); err != nil {
+		return nil, fmt.Errorf("documenso UploadDocument: %w", err)
 	}
 
 	logger.FromContext(ctx).Info("documenso: PDF enviado",
 		"tenant_id", tenantID,
-		"document_id", envelopeID,
+		"envelope_id", envelopeID,
 		"filename", req.Filename,
 		"bytes", len(pdfBytes),
 	)
 
 	return &clicksign.DocumentResource{
 		ID:   envelopeID,
-		Type: "documents",
+		Type: "envelopes",
 		Attributes: clicksign.DocumentAttributes{
 			Filename: req.Filename,
 			Status:   "draft",
@@ -273,48 +276,40 @@ func (c *Client) UploadDocument(ctx context.Context, tenantID, envelopeID string
 	}, nil
 }
 
-// uploadPDFDirect usa a rota de upload direto da API Documenso como fallback.
-func (c *Client) uploadPDFDirect(ctx context.Context, tc *tenantClient, envelopeID, filename string, pdfBytes []byte) (*clicksign.DocumentResource, error) {
-	payload := map[string]any{
-		"documentId": envelopeID,
-		"filename":   filename,
-		"content":    base64.StdEncoding.EncodeToString(pdfBytes),
-	}
-	var resp map[string]any
-	if err := doJSON(ctx, tc.http, http.MethodPost, "/api/v2-beta/documents/"+envelopeID+"/document-data", payload, &resp); err != nil {
-		return nil, fmt.Errorf("documenso uploadPDFDirect: %w", err)
-	}
-	return &clicksign.DocumentResource{
-		ID:   envelopeID,
-		Type: "documents",
-		Attributes: clicksign.DocumentAttributes{
-			Filename: filename,
-			Status:   "draft",
-		},
-	}, nil
-}
-
-// AddSigner adiciona um recipient ao documento Documenso.
+// AddSigner adiciona um recipient ao envelope Documenso.
+// API v2: POST /api/v2/envelope/recipient/create-many
 func (c *Client) AddSigner(ctx context.Context, tenantID, envelopeID string, req clicksign.SignerRequest) (*clicksign.SignerResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	addReq := AddRecipientRequest{
-		Name:  req.Name,
-		Email: req.Email,
-		Role:  RecipientRoleSigner,
+	addReq := map[string]any{
+		"envelopeId": envelopeID,
+		"data": []map[string]any{
+			{
+				"name":  req.Name,
+				"email": req.Email,
+				"role":  "SIGNER",
+			},
+		},
 	}
-	var recipient RecipientResource
-	path := "/api/v2-beta/documents/" + envelopeID + "/recipients"
-	if err := doJSON(ctx, tc.http, http.MethodPost, path, addReq, &recipient); err != nil {
+	var resp struct {
+		Data []RecipientResource `json:"data"`
+	}
+	path := "/api/v2/envelope/recipient/create-many"
+	if err := doJSON(ctx, tc.http, http.MethodPost, path, addReq, &resp); err != nil {
 		return nil, fmt.Errorf("documenso AddSigner %s: %w", envelopeID, err)
 	}
 
+	if len(resp.Data) == 0 {
+		return nil, fmt.Errorf("documenso AddSigner %s: nenhum recipient retornado", envelopeID)
+	}
+
+	recipient := resp.Data[0]
 	logger.FromContext(ctx).Info("documenso: recipient adicionado",
 		"tenant_id", tenantID,
-		"document_id", envelopeID,
+		"envelope_id", envelopeID,
 		"recipient_id", recipient.ID,
 		"email", recipient.Email,
 	)
@@ -324,19 +319,22 @@ func (c *Client) AddSigner(ctx context.Context, tenantID, envelopeID string, req
 }
 
 // UpdateSigner atualiza nome/email de um recipient antes da assinatura.
+// API v2: PATCH /api/v2/envelope/recipient/{recipientId}
 func (c *Client) UpdateSigner(ctx context.Context, tenantID, envelopeID, signerKey string, req clicksign.SignerRequest) (*clicksign.SignerResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	updateReq := UpdateRecipientRequest{
-		Name:  req.Name,
-		Email: req.Email,
+	updateReq := map[string]any{
+		"envelopeId":  envelopeID,
+		"recipientId": signerKey,
+		"name":        req.Name,
+		"email":       req.Email,
 	}
 	var recipient RecipientResource
-	path := fmt.Sprintf("/api/v2-beta/documents/%s/recipients/%s", envelopeID, signerKey)
-	if err := doJSON(ctx, tc.http, http.MethodPatch, path, updateReq, &recipient); err != nil {
+	path := "/api/v2/envelope/recipient/update-many"
+	if err := doJSON(ctx, tc.http, http.MethodPost, path, updateReq, &recipient); err != nil {
 		return nil, fmt.Errorf("documenso UpdateSigner %s/%s: %w", envelopeID, signerKey, err)
 	}
 
@@ -344,74 +342,81 @@ func (c *Client) UpdateSigner(ctx context.Context, tenantID, envelopeID, signerK
 	return &signer, nil
 }
 
-// AddRequirement adiciona um campo de assinatura ao documento.
-// No Documenso, "requirements" Clicksign mapeiam para "fields".
-// A posição padrão é rodapé da última página.
+// AddRequirement adiciona um campo de assinatura ao envelope.
+// API v2: POST /api/v2/envelope/field/create-many
 func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string, req clicksign.RequirementRequest, rels clicksign.RequirementRelationships) (*clicksign.RequirementResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Extrai recipientID das relationships
+	// Extrai recipientID das relationships — o ID é string do nosso sidecar,
+	// mas a API v2 Documenso usa int64. Convertemos de volta.
 	var recipientID int64
 	if rels.Signer != nil {
-		id, _ := strconv.ParseInt(rels.Signer.Data.ID, 10, 64)
-		recipientID = id
+		rid, err := strconv.ParseInt(rels.Signer.Data.ID, 10, 64)
+		if err == nil {
+			recipientID = rid
+		}
 	}
 
-	fieldReq := AddFieldRequest{
-		RecipientID: recipientID,
-		Type:        mapAuthToFieldType(req.Auth),
-		PageNumber:  1,
-		// Posição padrão: rodapé inferior direito — ajustável via configuração futura.
-		PageX:      0.6,
-		PageY:      0.85,
-		PageWidth:  0.3,
-		PageHeight: 0.08,
+	// API v2: campos renomeados em relação à v2-beta
+	// pageNumber → page, pageX → positionX, pageY → positionY, pageWidth → width, pageHeight → height
+	// Os valores são percentuais (0-100) da dimensão da página.
+	fieldReq := map[string]any{
+		"envelopeId": envelopeID,
+		"data": []map[string]any{
+			{
+				"recipientId": recipientID,
+				"type":        "SIGNATURE",
+				"page":        1,
+				"positionX":   60, // 60% da largura
+				"positionY":   85, // 85% da altura (perto do rodapé)
+				"width":       30, // 30% da largura
+				"height":      8,  // 8% da altura
+			},
+		},
 	}
 
 	var resp map[string]any
-	path := "/api/v2-beta/documents/" + envelopeID + "/fields"
+	path := "/api/v2/envelope/field/create-many"
 	if err := doJSON(ctx, tc.http, http.MethodPost, path, fieldReq, &resp); err != nil {
 		return nil, fmt.Errorf("documenso AddRequirement %s: %w", envelopeID, err)
 	}
 
-	// Monta RequirementResource sintético (Documenso não retorna ID de field nesta versão)
+	// Monta RequirementResource sintético
 	return &clicksign.RequirementResource{
-		ID:         fmt.Sprintf("%d", recipientID),
+		ID:         strconv.FormatInt(recipientID, 10),
 		Type:       "fields",
 		Attributes: req,
 	}, nil
 }
 
-// ActivateEnvelope envia o documento para assinatura (POST .../send).
+// ActivateEnvelope envia o envelope para assinatura via /api/v2/envelope/distribute.
 func (c *Client) ActivateEnvelope(ctx context.Context, tenantID, envelopeID string) (*clicksign.EnvelopeResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	// sendEmail=false porque o toca-comm gerencia a notificação via Resend/OpenWA.
-	// O Documenso pode enviar o email também — controlado por variável de ambiente
-	// DOCUMENSO_SEND_EMAIL_ON_ACTIVATE (default: false → toca-comm gerencia).
-	sendEmail := tc.creds.BaseURL != "" // se tiver BaseURL, o Documenso envia
-	req := SendDocumentRequest{SendEmail: sendEmail}
+	// API v2: POST /api/v2/envelope/distribute
+	req := map[string]any{
+		"envelopeId": envelopeID,
+	}
 
 	var doc DocumentMeta
-	path := "/api/v2-beta/documents/" + envelopeID + "/send"
-	if err := doJSON(ctx, tc.http, http.MethodPost, path, req, &doc); err != nil {
+	if err := doJSON(ctx, tc.http, http.MethodPost, "/api/v2/envelope/distribute", req, &doc); err != nil {
 		return nil, fmt.Errorf("documenso ActivateEnvelope %s: %w", envelopeID, err)
 	}
 
-	logger.FromContext(ctx).Info("documenso: documento enviado para assinatura",
+	logger.FromContext(ctx).Info("documenso: envelope enviado para assinatura",
 		"tenant_id", tenantID,
-		"document_id", envelopeID,
+		"envelope_id", envelopeID,
 	)
 
 	return &clicksign.EnvelopeResource{
 		ID:   envelopeID,
-		Type: "documents",
+		Type: "envelopes",
 		Attributes: clicksign.EnvelopeAttributes{
 			Name:   doc.Title,
 			Status: mapDocumentStatus(doc.Status),
@@ -419,48 +424,154 @@ func (c *Client) ActivateEnvelope(ctx context.Context, tenantID, envelopeID stri
 	}, nil
 }
 
-// CancelEnvelope cancela/deleta um documento Documenso.
+// CancelEnvelope cancela um envelope Documenso via API v2.
 func (c *Client) CancelEnvelope(ctx context.Context, tenantID, envelopeID string) error {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return err
 	}
 
-	// Tenta cancelar (DELETE ou PATCH status=CANCELLED dependendo da versão Documenso)
-	path := "/api/v2-beta/documents/" + envelopeID + "/cancel"
-	if err := doJSON(ctx, tc.http, http.MethodPost, path, nil, nil); err != nil {
+	// API v2: POST /api/v2/envelope/cancel
+	req := map[string]any{
+		"envelopeId": envelopeID,
+	}
+	if err := doJSON(ctx, tc.http, http.MethodPost, "/api/v2/envelope/cancel", req, nil); err != nil {
 		return fmt.Errorf("documenso CancelEnvelope %s: %w", envelopeID, err)
 	}
 
-	logger.FromContext(ctx).Info("documenso: documento cancelado",
+	logger.FromContext(ctx).Info("documenso: envelope cancelado",
 		"tenant_id", tenantID,
-		"document_id", envelopeID,
+		"envelope_id", envelopeID,
 	)
 	return nil
 }
 
 // ResendNotification reenvia a notificação de assinatura.
 // Se signerKey for vazio, reenvio para todos os recipients pendentes.
+// API v2: POST /api/v2/envelope/redistribute — requer recipients como []int64.
 func (c *Client) ResendNotification(ctx context.Context, tenantID, envelopeID, signerKey string) error {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return err
 	}
 
-	var path string
+	// Monta a lista de recipient IDs
+	var recipientIDs []int64
 	if signerKey != "" {
-		path = fmt.Sprintf("/api/v2-beta/documents/%s/recipients/%s/resend", envelopeID, signerKey)
+		// Apenas o recipient específico
+		rid, err := strconv.ParseInt(signerKey, 10, 64)
+		if err != nil {
+			return fmt.Errorf("documenso ResendNotification: signerKey %q não é int: %w", signerKey, err)
+		}
+		recipientIDs = []int64{rid}
 	} else {
-		path = "/api/v2-beta/documents/" + envelopeID + "/resend"
+		// Busca todos os recipients do envelope e redistribui para todos
+		var doc DocumentMeta
+		if err := doJSON(ctx, tc.http, http.MethodGet, "/api/v2/envelope/"+envelopeID, nil, &doc); err != nil {
+			return fmt.Errorf("documenso ResendNotification (get envelope) %s: %w", envelopeID, err)
+		}
+		for _, r := range doc.Recipients {
+			recipientIDs = append(recipientIDs, r.ID)
+		}
 	}
 
-	if err := doJSON(ctx, tc.http, http.MethodPost, path, nil, nil); err != nil {
+	if len(recipientIDs) == 0 {
+		// Nenhum recipient — sem notificação necessária
+		return nil
+	}
+
+	req := map[string]any{
+		"envelopeId": envelopeID,
+		"recipients": recipientIDs,
+	}
+	if err := doJSON(ctx, tc.http, http.MethodPost, "/api/v2/envelope/redistribute", req, nil); err != nil {
 		return fmt.Errorf("documenso ResendNotification %s/%s: %w", envelopeID, signerKey, err)
 	}
 	return nil
 }
 
 // ─── Helpers internos ─────────────────────────────────────────────────────────
+
+// doMultipart executa uma requisição multipart/form-data via pkg/clients.HTTPClient.
+// payloadJSON é o campo \"payload\" (JSON object).
+// fileBytes é o conteúdo do arquivo PDF (pode ser nil para /envelope/create).
+// filename é o nome do arquivo PDF (vazio se fileBytes nil).
+// apiKey é a chave de API Bearer para autenticação.
+func doMultipart(ctx context.Context, hc *clients.HTTPClient, path string, payloadJSON, fileBytes []byte, filename, apiKey string, out any) error {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+
+	// Campo "payload" como JSON
+	payloadHeader := textproto.MIMEHeader{}
+	payloadHeader.Set("Content-Disposition", `form-data; name="payload"`)
+	payloadHeader.Set("Content-Type", "application/json")
+	payloadPart, err := mw.CreatePart(payloadHeader)
+	if err != nil {
+		return fmt.Errorf("doMultipart criar part payload: %w", err)
+	}
+	if _, err := payloadPart.Write(payloadJSON); err != nil {
+		return fmt.Errorf("doMultipart escrever payload: %w", err)
+	}
+
+	// Campo "files" (opcional)
+	if len(fileBytes) > 0 {
+		if filename == "" {
+			filename = "document.pdf"
+		}
+		fileHeader := textproto.MIMEHeader{}
+		fileHeader.Set("Content-Disposition", fmt.Sprintf(`form-data; name="files"; filename="%s"`, filename))
+		fileHeader.Set("Content-Type", "application/pdf")
+		filePart, err := mw.CreatePart(fileHeader)
+		if err != nil {
+			return fmt.Errorf("doMultipart criar part file: %w", err)
+		}
+		if _, err := filePart.Write(fileBytes); err != nil {
+			return fmt.Errorf("doMultipart escrever file: %w", err)
+		}
+	}
+	mw.Close()
+
+	// hc.BaseURL é campo público string — concatenamos diretamente.
+	fullURL := hc.BaseURL + path
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, fullURL, &body)
+	if err != nil {
+		return fmt.Errorf("doMultipart criar request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", mw.FormDataContentType())
+	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
+	httpReq.Header.Set("Accept", "application/json")
+
+	cl := &http.Client{Timeout: 60 * time.Second}
+	resp, err := cl.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("doMultipart %s: %w", path, err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("doMultipart ler resposta: %w", err)
+	}
+
+	if resp.StatusCode >= 400 {
+		var errBody documensoErrorBody
+		_ = json.Unmarshal(respBody, &errBody)
+		return &APIError{
+			Method:  http.MethodPost,
+			URL:     fullURL,
+			Status:  resp.StatusCode,
+			Message: errBody.Message,
+			Body:    truncateBody(string(respBody), 300),
+		}
+	}
+
+	if out != nil && len(respBody) > 0 {
+		if err := json.Unmarshal(respBody, out); err != nil {
+			return fmt.Errorf("doMultipart decode %s: %w body=%s", path, err, truncateBody(string(respBody), 200))
+		}
+	}
+	return nil
+}
 
 // doJSON executa uma requisição usando o pkg/clients.HTTPClient e decodifica
 // a resposta JSON diretamente em out (a API Documenso não usa o wrapper JSON:API).
@@ -568,6 +679,7 @@ func recipientToSigner(r RecipientResource) clicksign.SignerResource {
 }
 
 // mapRecipientStatus converte RecipientStatus Documenso para o status string Clicksign.
+// A API v2 usa signingStatus quando status não está preenchido (ex: em DRAFT).
 func mapRecipientStatus(s RecipientStatus) string {
 	switch s {
 	case RecipientStatusPending:
@@ -578,6 +690,9 @@ func mapRecipientStatus(s RecipientStatus) string {
 		return "signed"
 	case RecipientStatusDeclined:
 		return "refused"
+	case "":
+		// Em DRAFT, status pode ser vazio — tratamos como pending
+		return "waiting"
 	default:
 		return strings.ToLower(string(s))
 	}
