@@ -714,7 +714,13 @@ func decodePDFContent(content string) ([]byte, error) {
 // até que o domain model de Signer seja ampliado para suportar URLs de embedding.
 func recipientToSigner(r RecipientResource) clicksign.SignerResource {
 	signerID := strconv.FormatInt(r.ID, 10)
-	status := mapRecipientStatus(r.Status)
+	// A API v2 do Documenso usa signingStatus para o estado de assinatura do recipient.
+	// O campo status fica vazio em envelopes PENDING/COMPLETED; signingStatus é a fonte correta.
+	effectiveStatus := r.Status
+	if effectiveStatus == "" && r.SigningStatus != "" {
+		effectiveStatus = RecipientStatus(r.SigningStatus)
+	}
+	status := mapRecipientStatus(effectiveStatus)
 
 	var signedAt string
 	if r.SignedAt != nil {
