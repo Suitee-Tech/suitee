@@ -508,7 +508,7 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 			// No Clicksign, o link é enviado pelo próprio Clicksign via email.
 			signingURL := ""
 			if sg.RequestSignatureKey != "" {
-				baseURL := os.Getenv("DOCUMENSO_BASE_URL")
+				baseURL := documensoPublicURL()
 				if baseURL != "" {
 					signingURL = baseURL + "/sign/" + sg.RequestSignatureKey
 				}
@@ -546,6 +546,19 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 }
 
 // signatureProviderName retorna o nome do provider ativo lido da variável de
+// documensoPublicURL retorna a URL pública do Documenso, acessível pelo browser
+// e pelos clientes externos (WhatsApp, email). Prioriza DOCUMENSO_PUBLIC_URL;
+// cai em DOCUMENSO_BASE_URL como fallback de retrocompatibilidade.
+// DOCUMENSO_BASE_URL é a URL interna (http://documenso:3000) — boa para
+// chamadas API servidor-a-servidor, mas NÃO deve ser exposta ao browser.
+func documensoPublicURL() string {
+	if v := strings.TrimSpace(os.Getenv("DOCUMENSO_PUBLIC_URL")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("DOCUMENSO_BASE_URL"))
+}
+
+// signatureProviderName retorna o nome do provider de assinatura configurado no
 // ambiente SIGNATURE_PROVIDER. Usado no payload do evento envelope_activated
 // para que toca-comm saiba qual backend enviou as notificações nativas.
 func signatureProviderName(_ context.Context) string {
@@ -657,7 +670,7 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		env.Signers[i].ClicksignSignerKey = csSigner.ID
 		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
 		if csSigner.Attributes.RequestSignatureKey != "" {
-			if baseURL := os.Getenv("DOCUMENSO_BASE_URL"); baseURL != "" {
+			if baseURL := documensoPublicURL(); baseURL != "" {
 				env.Signers[i].SigningURL = baseURL + "/sign/" + csSigner.Attributes.RequestSignatureKey
 			}
 		}
@@ -714,7 +727,7 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		for _, sg := range env.Signers {
 			signingURL := ""
 			if sg.RequestSignatureKey != "" {
-				if baseURL := os.Getenv("DOCUMENSO_BASE_URL"); baseURL != "" {
+				if baseURL := documensoPublicURL(); baseURL != "" {
 					signingURL = baseURL + "/sign/" + sg.RequestSignatureKey
 				}
 			}
