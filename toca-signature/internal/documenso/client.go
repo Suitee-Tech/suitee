@@ -109,7 +109,7 @@ func (c *Client) httpFor(ctx context.Context, tenantID string) (*tenantClient, e
 
 	baseURL := strings.TrimRight(creds.BaseURL, "/")
 	httpClient := clients.NewHTTPClient(baseURL,
-		clients.WithTimeout(30*time.Second),
+		clients.WithTimeout(90*time.Second),
 		clients.WithHeaders(func(h http.Header) {
 			h.Set("Authorization", "Bearer "+creds.APIKey)
 			h.Set("Content-Type", "application/json")
@@ -144,9 +144,11 @@ func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string) (*cl
 
 	// API v2: POST /api/v2/envelope/create com multipart/form-data
 	// payload é um JSON com os campos do envelope; sem arquivo PDF ainda.
+	// language: pt-BR garante que os emails de assinatura saiam em português.
 	payloadJSON, err := json.Marshal(map[string]any{
-		"title": name,
-		"type":  "DOCUMENT",
+		"title":    name,
+		"type":     "DOCUMENT",
+		"language": "pt-BR",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("documenso CreateEnvelope: marshal payload: %w", err)
