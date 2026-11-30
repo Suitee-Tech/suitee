@@ -33,7 +33,13 @@ const (
 	handlerRetryBase  = 2 * time.Second
 	handlerRetryMax   = 60 * time.Second
 
-	deliveryHandlerTimeout = 60 * time.Second
+	// deliveryHandlerTimeout caps the context passed to each event handler.
+	// Signature pipeline (CreateEnvelope + UploadPDF + N×AddSigner + ActivateEnvelope)
+	// can take >60s when Documenso is under load: upload alone takes ~12s and each
+	// AddSigner call can take 10-15s. With 2 signers the minimum is ~40s, so a 60s
+	// deadline is too tight. Raised to 5 minutes; the handler's internal HTTP client
+	// still uses its own per-request timeouts (90s) as a safety net.
+	deliveryHandlerTimeout = 5 * time.Minute
 	publishConfirmTimeout  = 15 * time.Second
 )
 
