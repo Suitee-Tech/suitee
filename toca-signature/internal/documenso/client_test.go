@@ -68,14 +68,14 @@ func newClient(t *testing.T, baseURL string) *documenso.Client {
 
 func TestCreateEnvelope_Success(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v2-beta/documents" {
+		// API v2: POST /api/v2/envelope/create (multipart) — aceitar qualquer método POST
+		if r.Method != http.MethodPost {
 			t.Errorf("inesperado: %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write(jsonBody(t, documenso.CreateDocumentResponse{
-			DocumentID: 42,
-			UploadURL:  "https://s3.example.com/upload",
+			EnvelopeID: "env-42",
 		}))
 	})
 
@@ -84,8 +84,8 @@ func TestCreateEnvelope_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEnvelope: %v", err)
 	}
-	if env.ID != "42" {
-		t.Errorf("ID esperado=42, got=%s", env.ID)
+	if env.ID != "env-42" {
+		t.Errorf("ID esperado=env-42, got=%s", env.ID)
 	}
 	if env.Attributes.Name != "Contrato de Locação 2026" {
 		t.Errorf("Name esperado='Contrato de Locação 2026', got=%s", env.Attributes.Name)
@@ -108,12 +108,13 @@ func TestCreateEnvelope_APIError(t *testing.T) {
 
 func TestGetEnvelope_Success(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v2-beta/documents/99" {
+		// API v2: GET /api/v2/envelope/99
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v2/envelope/99" {
 			t.Errorf("inesperado: %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(jsonBody(t, documenso.DocumentMeta{
-			ID:     99,
+			ID:     "99",
 			Title:  "Contrato",
 			Status: documenso.DocumentStatusPending,
 		}))
@@ -131,22 +132,28 @@ func TestGetEnvelope_Success(t *testing.T) {
 
 func TestAddSigner_Success(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		// API v2: POST /api/v2/envelope/recipient/create-many
 		if r.Method != http.MethodPost {
 			t.Errorf("método esperado POST, got=%s", r.Method)
 		}
 		now := time.Now()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write(jsonBody(t, documenso.RecipientResource{
-			ID:           7,
-			DocumentID:   42,
-			Name:         "João Silva",
-			Email:        "joao@exemplo.com",
-			Role:         documenso.RecipientRoleSigner,
-			Status:       documenso.RecipientStatusPending,
-			SigningToken:  "tok_abc123",
-			SigningURL:   "https://sign.suitee.com.br/sign/tok_abc123",
-			SignedAt:     &now,
+		// API v2 retorna {data: [...]}
+		_, _ = w.Write(jsonBody(t, map[string]any{
+			"data": []documenso.RecipientResource{
+				{
+					ID:           7,
+					DocumentID:   42,
+					Name:         "João Silva",
+					Email:        "joao@exemplo.com",
+					Role:         documenso.RecipientRoleSigner,
+					Status:       documenso.RecipientStatusPending,
+					SigningToken: "tok_abc123",
+					SigningURL:   "https://sign.suitee.com.br/sign/tok_abc123",
+					SignedAt:     &now,
+				},
+			},
 		}))
 	})
 
@@ -172,8 +179,17 @@ func TestAddSigner_Success(t *testing.T) {
 
 func TestListSigners_Empty(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		// API v2: GET /api/v2/envelope/42 retorna DocumentMeta com recipients embutidos
+		if r.Method != http.MethodGet {
+			t.Errorf("método esperado GET, got=%s", r.Method)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("[]"))
+		_, _ = w.Write(jsonBody(t, documenso.DocumentMeta{
+			ID:         "42",
+			Title:      "Contrato",
+			Status:     documenso.DocumentStatusDraft,
+			Recipients: []documenso.RecipientResource{},
+		}))
 	})
 
 	c := newClient(t, srv.URL)

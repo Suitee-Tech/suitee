@@ -540,7 +540,7 @@ services:
       - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
       # Documenso provider (SIGNATURE_PROVIDER=documenso para ativar)
       - SIGNATURE_PROVIDER=${SIGNATURE_PROVIDER:-clicksign}
-      - DOCUMENSO_BASE_URL=${DOCUMENSO_PUBLIC_URL:-http://documenso:3000}
+      - DOCUMENSO_BASE_URL=${DOCUMENSO_INTERNAL_URL:-http://documenso:3000}
       - DOCUMENSO_API_KEY=${DOCUMENSO_API_KEY:-}
       - DOCUMENSO_WEBHOOK_SECRET=${DOCUMENSO_WEBHOOK_SECRET:-}
     depends_on:
@@ -1170,7 +1170,7 @@ services:
   #   - toca-signature usa SIGNATURE_PROVIDER=documenso para rotear envelopes
   #   - toca-comm envia notificação WhatsApp/email com o signing URL do recipient
   documenso:
-    image: documenso/documenso:1.9.3
+    image: documenso/documenso:latest
     container_name: documenso
     profiles:
       - documenso  # habilitar com: docker compose --profile documenso up
@@ -1183,7 +1183,9 @@ services:
       NEXTAUTH_URL: ${DOCUMENSO_PUBLIC_URL:-http://localhost:3001}
       NEXT_PUBLIC_WEBAPP_URL: ${DOCUMENSO_PUBLIC_URL:-http://localhost:3001}
       # ── Banco — schema dedicado no mesmo Postgres da stack ────────────────
-      DATABASE_URL: ${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@postgres:5432/documenso}
+      # Documenso v2 usa NEXT_PRIVATE_DATABASE_URL + NEXT_PRIVATE_DIRECT_DATABASE_URL (Prisma)
+      NEXT_PRIVATE_DATABASE_URL: ${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      NEXT_PRIVATE_DIRECT_DATABASE_URL: ${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       # ── Email via Resend SMTP relay ───────────────────────────────────────
       # Resend oferece SMTP na porta 587; credenciais: user=resend, pass=API_KEY
       NEXT_PRIVATE_SMTP_HOST: smtp.resend.com
@@ -1200,11 +1202,12 @@ services:
       # Usar armazenamento local por padrão; configurar S3 para produção.
       NEXT_PRIVATE_UPLOAD_TRANSPORT: local
       NEXT_PRIVATE_UPLOAD_LOCAL_PATH: /data/documents
+      # ── Encryption ───────────────────────────────────────────────────────
+      # Chave de criptografia para tokens de assinatura (32+ chars hex).
+      NEXT_PRIVATE_ENCRYPTION_KEY: ${DOCUMENSO_ENCRYPTION_KEY:-12345678901234567890123456789012}
+      NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: ${DOCUMENSO_ENCRYPTION_SECONDARY_KEY:-12345678901234567890123456789012}
     volumes:
       - documenso_data:/data
-    depends_on:
-      postgres:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1"]
       interval: 30s
