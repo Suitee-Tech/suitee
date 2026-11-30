@@ -275,7 +275,11 @@ export function ContractDetails() {
     }
     try {
       await contractService.sendForSignature(contract.id, req as any);
-      toast.success("Contrato enviado para Clicksign — aguardando assinaturas.");
+      const providerLabel =
+        (contract.signature_provider ?? import.meta.env.VITE_SIGNATURE_PROVIDER ?? "clicksign") === "documenso"
+          ? "Documenso"
+          : "Clicksign";
+      toast.success(`Contrato enviado para ${providerLabel} — aguardando assinaturas.`);
       loadContract(contract.id);
     } catch (err: unknown) {
       // O envio é recusado com 409 quando o contrato já foi enviado
@@ -627,7 +631,10 @@ export function ContractDetails() {
                   {envelope && (
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-100 bg-primary-50 p-3 text-sm">
                       <div>
-                        <span className="font-medium text-primary-900">Clicksign · {envelope.environment}</span>
+                        <span className="font-medium text-primary-900">
+                          {envelope.provider === "documenso" ? "Documenso" : "Clicksign"}
+                          {envelope.environment ? ` · ${envelope.environment}` : ""}
+                        </span>
                         <span className="ml-2 text-primary-800">Status do envelope: {envelope.status}</span>
                         {envelope.last_error && <span className="ml-2 text-red-700">· {envelope.last_error}</span>}
                       </div>
