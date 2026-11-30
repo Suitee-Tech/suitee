@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -497,7 +498,62 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		"environment": creds.Environment,
 	})
 
+	// Publicar evento de ativação para que toca-comm envie WhatsApp via OpenWA.
+	// Feito após o Update para não bloquear a resposta em caso de falha do bus.
+	if s.eventBus != nil {
+		activatedSigners := make([]pkgevents.SignatureEnvelopeActivatedSigner, 0, len(env.Signers))
+		for _, sg := range env.Signers {
+			// SigningURL: no Documenso é construída a partir de RequestSignatureKey.
+			// No Clicksign, o link é enviado pelo próprio Clicksign via email.
+			signingURL := ""
+			if sg.RequestSignatureKey != "" {
+				baseURL := os.Getenv("DOCUMENSO_BASE_URL")
+				if baseURL != "" {
+					signingURL = baseURL + "/sign/" + sg.RequestSignatureKey
+				}
+			}
+			activatedSigners = append(activatedSigners, pkgevents.SignatureEnvelopeActivatedSigner{
+				SignerID:     sg.SignerID,
+				Name:         sg.Name,
+				Email:        sg.Email,
+				PhoneNumber:  sg.PhoneNumber,
+				Role:         string(sg.Role),
+				SigningURL:   signingURL,
+				SigningToken: sg.RequestSignatureKey,
+			})
+		}
+		activatedEvt := pkgevents.SignatureEnvelopeActivatedEvent{
+			Data: pkgevents.SignatureEnvelopeActivatedEventPayload{
+				TenantID:           tenantID,
+				ContractID:         env.ContractID,
+				EnvelopeID:         env.ID,
+				ExternalEnvelopeID: env.ExternalEnvelopeID,
+				Provider:           signatureProviderName(ctx),
+				ActivatedAt:        env.UpdatedAt.Format(time.RFC3339),
+				Signers:            activatedSigners,
+				Timestamp:          time.Now().UTC().Format(time.RFC3339),
+			},
+		}
+		if pubErr := s.eventBus.PublishReliable(ctx, activatedEvt); pubErr != nil {
+			// Degradação silenciosa: o envelope está ativo, não queremos
+			// reverter o estado por falha do bus de eventos.
+			log.Error("publish envelope_activated failed (degraded)", "error", pubErr)
+		}
+	}
+
 	return env, nil
+}
+
+// signatureProviderName retorna o nome do provider ativo lido da variável de
+// ambiente SIGNATURE_PROVIDER. Usado no payload do evento envelope_activated
+// para que toca-comm saiba qual backend enviou as notificações nativas.
+func signatureProviderName(_ context.Context) string {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SIGNATURE_PROVIDER"))) {
+	case "documenso":
+		return "documenso"
+	default:
+		return "clicksign"
+	}
 }
 
 // CreateForDistrato cria o envelope de assinatura do DISTRATO de um
@@ -645,6 +701,44 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		"signers":     len(env.Signers),
 		"environment": creds.Environment,
 	})
+
+	// Publicar evento de ativação (igual ao CreateForContract).
+	if s.eventBus != nil {
+		activatedSigners := make([]pkgevents.SignatureEnvelopeActivatedSigner, 0, len(env.Signers))
+		for _, sg := range env.Signers {
+			signingURL := ""
+			if sg.RequestSignatureKey != "" {
+				if baseURL := os.Getenv("DOCUMENSO_BASE_URL"); baseURL != "" {
+					signingURL = baseURL + "/sign/" + sg.RequestSignatureKey
+				}
+			}
+			activatedSigners = append(activatedSigners, pkgevents.SignatureEnvelopeActivatedSigner{
+				SignerID:     sg.SignerID,
+				Name:         sg.Name,
+				Email:        sg.Email,
+				PhoneNumber:  sg.PhoneNumber,
+				Role:         string(sg.Role),
+				SigningURL:   signingURL,
+				SigningToken: sg.RequestSignatureKey,
+			})
+		}
+		activatedEvt := pkgevents.SignatureEnvelopeActivatedEvent{
+			Data: pkgevents.SignatureEnvelopeActivatedEventPayload{
+				TenantID:           tenantID,
+				ContractID:         env.ContractID,
+				EnvelopeID:         env.ID,
+				ExternalEnvelopeID: env.ExternalEnvelopeID,
+				Provider:           signatureProviderName(ctx),
+				ActivatedAt:        env.UpdatedAt.Format(time.RFC3339),
+				Signers:            activatedSigners,
+				Timestamp:          time.Now().UTC().Format(time.RFC3339),
+			},
+		}
+		if pubErr := s.eventBus.PublishReliable(ctx, activatedEvt); pubErr != nil {
+			log.Error("publish distrato envelope_activated failed (degraded)", "error", pubErr)
+		}
+	}
+
 	return env, nil
 }
 

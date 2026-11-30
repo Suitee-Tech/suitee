@@ -223,3 +223,56 @@ func (e SignatureSignerViewedEvent) EventID() string {
 
 func (e SignatureSignerViewedEvent) Name() string         { return "signature.signer_viewed" }
 func (e SignatureSignerViewedEvent) Payload() interface{} { return e.Data }
+
+// ─── SignatureEnvelopeActivated ───────────────────────────────────────────────
+//
+// SignatureEnvelopeActivatedEventPayload sinaliza que o envelope foi ativado
+// (enviado para assinatura) e os links de assinatura por signatário já estão
+// disponíveis. Publicado por toca-signature imediatamente após ActivateEnvelope.
+//
+// Consumido por toca-comm para:
+//   - Enviar email de convite de assinatura via Resend (complementa ou substitui
+//     o email nativo do Documenso, dependendo de DOCUMENSO_SEND_EMAIL=false)
+//   - Enviar link de assinatura via WhatsApp (OpenWA) por tenant
+//
+// Cada Signer da lista traz o SigningURL do provider (Documenso ou Clicksign
+// embed URL) para ser incluído na mensagem.
+type SignatureEnvelopeActivatedSigner struct {
+	SignerID    string `json:"signer_id"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	PhoneNumber string `json:"phone_number,omitempty"`
+	Role        string `json:"role,omitempty"`
+	// SigningURL é a URL de assinatura deste signatário específico.
+	// No Documenso: https://<base>/sign/<token>
+	// No Clicksign: https://app.clicksign.com/sign/<key>
+	SigningURL   string `json:"signing_url,omitempty"`
+	SigningToken string `json:"signing_token,omitempty"`
+}
+
+type SignatureEnvelopeActivatedEventPayload struct {
+	TenantID           string `json:"tenant_id"`
+	ContractID         string `json:"contract_id"`
+	EnvelopeID         string `json:"envelope_id"`
+	ExternalEnvelopeID string `json:"external_envelope_id"`
+	// Provider indica qual backend gerou o envelope: "clicksign" | "documenso"
+	Provider   string                              `json:"provider"`
+	ActivatedAt string                             `json:"activated_at"`
+	Signers    []SignatureEnvelopeActivatedSigner  `json:"signers"`
+	Timestamp  string                              `json:"timestamp"`
+}
+
+type SignatureEnvelopeActivatedEvent struct {
+	EventIDVal string                                 `json:"event_id"`
+	Data       SignatureEnvelopeActivatedEventPayload `json:"payload"`
+}
+
+func (e SignatureEnvelopeActivatedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e SignatureEnvelopeActivatedEvent) Name() string         { return "signature.envelope_activated" }
+func (e SignatureEnvelopeActivatedEvent) Payload() interface{} { return e.Data }
