@@ -2,6 +2,7 @@ package envelope
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -311,4 +312,29 @@ func (e *SignatureEnvelope) SignerByID(signerID string) *Signer {
 		}
 	}
 	return nil
+}
+
+// SignerByEmail returns a pointer to the signer with the given email (case-insensitive),
+// or nil if not found. Used as a fallback when the provider key lookup fails.
+func (e *SignatureEnvelope) SignerByEmail(email string) *Signer {
+	lower := strings.ToLower(email)
+	for i := range e.Signers {
+		if strings.ToLower(e.Signers[i].Email) == lower {
+			return &e.Signers[i]
+		}
+	}
+	return nil
+}
+
+// MarkSignerSignedByEmail finds a signer by email (case-insensitive) and marks
+// them as SIGNED — used as a fallback when the provider key does not match.
+// Returns the updated signer and whether all signers have now signed.
+func (e *SignatureEnvelope) MarkSignerSignedByEmail(email string, signedAt time.Time) (*Signer, bool) {
+	lower := strings.ToLower(email)
+	for i := range e.Signers {
+		if strings.ToLower(e.Signers[i].Email) == lower {
+			return e.MarkSignerSigned(e.Signers[i].ClicksignSignerKey, signedAt)
+		}
+	}
+	return nil, false
 }

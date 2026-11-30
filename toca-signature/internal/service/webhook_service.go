@@ -226,6 +226,13 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "sign event without signer")
 		}
 		signer, allSigned := env.MarkSignerSigned(payload.Signer.Key, occurredAt)
+		if signer == nil && payload.Signer.Email != "" {
+			// Provider key didn't match — fall back to email lookup.
+			// This handles cases where the provider's numeric recipient ID
+			// does not match the stored ClicksignSignerKey (e.g., Documenso
+			// webhook sending a different ID than what was stored during setup).
+			signer, allSigned = env.MarkSignerSignedByEmail(payload.Signer.Email, occurredAt)
+		}
 		if signer == nil {
 			// Signer key didn't match any local signer. Persist the
 			// audit row but don't fail loudly — could be a witness we
