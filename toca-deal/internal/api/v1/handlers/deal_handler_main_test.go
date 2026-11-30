@@ -170,6 +170,7 @@ func (f *fakeStorage) GetPresignedPutURL(_ context.Context, _, _ string, _ time.
 	return "", nil
 }
 func (f *fakeStorage) IsPrivate(_ string) bool { return false }
+func (f *fakeStorage) Exists(_ context.Context, _, _ string) (bool, error) { return false, nil }
 
 // Compile-time: garante que fakeStorage satisfaz storage.Service.
 var _ storage.Service = (*fakeStorage)(nil)
