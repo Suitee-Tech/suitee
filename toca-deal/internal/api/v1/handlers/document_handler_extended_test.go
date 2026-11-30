@@ -85,6 +85,9 @@ func (s *fakeDocStorage) GetPresignedPutURL(ctx context.Context, bucket, filenam
 	return s.url, s.err
 }
 func (s *fakeDocStorage) IsPrivate(bucket string) bool { return false }
+func (s *fakeDocStorage) Exists(_ context.Context, _, _ string) (bool, error) {
+	return true, s.err
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
