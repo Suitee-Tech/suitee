@@ -87,6 +87,9 @@ func (s *downloadableStorage) GetPresignedPutURL(context.Context, string, string
 }
 
 func (s *downloadableStorage) IsPrivate(string) bool { return true }
+func (s *downloadableStorage) Exists(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
 
 func (s *downloadableStorage) Download(_ context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
 	body, ok := s.objects[bucket+"/"+filename]
