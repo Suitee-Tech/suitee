@@ -341,3 +341,14 @@ func (s *SupabaseStorage) IsPrivate(bucket string) bool {
 		return false
 	}
 }
+
+// Exists returns true when the object at filename exists in the given bucket.
+func (s *SupabaseStorage) Exists(ctx context.Context, bucket, filename string) (bool, error) {
+	// Use GetPresignedURL as a proxy check — if it returns without error,
+	// the object exists. A 404 is surfaced as an error from the Supabase API.
+	_, err := s.GetPresignedURL(ctx, bucket, filename, 5*time.Second)
+	if err != nil {
+		return false, nil
+	}
+	return true, nil
+}

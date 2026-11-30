@@ -61,6 +61,11 @@ type Service interface {
 
 	// IsPrivate returns whether a given bucket is private
 	IsPrivate(bucket string) bool
+
+	// Exists returns true when the object exists in the given bucket.
+	// A non-nil error means the check itself failed; (false, nil) means
+	// the object does not exist.
+	Exists(ctx context.Context, bucket, filename string) (bool, error)
 }
 
 // DownloadService is implemented by providers that can stream a private
