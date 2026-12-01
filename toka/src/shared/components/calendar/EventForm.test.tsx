@@ -50,16 +50,23 @@ describe("EventForm validação de data e horário", () => {
     expect(date).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("limita o seletor de data a hoje (não dá para escolher o passado)", () => {
+  it("limita a data mínima a hoje (não dá para escolher o passado)", () => {
     render(<Harness />);
-    const date = screen.getByLabelText("Data *") as HTMLInputElement;
+    const date = screen.getByLabelText("Data *");
     // `min` é a data de hoje no fuso LOCAL — a primeira versão desta asserção
     // comparava com `toISOString()`, que é UTC: entre 21h e 24h em Brasília o
     // UTC já está no dia seguinte e o teste reprovava sem nenhum defeito no
     // formulário.
     const now = new Date();
     const pad = (v: number) => String(v).padStart(2, "0");
-    expect(date.min).toBe(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+    expect(date).toHaveAttribute("data-min", `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);
+  });
+
+  it("oferece atalho rápido e calendário interativo para escolher a data", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Amanhã" }));
+    const dateButton = screen.getByLabelText("Data *");
+    expect(dateButton).toHaveTextContent(/Amanhã ·/i);
   });
 
   it("acusa o fim anterior ou igual ao início, já durante a digitação", () => {
@@ -110,6 +117,6 @@ describe("EventForm validação de data e horário", () => {
     fireEvent.blur(screen.getByLabelText("Data *"));
 
     expect(screen.queryByText("Não é possível agendar no passado")).not.toBeInTheDocument();
-    expect((screen.getByLabelText("Data *") as HTMLInputElement).min).toBe(original.date);
+    expect(screen.getByLabelText("Data *")).toHaveAttribute("data-min", original.date);
   });
 });

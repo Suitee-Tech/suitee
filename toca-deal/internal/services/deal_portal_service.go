@@ -851,7 +851,10 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	}
 
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
-		return nil, errors.New("date, time and end_time are required")
+		return nil, fmt.Errorf("%w: date, time and end_time are required", clients.ErrCalendarInvalid)
+	}
+	if strings.TrimSpace(req.EndTime) <= strings.TrimSpace(req.Time) {
+		return nil, fmt.Errorf("%w: end_time must be after time", clients.ErrCalendarInvalid)
 	}
 	// Fuso configurado pela imobiliária (Configurações → "Fuso horário"): a
 	// data/hora do agendamento é um dia civil local, não UTC.
@@ -1060,7 +1063,10 @@ func (s *DealService) CreateDealAppointment(ctx context.Context, tenantID, dealI
 		return nil, errors.New("deal not found")
 	}
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
-		return nil, errors.New("date, time and end_time are required")
+		return nil, fmt.Errorf("%w: date, time and end_time are required", clients.ErrCalendarInvalid)
+	}
+	if strings.TrimSpace(req.EndTime) <= strings.TrimSpace(req.Time) {
+		return nil, fmt.Errorf("%w: end_time must be after time", clients.ErrCalendarInvalid)
 	}
 	normalizeType := func(raw string) string {
 		switch strings.ToUpper(strings.TrimSpace(raw)) {

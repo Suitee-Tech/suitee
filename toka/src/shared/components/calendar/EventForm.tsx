@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { Check, ChevronDown, ChevronsUpDown, Loader2, UserPlus, X } from "lucide-react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
+import { AppointmentDateField } from "./AppointmentDateField";
 import { PropertyPicker } from "../PropertyPicker";
 import { dealOptionLabel } from "../../lib/deals/dealOptionLabel";
 import { leadService, type ApiLead } from "../../services/lead.service";
@@ -34,6 +35,7 @@ export function EventForm({
   properties,
   leads,
   editing,
+  initialDeal,
 }: {
   form: AppointmentFormValues;
   updateField: (f: string, v: any) => void;
@@ -42,6 +44,8 @@ export function EventForm({
   leads: any[];
   /** Compromisso em edição: reagendar um que já começou é permitido. */
   editing?: Appointment | null;
+  /** Negócio já carregado pelo chamador (ex.: Esteira), evita UUID cru antes do fetch. */
+  initialDeal?: DealDTO | null;
 }) {
   const [searchLeadTerm, setSearchLeadTerm] = useState("");
   const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
@@ -71,31 +75,61 @@ export function EventForm({
   );
 
   useEffect(() => {
-    if (form.propertyId && !selectedProperty) {
-      propertyService
-        .getById(form.propertyId)
-        .then((p) => {
-          if (p.data) setSelectedProperty(p.data as any);
-        })
-        .catch((err) => console.error("Error loading property:", err));
+    if (!form.propertyId) {
+      setSelectedProperty(null);
+      return;
     }
-    if (form.contractId && !selectedDeal) {
-      dealService
-        .getById(form.contractId)
-        .then((d) => {
-          if (d.data) setSelectedDeal(d.data as any);
-        })
-        .catch((err) => console.error("Error loading deal:", err));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- carrega o imóvel/negócio vinculados uma única vez, na abertura
-  }, []);
+    const localMatch = propertyOptions.find((p) => p.id === form.propertyId);
+    if (localMatch || selectedProperty?.id === form.propertyId) return;
+    let cancelled = false;
+    propertyService
+      .getById(form.propertyId)
+      .then((p) => {
+        if (!cancelled && p.data) setSelectedProperty(p.data);
+      })
+      .catch((err) => console.error("Error loading property:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [form.propertyId, propertyOptions, selectedProperty?.id]);
 
   useEffect(() => {
-    if (form.client && !selectedLead && !manualEntryMode) {
+    if (!form.contractId) {
+      setSelectedDeal(null);
+      return;
+    }
+    if (initialDeal?.id === form.contractId) {
+      setSelectedDeal(initialDeal);
+      return;
+    }
+    if (selectedDeal?.id === form.contractId) return;
+    let cancelled = false;
+    dealService
+      .getById(form.contractId)
+      .then((d) => {
+        if (!cancelled && d.data) setSelectedDeal(d.data);
+      })
+      .catch((err) => console.error("Error loading deal:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [form.contractId, initialDeal, selectedDeal?.id]);
+
+  useEffect(() => {
+    if (!form.leadId) return;
+    if (selectedLead?.id === form.leadId) return;
+    const localLead = (Array.isArray(leads) ? leads : []).find((l) => l.id === form.leadId);
+    if (localLead) {
+      setSelectedLead(localLead);
+      setManualEntryMode(false);
+    }
+  }, [form.leadId, leads, selectedLead?.id]);
+
+  useEffect(() => {
+    if (form.client && !form.leadId && !selectedLead && !manualEntryMode) {
       setManualEntryMode(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só o cliente decide entrar em modo manual
-  }, [form.client]);
+  }, [form.client, form.leadId, manualEntryMode, selectedLead]);
 
   useEffect(() => {
     if (!leadComboOpen) return;
@@ -218,19 +252,31 @@ export function EventForm({
       (l: any) => l.id === deal.customer_id || (deal.lead_id && l.id === deal.lead_id),
     );
     const owner = leads.find((l: any) => l.id === deal.owner_id);
+    const customerRole = deal.type === "RENT" ? "tenant" : "buyer";
+    const partyCustomer =
+      deal.parties?.find((p) => p.role === customerRole && p.is_primary) ??
+      deal.parties?.find((p) => p.role === customerRole);
+    const partyOwner =
+      deal.parties?.find((p) => p.role === "owner" && p.is_primary) ??
+      deal.parties?.find((p) => p.role === "owner");
     return {
       propertyTitle: (property as any)?.title || "",
-      customerName: (customer as any)?.name || "",
-      ownerName: (owner as any)?.name || "",
+      customerName: (customer as any)?.name || partyCustomer?.name || "",
+      ownerName: (owner as any)?.name || partyOwner?.name || "",
     };
   };
 
   const dealLabelFor = (deal: DealDTO) => dealOptionLabel({ deal, ...dealLabelContext(deal) });
 
+  const resolvedDeal = initialDeal?.id === form.contractId ? initialDeal : selectedDeal;
+  const matchedPropertyOption = form.propertyId
+    ? propertyOptions.find((p) => p.id === form.propertyId)
+    : undefined;
+
   const selectedLeadLabel = selectedLead?.name || form.client || "";
 
-  const selectedDealLabel = selectedDeal
-    ? dealLabelFor(selectedDeal).full
+  const selectedDealLabel = resolvedDeal
+    ? dealLabelFor(resolvedDeal).full
     : form.contractId
       ? form.contractId
       : "";
@@ -239,9 +285,11 @@ export function EventForm({
     ? selectedProperty.display_id
       ? `${selectedProperty.display_id} - ${selectedProperty.title}`
       : selectedProperty.title
-    : form.propertyId
-      ? form.propertyId
-      : "";
+    : matchedPropertyOption
+      ? matchedPropertyOption.displayId
+        ? `${matchedPropertyOption.displayId} - ${matchedPropertyOption.title}`
+        : matchedPropertyOption.title
+      : form.propertyId || "";
 
   const selectedAgent = agents?.find((a: any) => a.id === form.agentId);
 
@@ -303,22 +351,20 @@ export function EventForm({
           <label htmlFor={`${fieldId}-date`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Data *
           </label>
-          <input
+          <AppointmentDateField
             id={`${fieldId}-date`}
-            type="date"
-            min={minDate}
             value={form.date}
-            onChange={(e) => updateField("date", e.target.value)}
-            onBlur={() => {
+            minDate={minDate}
+            error={errorFor("date")}
+            errorId={`${fieldId}-date-error`}
+            onChange={(nextDate) => updateField("date", nextDate)}
+            onBlurValidate={() => {
               markTouched("date");
               // O fim é revalidado junto: a data pode ter acabado de tornar o
               // horário inválido (ou voltar a ser válido).
               markTouched("time");
               markTouched("endTime");
             }}
-            aria-invalid={errorFor("date") ? true : undefined}
-            aria-describedby={errorFor("date") ? `${fieldId}-date-error` : undefined}
-            className={fieldClass("date")}
           />
           {errorFor("date") && (
             <p id={`${fieldId}-date-error`} role="alert" className="mt-1 text-xs text-destructive">
