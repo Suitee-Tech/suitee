@@ -93,6 +93,8 @@ services:
       - "${MINIO_CONSOLE_PORT:-9001}:4566"
     environment:
       - SERVICES=s3
+      - EAGER_SERVICE_LOADING=1
+      - LS_LOG=warn
       - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY:-minioadmin}
       - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY:-minioadmin}
       - AWS_DEFAULT_REGION=${S3_REGION:-us-east-1}
@@ -101,11 +103,11 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:4566/_localstack/health" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+      test: [ "CMD", "curl", "-sf", "http://127.0.0.1:4566/_localstack/health" ]
+      interval: 5s
+      timeout: 10s
+      retries: 18
+      start_period: 60s
     networks:
       - toca-network
 
@@ -1212,10 +1214,12 @@ services:
   #   - toca-signature usa SIGNATURE_PROVIDER=documenso para rotear envelopes
   #   - toca-comm envia notificação WhatsApp/email com o signing URL do recipient
   documenso:
-    image: documenso/documenso:latest
+    build:
+      context: ./docker/documenso
+      dockerfile: Dockerfile
     container_name: documenso
     profiles:
-      - documenso  # habilitar com: docker compose --profile documenso up
+      - documenso  # incluído automaticamente no stack local; habilitar avulso com: docker compose --profile documenso up
     restart: unless-stopped
     ports:
       - "${DOCUMENSO_PORT:-3001}:3000"
@@ -1259,9 +1263,6 @@ services:
       NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: ${DOCUMENSO_ENCRYPTION_SECONDARY_KEY:-12345678901234567890123456789012}
     volumes:
       - documenso_data:/data
-      # Monta os scripts de patch pt-BR que rodam na inicialização do container
-      - ./docker/documenso/patch-ptbr.sh:/docker-patches/patch-ptbr.sh:ro
-      - ./docker/documenso/start-wrapper.sh:/docker-patches/start-wrapper.sh:ro
     command: ["sh", "/docker-patches/start-wrapper.sh"]
     healthcheck:
       # Documenso v2 não tem /health — testa se a aplicação responde na porta 3000
