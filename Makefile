@@ -21,7 +21,7 @@ endif
 
 ENV_FILE ?=
 IMAGE_TAG ?= $(shell git rev-parse --verify HEAD 2>/dev/null)
-WAIT_TIMEOUT ?= 300
+WAIT_TIMEOUT ?= 420
 TAIL ?= 200
 FOLLOW ?= 1
 CONFIRM ?=
@@ -29,7 +29,7 @@ MODULE ?=
 SUPABASE_LOCAL ?= 1
 NO_BUILD ?= 0
 PARALLEL_BUILD ?= 1
-COMPOSE_PARALLEL_LIMIT ?= 4
+COMPOSE_PARALLEL_LIMIT ?=
 # Sites das imobiliárias (ADR 0006). SITES_PANEL=0 sobe só o site público.
 SITES_SLUG ?= cariri
 SITES_PANEL ?= 1
@@ -154,6 +154,7 @@ up:
 	fi
 	@if [[ "$(ENVIRONMENT)" == "local" && "$(SUPABASE_LOCAL)" != "0" ]]; then \
 		$(MAKE) --no-print-directory supabase-local-start; \
+		$(MAKE) --no-print-directory supabase-migration-up; \
 	fi
 	@$(STACK) up
 
@@ -529,7 +530,7 @@ openwa-logs: ## Acompanha logs do serviço openwa
 	@$(STACK) logs SERVICE=openwa
 
 openwa-status: ## Mostra estado do container openwa
-	docker compose --env-file $(ENV_FILE) ps openwa
+	@$(STACK) status SERVICE=openwa
 
 ## toca-comm / WhatsApp — build, deploy e teste rápido ---------------------
 # Fluxo recomendado de desenvolvimento:
