@@ -139,7 +139,12 @@ export default async function CollectionPage({ params, searchParams }: PageProps
             <>
               <div className="listing-grid">
                 {results.docs.map((listing) => (
-                  <ListingCard key={listing.id} listing={listing} tenant={context.slug} />
+                  <ListingCard
+                    key={listing.id}
+                    listing={listing}
+                    tenant={context.slug}
+                    preferredListingType={collection.listingType ?? filters.listingType}
+                  />
                 ))}
               </div>
               <Pagination

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Property, PropertyStatus, formatPropertyAddress } from "../data";
+import { getPropertyPriceEntries } from "../utils/listingPrice";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
@@ -592,12 +593,34 @@ export function PropertyDetails() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border bg-card p-4">
-                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
-                  Valor
-                </p>
-                <p className="text-2xl font-bold text-foreground">{formatCurrencyBRL0(property.price || 0)}</p>
-              </div>
+              {(() => {
+                const priceEntries = getPropertyPriceEntries(property);
+                if (priceEntries.length > 1) {
+                  return (
+                    <div className="rounded-2xl border border-border bg-card p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {priceEntries.map((entry) => (
+                        <div key={entry.key}>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                            {entry.label}
+                          </p>
+                          <p className="text-2xl font-bold text-foreground">{entry.formatted}</p>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+                const single = priceEntries[0];
+                return (
+                  <div className="rounded-2xl border border-border bg-card p-4">
+                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                      {single ? "Valor (" + single.label + ")" : "Valor"}
+                    </p>
+                    <p className="text-2xl font-bold text-foreground">
+                      {single ? single.formatted : formatCurrencyBRL0(property.price || 0)}
+                    </p>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">

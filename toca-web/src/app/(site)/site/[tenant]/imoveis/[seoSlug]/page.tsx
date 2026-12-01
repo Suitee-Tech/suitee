@@ -27,6 +27,7 @@ import {
   listingLocation,
   LISTING_TYPE_LABELS,
   listingPrimaryPrice,
+  listingPurposeBadges,
   listingSecondaryPrice,
   paragraphList,
   phoneHref,
@@ -175,9 +176,11 @@ export default async function ListingDetailPage({ params }: DetailParams) {
         <div className="listing-detail__layout">
           <div className="listing-detail__main">
             <div className="listing-detail__badges">
-              <span className="badge badge--solid">
-                {LISTING_TYPE_LABELS[listing.listingType]}
-              </span>
+              {listingPurposeBadges(listing).map((kind) => (
+                <span key={kind} className="badge badge--solid">
+                  {LISTING_TYPE_LABELS[kind]}
+                </span>
+              ))}
               <span className="badge">{PROPERTY_TYPE_LABELS[listing.propertyType]}</span>
               {listing.status === 'published' ? <span className="badge">Disponível</span> : null}
             </div>

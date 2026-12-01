@@ -129,6 +129,11 @@ type UpdateStatusRequest struct {
 	Notes  string      `json:"notes"`
 }
 
+type UpdateDealDetailsRequest struct {
+	Value *float64   `json:"value,omitempty"`
+	Type  *deal.Type `json:"type,omitempty"`
+}
+
 // Create godoc
 // @Summary      Create deal
 // @Description  Create a new deal
@@ -778,6 +783,54 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 	}
 
 	response.Success(c, "Deal status updated successfully", d)
+}
+
+func (h *DealHandler) UpdateDetails(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateDealDetailsRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if req.Value == nil && req.Type == nil {
+		response.ValidationError(c, "value or type must be provided")
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	actorCanApprove := actorCanApproveDeal(c, h.permissionProvider)
+	d, err := h.service.UpdateDetailsAuthorized(c.Request.Context(), tenantID, id, brokerID, req.Value, req.Type, userID, actorCanApprove)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrApprovalRequired):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, service.ErrDealLocked):
+			c.JSON(http.StatusConflict, response.Response{
+				Success:    false,
+				Message:    err.Error(),
+				StatusCode: http.StatusConflict,
+			})
+		case strings.Contains(err.Error(), "not found"):
+			response.NotFound(c, err.Error())
+		case err.Error() == "deal value must be greater than zero" || err.Error() == "invalid deal type":
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalError(c, err)
+		}
+		return
+	}
+
+	response.Success(c, "Deal updated successfully", d)
 }
 
 // ReconcileSigners godoc

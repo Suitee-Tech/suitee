@@ -36,6 +36,7 @@ import { moveDealErrorMessage } from "../utils/moveDealError";
 import { buildDealBrokerParticipations } from "../utils/dealBrokerParticipations";
 import { commissionRulesService } from "../../../shared/services/commissionRules.service";
 import type { CreateDealDTO, CreatePartyDTO, DealDTO } from "../../../shared/services/deal.service";
+import { getPropertyPriceEntries, resolvePropertyPricing } from "../../../shared/utils/listingPrice";
 
 interface EsteiraDealModalProps {
  open: boolean;
@@ -123,7 +124,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  const { user } = useAuth();
  const tenantId = getActiveCompanyId(user);
  const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
- const { createDeal, updateDealStatus } = useDealsContext();
+ const { createDeal, updateDeal, updateDealStatus } = useDealsContext();
  const queryClient = useQueryClient();
  const { leads } = useLeadsContext();
  const { properties } = usePropertiesContext();
@@ -149,6 +150,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   register,
   handleSubmit,
   setValue,
+  getValues,
   watch,
   control,
   reset,
@@ -161,6 +163,20 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const watchClient = watch("client");
  const watchProperty = watch("property");
+
+ const selectedProperty = useMemo(
+  () => properties.find((p) => p.id === watchProperty || p.title === watchProperty),
+  [properties, watchProperty],
+ );
+ const selectedPropertyPricing = useMemo(
+  () => (selectedProperty ? resolvePropertyPricing(selectedProperty) : null),
+  [selectedProperty],
+ );
+ const canDealSale = selectedPropertyPricing ? selectedPropertyPricing.hasSale : true;
+ const canDealRent = selectedPropertyPricing ? selectedPropertyPricing.hasRent : true;
+ const lastAutoPropertyRef = useRef<string>("");
+ const lastAutoTypeRef = useRef<string>("");
+ const lastAutoValueRef = useRef<number>(0);
 
  // Regras de comissão por papel do tenant: definem o rateio inicial de uma
  // VENDA (captador / fechamento / imobiliária). Sem elas, o negócio nasce sem
@@ -281,12 +297,59 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   const serverChanged = lastServerSnapshotRef.current !== serverSnapshot;
   if (reopening || identityChanged || (!isDirty && serverChanged)) {
    reset(formDefaults);
+   lastAutoPropertyRef.current = "";
+   lastAutoTypeRef.current = "";
+   lastAutoValueRef.current = 0;
    if (!dealToEdit) setSelectedParties([]);
    lastFormIdentityRef.current = formIdentity;
    lastServerSnapshotRef.current = serverSnapshot;
   }
   wasOpenRef.current = true;
  }, [dealToEdit, formDefaults, formIdentity, isDirty, open, reset, serverSnapshot]);
+
+ useEffect(() => {
+  if (!open || dealToEdit) {
+   lastAutoPropertyRef.current = "";
+   lastAutoTypeRef.current = "";
+   lastAutoValueRef.current = 0;
+   return;
+  }
+  if (!selectedProperty || !selectedPropertyPricing) return;
+
+  const propertyChanged = lastAutoPropertyRef.current !== selectedProperty.id;
+  let effectiveType = getValues("type");
+
+  if (propertyChanged) {
+   if (selectedPropertyPricing.hasRent && !selectedPropertyPricing.hasSale) {
+    effectiveType = "Locação";
+   } else if (selectedPropertyPricing.hasSale && !selectedPropertyPricing.hasRent) {
+    effectiveType = "Venda";
+   } else {
+    effectiveType = selectedPropertyPricing.listingType === "rent" ? "Locação" : "Venda";
+   }
+   if (effectiveType !== getValues("type")) {
+    setValue("type", effectiveType, { shouldDirty: false, shouldValidate: true });
+   }
+  }
+
+  const typeChanged = lastAutoTypeRef.current !== "" && lastAutoTypeRef.current !== effectiveType;
+  const suggestedValue =
+   effectiveType === "Locação"
+    ? selectedPropertyPricing.rentPrice
+    : selectedPropertyPricing.salePrice;
+  const currentValue = Number(getValues("value") || 0);
+
+  if (
+   (propertyChanged && (currentValue <= 0 || currentValue === lastAutoValueRef.current)) ||
+   typeChanged
+  ) {
+   setValue("value", suggestedValue, { shouldDirty: false, shouldValidate: true });
+   lastAutoValueRef.current = suggestedValue;
+  }
+
+  lastAutoPropertyRef.current = selectedProperty.id;
+  lastAutoTypeRef.current = effectiveType;
+ }, [open, dealToEdit, selectedProperty, selectedPropertyPricing, watchType, getValues, setValue]);
 
  const roleLabel: Record<string, string> = {
   tenant: "Inquilino",
@@ -348,8 +411,32 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   }
   duplicateOverrideRef.current = false;
   if (dealToEdit) {
+   const nextDealType = data.type === "Venda" ? "SALE" : "RENT";
+   const origDealType = dealToEdit.type === "Venda" ? "SALE" : "RENT";
+   const detailsChanged =
+    Number(data.value) !== Number(dealToEdit.value) || nextDealType !== origDealType;
+
+   if (detailsChanged && updateDeal) {
+    try {
+     await updateDeal(dealToEdit.id, {
+      value: Number(data.value),
+      type: nextDealType,
+     });
+     if (!isCurrent()) return;
+    } catch (error: any) {
+     if (!isCurrent()) return;
+     const raw =
+      error.response?.data?.message ||
+      error.response?.data?.error ||
+      error.message ||
+      "Não foi possível atualizar o valor do negócio.";
+     toast.error(raw);
+     return;
+    }
+   }
+
    const status = getStageMetaByLabel(data.stage)?.key;
-   if (status) {
+   if (status && data.stage !== dealToEdit.stage) {
     try {
      await updateDealStatus(dealToEdit.id, { status });
      if (!isCurrent()) return;
@@ -532,13 +619,13 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
           <SelectValue placeholder="Selecione o tipo" />
          </SelectTrigger>
          <SelectContent>
-          <SelectItem value="Venda">
+          <SelectItem value="Venda" disabled={!dealToEdit && !canDealSale}>
            <span className="flex items-center gap-2">
             <Handshake className="w-4 h-4 text-primary-500" />
             Venda
            </span>
           </SelectItem>
-          <SelectItem value="Locação">
+          <SelectItem value="Locação" disabled={!dealToEdit && !canDealRent}>
            <span className="flex items-center gap-2">
             <Key className="w-4 h-4 text-status-warning" />
             Locação
@@ -768,11 +855,18 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        buttonClassName="h-10 bg-background border-input"
        onCreateNew={() => setIsCreatingProperty(true)}
       />
+      {selectedProperty && (
+       <p className="text-xs text-muted-foreground">
+        {getPropertyPriceEntries(selectedProperty)
+         .map((entry) => entry.label + ": " + entry.formatted)
+         .join(" · ")}
+       </p>
+      )}
       {errors.property && <div className="text-xs text-destructive">{errors.property.message}</div>}
      </div>
 
      <div className="space-y-1">
-      <Label>Valor (R$)</Label>
+      <Label>{watchType === "Locação" ? "Valor mensal do aluguel (R$/mês)" : "Valor (R$)"}</Label>
       <Controller
         name="value"
         control={control}

@@ -742,6 +742,42 @@ func (r *dealPostgresRepository) FindByPartyLeadID(ctx context.Context, leadID s
 	return out, nil
 }
 
+// FindByPropertyID returns every non-deleted deal across tenants referencing
+// the given PropertyID. Used by projection_refresh on property.updated to keep
+// open un-negotiated deals aligned with catalog price changes.
+func (r *dealPostgresRepository) FindByPropertyID(ctx context.Context, propertyID string) ([]*deal.Deal, error) {
+	if strings.TrimSpace(propertyID) == "" {
+		return []*deal.Deal{}, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM deal.deals
+		WHERE deleted_at IS NULL
+		  AND (metadata->>'property_id') = $1
+	`, propertyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*deal.Deal, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var d deal.Deal
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *dealPostgresRepository) list(ctx context.Context, tenantID string, brokerID string, customerIDs []string, limit, offset int64) ([]*deal.Deal, int64, error) {
 	if limit <= 0 {
 		limit = 10

@@ -307,4 +307,79 @@ describe("PropertiesProvider update reconciliation", () => {
     expect(queryClient.getQueryData(fallbackKey)).toEqual(externalProperty);
     expect(mocks.notifyApiError).toHaveBeenCalled();
   });
+
+  it("persists rent_price for rent-only and dual sale+rent property updates", async () => {
+    mocks.getAll.mockResolvedValueOnce([
+      {
+        ...propertyDto(0),
+        id: "prop-rent",
+        listing_type: "rent",
+        available_for: ["rent"],
+        pricing: {
+          sale_price: { current_amount: 0, original_amount: 0, currency: "BRL" },
+        },
+      },
+    ]);
+    mocks.update.mockImplementation(async (_id: string, dto: Record<string, unknown>) => ({
+      data: {
+        data: {
+          ...propertyDto(0),
+          id: "prop-rent",
+          listing_type: dto.listing_type,
+          available_for: dto.available_for,
+          pricing: dto.pricing,
+        },
+      },
+    }));
+
+    const { result } = renderHook(() => usePropertiesContext(), { wrapper });
+    await waitFor(() => expect(result.current.properties).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.updateProperty("prop-rent", {
+        availableFor: ["rent"],
+        listingType: "rent",
+        rentPrice: 9000,
+        price: 9000,
+      });
+    });
+
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      "prop-rent",
+      expect.objectContaining({
+        listing_type: "rent",
+        available_for: ["rent"],
+        pricing: expect.objectContaining({
+          rent_price: { current_amount: 9000, original_amount: 9000, currency: "BRL" },
+        }),
+      }),
+    );
+    const rentPayload = mocks.update.mock.calls[mocks.update.mock.calls.length - 1]?.[1];
+    expect(rentPayload.pricing.sale_price).toBeUndefined();
+    expect(result.current.properties[0]?.price).toBe(9000);
+    expect(result.current.properties[0]?.rentPrice).toBe(9000);
+
+    await act(async () => {
+      await result.current.updateProperty("prop-rent", {
+        availableFor: ["sale", "rent"],
+        listingType: "sale",
+        salePrice: 1450000,
+        rentPrice: 9000,
+      });
+    });
+
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      "prop-rent",
+      expect.objectContaining({
+        listing_type: "sale",
+        available_for: ["sale", "rent"],
+        pricing: expect.objectContaining({
+          sale_price: { current_amount: 1450000, original_amount: 1450000, currency: "BRL" },
+          rent_price: { current_amount: 9000, original_amount: 9000, currency: "BRL" },
+        }),
+      }),
+    );
+    expect(result.current.properties[0]?.salePrice).toBe(1450000);
+    expect(result.current.properties[0]?.rentPrice).toBe(9000);
+  });
 });

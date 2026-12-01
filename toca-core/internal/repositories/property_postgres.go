@@ -213,7 +213,11 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 		args = append(args, fmt.Sprintf(`[{"lead_id":"%s"}]`, filter.InterestedLeadID))
 		argPos++
 	}
-	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
+	priceExpr := `CASE
+		WHEN metadata->>'listing_type' = 'rent'
+			THEN COALESCE(NULLIF((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0), (metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)
+		ELSE COALESCE(NULLIF((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0), (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)
+	END`
 	priceListingType := filter.ListingType
 	if priceListingType == "" {
 		priceListingType = filter.AvailableFor
