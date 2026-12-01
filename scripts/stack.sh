@@ -50,6 +50,8 @@ Variáveis:
   TAIL=<linhas|all>                 padrão: 200
   FOLLOW=0                          não acompanha logs continuamente
   SUPABASE_LOCAL=0                  não exige Supabase CLI no doctor local
+  PARALLEL_BUILD=0                  desativa build em lote paralelo (padrão: 1)
+  COMPOSE_PARALLEL_LIMIT=<n>        concorrência do Docker Compose build (padrão: 4)
 USAGE
 }
 
@@ -63,6 +65,8 @@ tail_lines="${TAIL:-200}"
 follow_logs="${FOLLOW:-1}"
 confirm_reset="${CONFIRM:-}"
 supabase_local="${SUPABASE_LOCAL:-1}"
+parallel_build="${PARALLEL_BUILD:-1}"
+compose_parallel_limit="${COMPOSE_PARALLEL_LIMIT:-4}"
 
 case "$environment" in
   local|test|beta|prod) ;;
@@ -82,7 +86,7 @@ configure_environment() {
         env_file=".env"
       fi
       compose_files=(docker-compose.yml)
-      compose_args=(-f docker-compose.yml --profile frontend --profile openwa)
+      compose_args=(-f docker-compose.yml --profile frontend --profile openwa --profile documenso)
       ;;
     test)
       if [[ -z "$env_file" ]]; then
@@ -244,7 +248,7 @@ validate_optional_service() {
 
 is_local_owned_service() {
   case "$1" in
-    gateway|toka-frontend|toca-*) return 0 ;;
+    gateway|toka-frontend|toca-*|documenso) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -266,20 +270,28 @@ build_with_dependencies_sequentially() {
       sed -n '/^  "target": {$/,/^  }$/s/^    "\([^"]*\)": {$/\1/p'
   )
 
-  for build_target in "${build_targets[@]}"; do
-    build_count=$((build_count + 1))
-    note "build sequencial: $build_target"
-    run_compose build "$build_target"
-  done
-
+  build_count="${#build_targets[@]}"
   (( build_count > 0 )) ||
     die "nenhuma imagem própria foi resolvida para $wanted"
+
+  if [[ "$parallel_build" == "1" ]]; then
+    note "build em lote ($build_count alvo(s), limite paralelo=${compose_parallel_limit}): ${build_targets[*]}"
+    COMPOSE_PARALLEL_LIMIT="$compose_parallel_limit" run_compose build "${build_targets[@]}"
+    return
+  fi
+
+  local idx=0
+  for build_target in "${build_targets[@]}"; do
+    idx=$((idx + 1))
+    note "build sequencial ($idx/$build_count): $build_target"
+    run_compose build "$build_target"
+  done
 }
 
 build_images() {
   local candidate
   local candidate_image
-  local selected=0
+  local build_targets=()
 
   validate_compose
   validate_optional_service
@@ -324,13 +336,24 @@ build_images() {
         ;;
     esac
 
-    selected=$((selected + 1))
-    note "build sequencial: $candidate"
-    run_compose build "$candidate"
+    build_targets[${#build_targets[@]}]="$candidate"
   done < <(run_compose config --services)
 
-  (( selected > 0 )) || die "nenhum serviço próprio selecionado para build"
-  note "$selected imagem(ns) própria(s) construída(s)"
+  local total="${#build_targets[@]}"
+  (( total > 0 )) || die "nenhum serviço próprio selecionado para build"
+
+  if [[ "$parallel_build" == "1" ]]; then
+    note "construindo $total imagem(ns) própria(s) em lote (limite paralelo=${compose_parallel_limit})..."
+    COMPOSE_PARALLEL_LIMIT="$compose_parallel_limit" run_compose build "${build_targets[@]}"
+  else
+    local idx=0
+    for candidate in "${build_targets[@]}"; do
+      idx=$((idx + 1))
+      note "build sequencial ($idx/$total): $candidate"
+      run_compose build "$candidate"
+    done
+  fi
+  note "$total imagem(ns) própria(s) construída(s)"
 }
 
 up_stack() {
