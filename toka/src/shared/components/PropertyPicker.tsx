@@ -57,8 +57,11 @@ export function PropertyPicker({
   const selectedLabel = useMemo(() => {
     if (!selected) return "";
     const title = selected.title || "Imóvel";
-    const code = selected.displayId || selected.id;
-    return `${title} (ID: ${code})`;
+    if (selected.displayId) {
+      return `${title} (ID: ${selected.displayId})`;
+    }
+    const location = selected.address?.neighborhood || selected.address?.street;
+    return location ? `${title} · ${location}` : title;
   }, [selected]);
 
   return (
