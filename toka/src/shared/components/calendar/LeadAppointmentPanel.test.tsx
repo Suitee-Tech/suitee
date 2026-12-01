@@ -32,7 +32,9 @@ const editing: Appointment = saved({ id: "apt-1", time: "09:00", endTime: "10:00
 const lead = { id: "lead-1", name: "Maria Souza", propertyId: "prop-7" };
 
 const fillRequired = () => {
-  fireEvent.change(screen.getByLabelText("Data *"), { target: { value: "2030-01-10" } });
+  fireEvent.click(screen.getByLabelText("Data *"));
+  fireEvent.change(screen.getByLabelText("Digitar data manualmente"), { target: { value: "2030-01-10" } });
+  fireEvent.keyDown(document.body, { key: "Escape" });
   // O formulário é o MESMO da agenda: "Início *" e "Fim" (e o fim já vem
   // sugerido como início + 1h).
   fireEvent.change(screen.getByLabelText("Início *"), { target: { value: "10:00" } });
