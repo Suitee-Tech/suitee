@@ -27,6 +27,9 @@ FOLLOW ?= 1
 CONFIRM ?=
 MODULE ?=
 SUPABASE_LOCAL ?= 1
+NO_BUILD ?= 0
+PARALLEL_BUILD ?= 1
+COMPOSE_PARALLEL_LIMIT ?= 4
 # Sites das imobiliárias (ADR 0006). SITES_PANEL=0 sobe só o site público.
 SITES_SLUG ?= cariri
 SITES_PANEL ?= 1
@@ -41,6 +44,8 @@ STACK = ENVIRONMENT="$(ENVIRONMENT)" \
 	FOLLOW="$(FOLLOW)" \
 	CONFIRM="$(CONFIRM)" \
 	SUPABASE_LOCAL="$(SUPABASE_LOCAL)" \
+	PARALLEL_BUILD="$(PARALLEL_BUILD)" \
+	COMPOSE_PARALLEL_LIMIT="$(COMPOSE_PARALLEL_LIMIT)" \
 	bash scripts/stack.sh
 
 SUPABASE_HOME ?= $(CURDIR)/.supabase-home
@@ -69,7 +74,8 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 	swagger-all test-coverage test-coverage-gate \
 	openwa-restart openwa-logs openwa-status \
 	comm-build comm-test comm-up comm-logs comm-openwa-reset comm-health comm-migrate \
-	signature-build signature-test signature-test-documenso signature-up signature-logs signature-rebuild
+	signature-build signature-test signature-test-documenso signature-up signature-logs signature-rebuild \
+	documenso-build documenso-up documenso-logs documenso-status
 
 ## Discoverability -----------------------------------------------------------
 
@@ -104,6 +110,10 @@ help:
 	@printf '  signature-rebuild        recompila binário e reinicia container (rápido)\n'
 	@printf '  signature-up             build Docker + recria container toca-signature\n'
 	@printf '  signature-logs           logs do container toca-signature\n'
+	@printf '  documenso-build          build Docker local do Documenso (docker/documenso/Dockerfile)\n'
+	@printf '  documenso-up             build Docker + sobe container documenso\n'
+	@printf '  documenso-logs           logs do container documenso\n'
+	@printf '  documenso-status         status do container documenso\n'
 	@printf '\nExemplos:\n'
 	@printf '  make up\n'
 	@printf '  make comm-up                      # rebuild + deploy apenas o toca-comm\n'
@@ -136,9 +146,12 @@ config:
 build:
 	@$(STACK) build
 
-# A successful up always corresponds to the exact images built immediately
-# before it. stack.sh deliberately keeps --no-build in the runtime phase.
-up: build
+# A successful up ensures images are built unless NO_BUILD=1 (e.g. right after
+# `make build`). stack.sh deliberately keeps --no-build in the runtime phase.
+up:
+	@if [[ "$(NO_BUILD)" != "1" ]]; then \
+		$(MAKE) --no-print-directory build; \
+	fi
 	@if [[ "$(ENVIRONMENT)" == "local" && "$(SUPABASE_LOCAL)" != "0" ]]; then \
 		$(MAKE) --no-print-directory supabase-local-start; \
 	fi
@@ -649,6 +662,18 @@ signature-rebuild: ## Recompila binário Go e reinicia container toca-signature
 
 signature-logs: ## Logs do container toca-signature (FOLLOW=0 para não seguir)
 	@$(STACK) logs SERVICE=toca-signature
+
+documenso-build: ## Build Docker local do Documenso (docker/documenso/Dockerfile)
+	@$(STACK) build SERVICE=documenso
+
+documenso-up: documenso-build ## Build Docker + sobe/recria container documenso
+	@$(STACK) up SERVICE=documenso
+
+documenso-logs: ## Logs do container documenso (FOLLOW=0 para não seguir)
+	@$(STACK) logs SERVICE=documenso
+
+documenso-status: ## Status do container documenso
+	@$(STACK) status SERVICE=documenso
 
 ## Documentation and coverage ------------------------------------------------
 
