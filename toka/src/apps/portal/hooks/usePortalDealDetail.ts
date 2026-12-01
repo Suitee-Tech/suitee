@@ -274,17 +274,41 @@ export function usePortalDealDetail(id: string | undefined) {
     if (!id) return;
     try {
       setIsSubmittingProposal(true);
-      await portalService.acceptProposal(id, proposalId);
-      toast.success("Proposta aceita! A imobiliária será notificada.");
-      updateDeal(id, (prev) => ({
-        ...prev,
-        proposals: (prev.proposals || []).map((p) =>
-          p.id === proposalId ? { ...p, status: "ACCEPTED" } : p,
-        ),
-      }));
+      const updatedDeal = await portalService.acceptProposal(id, proposalId);
+      const updatedProposal = updatedDeal?.proposals?.find((p) => p.id === proposalId);
+      if (updatedDeal && Array.isArray(updatedDeal.proposals)) {
+        updateDeal(id, (prev) => ({
+          ...prev,
+          ...updatedDeal,
+        }));
+      } else if (deal?.my_party_id) {
+        updateDeal(id, (prev) => ({
+          ...prev,
+          proposals: (prev.proposals || []).map((p) =>
+            p.id === proposalId
+              ? {
+                  ...p,
+                  accepted_by: [
+                    ...(p.accepted_by ?? []),
+                    {
+                      party_id: deal.my_party_id!,
+                      role: deal.my_role ?? "buyer",
+                      accepted_at: new Date().toISOString(),
+                    },
+                  ],
+                }
+              : p,
+          ),
+        }));
+      }
+      if (updatedProposal?.status === "ACCEPTED") {
+        toast.success("Proposta aceita por todas as partes! A equipe foi notificada.");
+      } else {
+        toast.success("Seu aceite foi registrado! Aguardando confirmação das demais partes.");
+      }
       await invalidateDeal(id);
-    } catch {
-      toast.error("Erro ao aceitar proposta.");
+    } catch (error: unknown) {
+      toast.error(visitActionError(error, "Não foi possível registrar seu aceite."));
     } finally {
       setIsSubmittingProposal(false);
     }

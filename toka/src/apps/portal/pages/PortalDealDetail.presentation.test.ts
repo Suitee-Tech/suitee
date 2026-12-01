@@ -139,4 +139,68 @@ describe("PortalDealDetail presentation", () => {
       action: "schedule",
     });
   });
+
+  it("reflete aceite parcial e aceite unânime na próxima ação da proposta", () => {
+    const parties = [
+      {
+        id: "party-buyer",
+        name: "Renato Bossa",
+        email: "renato@example.com",
+        role: "buyer" as const,
+        is_primary: true,
+        created_at: "2026-11-30T10:00:00Z",
+        updated_at: "2026-11-30T10:00:00Z",
+      },
+      {
+        id: "party-owner",
+        name: "Geovana Martha",
+        email: "geovana@example.com",
+        role: "owner" as const,
+        is_primary: true,
+        created_at: "2026-11-30T10:00:00Z",
+        updated_at: "2026-11-30T10:00:00Z",
+      },
+    ];
+
+    expect(
+      getPortalDealNextAction({
+        status: "PROPOSAL",
+        dealType: "SALE",
+        myPartyId: "party-buyer",
+        parties,
+        proposals: [
+          proposal({
+            status: "SENT",
+            accepted_by: [{ party_id: "party-buyer", role: "buyer", accepted_at: "2026-11-30T12:00:00Z" }],
+          }),
+        ],
+      }),
+    ).toMatchObject({
+      title: "Seu aceite foi registrado",
+      label: "Acompanhar aceites",
+      tone: "success",
+    });
+
+    expect(
+      getPortalDealNextAction({
+        status: "PROPOSAL",
+        dealType: "SALE",
+        myPartyId: "party-buyer",
+        parties,
+        proposals: [
+          proposal({
+            status: "ACCEPTED",
+            accepted_by: [
+              { party_id: "party-buyer", role: "buyer", accepted_at: "2026-11-30T12:00:00Z" },
+              { party_id: "party-owner", role: "owner", accepted_at: "2026-11-30T13:00:00Z" },
+            ],
+          }),
+        ],
+      }),
+    ).toMatchObject({
+      title: "Proposta aceita por todas as partes",
+      label: "Ver proposta aceita",
+      tone: "success",
+    });
+  });
 });
