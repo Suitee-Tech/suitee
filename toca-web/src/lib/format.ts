@@ -44,8 +44,12 @@ export function formatArea(value: number | null | undefined): string | null {
   return `${numberFormatter.format(value)} m²`
 }
 
-export function listingPrimaryPrice(listing: Listing): string {
-  if (listing.listingType === 'rent') {
+export function listingPrimaryPrice(
+  listing: Listing,
+  preferredType?: 'sale' | 'rent',
+): string {
+  const activeType = preferredType ?? listing.listingType
+  if (activeType === 'rent') {
     const rent = formatCurrency(listing.rentPrice)
     return rent ? `${rent}/mês` : 'Consulte o valor'
   }
@@ -53,13 +57,29 @@ export function listingPrimaryPrice(listing: Listing): string {
   return formatCurrency(listing.salePrice) ?? 'Consulte o valor'
 }
 
-export function listingSecondaryPrice(listing: Listing): string | null {
-  if (listing.listingType === 'rent') {
-    return formatCurrency(listing.salePrice) ? `Venda: ${formatCurrency(listing.salePrice)}` : null
+export function listingSecondaryPrice(
+  listing: Listing,
+  preferredType?: 'sale' | 'rent',
+): string | null {
+  const activeType = preferredType ?? listing.listingType
+  if (activeType === 'rent') {
+    if (!formatCurrency(listing.rentPrice)) return null
+    const sale = formatCurrency(listing.salePrice)
+    return sale ? `Venda: ${sale}` : null
   }
 
+  if (!formatCurrency(listing.salePrice)) return null
   const rent = formatCurrency(listing.rentPrice)
   return rent ? `Locação: ${rent}/mês` : null
+}
+
+export function listingPurposeBadges(listing: Listing): Array<Listing['listingType']> {
+  const hasSale = Boolean(formatCurrency(listing.salePrice))
+  const hasRent = Boolean(formatCurrency(listing.rentPrice))
+  if (hasSale && hasRent) {
+    return listing.listingType === 'rent' ? ['rent', 'sale'] : ['sale', 'rent']
+  }
+  return [listing.listingType]
 }
 
 export function activeListingPrice(listing: Listing): number | null {

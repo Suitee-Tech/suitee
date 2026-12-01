@@ -16,6 +16,7 @@ import {
   propertyQueryKey,
 } from "../properties/queries";
 import { coerceMoneyBR } from "../utils/format";
+import { resolvePropertyListingType, resolvePropertyPricing } from "../utils/listingPrice";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
@@ -207,7 +208,22 @@ export function PropertiesProvider({
     async (property: Omit<Property, "id">) => {
       const isCurrent = beginScopedRequest();
       const tempId = `P-TEMP-${Date.now()}`;
-      const newProperty: Property = { ...property, id: tempId };
+      const pricing = resolvePropertyPricing({
+        availableFor: property.availableFor,
+        listingType: property.listingType,
+        price: (property as any).price !== undefined ? coerceMoneyBR((property as any).price) : undefined,
+        salePrice: (property as any).salePrice !== undefined ? coerceMoneyBR((property as any).salePrice) : undefined,
+        rentPrice: (property as any).rentPrice !== undefined ? coerceMoneyBR((property as any).rentPrice) : undefined,
+      });
+      const newProperty: Property = {
+        ...property,
+        id: tempId,
+        availableFor: pricing.availableFor,
+        listingType: pricing.listingType,
+        price: pricing.primaryPrice,
+        salePrice: pricing.salePrice,
+        rentPrice: pricing.rentPrice,
+      };
 
       // Block WS reconciliation before optimistic update
       let releasePlaceholder: () => void = () => {};
@@ -218,7 +234,6 @@ export function PropertiesProvider({
       const mutationPromise = (async () => {
         try {
           const backendType = propertyTypeMap[property.type] || "apartment";
-          const price = coerceMoneyBR((property as any).price);
           const condominiumFee = coerceMoneyBR((property as any).condominiumFee);
           const propertyTax = coerceMoneyBR((property as any).propertyTax);
 
@@ -227,12 +242,7 @@ export function PropertiesProvider({
             description: property.description || property.title,
             status: propertyStatusToBackend[property.status] || "prospecting",
             property_type: backendType as any,
-            // BUG 3 (P0-E2E-2): `listing_type` era fixado como "sale"
-            // independente do campo "Operação" escolhido no formulário.
-            // Derivamos o valor primário de `availableFor`: se o imóvel é
-            // somente para locação, o backend recebe "rent"; caso contrário
-            // mantém "sale" como padrão (venda ou ambos).
-            listing_type: (property.availableFor?.length === 1 && property.availableFor[0] === "rent") ? "rent" : "sale",
+            listing_type: pricing.listingType,
             condition: "used",
             publication_status:
               property.publicationStatus ??
@@ -253,11 +263,24 @@ export function PropertiesProvider({
               longitude: property.address.longitude || undefined,
             } as any,
             pricing: {
-              sale_price: {
-                current_amount: price,
-                original_amount: price,
-                currency: "BRL",
-              },
+              ...(pricing.hasSale || pricing.salePrice > 0
+                ? {
+                    sale_price: {
+                      current_amount: pricing.salePrice,
+                      original_amount: pricing.salePrice,
+                      currency: "BRL",
+                    },
+                  }
+                : {}),
+              ...(pricing.hasRent || pricing.rentPrice > 0
+                ? {
+                    rent_price: {
+                      current_amount: pricing.rentPrice,
+                      original_amount: pricing.rentPrice,
+                      currency: "BRL",
+                    },
+                  }
+                : {}),
               condominium_fee:
                 condominiumFee > 0 ? { current_amount: condominiumFee, original_amount: condominiumFee, currency: "BRL" } : undefined,
               property_tax:
@@ -296,7 +319,7 @@ export function PropertiesProvider({
               commission_pct: b.commissionPct,
             })),
             intermediation_contract_id: property.intermediationContractId,
-            available_for: property.availableFor as any,
+            available_for: pricing.availableFor as any,
             partnership_portfolio: property.partnershipPortfolio,
             capture_exclusivity: property.captureExclusivity || "open",
           };
@@ -357,7 +380,45 @@ export function PropertiesProvider({
         return null;
       }
 
-      const optimisticProperty = { ...oldProp, ...updates };
+      const nextAvailableFor =
+        updates.availableFor !== undefined ? updates.availableFor : oldProp.availableFor;
+      const requestedListingType =
+        updates.listingType !== undefined ? updates.listingType : oldProp.listingType;
+      const targetListingType = resolvePropertyListingType(nextAvailableFor, requestedListingType);
+      const oldIsRent =
+        resolvePropertyListingType(oldProp.availableFor, oldProp.listingType) === "rent";
+      const targetIsRent = targetListingType === "rent";
+
+      const resolvedInputSalePrice =
+        (updates as any).salePrice !== undefined
+          ? coerceMoneyBR((updates as any).salePrice)
+          : (updates as any).price !== undefined && !targetIsRent
+            ? coerceMoneyBR((updates as any).price)
+            : coerceMoneyBR((oldProp as any).salePrice ?? (!oldIsRent ? (oldProp as any).price : 0));
+
+      const resolvedInputRentPrice =
+        (updates as any).rentPrice !== undefined
+          ? coerceMoneyBR((updates as any).rentPrice)
+          : (updates as any).price !== undefined && targetIsRent
+            ? coerceMoneyBR((updates as any).price)
+            : coerceMoneyBR((oldProp as any).rentPrice ?? (oldIsRent ? (oldProp as any).price : 0));
+
+      const resolvedPricing = resolvePropertyPricing({
+        availableFor: nextAvailableFor,
+        listingType: targetListingType,
+        salePrice: resolvedInputSalePrice,
+        rentPrice: resolvedInputRentPrice,
+      });
+
+      const optimisticProperty = {
+        ...oldProp,
+        ...updates,
+        availableFor: resolvedPricing.availableFor,
+        listingType: resolvedPricing.listingType,
+        price: resolvedPricing.primaryPrice,
+        salePrice: resolvedPricing.salePrice,
+        rentPrice: resolvedPricing.rentPrice,
+      };
 
       // Block WS reconciliation before optimistic update
       let releasePlaceholder: () => void = () => {};
@@ -374,7 +435,6 @@ export function PropertiesProvider({
 
       const mutationPromise = (async () => {
         try {
-          const salePrice = coerceMoneyBR((updates as any).price ?? (oldProp as any).price);
           const condoPrice = coerceMoneyBR((updates as any).condominiumFee ?? (oldProp as any).condominiumFee);
           const taxPrice = coerceMoneyBR((updates as any).propertyTax ?? (oldProp as any).propertyTax);
 
@@ -435,7 +495,7 @@ export function PropertiesProvider({
             status: propertyStatusToBackend[nextStatus] || "prospecting",
             publication_status: nextPublicationStatus,
             property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || "apartment") as any,
-            listing_type: updates.listingType !== undefined ? updates.listingType : oldProp.listingType || "sale",
+            listing_type: resolvedPricing.listingType,
             condition: updates.condition !== undefined ? updates.condition : oldProp.condition || "used",
             address: updates.address
               ? ({
@@ -468,7 +528,24 @@ export function PropertiesProvider({
                   longitude: oldProp.address.longitude || undefined,
                 } as any),
             pricing: {
-              sale_price: { current_amount: salePrice, original_amount: salePrice, currency: "BRL" },
+              ...(resolvedPricing.hasSale || resolvedPricing.salePrice > 0
+                ? {
+                    sale_price: {
+                      current_amount: resolvedPricing.salePrice,
+                      original_amount: resolvedPricing.salePrice,
+                      currency: "BRL",
+                    },
+                  }
+                : {}),
+              ...(resolvedPricing.hasRent || resolvedPricing.rentPrice > 0
+                ? {
+                    rent_price: {
+                      current_amount: resolvedPricing.rentPrice,
+                      original_amount: resolvedPricing.rentPrice,
+                      currency: "BRL",
+                    },
+                  }
+                : {}),
               condominium_fee:
                 updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined
                   ? { current_amount: condoPrice, original_amount: condoPrice, currency: "BRL" }
@@ -494,7 +571,7 @@ export function PropertiesProvider({
             capturing_brokers: capturing_brokers as any,
             intermediation_contract_id:
               updates.intermediationContractId !== undefined ? updates.intermediationContractId : oldProp.intermediationContractId,
-            available_for: updates.availableFor !== undefined ? (updates.availableFor as any) : (oldProp.availableFor as any),
+            available_for: resolvedPricing.availableFor as any,
             partnership_portfolio: updates.partnershipPortfolio !== undefined ? updates.partnershipPortfolio : oldProp.partnershipPortfolio,
             capture_exclusivity: updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
           };

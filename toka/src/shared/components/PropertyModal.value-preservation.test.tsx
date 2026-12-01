@@ -51,7 +51,7 @@ class ResizeObserverStub {
 }
 
 const moneyFields = [
-  { name: "price", digits: "850000", formatted: /^R\$\s850\.000$/ },
+  { name: "salePrice", digits: "850000", formatted: /^R\$\s850\.000$/ },
   { name: "condominiumFee", digits: "1250", formatted: "1.250" },
   { name: "propertyTax", digits: "4800", formatted: "4.800" },
 ] as const;
@@ -72,7 +72,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderPropertyModal() {
+function renderPropertyModal(property?: Parameters<typeof PropertyModal>[0]["property"]) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -82,12 +82,12 @@ function renderPropertyModal() {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <PropertyModal isOpen onClose={vi.fn()} />
+      <PropertyModal isOpen onClose={vi.fn()} property={property} />
     </QueryClientProvider>,
   );
 }
 
-function getMoneyInput(container: HTMLElement, name: (typeof moneyFields)[number]["name"]) {
+function getMoneyInput(container: HTMLElement, name: string) {
   const input = container.querySelector<HTMLInputElement>(`input[name="${name}"]`);
   expect(input).not.toBeNull();
   return input!;
@@ -173,8 +173,91 @@ describe("PropertyModal — preservação dos campos de valor", () => {
     expect(propertyContext.addProperty).toHaveBeenCalledWith(
       expect.objectContaining({
         price: 850000,
+        salePrice: 850000,
+        rentPrice: 0,
         condominiumFee: 1250,
         propertyTax: 4800,
+        availableFor: ["sale", "rent"],
+        listingType: "sale",
+      }),
+    );
+  });
+
+  it("persiste valor do aluguel ao editar imóvel disponível para locação", async () => {
+    const user = userEvent.setup();
+    propertyContext.updateProperty.mockResolvedValue({ id: "prop-rent-1" });
+    const { container } = renderPropertyModal({
+      id: "prop-rent-1",
+      title: "Casa Santa Cruz",
+      address: {
+        street: "Rua Santa Cruz",
+        number: "921",
+        neighborhood: "Vila Mariana",
+        city: "São Paulo",
+        state: "São Paulo",
+        stateCode: "SP",
+        postalCode: "04121-002",
+        country: "Brasil",
+        countryCode: "BR",
+      },
+      price: 0,
+      salePrice: 0,
+      rentPrice: 0,
+      type: "Casa",
+      status: "Anunciado",
+      beds: 3,
+      baths: 2,
+      area: 180,
+      image: "",
+      availableFor: ["rent"],
+      listingType: "rent",
+    });
+
+    expect(container.querySelector('input[name="salePrice"]')).toBeNull();
+    const rentInput = getMoneyInput(container, "rentPrice");
+    await user.click(rentInput);
+    fireEvent.change(rentInput, { target: { value: "9000" } });
+
+    await user.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+
+    await waitFor(() => expect(propertyContext.updateProperty).toHaveBeenCalledOnce());
+    expect(propertyContext.updateProperty).toHaveBeenCalledWith(
+      "prop-rent-1",
+      expect.objectContaining({
+        price: 9000,
+        rentPrice: 9000,
+        salePrice: 0,
+        listingType: "rent",
+        availableFor: ["rent"],
+      }),
+    );
+  });
+
+  it("persiste valores independentes de venda e locação quando ambos estão marcados", async () => {
+    const user = userEvent.setup();
+    const { container } = renderPropertyModal();
+    fillRequiredFields(container);
+
+    const rent = screen.getByRole("checkbox", { name: "Locação" });
+    await user.click(rent);
+
+    const saleInput = getMoneyInput(container, "salePrice");
+    await user.click(saleInput);
+    fireEvent.change(saleInput, { target: { value: "1450000" } });
+
+    const rentInput = getMoneyInput(container, "rentPrice");
+    await user.click(rentInput);
+    fireEvent.change(rentInput, { target: { value: "6500" } });
+
+    await user.click(screen.getByRole("button", { name: "Criar Imóvel" }));
+
+    await waitFor(() => expect(propertyContext.addProperty).toHaveBeenCalledOnce());
+    expect(propertyContext.addProperty).toHaveBeenCalledWith(
+      expect.objectContaining({
+        price: 1450000,
+        salePrice: 1450000,
+        rentPrice: 6500,
+        listingType: "sale",
         availableFor: ["sale", "rent"],
       }),
     );
