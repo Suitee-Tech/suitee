@@ -475,11 +475,18 @@ func (h *DealHandler) CreateDealAppointment(c *gin.Context) {
 	}
 	appt, err := h.service.CreateDealAppointment(c.Request.Context(), tenantID, id, req)
 	if err != nil {
-		if err.Error() == "deal not found" {
+		switch {
+		case err.Error() == "deal not found":
 			response.NotFound(c, "negócio não encontrado")
-			return
+		case errors.Is(err, clients.ErrCalendarConflict):
+			response.Error(c, http.StatusConflict, clients.ErrCalendarConflict.Error())
+		case errors.Is(err, clients.ErrCalendarInvalid), err.Error() == "date, time and end_time are required":
+			response.ValidationError(c, err.Error())
+		case errors.Is(err, clients.ErrCalendarUnavailable):
+			response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())
+		default:
+			response.InternalError(c, err)
 		}
-		response.InternalError(c, err)
 		return
 	}
 	response.Created(c, "Visita agendada com sucesso", appt)
