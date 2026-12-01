@@ -4,13 +4,19 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
+
+type propertyDealFinder interface {
+	FindByPropertyID(ctx context.Context, propertyID string) ([]*deal.Deal, error)
+}
 
 // NewPropertyUpdatedHandler returns the bus handler that consumes
 // property.updated and refreshes Contract.PropertyTitle on every contract
@@ -21,52 +27,155 @@ import (
 // in sync without forcing the UI to do a fresh lookup. Idempotent — a
 // no-op title diff results in no DB write.
 func NewPropertyUpdatedHandler(contractRepo contract.Repository) events.EventHandler {
+	return NewPropertyUpdatedProjectionHandler(contractRepo, nil)
+}
+
+// NewPropertyUpdatedProjectionHandler consumes property.updated to refresh
+// Contract.PropertyTitle on existing contracts AND sync open un-negotiated
+// deals (LEAD / NEGOTIATION without proposals or contracts) with updated
+// sale/rent catalog prices. Signed contracts and active negotiations with
+// proposals are never overwritten.
+func NewPropertyUpdatedProjectionHandler(contractRepo contract.Repository, dealRepo deal.Repository) events.EventHandler {
 	return func(ctx context.Context, evt events.Event) error {
-		payload, ok := evt.Payload().(map[string]interface{})
+		propertyID, tenantID, newTitle, listingType, expectedValue, salePrice, rentPrice, ok := parsePropertyUpdatedPayload(evt.Payload())
 		if !ok {
 			log.Printf("property.updated: unexpected payload type %T", evt.Payload())
 			return nil
 		}
-		propertyID := stringField(payload, "property_id")
-		tenantID := stringField(payload, "tenant_id")
-		newTitle := stringField(payload, "property_title")
 		if propertyID == "" {
 			return nil
 		}
 
-		// ListByPropertyID is intentionally cross-tenant (service pool /
-		// BYPASSRLS) because the event carries the tenant_id verbatim and
-		// the row metadata already pins the tenant — we restore the right
-		// tenant on the context before each Update so the repo's
-		// per-tenant invariants stay honoured.
-		contracts, err := contractRepo.ListByPropertyID(ctx, propertyID)
-		if err != nil {
-			return fmt.Errorf("list contracts by property %s: %w", propertyID, err)
+		contractsByDealID := make(map[string]bool)
+		if contractRepo != nil {
+			contractsList, err := contractRepo.ListByPropertyID(ctx, propertyID)
+			if err != nil {
+				return fmt.Errorf("list contracts by property %s: %w", propertyID, err)
+			}
+			for _, c := range contractsList {
+				if c == nil {
+					continue
+				}
+				if c.DealID != "" {
+					contractsByDealID[c.DealID] = true
+				}
+				if c.PropertyTitle == newTitle {
+					continue
+				}
+				updateCtx := pkgctx.WithTenantID(ctx, c.TenantID)
+				if tenantID != "" && c.TenantID != tenantID {
+					log.Printf("property.updated: contract %s tenant=%s diverges from event tenant=%s; skipping", c.ID, c.TenantID, tenantID)
+					continue
+				}
+				c.PropertyTitle = newTitle
+				if err := contractRepo.Update(updateCtx, c); err != nil {
+					return fmt.Errorf("update contract %s with refreshed title: %w", c.ID, err)
+				}
+			}
 		}
-		for _, c := range contracts {
-			if c == nil {
+
+		finder, canFindDeals := dealRepo.(propertyDealFinder)
+		if !canFindDeals || dealRepo == nil {
+			return nil
+		}
+		deals, err := finder.FindByPropertyID(ctx, propertyID)
+		if err != nil {
+			return fmt.Errorf("find deals by property %s: %w", propertyID, err)
+		}
+		for _, d := range deals {
+			if d == nil {
 				continue
 			}
-			if c.PropertyTitle == newTitle {
+			if tenantID != "" && d.TenantID != tenantID {
+				log.Printf("property.updated: deal %s tenant=%s diverges from event tenant=%s; skipping", d.ID, d.TenantID, tenantID)
 				continue
 			}
-			// Restore the tenant from the row so the underlying repo
-			// honours the right scope when persisting.
-			updateCtx := pkgctx.WithTenantID(ctx, c.TenantID)
-			if tenantID != "" && c.TenantID != tenantID {
-				// Defensive: skip if the row claims a different tenant
-				// than the event. Should never happen in production but
-				// avoids silently mixing tenants on a payload drift.
-				log.Printf("property.updated: contract %s tenant=%s diverges from event tenant=%s; skipping", c.ID, c.TenantID, tenantID)
+			if d.Status != deal.StatusNegotiation {
 				continue
 			}
-			c.PropertyTitle = newTitle
-			if err := contractRepo.Update(updateCtx, c); err != nil {
-				return fmt.Errorf("update contract %s with refreshed title: %w", c.ID, err)
+			if len(d.Proposals) > 0 || contractsByDealID[d.ID] {
+				continue
+			}
+			targetValue := resolveDealCatalogValue(d.Type, listingType, expectedValue, salePrice, rentPrice)
+			if targetValue <= 0 || d.Value == targetValue {
+				continue
+			}
+			d.Value = targetValue
+			updateCtx := pkgctx.WithTenantID(ctx, d.TenantID)
+			if err := dealRepo.Update(updateCtx, d); err != nil {
+				return fmt.Errorf("update deal %s with refreshed property value: %w", d.ID, err)
 			}
 		}
 		return nil
 	}
+}
+
+func resolveDealCatalogValue(dealType deal.Type, listingType string, expectedValue, salePrice, rentPrice float64) float64 {
+	if dealType == deal.TypeRent {
+		if rentPrice > 0 {
+			return rentPrice
+		}
+		if strings.EqualFold(listingType, "rent") && expectedValue > 0 {
+			return expectedValue
+		}
+		return 0
+	}
+	if dealType == deal.TypeSale {
+		if salePrice > 0 {
+			return salePrice
+		}
+		if strings.EqualFold(listingType, "sale") && expectedValue > 0 {
+			return expectedValue
+		}
+		return 0
+	}
+	return 0
+}
+
+func parsePropertyUpdatedPayload(raw interface{}) (propertyID, tenantID, title, listingType string, expectedValue, salePrice, rentPrice float64, ok bool) {
+	switch p := raw.(type) {
+	case contracts.PropertyUpdatedEventPayload:
+		return p.PropertyID, p.TenantID, p.PropertyTitle, p.ListingType, p.ExpectedValue, p.SalePrice, p.RentPrice, true
+	case *contracts.PropertyUpdatedEventPayload:
+		if p == nil {
+			return "", "", "", "", 0, 0, 0, false
+		}
+		return p.PropertyID, p.TenantID, p.PropertyTitle, p.ListingType, p.ExpectedValue, p.SalePrice, p.RentPrice, true
+	case map[string]interface{}:
+		return stringField(p, "property_id"),
+			stringField(p, "tenant_id"),
+			stringField(p, "property_title"),
+			stringField(p, "listing_type"),
+			floatField(p, "expected_value"),
+			floatField(p, "sale_price"),
+			floatField(p, "rent_price"),
+			true
+	default:
+		return "", "", "", "", 0, 0, 0, false
+	}
+}
+
+func floatField(m map[string]interface{}, key string) float64 {
+	v, exists := m[key]
+	if !exists || v == nil {
+		return 0
+	}
+	switch n := v.(type) {
+	case float64:
+		return n
+	case float32:
+		return float64(n)
+	case int:
+		return float64(n)
+	case int64:
+		return float64(n)
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		if err == nil {
+			return parsed
+		}
+	}
+	return 0
 }
 
 // NewLeadUpdatedHandler returns the bus handler that consumes lead.updated

@@ -344,6 +344,7 @@ func buildListing(siteRec *site.Site, p *site.PropertySnapshot, seoSlug string, 
 	if description == "" {
 		description = title + " com fotos, características e contato direto com a imobiliária."
 	}
+	listingType, salePrice, rentPrice := resolveListingPricing(p)
 	return &site.Listing{
 		TenantID:     siteRec.TenantID,
 		SiteID:       siteRec.ID,
@@ -352,10 +353,10 @@ func buildListing(siteRec *site.Site, p *site.PropertySnapshot, seoSlug string, 
 		Status:       site.ListingPublished,
 		Title:        title,
 		Description:  description,
-		ListingType:  p.ListingType,
+		ListingType:  listingType,
 		PropertyType: p.PropertyType,
-		SalePrice:    p.SalePrice,
-		RentPrice:    p.RentPrice,
+		SalePrice:    salePrice,
+		RentPrice:    rentPrice,
 		CondoFee:     p.CondoFee,
 		PropertyTax:  p.PropertyTax,
 		Address: site.Address{
@@ -383,6 +384,41 @@ func buildListing(siteRec *site.Site, p *site.PropertySnapshot, seoSlug string, 
 		SourceUpdatedAt: p.UpdatedAt,
 		PublishedAt:     &at,
 	}
+}
+
+func resolveListingPricing(p *site.PropertySnapshot) (listingType string, salePrice, rentPrice float64) {
+	listingType = strings.TrimSpace(strings.ToLower(p.ListingType))
+	if listingType != "rent" && listingType != "sale" {
+		listingType = "sale"
+	}
+	salePrice = p.SalePrice
+	rentPrice = p.RentPrice
+
+	if len(p.AvailableFor) > 0 {
+		var hasSale, hasRent bool
+		for _, purpose := range p.AvailableFor {
+			switch strings.TrimSpace(strings.ToLower(purpose)) {
+			case "sale":
+				hasSale = true
+			case "rent":
+				hasRent = true
+			}
+		}
+		if hasRent && !hasSale {
+			return "rent", 0, rentPrice
+		}
+		if hasSale && !hasRent {
+			return "sale", salePrice, 0
+		}
+		if hasSale && hasRent {
+			return listingType, salePrice, rentPrice
+		}
+	}
+
+	if listingType == "rent" {
+		salePrice = 0
+	}
+	return listingType, salePrice, rentPrice
 }
 
 func locationSuffix(p *site.PropertySnapshot) string {

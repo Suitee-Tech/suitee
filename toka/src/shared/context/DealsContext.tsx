@@ -15,6 +15,7 @@ import {
   type BrokerParticipation,
   type PartyRole,
   type UpdateChecklistItemStatusDTO,
+  type UpdateDealDTO,
   type UpdateDealStatusDTO,
   type UpdateDueDiligenceDTO,
   type UpdatePartyDTO,
@@ -32,6 +33,7 @@ type DealsContextValue = {
   fetchDealById: (id: string) => Promise<DealDTO>;
   createDeal: (dto: CreateDealDTO, idempotencyKey?: string) => Promise<DealDTO>;
   deleteDeal: (id: string) => Promise<void>;
+  updateDeal?: (id: string, dto: UpdateDealDTO) => Promise<DealDTO | null>;
   updateDealStatus: (id: string, dto: UpdateDealStatusDTO) => Promise<DealDTO | null>;
   addProposal: (dealId: string, dto: AddProposalDTO) => Promise<DealDTO | null>;
   acceptCounterOffer: (dealId: string, proposalId: string) => Promise<DealDTO | null>;
@@ -180,6 +182,18 @@ export function DealsProvider({
       return deal;
     },
     [upsertDeal],
+  );
+
+  const updateDeal = useCallback(
+    async (id: string, dto: UpdateDealDTO) => {
+      const res = await dealService.updateDeal(id, dto);
+      const deal = unwrapApiData<DealDTO>(res);
+      await upsertDeal(deal);
+      await queryClient.invalidateQueries({ queryKey: ["financial-preview"] });
+      await queryClient.invalidateQueries({ queryKey: ["sale-billing-plan-draft", id] });
+      return deal;
+    },
+    [queryClient, upsertDeal],
   );
 
   const addProposal = useCallback(
@@ -386,6 +400,7 @@ export function DealsProvider({
       fetchDealById,
       createDeal,
       deleteDeal,
+      updateDeal,
       updateDealStatus,
       addProposal,
       acceptCounterOffer,
@@ -426,6 +441,7 @@ export function DealsProvider({
       setPartyPrimary,
       solicitChecklistItem,
       updateChecklistItemStatus,
+      updateDeal,
       updateDealStatus,
       updateDueDiligence,
       updateParty,

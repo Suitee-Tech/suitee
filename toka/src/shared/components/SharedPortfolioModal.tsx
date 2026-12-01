@@ -17,6 +17,7 @@ import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import { PropertyMap } from "./PropertyMap";
 import { MediaImage } from "./MediaImage";
+import { getPropertyPriceEntries } from "../utils/listingPrice";
 import {
   partnershipService,
   grantFrom,
@@ -294,9 +295,13 @@ export function SharedPortfolioModal({
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="text-sm font-bold text-foreground">
-                          {BRL.format(property.price || 0)}
-                        </p>
+                        <div className="text-sm font-bold text-foreground space-y-0.5">
+                          {getPropertyPriceEntries(property).map((entry) => (
+                            <p key={entry.key}>
+                              {entry.label + ": " + entry.formatted}
+                            </p>
+                          ))}
+                        </div>
                         <span className="inline-block mt-1 px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider bg-muted text-muted-foreground">
                           {property.type}
                         </span>

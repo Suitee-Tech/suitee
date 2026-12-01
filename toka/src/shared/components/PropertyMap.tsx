@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { MapPinOff } from "lucide-react";
 import type { Property } from "../data";
+import { getPropertyPriceEntries } from "../utils/listingPrice";
 
 type LeafletModule = typeof import("leaflet");
 type ReactLeafletModule = typeof import("react-leaflet");
@@ -143,9 +144,13 @@ export function PropertyMap({
                       {property.address.neighborhood}
                       {property.address.city ? `, ${property.address.city}` : ""}
                     </p>
-                    <p className="text-sm font-bold text-primary-600 mt-1">
-                      {BRL.format(property.price || 0)}
-                    </p>
+                    <div className="text-sm font-bold text-primary-600 mt-1 space-y-0.5">
+                      {getPropertyPriceEntries(property).map((entry) => (
+                        <p key={entry.key}>
+                          {entry.label + ": " + entry.formatted}
+                        </p>
+                      ))}
+                    </div>
                   </div>
                 </deps.rl.Popup>
               </deps.rl.Marker>
