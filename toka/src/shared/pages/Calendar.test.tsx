@@ -115,7 +115,8 @@ describe("Adicionar ao calendário (.ics) no detalhe do compromisso", () => {
     // mínimo (título, data e horário futuros) já basta para salvar.
     fireEvent.click(screen.getByRole("button", { name: "Novo" }));
     fireEvent.change(screen.getByLabelText("Título *"), { target: { value: "Visita nova" } });
-    fireEvent.change(screen.getByLabelText("Data *"), { target: { value: "2099-10-20" } });
+    fireEvent.click(screen.getByLabelText("Data *"));
+    fireEvent.change(screen.getByLabelText("Digitar data manualmente"), { target: { value: "2099-10-20" } });
     fireEvent.change(screen.getByLabelText("Início *"), { target: { value: "09:00" } });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));

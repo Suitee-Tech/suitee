@@ -3,9 +3,11 @@ import { toast } from "sonner";
 import { Calendar as CalendarIcon, Check, Trash2, X } from "lucide-react";
 import { ExpandableSidePanel } from "../ExpandableSidePanel";
 import { Button } from "../../ui/button";
+import { LAYER } from "../../ui/layers";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useCalendarContext } from "../../context/CalendarContext";
 import { useAgentsContext } from "../../context/AgentsContext";
+import type { DealDTO } from "../../services/deal.service";
 import { EventForm } from "./EventForm";
 import type { Appointment, AppointmentStatus, AppointmentType, Lead, Property } from "../../data";
 import {
@@ -49,6 +51,12 @@ export function LeadAppointmentPanel({
   appointment,
   properties,
   leads,
+  contractId,
+  deal,
+  agentId,
+  headerTitle,
+  subtitle,
+  zIndex = LAYER.panel,
   onClose,
   onSaved,
 }: {
@@ -59,6 +67,17 @@ export function LeadAppointmentPanel({
   /** Listas do contexto usadas pelo formulário da agenda (imóveis e leads). */
   properties: Property[];
   leads: Lead[];
+  /** Negócio vinculado ao compromisso (ex.: abertura pela Esteira Digital). */
+  contractId?: string;
+  /** Dados completos do negócio já carregados, para exibir o vínculo sem UUID cru. */
+  deal?: DealDTO | null;
+  /** Corretor sugerido na criação (ex.: responsável pelo negócio); cai no usuário logado. */
+  agentId?: string;
+  /** Título e subtítulo do cabeçalho quando o contexto não é só o lead. */
+  headerTitle?: string;
+  subtitle?: string;
+  /** Camada de empilhamento quando o painel abre sobre outro painel lateral. */
+  zIndex?: number;
   onClose: () => void;
   onSaved?: (appointment: Appointment) => void;
 }) {
@@ -75,10 +94,11 @@ export function LeadAppointmentPanel({
       client: lead.name,
       leadId: lead.id,
       propertyId: lead.propertyId ?? "",
-      agentId: currentUserId ?? "",
+      contractId: contractId ?? "",
+      agentId: agentId || currentUserId || "",
       type: "Visita" as AppointmentType,
     }),
-    [currentUserId, lead.id, lead.name, lead.propertyId],
+    [agentId, contractId, currentUserId, lead.id, lead.name, lead.propertyId],
   );
 
   useEffect(() => {
@@ -91,10 +111,10 @@ export function LeadAppointmentPanel({
     setForm((prev) => {
       const next = { ...prev, [field]: value } as AppointmentFormValues;
       if (field === "type" && !editing) {
-        next.title = suggestedAppointmentTitle(value as AppointmentType, lead.name);
+        next.title = suggestedAppointmentTitle(value as AppointmentType, next.client || lead.name);
       }
-      if (field === "leadId" && !value) {
-        // O painel é do lead: escolher outro cliente é permitido, esvaziar não.
+      if (field === "leadId" && !value && lead.id) {
+        // Quando o painel nasceu de um lead, esvaziar mantém o lead de origem.
         next.leadId = lead.id;
       }
       return next;
@@ -110,7 +130,11 @@ export function LeadAppointmentPanel({
     }
     setSaving(true);
     try {
-      const payload = { ...form, leadId: lead.id, client: form.client || lead.name };
+      const payload = {
+        ...form,
+        leadId: form.leadId || lead.id,
+        client: form.client || lead.name,
+      };
       if (editing) {
         const changed = Object.fromEntries(
           Object.entries(payload).filter(([key, value]) => value !== editing[key as keyof Appointment]),
@@ -162,17 +186,18 @@ export function LeadAppointmentPanel({
   return (
     <>
       <ExpandableSidePanel
-        ariaLabel={editing ? "Editar compromisso do lead" : "Agendar compromisso para o lead"}
+        ariaLabel={editing ? "Editar compromisso do lead" : headerTitle || "Agendar compromisso para o lead"}
         open={open}
         onClose={onClose}
+        zIndex={zIndex}
         renderHeader={({ expandButton, closeButton }) => (
           <div className="px-6 py-4 border-b border-border bg-muted/50 flex items-center justify-between flex-shrink-0">
             <div className="min-w-0">
               <h3 className="text-base font-bold text-foreground tracking-tight flex items-center gap-2">
                 <CalendarIcon className="size-4 text-primary" aria-hidden="true" />
-                {editing ? "Editar compromisso" : "Agendar para o lead"}
+                {editing ? "Editar compromisso" : headerTitle || "Agendar para o lead"}
               </h3>
-              <p className="text-xs text-muted-foreground truncate">{lead.name}</p>
+              <p className="text-xs text-muted-foreground truncate">{subtitle || lead.name}</p>
             </div>
             <div className="flex items-center gap-2">
               {expandButton}
@@ -185,7 +210,15 @@ export function LeadAppointmentPanel({
             combos de cliente/imóvel/negócio, tipos, status, prioridade e
             validação. Quem agenda pelo lead não vê uma versão reduzida. */}
         <div className="flex-1 overflow-y-auto min-h-0 px-6 py-5">
-          <EventForm form={form} updateField={updateField} agents={agents} properties={properties} leads={leads} editing={editing} />
+          <EventForm
+            form={form}
+            updateField={updateField}
+            agents={agents}
+            properties={properties}
+            leads={leads}
+            editing={editing}
+            initialDeal={deal}
+          />
         </div>
 
         <div className="px-6 py-4 border-t border-border flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
