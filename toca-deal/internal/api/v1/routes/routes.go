@@ -117,6 +117,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// auto-heals stale projections instead of blocking the "all required
 	// signers must sign" gate when the contract is already SIGNED.
 	dealService.WithSignerSyncer(contractService)
+	dealService.WithContractRepo(contractRepo)
 	// dealHandler also needs contractService for the portal signature view —
 	// it crosses domains (deal access check + contract + envelope projection).
 	dealHandler.WithContractService(contractService)
@@ -247,6 +248,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.GET("", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.List)
 		deals.GET("/stats", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.GetStats)
 		deals.GET("/:id", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.GetByID)
+		deals.PATCH("/:id", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDetails)
 		deals.PATCH("/:id/status", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateStatus)
 		deals.DELETE("/:id", auth.RequirePermission(permissionProvider, "deals:delete"), dealHandler.Delete)
 		// Persisted audit trail for the Esteira panel — replaces the local-only

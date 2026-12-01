@@ -104,7 +104,12 @@ export default async function ListingsPage({
             <>
               <div className="listing-grid">
                 {results.docs.map((listing) => (
-                  <ListingCard key={listing.id} listing={listing} tenant={context.slug} />
+                  <ListingCard
+                    key={listing.id}
+                    listing={listing}
+                    tenant={context.slug}
+                    preferredListingType={filters.listingType}
+                  />
                 ))}
               </div>
               <Pagination

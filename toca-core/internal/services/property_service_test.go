@@ -389,3 +389,42 @@ func TestPropertyService_GetByIDForTenant_Found(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "p1", got.ID)
 }
+
+func TestPropertyService_ListingPurposeAndExpectedValue(t *testing.T) {
+	t.Run("rent-only property normalizes listing_type and expected_value ignores zero sale_price", func(t *testing.T) {
+		repo := newFakePropertyRepo()
+		svc := NewPropertyService(repo)
+		svc.SetAddressProcessor(&addressProcessorStub{})
+
+		p := validProperty("p-rent")
+		p.ListingType = property.ListingTypeSale // stale listing_type from caller
+		p.AvailableFor = []property.ListingType{property.ListingTypeRent}
+		p.Pricing.SalePrice = &property.Money{CurrentAmount: 0, OriginalAmount: 0, Currency: "BRL"}
+		p.Pricing.RentPrice = &property.Money{CurrentAmount: 9000, OriginalAmount: 9000, Currency: "BRL"}
+
+		require.NoError(t, svc.Create(tenantCtx("t1"), p))
+		assert.Equal(t, property.ListingTypeRent, p.ListingType)
+		assert.Equal(t, float64(9000), propertyExpectedValue(p))
+		assert.Equal(t, float64(9000), propertyRentPrice(p))
+		assert.Equal(t, float64(0), propertySalePrice(p))
+	})
+
+	t.Run("dual-purpose property preserves chosen primary listing_type and exposes both prices", func(t *testing.T) {
+		repo := newFakePropertyRepo()
+		svc := NewPropertyService(repo)
+		svc.SetAddressProcessor(&addressProcessorStub{})
+
+		p := validProperty("p-both")
+		p.ListingType = property.ListingTypeRent
+		p.AvailableFor = []property.ListingType{property.ListingTypeSale, property.ListingTypeRent}
+		p.Pricing.SalePrice = &property.Money{CurrentAmount: 1450000, OriginalAmount: 1450000, Currency: "BRL"}
+		p.Pricing.RentPrice = &property.Money{CurrentAmount: 6500, OriginalAmount: 6500, Currency: "BRL"}
+
+		require.NoError(t, svc.Update(tenantCtx("t1"), p))
+		assert.Equal(t, property.ListingTypeRent, p.ListingType)
+		assert.Equal(t, float64(6500), propertyExpectedValue(p))
+		assert.Equal(t, []string{"sale", "rent"}, propertyAvailableFor(p))
+		assert.Equal(t, float64(1450000), propertySalePrice(p))
+		assert.Equal(t, float64(6500), propertyRentPrice(p))
+	})
+}

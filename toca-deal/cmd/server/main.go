@@ -283,12 +283,12 @@ func main() {
 		// toca-deal in sync with the canonical source services. See
 		// docs/architecture/data-consistency-audit.md §8.6 + §8.13. The
 		// publishers themselves live in toca-core and toca-crm (Onda 2-3).
-		if services.ContractRepo != nil {
-			propertyUpdated := service.NewPropertyUpdatedHandler(services.ContractRepo)
+		if services.ContractRepo != nil || services.DealRepo != nil {
+			propertyUpdated := service.NewPropertyUpdatedProjectionHandler(services.ContractRepo, services.DealRepo)
 			if err := rb.SubscribeWithQueue("toca-deal.property.updated.refresh_title", "property.updated", propertyUpdated); err != nil {
 				log.Printf("Failed to subscribe to property.updated: %v", err)
 			} else {
-				log.Println("Subscribed to property.updated (refresh contract title)")
+				log.Println("Subscribed to property.updated (refresh contracts and open deals)")
 			}
 		}
 

@@ -5,6 +5,8 @@ import {
   listingFeatureItems,
   listingLocation,
   listingPrimaryPrice,
+  listingPurposeBadges,
+  listingSecondaryPrice,
   primaryListingImage,
   PROPERTY_TYPE_LABELS,
   LISTING_TYPE_LABELS,
@@ -15,6 +17,7 @@ import { FavoriteButton } from './FavoriteButton'
 interface ListingCardProps {
   listing: Listing
   tenant: string
+  preferredListingType?: 'sale' | 'rent'
 }
 
 function FeatureIcon({ label }: { label: string }) {
@@ -25,19 +28,22 @@ function FeatureIcon({ label }: { label: string }) {
   return <AreaIcon width={17} height={17} />
 }
 
-export function ListingCard({ listing, tenant }: ListingCardProps) {
+export function ListingCard({ listing, tenant, preferredListingType }: ListingCardProps) {
   const image = primaryListingImage(listing)
   const location = listingLocation(listing)
   const facts = listingFeatureItems(listing).slice(0, 3)
   const condo = formatCurrency(listing.condoFee)
+  const primaryPrice = listingPrimaryPrice(listing, preferredListingType)
+  const secondaryPrice = listingSecondaryPrice(listing, preferredListingType)
+  const purposeLabels = listingPurposeBadges(listing).map((kind) => LISTING_TYPE_LABELS[kind])
   const favorite = {
     id: String(listing.id),
     slug: listing.seoSlug,
     title: listing.title,
-    price: listingPrimaryPrice(listing),
+    price: primaryPrice,
     location: location || undefined,
     imageUrl: image || undefined,
-    listingType: listing.listingType,
+    listingType: preferredListingType ?? listing.listingType,
     savedAt: 0,
   }
 
@@ -56,7 +62,7 @@ export function ListingCard({ listing, tenant }: ListingCardProps) {
             <span>{PROPERTY_TYPE_LABELS[listing.propertyType]}</span>
           </div>
         )}
-        <span className="listing-card__type">{LISTING_TYPE_LABELS[listing.listingType]}</span>
+        <span className="listing-card__type">{purposeLabels.join(' · ')}</span>
       </Link>
       <FavoriteButton tenant={tenant} listing={favorite} />
 
@@ -83,7 +89,8 @@ export function ListingCard({ listing, tenant }: ListingCardProps) {
 
         <div className="listing-card__footer">
           <div>
-            <p className="listing-card__price">{listingPrimaryPrice(listing)}</p>
+            <p className="listing-card__price">{primaryPrice}</p>
+            {secondaryPrice ? <p className="listing-card__condo">{secondaryPrice}</p> : null}
             {condo ? <p className="listing-card__condo">Condomínio {condo}</p> : null}
           </div>
           <Link

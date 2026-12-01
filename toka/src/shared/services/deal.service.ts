@@ -321,6 +321,11 @@ export interface CreatePartyDTO {
   is_primary?: boolean;
 }
 
+export interface UpdateDealDTO {
+  value?: number;
+  type?: DealType;
+}
+
 export interface CreateDealDTO {
   type: DealType;
   property_id: string;
@@ -493,6 +498,10 @@ class DealService {
 
   async updateStatus(id: string, data: UpdateDealStatusDTO) {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/status`, data);
+  }
+
+  async updateDeal(id: string, data: UpdateDealDTO) {
+    return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}`, data);
   }
 
   /**
