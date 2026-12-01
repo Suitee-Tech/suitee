@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/virusscan"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
@@ -104,6 +105,11 @@ var (
 	// is taken but the caller lacks the `shared_content:operate` permission.
 	// The handler maps it to 403.
 	ErrSharedContentOperateDenied = errors.New("permission denied: shared_content:operate required to start a deal with a partner-shared resource")
+
+	// ErrDealLocked is returned when trying to mutate core commercial fields
+	// (value or type) after the deal is converted/cancelled or has a contract
+	// already sent for signature or signed.
+	ErrDealLocked = errors.New("deal cannot be edited after conversion, cancellation, or contract dispatch")
 )
 
 // approvalThresholdBRL is retained as the explicit availability fallback for
@@ -140,6 +146,7 @@ type DealService struct {
 	commClient      *clients.CommClient
 	leadHydrator    PartyLeadHydrator
 	signerSyncer    DealSignerSyncer
+	contractRepo    contract.Repository
 	crossRepo       CrossTenantLookup
 	approvalPolicy  ApprovalPolicyProvider
 	auditRecorder   dealAuditRecorder
@@ -277,6 +284,11 @@ func (s *DealService) WithLeadHydrator(h PartyLeadHydrator) *DealService {
 // that don't need this can leave it nil.
 func (s *DealService) WithSignerSyncer(syncer DealSignerSyncer) *DealService {
 	s.signerSyncer = syncer
+	return s
+}
+
+func (s *DealService) WithContractRepo(repo contract.Repository) *DealService {
+	s.contractRepo = repo
 	return s
 }
 

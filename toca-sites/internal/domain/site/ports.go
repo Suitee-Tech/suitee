@@ -18,6 +18,7 @@ type PropertySnapshot struct {
 	PublicationStatus string
 	PropertyType      string
 	ListingType       string
+	AvailableFor      []string
 
 	Address   Address
 	Features  Features

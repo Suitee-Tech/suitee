@@ -114,8 +114,14 @@ function buildListingWhere(tenantDocId: number, filters: ListingFilters): Where 
     { status: { equals: 'published' } },
   ]
 
-  if (filters.listingType) {
-    clauses.push({ listingType: { equals: filters.listingType } })
+  if (filters.listingType === 'sale') {
+    clauses.push({
+      or: [{ listingType: { equals: 'sale' } }, { salePrice: { greater_than: 0 } }],
+    })
+  } else if (filters.listingType === 'rent') {
+    clauses.push({
+      or: [{ listingType: { equals: 'rent' } }, { rentPrice: { greater_than: 0 } }],
+    })
   }
 
   if (filters.propertyType) {
@@ -143,18 +149,18 @@ function buildListingWhere(tenantDocId: number, filters: ListingFilters): Where 
     } else if (filters.listingType === 'rent') {
       clauses.push(priceConstraint(filters, 'rentPrice'))
     } else {
-      // Apply the range to the price field that matches each listing type.
+      // Aplica o intervalo a venda (quando houver preço de venda) ou locação (quando houver preço de locação).
       clauses.push({
         or: [
           {
             and: [
-              { listingType: { equals: 'sale' } },
+              { salePrice: { greater_than: 0 } },
               priceConstraint(filters, 'salePrice'),
             ],
           },
           {
             and: [
-              { listingType: { equals: 'rent' } },
+              { rentPrice: { greater_than: 0 } },
               priceConstraint(filters, 'rentPrice'),
             ],
           },

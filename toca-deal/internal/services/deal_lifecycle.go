@@ -10,6 +10,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
@@ -351,6 +352,99 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 		// convertido gerava uma linha de outbox "NO_ROUTE" que só ia para FAILED
 		// depois de esgotar as tentativas.
 	}
+
+	return d, nil
+}
+
+// UpdateDetailsAuthorized updates a deal's core commercial fields (value and/or
+// type) before contract dispatch or conversion. Keeps DRAFT contracts synced
+// and enforces the same value approval threshold when already in ANALYSIS/CONTRACT.
+func (s *DealService) UpdateDetailsAuthorized(
+	ctx context.Context,
+	tenantID, id, brokerID string,
+	value *float64,
+	dealType *deal.Type,
+	userID string,
+	actorCanApprove bool,
+) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, id, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	if d.Status == deal.StatusConverted || d.Status == deal.StatusCancelled {
+		return nil, fmt.Errorf("%w: status=%s", ErrDealLocked, d.Status)
+	}
+
+	if value != nil && *value <= 0 {
+		return nil, errors.New("deal value must be greater than zero")
+	}
+	if dealType != nil && *dealType != deal.TypeSale && *dealType != deal.TypeRent {
+		return nil, errors.New("invalid deal type")
+	}
+
+	var draftContracts []*contract.Contract
+	if s.contractRepo != nil {
+		contractsList, err := s.contractRepo.GetByDealID(ctx, tenantID, id)
+		if err != nil {
+			return nil, fmt.Errorf("check deal contracts: %w", err)
+		}
+		for _, c := range contractsList {
+			if c == nil {
+				continue
+			}
+			if c.Status != contract.StatusDraft {
+				return nil, fmt.Errorf("%w: contract=%s status=%s", ErrDealLocked, c.ID, c.Status)
+			}
+			draftContracts = append(draftContracts, c)
+		}
+	}
+
+	oldValue := d.Value
+	oldType := d.Type
+
+	if value != nil {
+		d.Value = *value
+	}
+	if dealType != nil {
+		d.Type = *dealType
+	}
+
+	if d.Status == deal.StatusAnalysis || d.Status == deal.StatusContract {
+		policy := s.resolveApprovalPolicy(ctx, tenantID)
+		if !actorCanApprove && requiresApprovalWithPolicy(d, d.Status, policy) {
+			return nil, fmt.Errorf("%w: deal_value=%.2f threshold=%.2f target=%s policy_revision=%d policy_source=%s",
+				ErrApprovalRequired, d.Value, policy.ThresholdBRL, d.Status, policy.Revision, policy.Source)
+		}
+	}
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	if value != nil && *value != oldValue {
+		for _, c := range draftContracts {
+			c.Value = *value
+			if err := s.contractRepo.Update(ctx, c); err != nil {
+				return nil, fmt.Errorf("sync draft contract %s value: %w", c.ID, err)
+			}
+		}
+	}
+
+	s.recordDealAudit(ctx, audit.Entry{
+		Action:     "update_details",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"value": oldValue,
+			"type":  string(oldType),
+		},
+		After: map[string]any{
+			"value":      d.Value,
+			"type":       string(d.Type),
+			"updated_by": userID,
+		},
+	})
 
 	return d, nil
 }

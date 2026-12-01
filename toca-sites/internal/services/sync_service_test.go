@@ -294,3 +294,47 @@ func TestReconcileTenantSkipsDisabledSite(t *testing.T) {
 		t.Fatal("site desligado não faz backfill")
 	}
 }
+
+func TestSyncNormalizesRentOnlyAndDualPurposePricing(t *testing.T) {
+	t.Run("rent-only clears stale sale price and normalizes listing type", func(t *testing.T) {
+		f := newSyncFixture()
+		prop := eligibleProperty()
+		prop.ListingType = "sale"
+		prop.AvailableFor = []string{"rent"}
+		prop.SalePrice = 9000
+		prop.RentPrice = 9000
+		f.core.property = prop
+
+		if err := f.service.SyncProperty(context.Background(), testTenant, testProperty); err != nil {
+			t.Fatalf("SyncProperty: %v", err)
+		}
+		saved, err := f.listings.GetByProperty(context.Background(), testTenant, testProperty)
+		if err != nil {
+			t.Fatalf("listing não encontrado: %v", err)
+		}
+		if saved.ListingType != "rent" || saved.SalePrice != 0 || saved.RentPrice != 9000 {
+			t.Fatalf("preços incompatíveis para locação exclusiva: %+v", saved)
+		}
+	})
+
+	t.Run("dual-purpose preserves both sale and rent prices", func(t *testing.T) {
+		f := newSyncFixture()
+		prop := eligibleProperty()
+		prop.ListingType = "sale"
+		prop.AvailableFor = []string{"sale", "rent"}
+		prop.SalePrice = 1450000
+		prop.RentPrice = 6500
+		f.core.property = prop
+
+		if err := f.service.SyncProperty(context.Background(), testTenant, testProperty); err != nil {
+			t.Fatalf("SyncProperty: %v", err)
+		}
+		saved, err := f.listings.GetByProperty(context.Background(), testTenant, testProperty)
+		if err != nil {
+			t.Fatalf("listing não encontrado: %v", err)
+		}
+		if saved.ListingType != "sale" || saved.SalePrice != 1450000 || saved.RentPrice != 6500 {
+			t.Fatalf("preços incompatíveis para venda+locação: %+v", saved)
+		}
+	})
+}

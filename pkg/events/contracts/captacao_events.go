@@ -72,14 +72,17 @@ func (e CapturingBrokerAddedEvent) Payload() interface{} { return e.Data }
 // property.capturing_broker_added events for the captação flow — this
 // catch-all covers everything else.
 type PropertyUpdatedEventPayload struct {
-	PropertyID    string  `json:"property_id"`
-	TenantID      string  `json:"tenant_id"`
-	PropertyTitle string  `json:"property_title,omitempty"`
-	Status        string  `json:"status,omitempty"`
-	ListingType   string  `json:"listing_type,omitempty"`
-	Address       string  `json:"address,omitempty"`
-	ExpectedValue float64 `json:"expected_value,omitempty"`
-	UpdatedAt     string  `json:"updated_at"`
+	PropertyID    string   `json:"property_id"`
+	TenantID      string   `json:"tenant_id"`
+	PropertyTitle string   `json:"property_title,omitempty"`
+	Status        string   `json:"status,omitempty"`
+	ListingType   string   `json:"listing_type,omitempty"`
+	AvailableFor  []string `json:"available_for,omitempty"`
+	Address       string   `json:"address,omitempty"`
+	ExpectedValue float64  `json:"expected_value,omitempty"`
+	SalePrice     float64  `json:"sale_price,omitempty"`
+	RentPrice     float64  `json:"rent_price,omitempty"`
+	UpdatedAt     string   `json:"updated_at"`
 }
 
 type PropertyUpdatedEvent struct {
