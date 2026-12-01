@@ -35,10 +35,19 @@ func TestAppointmentDisplayName(t *testing.T) {
 }
 
 func TestAppointmentWhen(t *testing.T) {
-	if got := appointmentWhen("2026-10-10", "14:00"); got != "2026-10-10 às 14:00" {
+	if got := appointmentWhen("2026-10-10", "14:00"); got != "10/10/2026 às 14:00" {
 		t.Errorf("full when: %q", got)
 	}
-	if got := appointmentWhen("2026-10-10", ""); got != "2026-10-10" {
+	if got := appointmentWhen("2026-11-30", "17:30:00"); got != "30/11/2026 às 17:30" {
+		t.Errorf("full when with seconds: %q", got)
+	}
+	if got := appointmentWhen("2026-10-10T14:00:00Z", ""); got != "10/10/2026" {
+		t.Errorf("rfc3339 date only: %q", got)
+	}
+	if got := appointmentWhen("10/10/2026", ""); got != "10/10/2026" {
+		t.Errorf("already formatted BR date: %q", got)
+	}
+	if got := appointmentWhen("2026-10-10", ""); got != "10/10/2026" {
 		t.Errorf("date only: %q", got)
 	}
 	if got := appointmentWhen("", "14:00"); got != "" {
@@ -73,8 +82,8 @@ func TestAppointmentChangedCopy(t *testing.T) {
 		t.Errorf("client subject cancelled: %q", client)
 	}
 
-	body := appointmentClientBodyChanged("Cancelado", "Visita na cobertura", "2026-10-10 às 14:00")
-	for _, want := range []string{"cancelado", "Visita na cobertura", "2026-10-10 às 14:00"} {
+	body := appointmentClientBodyChanged("Cancelado", "Visita na cobertura", appointmentWhen("2026-10-10", "14:00"))
+	for _, want := range []string{"cancelado", "Visita na cobertura", "10/10/2026 às 14:00"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("client body missing %q: %s", want, body)
 		}
@@ -84,8 +93,8 @@ func TestAppointmentChangedCopy(t *testing.T) {
 	if !strings.Contains(op, "reagendado") {
 		t.Errorf("operator subject: %q", op)
 	}
-	opBody := appointmentOperatorBodyChanged("Confirmado", "Visita na cobertura", "2026-10-10 às 14:00")
-	for _, want := range []string{"confirmado", "Visita na cobertura", "2026-10-10 às 14:00"} {
+	opBody := appointmentOperatorBodyChanged("Confirmado", "Visita na cobertura", appointmentWhen("2026-10-10", "14:00"))
+	for _, want := range []string{"confirmado", "Visita na cobertura", "10/10/2026 às 14:00"} {
 		if !strings.Contains(opBody, want) {
 			t.Errorf("operator body missing %q: %s", want, opBody)
 		}
@@ -97,15 +106,15 @@ func TestAppointmentCreatedCopy(t *testing.T) {
 	if !strings.Contains(subject, "agendado") || !strings.Contains(subject, "Visita na cobertura") {
 		t.Errorf("created subject: %q", subject)
 	}
-	body := appointmentClientBodyCreated("Visita na cobertura", "Visita", "2026-10-10 às 14:00", "Agendado")
-	for _, want := range []string{"Visita", "agendada", "2026-10-10 às 14:00", "Visita na cobertura"} {
+	body := appointmentClientBodyCreated("Visita na cobertura", "Visita", appointmentWhen("2026-10-10", "14:00"), "Agendado")
+	for _, want := range []string{"Visita", "agendada", "10/10/2026 às 14:00", "Visita na cobertura"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("created body missing %q: %s", want, body)
 		}
 	}
 	// Tipo desconhecido cai no neutro.
-	body = appointmentClientBodyCreated("", "", "2026-10-10 às 14:00", "Agendado")
-	if !strings.Contains(body, "compromisso") || !strings.Contains(body, "2026-10-10 às 14:00") {
+	body = appointmentClientBodyCreated("", "", appointmentWhen("2026-10-10", "14:00"), "Agendado")
+	if !strings.Contains(body, "compromisso") || !strings.Contains(body, "10/10/2026 às 14:00") {
 		t.Errorf("created body neutral fallback: %s", body)
 	}
 }
@@ -117,8 +126,8 @@ func TestAppointmentCreatedPendingCopyWaitsForTheBroker(t *testing.T) {
 	if !strings.Contains(subject, "Solicitação") || strings.Contains(subject, "agendado") {
 		t.Errorf("pending subject: %q", subject)
 	}
-	body := appointmentClientBodyCreated("Visita na cobertura", "Visita", "2026-10-10 às 14:00", "Pendente")
-	for _, want := range []string{"solicitação", "corretor confirma", "2026-10-10 às 14:00"} {
+	body := appointmentClientBodyCreated("Visita na cobertura", "Visita", appointmentWhen("2026-10-10", "14:00"), "Pendente")
+	for _, want := range []string{"solicitação", "corretor confirma", "10/10/2026 às 14:00"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("pending body missing %q: %s", want, body)
 		}

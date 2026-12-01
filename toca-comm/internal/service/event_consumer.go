@@ -1048,7 +1048,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				notification.InAppTypeSystem,
 				notification.PriorityNormal,
 				"Visita Solicitada",
-				fmt.Sprintf("Visita solicitada para %s", payload.Date),
+				fmt.Sprintf("Visita solicitada para %s", appointmentDateBR(payload.Date)),
 				fmt.Sprintf("/agenda?apt=%s", payload.AppointmentID),
 				data,
 			)
@@ -1083,7 +1083,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if payload.CustomerAccountID != "" {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID, "lead_id": payload.LeadID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_updated", payload.AppointmentID, payload.Status)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s · %s %s–%s", payload.Status, payload.Date, payload.Time, payload.EndTime), appointmentPortalLink(payload.DealID), data)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s · %s %s–%s", payload.Status, appointmentDateBR(payload.Date), payload.Time, payload.EndTime), appointmentPortalLink(payload.DealID), data)
 			if c.msgService != nil && c.msgService.Hub() != nil {
 				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
 			}
