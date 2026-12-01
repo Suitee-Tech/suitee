@@ -50,7 +50,11 @@ func (h *AuthEventHandler) HandleClientVisitRequested(ctx context.Context, event
 		return nil
 	}
 	title := "Visita solicitada pelo cliente"
-	content := fmt.Sprintf("%s solicitou uma visita para %s às %s.", data.ClientName, data.Date, data.Time)
+	when := appointmentWhen(data.Date, data.Time)
+	content := fmt.Sprintf("%s solicitou uma visita.", data.ClientName)
+	if when != "" {
+		content = fmt.Sprintf("%s solicitou uma visita para %s.", data.ClientName, when)
+	}
 	link := fmt.Sprintf("/agenda?compromisso=%s", data.AppointmentID)
 	if data.AppointmentID == "" {
 		link = "/agenda"
