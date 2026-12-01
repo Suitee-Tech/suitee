@@ -126,6 +126,9 @@ export function PortalDealDetail() {
     appointments,
     signature: signatureView,
     visits: copy.visits,
+    parties: deal.parties,
+    myPartyId: deal.my_party_id,
+    dealType: deal.type,
   });
   const checklistProgress = getChecklistProgress(checklist);
   const partialErrorCount = [
