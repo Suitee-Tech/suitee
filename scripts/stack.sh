@@ -46,12 +46,12 @@ Variáveis:
   ENV_FILE=<arquivo>                sobrescreve o dotenv padrão
   SERVICE=<serviço>                 limita build/up/status/logs/restart
   IMAGE_TAG=<sha completa>          padrão: HEAD para beta/prod
-  WAIT_TIMEOUT=<segundos>           padrão: 300
+  WAIT_TIMEOUT=<segundos>           padrão: 420
   TAIL=<linhas|all>                 padrão: 200
   FOLLOW=0                          não acompanha logs continuamente
   SUPABASE_LOCAL=0                  não exige Supabase CLI no doctor local
   PARALLEL_BUILD=0                  desativa build em lote paralelo (padrão: 1)
-  COMPOSE_PARALLEL_LIMIT=<n>        concorrência do Docker Compose build (padrão: 4)
+  COMPOSE_PARALLEL_LIMIT=<n>        concorrência do Docker Compose build (auto: 2 se RAM < 8GiB, senão 4)
 USAGE
 }
 
@@ -60,13 +60,17 @@ environment="${ENVIRONMENT:-${ENV:-local}}"
 service="${SERVICE:-}"
 image_tag="${IMAGE_TAG:-}"
 env_file="${ENV_FILE:-}"
-wait_timeout="${WAIT_TIMEOUT:-300}"
+wait_timeout="${WAIT_TIMEOUT:-420}"
 tail_lines="${TAIL:-200}"
 follow_logs="${FOLLOW:-1}"
 confirm_reset="${CONFIRM:-}"
 supabase_local="${SUPABASE_LOCAL:-1}"
 parallel_build="${PARALLEL_BUILD:-1}"
+compose_parallel_limit_explicit="${COMPOSE_PARALLEL_LIMIT:-}"
 compose_parallel_limit="${COMPOSE_PARALLEL_LIMIT:-4}"
+if [[ -z "${COMPOSE_PARALLEL_LIMIT:-}" ]]; then
+  unset COMPOSE_PARALLEL_LIMIT
+fi
 
 case "$environment" in
   local|test|beta|prod) ;;
@@ -176,7 +180,17 @@ require_command() {
 }
 
 require_file() {
-  [[ -f "$1" && -r "$1" ]] || die "arquivo ausente ou ilegível: $1"
+  if [[ ! -f "$1" || ! -r "$1" ]]; then
+    if [[ "$environment" == "local" && "$1" == ".env" ]]; then
+      die "arquivo ausente ou ilegível: $1 (crie a partir do exemplo: cp .env.example .env)"
+    fi
+    die "arquivo ausente ou ilegível: $1"
+  fi
+}
+
+require_docker_daemon() {
+  require_command docker
+  docker info >/dev/null 2>&1 || die "Docker daemon não está acessível (abra o Docker Desktop)"
 }
 
 report_version() {
@@ -253,6 +267,23 @@ is_local_owned_service() {
   esac
 }
 
+tune_parallel_build_limit() {
+  case "$compose_parallel_limit" in
+    *[!0-9]*|''|0) die "COMPOSE_PARALLEL_LIMIT deve ser um inteiro positivo: $compose_parallel_limit" ;;
+  esac
+
+  if [[ -n "$compose_parallel_limit_explicit" ]]; then
+    return 0
+  fi
+
+  local mem_total
+  mem_total="$(docker info --format '{{.MemTotal}}' 2>/dev/null || true)"
+  if [[ "$mem_total" =~ ^[0-9]+$ ]] && (( mem_total > 0 && mem_total < 8589934592 )); then
+    compose_parallel_limit=2
+    note "Docker VM com < 8 GiB de RAM; ajustando COMPOSE_PARALLEL_LIMIT=2 para evitar OOM no build"
+  fi
+}
+
 build_with_dependencies_sequentially() {
   local wanted="$1"
   local build_plan
@@ -275,6 +306,7 @@ build_with_dependencies_sequentially() {
     die "nenhuma imagem própria foi resolvida para $wanted"
 
   if [[ "$parallel_build" == "1" ]]; then
+    tune_parallel_build_limit
     note "build em lote ($build_count alvo(s), limite paralelo=${compose_parallel_limit}): ${build_targets[*]}"
     COMPOSE_PARALLEL_LIMIT="$compose_parallel_limit" run_compose build "${build_targets[@]}"
     return
@@ -292,7 +324,10 @@ build_images() {
   local candidate
   local candidate_image
   local build_targets=()
+  local batch_targets=()
+  local has_ocr=false
 
+  require_docker_daemon
   validate_compose
   validate_optional_service
 
@@ -343,8 +378,25 @@ build_images() {
   (( total > 0 )) || die "nenhum serviço próprio selecionado para build"
 
   if [[ "$parallel_build" == "1" ]]; then
-    note "construindo $total imagem(ns) própria(s) em lote (limite paralelo=${compose_parallel_limit})..."
-    COMPOSE_PARALLEL_LIMIT="$compose_parallel_limit" run_compose build "${build_targets[@]}"
+    tune_parallel_build_limit
+    for candidate in "${build_targets[@]}"; do
+      if [[ "$candidate" == "toca-ocr" && "$total" -gt 1 ]]; then
+        has_ocr=true
+      else
+        batch_targets[${#batch_targets[@]}]="$candidate"
+      fi
+    done
+
+    if (( ${#batch_targets[@]} > 0 )); then
+      note "construindo ${#batch_targets[@]} imagem(ns) própria(s) em lote (limite paralelo=${compose_parallel_limit})..."
+      COMPOSE_PARALLEL_LIMIT="$compose_parallel_limit" run_compose build "${batch_targets[@]}"
+    fi
+    if [[ "$has_ocr" == true ]]; then
+      # toca-ocr emula linux/amd64 em Apple Silicon e carrega modelos PyTorch/Docling;
+      # construir separado evita disputar RAM com next build / vite build / Go.
+      note "construindo toca-ocr isoladamente para evitar picos de memória..."
+      run_compose build toca-ocr
+    fi
   else
     local idx=0
     for candidate in "${build_targets[@]}"; do
@@ -356,6 +408,145 @@ build_images() {
   note "$total imagem(ns) própria(s) construída(s)"
 }
 
+check_local_supabase_reachability() {
+  [[ "$environment" == "local" && "$supabase_local" == "0" ]] || return 0
+  if [[ -n "$service" ]]; then
+    case "$service" in
+      redis|rabbitmq|jaeger|minio|minio-init|imgproxy|prometheus|loki|promtail|grafana|clamav|gotenberg|toca-ocr|toka-frontend|openwa)
+        return 0
+        ;;
+    esac
+  fi
+
+  command -v python3 >/dev/null 2>&1 || return 0
+
+  python3 - "$env_file" <<'PY' || die "Supabase local inacessível com SUPABASE_LOCAL=0; execute 'make supabase-local-start' ou 'supabase start' antes de 'make up'"
+import os
+import re
+import socket
+import sys
+
+env_path = sys.argv[1]
+values = {}
+with open(env_path, "r", encoding="utf-8", errors="replace") as f:
+    for raw in f:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+            v = v[1:-1]
+        values[k] = v
+
+def expand(val: str) -> str:
+    return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: values.get(m.group(1), ""), val)
+
+checks = []
+for key, label in (
+    ("SUPABASE_URL", "Supabase API"),
+    ("DATABASE_URI", "Supabase Postgres"),
+    ("DOCUMENSO_DATABASE_URL", "Supabase Postgres (Documenso)"),
+):
+    val = expand(values.get(key, ""))
+    if not val:
+        continue
+    m = re.search(r"(?:host\.docker\.internal|localhost|127\.0\.0\.1):(\d+)", val)
+    if m:
+        port = int(m.group(1))
+        if port in (54321, 54322):
+            checks.append((port, label))
+
+seen = set()
+for port, label in checks:
+    if port in seen:
+        continue
+    seen.add(port)
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            pass
+    except OSError as exc:
+        print(f"[stack:local] ERRO: {label} não está respondendo em 127.0.0.1:{port} ({exc}).", file=sys.stderr)
+        sys.exit(1)
+PY
+}
+
+inspect_compose_readiness() {
+  local ps_json
+  if [[ -n "$service" ]]; then
+    ps_json="$(run_compose ps --all --format json "$service" 2>/dev/null || true)"
+  else
+    ps_json="$(run_compose ps --all --format json 2>/dev/null || true)"
+  fi
+
+  python3 - "$ps_json" <<'PY'
+import json
+import sys
+
+raw = sys.argv[1].strip()
+if not raw:
+    print("EMPTY")
+    sys.exit(0)
+
+if raw.startswith("["):
+    containers = json.loads(raw)
+else:
+    containers = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            containers.append(json.loads(line))
+        except Exception:
+            continue
+
+failed = []
+pending = []
+for c in containers:
+    svc = c.get("Service") or c.get("Name") or "unknown"
+    state = (c.get("State") or "").lower()
+    health = (c.get("Health") or "").lower()
+    exit_code = c.get("ExitCode", -1)
+
+    if state == "exited" and exit_code == 0:
+        continue
+    if state in ("exited", "dead", "restarting", "paused") or health == "unhealthy":
+        detail = health if health == "unhealthy" else f"{state}({exit_code})"
+        failed.append(f"{svc}:{detail}")
+        continue
+    if state == "created" or (state == "running" and health == "starting"):
+        detail = "created" if state == "created" else "starting"
+        pending.append(f"{svc}:{detail}")
+        continue
+    if state == "running" and health in ("", "healthy"):
+        continue
+    pending.append(f"{svc}:{state or 'unknown'}")
+
+if failed:
+    print("FAILED " + " ".join(failed))
+elif pending:
+    print("PENDING " + " ".join(pending))
+else:
+    print("READY")
+PY
+}
+
+print_service_logs_on_failure() {
+  local items="$1"
+  local tail_n="${2:-60}"
+  local item svc
+  for item in $items; do
+    svc="${item%%:*}"
+    [[ -n "$svc" ]] || continue
+    printf '[stack:%s] --- logs recentes de %s ---\n' "$environment" "$svc" >&2
+    run_compose logs --no-color --tail="$tail_n" "$svc" >&2 || true
+  done
+}
+
 up_stack() {
   require_local_runtime
   case "$wait_timeout" in
@@ -363,59 +554,81 @@ up_stack() {
   esac
   (( wait_timeout > 0 )) || die "WAIT_TIMEOUT deve ser maior que zero"
 
+  require_docker_daemon
   validate_compose
   validate_optional_service
+  check_local_supabase_reachability
+
   note "subindo containers e aguardando readiness por até ${wait_timeout}s"
   local up_exit=0
   if [[ -n "$service" ]]; then
-    run_compose up --detach --no-build --wait --wait-timeout "$wait_timeout" "$service" || up_exit=$?
+    run_compose up --detach --no-build "$service" || up_exit=$?
   else
-    run_compose up --detach --no-build --wait --wait-timeout "$wait_timeout" || up_exit=$?
+    run_compose up --detach --no-build || up_exit=$?
   fi
 
-  # docker compose up --wait retorna exit 1 quando qualquer container está em
-  # estado "exited", mesmo que seja um one-shot container que terminou com
-  # sucesso (exit 0). Verificamos se os únicos containers problemáticos são
-  # exactly esses one-shot containers — nesse caso, não é uma falha real.
+  local status_line status_kind status_items
   if [[ "$up_exit" -ne 0 ]]; then
-    # Containers que exitaram com código diferente de 0 (falha real)
-    local failed_containers
-    failed_containers=$(docker compose \
-      --env-file "$env_file" "${compose_args[@]}" \
-      ps --all --format json 2>/dev/null \
-      | python3 -c "
-import sys, json
-failed = []
-for line in sys.stdin:
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        c = json.loads(line)
-    except Exception:
-        continue
-    state  = c.get('State','').lower()
-    exit_code = c.get('ExitCode', -1)
-    name   = c.get('Name','')
-    # one-shot containers que exitaram com 0 são OK (minio-init, toca-web-migrate, etc.)
-    if state == 'exited' and exit_code == 0:
-        continue
-    # running/healthy são OK
-    if state in ('running',):
-        continue
-    failed.append(name)
-print('\n'.join(failed))
-" 2>/dev/null || true)
-
-    if [[ -z "$failed_containers" ]]; then
-      note "⚠️  compose up retornou exit $up_exit, mas todos os containers estão running ou são one-shot (exit 0) — stack OK"
-    else
-      printf '[stack] ❌ Containers com falha real:\n%s\n' "$failed_containers" >&2
-      run_compose ps
-      exit "$up_exit"
+    status_line="$(inspect_compose_readiness)"
+    status_kind="${status_line%% *}"
+    status_items="${status_line#* }"
+    printf '[stack:%s] ❌ docker compose up falhou (exit %d)\n' "$environment" "$up_exit" >&2
+    run_compose ps --all >&2 || true
+    if [[ "$status_kind" == "FAILED" || "$status_kind" == "PENDING" ]]; then
+      print_service_logs_on_failure "$status_items" 60
     fi
+    exit "$up_exit"
   fi
-  run_compose ps
+
+  local deadline=$((SECONDS + wait_timeout))
+  local last_report=""
+  local last_report_ts=0
+  while :; do
+    status_line="$(inspect_compose_readiness)"
+    status_kind="${status_line%% *}"
+    status_items=""
+    if [[ "$status_line" == *" "* ]]; then
+      status_items="${status_line#* }"
+    fi
+
+    case "$status_kind" in
+      READY)
+        note "todos os containers estão saudáveis (one-shots exit 0 tolerados)"
+        run_compose ps --all
+        return 0
+        ;;
+      FAILED)
+        printf '[stack:%s] ❌ Falha em container(s): %s\n' "$environment" "$status_items" >&2
+        run_compose ps --all >&2 || true
+        print_service_logs_on_failure "$status_items" 60
+        exit 1
+        ;;
+      PENDING)
+        if (( SECONDS >= deadline )); then
+          printf '[stack:%s] ❌ Timeout após %ss aguardando readiness de: %s\n' \
+            "$environment" "$wait_timeout" "$status_items" >&2
+          run_compose ps --all >&2 || true
+          print_service_logs_on_failure "$status_items" 40
+          exit 1
+        fi
+        if [[ "$status_items" != "$last_report" ]] || (( SECONDS - last_report_ts >= 15 )); then
+          note "aguardando readiness: $status_items"
+          last_report="$status_items"
+          last_report_ts=$SECONDS
+        fi
+        sleep 2
+        ;;
+      EMPTY)
+        if (( SECONDS >= deadline )); then
+          die "nenhum container encontrado após up"
+        fi
+        sleep 1
+        ;;
+      *)
+        die "estado inesperado ao inspecionar readiness: $status_line"
+        ;;
+    esac
+  done
 }
 
 down_stack() {
