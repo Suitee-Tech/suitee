@@ -1,6 +1,7 @@
 import { format as formatDateFns } from "date-fns";
-import type { ChecklistItemDTO, DealStatus, DealHistory, Proposal } from "../../../shared/services/deal.service";
+import type { ChecklistItemDTO, DealStatus, DealType, DealHistory, PartyDTO, Proposal } from "../../../shared/services/deal.service";
 import type { PortalVisitCopy } from "../lib/portalPersona";
+import { getProposalAcceptanceSummary } from "../lib/proposalAcceptance";
 import type { PortalAppointment, PortalSignatureView } from "../services/portal.service";
 
 export const PORTAL_DEAL_STAGES: ReadonlyArray<{ key: DealStatus; label: string }> = [
@@ -153,6 +154,9 @@ export function getPortalDealNextAction({
   appointments = [],
   signature,
   visits,
+  parties = [],
+  myPartyId,
+  dealType = "SALE",
 }: {
   status: DealStatus;
   checklist?: ChecklistItemDTO[];
@@ -161,6 +165,9 @@ export function getPortalDealNextAction({
   signature?: PortalSignatureView | null;
   /** Vocabulário de visitas da persona; ausente ⇒ texto padrão de quem visita. */
   visits?: PortalVisitCopy;
+  parties?: PartyDTO[];
+  myPartyId?: string;
+  dealType?: DealType;
 }): PortalDealNextAction {
   if (status === "CANCELLED") {
     return {
@@ -233,6 +240,39 @@ export function getPortalDealNextAction({
 
   if (status === "PROPOSAL") {
     const latest = sortProposalsNewestFirst(proposals)[0];
+    const acceptance = getProposalAcceptanceSummary(latest, {
+      type: dealType,
+      parties,
+      my_party_id: myPartyId,
+    });
+    if (latest && (acceptance.allAccepted || latest.status === "ACCEPTED")) {
+      return {
+        title: "Proposta aceita por todas as partes",
+        description:
+          "Valores e condições foram aprovados. Em seguida, a equipe libera a etapa de documentos.",
+        stage: "PROPOSAL",
+        label: "Ver proposta aceita",
+        action: "stage",
+        tone: "success",
+      };
+    }
+    if (
+      latest &&
+      acceptance.myAccepted &&
+      (latest.status === "SENT" || latest.status === "COUNTER_OFFER")
+    ) {
+      return {
+        title: "Seu aceite foi registrado",
+        description:
+          acceptance.pendingNames.length > 0
+            ? `Aguardando a confirmação de ${acceptance.pendingNames.join(", ")} para concluir a proposta.`
+            : "Você já aprovou esta proposta. Aguardando a resposta das demais partes.",
+        stage: "PROPOSAL",
+        label: "Acompanhar aceites",
+        action: "stage",
+        tone: "success",
+      };
+    }
     const needsResponse = latest?.status === "SENT" || latest?.status === "COUNTER_OFFER";
     return {
       title: needsResponse ? "Proposta aguardando sua resposta" : "Proposta em andamento",
