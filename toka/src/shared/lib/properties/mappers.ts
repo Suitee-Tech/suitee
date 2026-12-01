@@ -1,6 +1,7 @@
 import type { Property } from "../../data";
 import type { PropertyDTO, PropertyStatus as BackendPropertyStatus } from "../../services/property.service";
 import { getMediaUrl } from "../../media";
+import { resolvePropertyListingType } from "../../utils/listingPrice";
 
 export const propertyStatusFromBackend: Record<string, Property["status"]> = {
   prospecting: "Em Captação",
@@ -82,6 +83,10 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   const areas = dto.areas || ({} as PropertyDTO["areas"]);
   const features = dto.features || ({} as PropertyDTO["features"]);
 
+  const salePrice = pricing.sale_price?.current_amount || 0;
+  const rentPrice = pricing.rent_price?.current_amount || 0;
+  const effectiveListingType = resolvePropertyListingType(dto.available_for, dto.listing_type);
+
   return {
     id: dto.id,
     displayId: dto.display_id,
@@ -101,12 +106,9 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       latitude: address.latitude,
       longitude: address.longitude,
     },
-    price:
-      dto.listing_type === "sale"
-        ? pricing.sale_price?.current_amount || 0
-        : pricing.rent_price?.current_amount || 0,
-    salePrice: pricing.sale_price?.current_amount || 0,
-    rentPrice: pricing.rent_price?.current_amount || 0,
+    price: effectiveListingType === "rent" ? rentPrice : salePrice,
+    salePrice,
+    rentPrice,
     condominiumFee: pricing.condominium_fee?.current_amount || 0,
     propertyTax: pricing.property_tax?.current_amount || 0,
     type: propertyTypeLabelFromBackend[String(dto.property_type || "").toLowerCase()] || "Apartamento",
@@ -145,7 +147,7 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     partnershipPortfolio: dto.partnership_portfolio,
     captureExclusivity: dto.capture_exclusivity || "open",
     publicationStatus: dto.publication_status || "draft",
-    listingType: dto.listing_type || "sale",
+    listingType: effectiveListingType,
     condition: dto.condition || "used",
   };
 };

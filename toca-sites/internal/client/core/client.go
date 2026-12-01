@@ -47,9 +47,10 @@ type property struct {
 	Title             string `json:"title"`
 	Description       string `json:"description"`
 	Status            string `json:"status"`
-	PublicationStatus string `json:"publication_status"`
-	PropertyType      string `json:"property_type"`
-	ListingType       string `json:"listing_type"`
+	PublicationStatus string   `json:"publication_status"`
+	PropertyType      string   `json:"property_type"`
+	ListingType       string   `json:"listing_type"`
+	AvailableFor      []string `json:"available_for"`
 	Address           struct {
 		Street       string `json:"street"`
 		Number       string `json:"number"`
@@ -208,6 +209,7 @@ func snapshotFrom(p property) *site.PropertySnapshot {
 		PublicationStatus: p.PublicationStatus,
 		PropertyType:      p.PropertyType,
 		ListingType:       p.ListingType,
+		AvailableFor:      p.AvailableFor,
 		Address: site.Address{
 			Street:       p.Address.Street,
 			Number:       p.Address.Number,

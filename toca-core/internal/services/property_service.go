@@ -205,6 +205,7 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 	if err := validateAmenities(p); err != nil {
 		return err
 	}
+	normalizeListingPurpose(p)
 
 	// Phase 1 captação gate: when the create payload already includes
 	// capturing_brokers/owners, every referenced ID must belong to the same
@@ -271,6 +272,7 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 	if err := validateAmenities(p); err != nil {
 		return err
 	}
+	normalizeListingPurpose(p)
 
 	if err := s.repo.Update(ctx, p); err != nil {
 		return err
@@ -297,8 +299,11 @@ func (s *propertyService) emitPropertyUpdated(ctx context.Context, p *property.P
 			PropertyTitle: propertyTitle(p),
 			Status:        string(p.Status),
 			ListingType:   propertyListingType(p),
+			AvailableFor:  propertyAvailableFor(p),
 			Address:       propertyAddress(p),
 			ExpectedValue: propertyExpectedValue(p),
+			SalePrice:     propertySalePrice(p),
+			RentPrice:     propertyRentPrice(p),
 			UpdatedAt:     time.Now().UTC().Format(time.RFC3339),
 		},
 	}
@@ -360,15 +365,87 @@ func propertyAddress(p *property.Property) string {
 	return out
 }
 
+func hasAvailablePurpose(p *property.Property, target property.ListingType) bool {
+	if p == nil {
+		return false
+	}
+	for _, purpose := range p.AvailableFor {
+		if purpose == target {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeListingPurpose ensures ListingType stays consistent with
+// AvailableFor when only one commercial purpose (sale or rent) is active, and
+// selects a valid primary ListingType when multiple purposes are enabled.
+func normalizeListingPurpose(p *property.Property) {
+	if p == nil || len(p.AvailableFor) == 0 {
+		return
+	}
+	hasSale := hasAvailablePurpose(p, property.ListingTypeSale)
+	hasRent := hasAvailablePurpose(p, property.ListingTypeRent)
+	if hasRent && !hasSale {
+		p.ListingType = property.ListingTypeRent
+		return
+	}
+	if hasSale && !hasRent {
+		p.ListingType = property.ListingTypeSale
+		return
+	}
+	if hasSale && hasRent {
+		if p.ListingType != property.ListingTypeSale && p.ListingType != property.ListingTypeRent {
+			p.ListingType = property.ListingTypeSale
+		}
+	}
+}
+
+func propertyAvailableFor(p *property.Property) []string {
+	if p == nil || len(p.AvailableFor) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(p.AvailableFor))
+	for _, purpose := range p.AvailableFor {
+		out = append(out, string(purpose))
+	}
+	return out
+}
+
+func propertySalePrice(p *property.Property) float64 {
+	if p == nil || p.Pricing.SalePrice == nil {
+		return 0
+	}
+	return p.Pricing.SalePrice.CurrentAmount
+}
+
+func propertyRentPrice(p *property.Property) float64 {
+	if p == nil || p.Pricing.RentPrice == nil {
+		return 0
+	}
+	return p.Pricing.RentPrice.CurrentAmount
+}
+
 func propertyExpectedValue(p *property.Property) float64 {
 	if p == nil {
 		return 0
 	}
-	if p.Pricing.SalePrice != nil {
-		return p.Pricing.SalePrice.CurrentAmount
+	sale := propertySalePrice(p)
+	rent := propertyRentPrice(p)
+	if p.ListingType == property.ListingTypeRent {
+		if rent > 0 {
+			return rent
+		}
+		if hasAvailablePurpose(p, property.ListingTypeSale) && sale > 0 {
+			return sale
+		}
+		return rent
 	}
-	if p.Pricing.RentPrice != nil {
-		return p.Pricing.RentPrice.CurrentAmount
+	if sale > 0 {
+		return sale
+	}
+	if rent > 0 {
+		return rent
 	}
 	return 0
 }

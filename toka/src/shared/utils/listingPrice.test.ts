@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { formatCurrencyBRL0 } from "./format";
-import { describeListingPrice, listingBusinessLabel } from "./listingPrice";
+import {
+  describeListingPrice,
+  getPropertyPriceEntries,
+  listingBusinessLabel,
+  resolvePropertyListingType,
+  resolvePropertyPricing,
+} from "./listingPrice";
 
 // Revisão de acesso a imóveis (2026-09-19): cada tela descrevia o valor do seu
 // jeito — uma usava `sale_price`, outra `sale_price || rent_price`, uma
@@ -41,5 +47,32 @@ describe("describeListingPrice", () => {
     expect(listingBusinessLabel("RENT")).toBe("Aluguel");
     expect(listingBusinessLabel("sale")).toBe("Venda");
     expect(listingBusinessLabel(undefined)).toBe("Venda");
+  });
+
+  it("resolve finalidade e preços independentes para venda, locação e ambos", () => {
+    expect(resolvePropertyListingType(["rent"], "sale")).toBe("rent");
+    expect(resolvePropertyListingType(["sale"], "rent")).toBe("sale");
+    expect(resolvePropertyListingType(["sale", "rent"], "rent")).toBe("rent");
+
+    const dual = resolvePropertyPricing({
+      availableFor: ["sale", "rent"],
+      listingType: "rent",
+      salePrice: 1450000,
+      rentPrice: 6500,
+    });
+    expect(dual.primaryPrice).toBe(6500);
+    expect(dual.salePrice).toBe(1450000);
+    expect(dual.rentPrice).toBe(6500);
+
+    expect(
+      getPropertyPriceEntries({
+        availableFor: ["sale", "rent"],
+        salePrice: 1450000,
+        rentPrice: 6500,
+      }),
+    ).toEqual([
+      { key: "sale", label: "Venda", amount: 1450000, formatted: formatCurrencyBRL0(1450000) },
+      { key: "rent", label: "Locação", amount: 6500, formatted: `${formatCurrencyBRL0(6500)}/mês` },
+    ]);
   });
 });

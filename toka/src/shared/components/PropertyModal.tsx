@@ -42,6 +42,7 @@ import {
   propertyQueryKey,
 } from "../properties/queries";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
+import { resolvePropertyListingType, resolvePropertyPricing } from "../utils/listingPrice";
 import { MoneyInput } from "../ui/money-input";
 import { formatCep, parseCep } from "../utils/masks";
 import { Button } from "../ui/button";
@@ -158,6 +159,17 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         title: property.title,
         address: property.address,
         price: property.price,
+        salePrice:
+          property.salePrice ??
+          (resolvePropertyListingType(property.availableFor, property.listingType) !== "rent"
+            ? property.price
+            : 0),
+        rentPrice:
+          property.rentPrice ??
+          (resolvePropertyListingType(property.availableFor, property.listingType) === "rent"
+            ? property.price
+            : 0),
+        listingType: resolvePropertyListingType(property.availableFor, property.listingType),
         type: property.type,
         status: property.status,
         beds: property.beds,
@@ -199,6 +211,9 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
           countryCode: "BR",
         },
         price: 0,
+        salePrice: 0,
+        rentPrice: 0,
+        listingType: "sale",
         type: "Apartamento",
         status: "Em Captação",
         beds: 0,
@@ -254,6 +269,15 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   const longitude = watch("address.longitude");
   const captureExclusivity = watch("captureExclusivity");
   const partnershipPortfolio = watch("partnershipPortfolio");
+  const watchedAvailableFor = watch("availableFor");
+  const availablePurposes = useMemo(
+    () => (Array.isArray(watchedAvailableFor) ? watchedAvailableFor.map((p) => String(p).toLowerCase()) : []),
+    [watchedAvailableFor],
+  );
+  const hasSalePurpose = availablePurposes.includes("sale");
+  const hasRentPurpose = availablePurposes.includes("rent");
+  const showSalePriceField = hasSalePurpose || !hasRentPurpose;
+  const showRentPriceField = hasRentPurpose;
   const exclusivityLocksSharing = captureExclusivity === "exclusive";
   const postalCodeField = register("address.postalCode", {
     required: "Informe o CEP",
@@ -327,6 +351,14 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         .map((v, idx) => ({ ...v, order: idx }));
 
       const image = normalizedImages[0]?.url || data.image;
+      const resolvedPricing = resolvePropertyPricing(data);
+      const pricingFields = {
+        availableFor: resolvedPricing.availableFor,
+        listingType: resolvedPricing.listingType,
+        salePrice: resolvedPricing.salePrice,
+        rentPrice: resolvedPricing.rentPrice,
+        price: resolvedPricing.primaryPrice,
+      };
 
       if (property) {
         const uploadedImages = [];
@@ -352,6 +384,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
 
         const updated = await updateProperty(property.id, {
           ...data,
+          ...pricingFields,
           image,
           images: uploadedImages,
           videos: normalizedVideos,
@@ -374,6 +407,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         );
         const created = await addProperty({
           ...data,
+          ...pricingFields,
           image: externalImages[0]?.url || image,
           images: externalImages,
           videos: normalizedVideos,
@@ -665,28 +699,106 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                 </div>
               </div>
 
-              <div>
-                <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
-                  <DollarSign className="w-4 h-4 text-muted-foreground" /> Valor (R$)
+              <div className="md:col-span-2">
+                <label className="block text-sm font-bold text-foreground mb-2">
+                  Disponível para
                 </label>
-                <Controller
-                  control={control}
-                  name="price"
-                  rules={{ min: 0 }}
-                  render={({ field }) => (
-                    <MoneyInput
-                      ref={field.ref}
-                      name={field.name}
-                      onBlur={field.onBlur}
-                      fractionDigits={0}
-                      withSymbol
-                      value={typeof field.value === "number" ? field.value : undefined}
-                      onChange={(v) => field.onChange(v ?? 0)}
-                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      value="sale"
+                      {...register("availableFor")}
+                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
                     />
-                  )}
-                />
+                    <span className="text-sm text-foreground ">Venda</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      value="rent"
+                      {...register("availableFor")}
+                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
+                    />
+                    <span className="text-sm text-foreground ">Locação</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      value="exchange"
+                      {...register("availableFor")}
+                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
+                    />
+                    <span className="text-sm text-foreground ">Permuta</span>
+                  </label>
+                </div>
               </div>
+
+              {showSalePriceField && (
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
+                    <DollarSign className="w-4 h-4 text-muted-foreground" />{" "}
+                    {hasSalePurpose || hasRentPurpose ? "Valor de venda (R$)" : "Valor (R$)"}
+                  </label>
+                  <Controller
+                    control={control}
+                    name="salePrice"
+                    rules={{ min: 0 }}
+                    render={({ field }) => (
+                      <MoneyInput
+                        ref={field.ref}
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        fractionDigits={0}
+                        withSymbol
+                        value={typeof field.value === "number" ? field.value : undefined}
+                        onChange={(v) => field.onChange(v ?? 0)}
+                        className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      />
+                    )}
+                  />
+                </div>
+              )}
+
+              {showRentPriceField && (
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
+                    <DollarSign className="w-4 h-4 text-muted-foreground" /> Valor do aluguel (R$/mês)
+                  </label>
+                  <Controller
+                    control={control}
+                    name="rentPrice"
+                    rules={{ min: 0 }}
+                    render={({ field }) => (
+                      <MoneyInput
+                        ref={field.ref}
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        fractionDigits={0}
+                        withSymbol
+                        value={typeof field.value === "number" ? field.value : undefined}
+                        onChange={(v) => field.onChange(v ?? 0)}
+                        className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      />
+                    )}
+                  />
+                </div>
+              )}
+
+              {hasSalePurpose && hasRentPurpose && (
+                <div>
+                  <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
+                    Anúncio principal
+                  </label>
+                  <NativeSelect
+                    {...register("listingType")}
+                    className="bg-muted text-foreground rounded-xl font-medium"
+                  >
+                    <option value="sale">Venda</option>
+                    <option value="rent">Locação</option>
+                  </NativeSelect>
+                </div>
+              )}
 
               <div>
                 <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
@@ -870,41 +982,6 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="md:col-span-2">
-                <label className="block text-sm font-bold text-foreground mb-2">
-                  Disponível para
-                </label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      value="sale"
-                      {...register("availableFor")}
-                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
-                    />
-                    <span className="text-sm text-foreground ">Venda</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      value="rent"
-                      {...register("availableFor")}
-                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
-                    />
-                    <span className="text-sm text-foreground ">Locação</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      value="exchange"
-                      {...register("availableFor")}
-                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
-                    />
-                    <span className="text-sm text-foreground ">Permuta</span>
-                  </label>
-                </div>
-              </div>
-
               <div className="md:col-span-2">
                 <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   Contrato de Intermediação (ID/Ref)
