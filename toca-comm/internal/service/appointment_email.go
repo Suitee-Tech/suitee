@@ -1,6 +1,10 @@
 package service
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+	"time"
+)
 
 // Copy dos e-mails transacionais de agenda (beta F2 — docs/features/
 // comunicacao/notificacoes-email-beta.md). Fraseado neutro ("Compromisso")
@@ -37,16 +41,40 @@ func appointmentDisplayName(title, apptType string) string {
 	return "Compromisso"
 }
 
-// appointmentWhen formata data/hora do compromisso: "2026-10-10 às 14:00",
-// só data quando não há hora, "" quando não há nada.
-func appointmentWhen(date, timeVal string) string {
-	if date == "" {
+// appointmentDateBR converte datas ISO ("2026-11-30" ou RFC3339) para o padrão
+// brasileiro ("30/11/2026"). Devolve o valor original quando já estiver
+// formatado ou não for reconhecido.
+func appointmentDateBR(date string) string {
+	trimmed := strings.TrimSpace(date)
+	if trimmed == "" {
 		return ""
 	}
-	if timeVal == "" {
-		return date
+	if len(trimmed) >= 10 {
+		if parsed, err := time.Parse("2006-01-02", trimmed[:10]); err == nil {
+			return parsed.Format("02/01/2006")
+		}
 	}
-	return date + " às " + timeVal
+	if parsed, err := time.Parse(time.RFC3339, trimmed); err == nil {
+		return parsed.Format("02/01/2006")
+	}
+	return trimmed
+}
+
+// appointmentWhen formata data/hora do compromisso no padrão brasileiro:
+// "10/10/2026 às 14:00", só data quando não há hora, "" quando não há nada.
+func appointmentWhen(date, timeVal string) string {
+	formattedDate := appointmentDateBR(date)
+	if formattedDate == "" {
+		return ""
+	}
+	trimmedTime := strings.TrimSpace(timeVal)
+	if len(trimmedTime) == 8 && trimmedTime[2] == ':' && trimmedTime[5] == ':' {
+		trimmedTime = trimmedTime[:5]
+	}
+	if trimmedTime == "" {
+		return formattedDate
+	}
+	return formattedDate + " às " + trimmedTime
 }
 
 // appointmentStatusNeedsEmail define o gate de status do beta: só os marcos
