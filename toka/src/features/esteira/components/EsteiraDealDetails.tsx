@@ -8,8 +8,11 @@ import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
+import { useLeadsContext } from "../../../shared/context/LeadsContext";
+import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
-import { dealService, type DealDTO } from "../../../shared/services/deal.service";
+import { LeadAppointmentPanel } from "../../../shared/components/calendar/LeadAppointmentPanel";
+import type { DealDTO } from "../../../shared/services/deal.service";
 import { shareDealRevision } from "../../../shared/deals/revisions";
 import { flags } from "../../../shared/config/flags";
 import { getActiveCompanyId } from "../../../shared/utils/tenant";
@@ -26,7 +29,7 @@ import { CounterpartyLancamentosLink } from "../../../shared/components/lancamen
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
-import { notifyApiError } from "../../../shared/services/errorToast";
+import { LAYER } from "../../../shared/ui/layers";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -39,9 +42,9 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [showSettings, setShowSettings] = useState(false);
   const [visitaOpen, setVisitaOpen] = useState(false);
-  const [visita, setVisita] = useState({ date: "", time: "" });
-  const [visitaLoading, setVisitaLoading] = useState(false);
   const { dealChecklists, updateChecklistFromDeal } = useDealChecklistsContext();
+  const { properties } = usePropertiesContext();
+  const { leads } = useLeadsContext();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const tenantId = getActiveCompanyId(user);
@@ -117,25 +120,6 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
   const isMultiParty = !!(flags.multiPartyUI && dealDetails?.parties && dealDetails.parties.length > 0);
   const dealId = dealDetails?.id ?? "";
-  const handleScheduleVisita = async () => {
-    if (!dealId || !visita.date || !visita.time) {
-      toast.error("Informe a data e o horário da visita.");
-      return;
-    }
-    setVisitaLoading(true);
-    try {
-      const [h, m] = visita.time.split(":");
-      const end = `${String((Number(h) + 1) % 24).padStart(2, "0")}:${m}`;
-      await dealService.createAppointment(dealId, { date: visita.date, time: visita.time, end_time: end, type: "Visita", title: "Visita" });
-      toast.success("Visita agendada para o cliente. Ele verá no portal.");
-      setVisitaOpen(false);
-      setVisita({ date: "", time: "" });
-    } catch (err: any) {
-      notifyApiError(err, { context: "Agendar visita" });
-    } finally {
-      setVisitaLoading(false);
-    }
-  };
   const checklist = dealId ? (dealChecklists[dealId] ?? []) : [];
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
   const allSigners = dealDetails?.signers ?? [];
@@ -159,8 +143,15 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const partiesCount = (dealDetails?.parties ?? []).filter((p) => (p.name || p.email) && (p.name ?? "").toLowerCase() !== "unknown").length;
 
   const customerRole = dealDetails?.type === "RENT" ? "tenant" : "buyer";
-  const primaryCustomer = dealDetails?.parties?.find((p) => p.role === customerRole && p.is_primary);
+  const primaryCustomer =
+    dealDetails?.parties?.find((p) => p.role === customerRole && p.is_primary) ??
+    dealDetails?.parties?.find((p) => p.role === customerRole);
   const primaryOwner = dealDetails?.parties?.find((p) => p.role === "owner" && p.is_primary);
+  const visitLeadId = primaryCustomer?.lead_id || dealDetails?.lead_id || contract.clientId || "";
+  const visitClientName = primaryCustomer?.name || contract.client || "";
+  const visitPropertyId = dealDetails?.property_id || contract.propertyId || "";
+  const visitAgentId = dealDetails?.broker_id || contract.brokerId || "";
+  const visitSubtitle = [contract.property, visitClientName].filter(Boolean).join(" • ") || undefined;
   const hasPrimaryGap = isMultiParty && (!primaryCustomer || !primaryOwner);
   const hasPendingDocs = pendingDocs > 0;
   const hasPendingSigners = requiredSignersCount > 0 && signedRequiredCount < requiredSignersCount;
@@ -379,43 +370,31 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
         deal={dealDetails}
       />
     )}
-    {/* Modal: agendar visita para o cliente */}
-    {visitaOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
-              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                <CalendarDays className="w-4 h-4 text-primary-600" /> Agendar visita
-              </h3>
-              <p className="text-sm text-muted-foreground mt-1">Escolha a data e o horário para o cliente visitar o imóvel.</p>
-              <div className="mt-4 space-y-3">
-                <label className="block">
-                  <span className="text-xs font-bold text-foreground mb-1 block">Data</span>
-                  <input
-                    type="date"
-                    value={visita.date}
-                    onChange={(e) => setVisita((v) => ({ ...v, date: e.target.value }))}
-                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-xs font-bold text-foreground mb-1 block">Horário</span>
-                  <input
-                    type="time"
-                    value={visita.time}
-                    onChange={(e) => setVisita((v) => ({ ...v, time: e.target.value }))}
-                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500"
-                  />
-                </label>
-              </div>
-              <div className="mt-4 flex justify-end gap-2">
-                <button type="button" onClick={() => setVisitaOpen(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold text-muted-foreground hover:text-foreground">Cancelar</button>
-                <button type="button" onClick={handleScheduleVisita} disabled={visitaLoading} className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary-600 disabled:opacity-60">
-                  {visitaLoading ? "Agendando…" : "Confirmar visita"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+    {dealDetails && (
+      <LeadAppointmentPanel
+        open={visitaOpen}
+        zIndex={LAYER.panelAction}
+        headerTitle="Agendar visita"
+        subtitle={visitSubtitle}
+        lead={{
+          id: visitLeadId,
+          name: visitClientName,
+          propertyId: visitPropertyId || null,
+        }}
+        contractId={dealDetails.id}
+        deal={dealDetails}
+        agentId={visitAgentId}
+        properties={properties}
+        leads={leads}
+        onClose={() => setVisitaOpen(false)}
+        onSaved={() => {
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: dealQueryKey(dealDetails.id, tenantId) }),
+            queryClient.invalidateQueries({ queryKey: ["appointments"] }),
+          ]);
+        }}
+      />
+    )}
     </>
   );
 }
