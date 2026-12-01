@@ -8,6 +8,33 @@
 # Sem isso, background jobs (seal-document, webhooks) ficam PENDING para sempre.
 export NEXT_PRIVATE_INTERNAL_WEBAPP_URL=http://localhost:3000
 
+# Aguarda o Postgres estar aceitando conexões antes de rodar `prisma migrate deploy`
+# para evitar crash-loop no arranque em paralelo com o Supabase local.
+if [ -n "${NEXT_PRIVATE_DATABASE_URL:-}" ]; then
+  node -e '
+    const net = require("net");
+    const u = new URL(process.env.NEXT_PRIVATE_DATABASE_URL);
+    const host = u.hostname;
+    const port = Number(u.port || 5432);
+    const deadline = Date.now() + 45000;
+    function probe() {
+      const s = net.connect({ host, port, timeout: 2000 });
+      s.on("connect", () => { s.destroy(); process.exit(0); });
+      const retry = () => {
+        s.destroy();
+        if (Date.now() >= deadline) {
+          console.error("[documenso] aviso: Postgres ainda inacessível em " + host + ":" + port + "; prosseguindo assim mesmo");
+          process.exit(0);
+        }
+        setTimeout(probe, 1500);
+      };
+      s.on("error", retry);
+      s.on("timeout", retry);
+    }
+    probe();
+  '
+fi
+
 # Aplicar patch de pt-BR - procura em dois locais possíveis
 if [ -f "/docker-patches/patch-ptbr.sh" ]; then
   sh /docker-patches/patch-ptbr.sh
