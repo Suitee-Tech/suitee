@@ -2,6 +2,30 @@
 
 **Plataforma moderna de gestão imobiliária baseada em microsserviços.**
 
+![Fluxo principal do Suitee — Painel, CRM, Imóveis, Esteira Digital, Portal do Cliente, Assinatura Eletrônica e Financeiro](./docs/assets/suitee-main-flow-10s.gif)
+
+*Captura de 10 segundos do fluxo principal: painel executivo, CRM de leads, portfólio de imóveis, agenda, esteira digital com proposta e comissão, portal do cliente, assinatura eletrônica (Documenso) e painel financeiro.*
+
+<details>
+<summary>📸 Ver capturas por etapa do fluxo principal (12 telas)</summary>
+
+| Etapa | Captura |
+|---|---|
+| **1. Painel Executivo** | ![Painel Executivo](./docs/assets/screenshots/01-painel-executivo.png) |
+| **2. Gestão de Leads (CRM)** | ![Gestão de Leads](./docs/assets/screenshots/02-leads-crm.png) |
+| **3. Estoque de Imóveis** | ![Estoque de Imóveis](./docs/assets/screenshots/03-imoveis-portfolio.png) |
+| **4. Detalhes do Imóvel** | ![Detalhes do Imóvel](./docs/assets/screenshots/04-imovel-detalhe.png) |
+| **5. Agenda de Visitas** | ![Agenda de Visitas](./docs/assets/screenshots/05-agenda-visitas.png) |
+| **6. Esteira Digital (Kanban)** | ![Esteira Digital Kanban](./docs/assets/screenshots/06-esteira-kanban.png) |
+| **7. Proposta e Split de Comissão** | ![Proposta e Split de Comissão](./docs/assets/screenshots/07-esteira-proposta.png) |
+| **8. Prévia Financeira** | ![Prévia Financeira](./docs/assets/screenshots/08-esteira-previa-financeira.png) |
+| **9. Portal do Cliente (Aceite)** | ![Portal do Cliente — Aceite da Proposta](./docs/assets/screenshots/09-portal-cliente-proposta.png) |
+| **10. Minuta e Assinatura** | ![Minuta e Assinatura Eletrônica](./docs/assets/screenshots/10-contrato-assinatura.png) |
+| **11. Contrato Assinado (`2/2`)** | ![Contrato Assinado no Portal](./docs/assets/screenshots/11-portal-contrato-assinado.png) |
+| **12. Painel Financeiro** | ![Painel Financeiro Executivo](./docs/assets/screenshots/12-financeiro-painel.png) |
+
+</details>
+
 ---
 
 O **Suitee** é uma plataforma completa e modular projetada para simplificar a gestão imobiliária, englobando desde o CRM e atendimento de leads, até a esteira de propostas, geração de contratos e gestão financeira (comissões e recebíveis).
