@@ -14,6 +14,8 @@ import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 import { usePermissionsContext } from "../../../../lib/permissions/PermissionsContext";
 import { CommissionSplitCard } from "./CommissionSplitCard";
+import { ProposalNotesContent } from "../../../../shared/components/proposals/ProposalNotesContent";
+import { ProposalRichTextEditor } from "../../../../shared/components/proposals/ProposalRichTextEditor";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
 
@@ -232,10 +234,22 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                 <div className="px-4 py-3 bg-card flex flex-col gap-1">
                   <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Forma de Pagamento</dt>
                   <dd className="text-sm font-semibold text-foreground">{latestProposal.payment_method}</dd>
-                  {latestProposal.notes && (
-                    <dd className="text-caption text-muted-foreground italic mt-0.5">"{latestProposal.notes}"</dd>
-                  )}
                 </div>
+                {latestProposal.notes && (
+                  <div className="sm:col-span-2 px-4 py-3.5 bg-card border-t border-border flex flex-col gap-2">
+                    <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">
+                      Condições e Observações
+                    </dt>
+                    <dd className="rounded-xl border border-border/70 bg-muted/35 p-3.5">
+                      <ProposalNotesContent
+                        notes={latestProposal.notes}
+                        collapsible
+                        defaultExpanded
+                        collapseLength={900}
+                      />
+                    </dd>
+                  </div>
+                )}
                 {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value && (
                   <div className="col-span-2 px-4 py-3 bg-status-warning-soft border-t border-status-warning/20 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]">
                     <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -368,16 +382,11 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                       className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                   </div>
-                  <div>
-                    <label className="text-xs font-medium text-foreground">Observações</label>
-                    <textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      disabled={savingProposal}
-                      rows={3}
-                      className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
-                    />
-                  </div>
+                  <ProposalRichTextEditor
+                    value={notes}
+                    onChange={setNotes}
+                    disabled={savingProposal}
+                  />
                   <div className="flex justify-end gap-2 mt-2">
                     <Button
                       type="button"
@@ -485,7 +494,16 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                           </StatusPill>
                         </div>
                         <p className="text-caption text-muted-foreground mt-0.5">{p.payment_method}</p>
-                        {p.notes && <p className="text-caption text-muted-foreground mt-1 italic">"{p.notes}"</p>}
+                        {p.notes && (
+                          <div className="mt-2 rounded-lg border border-border/70 bg-card p-2.5">
+                            <ProposalNotesContent
+                              notes={p.notes}
+                              collapsible
+                              defaultExpanded={false}
+                              collapseLength={220}
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
