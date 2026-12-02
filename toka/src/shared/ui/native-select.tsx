@@ -54,8 +54,9 @@ const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(
           data-slot="native-select"
           className={cn(
             nativeSelectClassNames,
-            compact && "h-8 px-2 py-0 text-xs pr-7",
+            compact && "h-8 px-2 py-0 text-xs",
             className,
+            compact ? "pr-7" : "pr-9",
           )}
           style={style}
           {...props}

@@ -103,6 +103,14 @@ func (f *fakeRepo) GetByID(_ context.Context, _, _ string) (*envelope.SignatureE
 func (f *fakeRepo) GetByContractID(_ context.Context, _, _ string) (*envelope.SignatureEnvelope, error) {
 	return nil, nil
 }
+func (f *fakeRepo) GetByContractIDService(_ context.Context, contractID string) (*envelope.SignatureEnvelope, error) {
+	for _, e := range f.envByExternal {
+		if e.ContractID == contractID {
+			return e, nil
+		}
+	}
+	return nil, nil
+}
 
 // GetByIDService é o caminho sem JWT (varredura); o fake serve os mesmos
 // envelopes, ignorando tenant como o pool service-role faz.
