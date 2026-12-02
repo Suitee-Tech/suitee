@@ -21,6 +21,12 @@ import {
   ImageDocumentSkeleton,
   PdfPageSkeleton,
 } from "./DocumentViewerStates";
+import {
+  ensureSuperDocTheme,
+  SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_VIEWING_UI_CONFIG,
+  SUPERDOC_ZOOM_CONFIG,
+} from "./contract-editor/superdocConfig";
 
 type ReactPdfModule = typeof import("react-pdf");
 
@@ -966,7 +972,22 @@ function DocxBody({
   }
   return (
     <div className="h-full w-full overflow-hidden bg-card">
-      <SuperDocEditor document={file} user={effectiveUser} isInternal={true} hideToolbar={true} />
+      <SuperDocEditor
+        document={file}
+        user={effectiveUser}
+        isInternal={true}
+        hideToolbar={true}
+        documentMode="viewing"
+        allowSelectionInViewMode={true}
+        contained={true}
+        ui={SUPERDOC_VIEWING_UI_CONFIG}
+        uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
+        zoom={SUPERDOC_ZOOM_CONFIG}
+        onReady={() => {
+          void ensureSuperDocTheme();
+        }}
+        className="h-full w-full"
+      />
     </div>
   );
 }

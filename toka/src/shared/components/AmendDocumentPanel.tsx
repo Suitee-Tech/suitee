@@ -28,6 +28,12 @@ import {
 import { useContractVariableData } from "../hooks/useContractVariableData";
 import { useOptionalAuthUser } from "../context/AuthUserContext";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
+import {
+  ensureSuperDocTheme,
+  SUPERDOC_AMEND_UI_CONFIG,
+  SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_ZOOM_CONFIG,
+} from "./contract-editor/superdocConfig";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
 import { NativeSelect } from "../ui/native-select";
@@ -95,7 +101,6 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
   const [autoFilledData, setAutoFilledData] = useState<Record<string, unknown>>({});
   const [appliedVariables, setAppliedVariables] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
-  const pageRef = useRef<HTMLDivElement>(null);
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -246,65 +251,6 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
     }
   };
 
-
-  /**
-   * Impõe ao SuperDoc uma caixa em pixels, medida do espaço disponível.
-   *
-   * O componente monta o documento inteiro na DOM: o container de edição mede
-   * ~40.000px e ignora altura de flex (`flex-1`, `h-full`, `min-h-0` foram
-   * testados em cada nível e o conteúdo sempre estourou). Uma altura explícita
-   * em pixels, no `.superdoc-layout` — que é o único ancestral com
-   * `overflow: auto` — contém o documento, e ele rola dentro da caixa.
-   *
-   * Verificado isoladamente antes de entrar aqui: com 320px no layout, o editor
-   * passou de 40.752px para 320px, manteve o texto renderizado e rolou
-   * internamente.
-   */
-  const [alturaDocumento, setAlturaDocumento] = useState<number | null>(null);
-
-  const medirEspacoDoDocumento = useCallback(() => {
-    const raiz = pageRef.current;
-    if (!raiz) return;
-    // Espaço útil: do topo da área do documento até o fim do que está visível
-    // na janela. Descontado o rodapé do painel, que é fixo.
-    // Mede do FIM do toolbar do SuperDoc até o fim da janela: é o espaço que
-    // sobra de fato para o documento, sem depender de um desconto estimado.
-    const toolbar = raiz.querySelector<HTMLElement>(".superdoc-toolbar-container");
-    const inicioDocumento = toolbar
-      ? toolbar.getBoundingClientRect().bottom
-      : raiz.getBoundingClientRect().top;
-    const fimDisponivel = window.innerHeight - 16;
-    const disponivel = fimDisponivel - inicioDocumento;
-    if (disponivel <= 0) return;
-    setAlturaDocumento(Math.max(200, Math.round(disponivel)));
-  }, []);
-
-  useEffect(() => {
-    if (!editorFile || variableFormOpen) return;
-    const raiz = pageRef.current;
-    if (!raiz) return;
-
-    const timers = [200, 800, 1600].map((ms) => window.setTimeout(medirEspacoDoDocumento, ms));
-    const observador =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => medirEspacoDoDocumento());
-    observador?.observe(raiz);
-    window.addEventListener("resize", medirEspacoDoDocumento);
-    return () => {
-      timers.forEach(window.clearTimeout);
-      observador?.disconnect();
-      window.removeEventListener("resize", medirEspacoDoDocumento);
-    };
-  }, [editorFile, variableFormOpen, isFullScreen, medirEspacoDoDocumento]);
-
-  // Aplica a caixa no container de rolagem real do SuperDoc. Ele é criado pela
-  // biblioteca, fora do nosso JSX, então não há prop do React que o alcance.
-  useEffect(() => {
-    if (!alturaDocumento) return;
-    const layout = pageRef.current?.querySelector<HTMLElement>(".superdoc-layout");
-    if (!layout) return;
-    layout.style.height = `${alturaDocumento}px`;
-    layout.style.maxHeight = `${alturaDocumento}px`;
-  }, [alturaDocumento, editorFile, variableFormOpen, isFullScreen]);
 
   const escolheuDocumento = source === "upload" ? Boolean(uploadBase64) : Boolean(selectedTemplate);
   // Documento aberto no editor: layout de altura cheia e sem scroll externo.
@@ -556,23 +502,23 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                   </Button>
                 </div>
               </div>
-              <div
-                ref={pageRef}
-                className={clsx(
-                  "flex min-h-0 justify-center bg-[#f3f3f3]",
-                  isFullScreen ? "flex-1 overflow-y-auto py-6" : "flex-1 overflow-hidden",
-                )}
-              >
-                <div className={clsx("h-full min-w-0", isFullScreen && "w-full max-w-[850px] bg-card shadow-xl")}>
-                  <div className="h-full overflow-y-auto">
-                    <SuperDocEditor
-                      ref={editorRef}
-                      document={editorFile}
-                      user={editorUser}
-                      isInternal
-                      hideToolbar={false}
-                    />
-                  </div>
+              <div className="flex flex-1 min-h-0 overflow-hidden bg-muted">
+                <div className="h-full w-full min-w-0">
+                  <SuperDocEditor
+                    ref={editorRef}
+                    document={editorFile}
+                    user={editorUser}
+                    isInternal
+                    hideToolbar={false}
+                    contained={true}
+                    ui={SUPERDOC_AMEND_UI_CONFIG}
+                    uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
+                    zoom={SUPERDOC_ZOOM_CONFIG}
+                    onReady={() => {
+                      void ensureSuperDocTheme();
+                    }}
+                    className="h-full w-full"
+                  />
                 </div>
               </div>
             </div>

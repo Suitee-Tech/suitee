@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { Plus, Type, ArrowRight, Search, ChevronLeft } from "lucide-react";
 import { toast } from "sonner";
 import { SuperDocRef } from "@superdoc-dev/react";
@@ -20,6 +20,12 @@ import { ScrollArea } from "../../ui/scroll-area";
 import { Button } from "../../ui/button";
 import { AdvancedDateVariableBuilder } from "./AdvancedDateVariableBuilder";
 
+export interface TextToVariableExternalRequest {
+  text: string;
+  target?: unknown;
+  nonce: number;
+}
+
 interface TextToVariablePopoverProps {
   onCreateVariable: (
     selectedText: string,
@@ -27,9 +33,14 @@ interface TextToVariablePopoverProps {
     selectionTarget?: unknown,
   ) => boolean | Promise<boolean>;
   editorRef: React.RefObject<SuperDocRef | null>;
+  externalRequest?: TextToVariableExternalRequest | null;
 }
 
-export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVariablePopoverProps) {
+export function TextToVariablePopover({
+  onCreateVariable,
+  editorRef,
+  externalRequest,
+}: TextToVariablePopoverProps) {
   const [open, setOpen] = useState(false);
   const [selectedText, setSelectedText] = useState("");
   const [mode, setMode] = useState<"choose" | "existing" | "custom" | "date">("choose");
@@ -38,6 +49,19 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
   const [loading, setLoading] = useState(false);
   const [selectionTarget, setSelectionTarget] = useState<unknown>();
   const pendingSelectionRef = useRef<{ text: string; target?: unknown } | null>(null);
+  const lastHandledNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!externalRequest || !externalRequest.text.trim()) return;
+    if (lastHandledNonceRef.current === externalRequest.nonce) return;
+    lastHandledNonceRef.current = externalRequest.nonce;
+    setSelectedText(externalRequest.text.trim());
+    setSelectionTarget(externalRequest.target);
+    setCustomKey(slugifyVariableName(externalRequest.text.trim()));
+    setMode("choose");
+    setSearch("");
+    setOpen(true);
+  }, [externalRequest]);
 
   const searchLower = search.toLowerCase();
 
