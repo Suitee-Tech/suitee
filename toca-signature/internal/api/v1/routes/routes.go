@@ -96,6 +96,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		documensoProxyHandler.WithCertifier(deps.Certifier, deps.AuditReader)
 	}
 
+	// Verificação pública de autenticidade do certificado impresso no PDF.
+	// Expõe somente resumo não sensível (status, hashes SHA-256, nomes e e-mails mascarados).
+	r.GET("/public/signature/verify/:contractId", envelopeHandler.PublicVerifyByContract)
+
 	// Proxy de PDF assinado para Documenso CE (armazenamento local sem S3).
 	// Rota pública-interna: não carrega JWT (toca-deal faz GET simples), mas
 	// só é acessível dentro da rede Docker interna. O envelopeId já é opaco.

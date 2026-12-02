@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/auth"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
@@ -420,6 +421,117 @@ func internalTenant(c *gin.Context) (string, bool) {
 		return "", false
 	}
 	return tenantID, true
+}
+
+type PublicVerificationDocument struct {
+	Filename string `json:"filename,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
+
+type PublicVerificationSigner struct {
+	Name      string                `json:"name"`
+	EmailHint string                `json:"email_hint,omitempty"`
+	Role      envelope.SignerRole   `json:"role"`
+	Status    envelope.SignerStatus `json:"status"`
+	SignedAt  *time.Time            `json:"signed_at,omitempty"`
+}
+
+// PublicVerificationResponse exposes privacy-safe signature authenticity details
+// for the verification QR/URL printed on signed contracts. Sensitive PII (raw
+// emails, phone numbers, tax IDs, signing tokens) is deliberately omitted.
+type PublicVerificationResponse struct {
+	ContractID  string                       `json:"contract_id"`
+	EnvelopeID  string                       `json:"envelope_id"`
+	Kind        envelope.EnvelopeKind        `json:"kind"`
+	Status      envelope.Status              `json:"status"`
+	Verified    bool                         `json:"verified"`
+	CreatedAt   time.Time                    `json:"created_at"`
+	CompletedAt *time.Time                   `json:"completed_at,omitempty"`
+	Documents   []PublicVerificationDocument `json:"documents"`
+	Signers     []PublicVerificationSigner   `json:"signers"`
+}
+
+func maskEmailHint(email string) string {
+	parts := strings.Split(strings.TrimSpace(email), "@")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return ""
+	}
+	local := parts[0]
+	domain := parts[1]
+	maskedLocal := local[:1] + "***"
+	if len(local) >= 3 {
+		maskedLocal = local[:2] + "***"
+	}
+	dotIdx := strings.IndexByte(domain, '.')
+	if dotIdx <= 1 {
+		return maskedLocal + "@" + domain
+	}
+	return maskedLocal + "@" + domain[:2] + "***" + domain[dotIdx:]
+}
+
+// PublicVerifyByContract returns a privacy-safe certificate authenticity summary
+// for the contract identified by :contractId without requiring login.
+func (h *EnvelopeHandler) PublicVerifyByContract(c *gin.Context) {
+	contractID := strings.TrimSpace(c.Param("contractId"))
+	if _, err := uuid.Parse(contractID); err != nil {
+		response.ValidationError(c, "invalid contractId format")
+		return
+	}
+	env, err := h.repo.GetByContractIDService(c.Request.Context(), contractID)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	if env == nil {
+		response.NotFound(c, "signature envelope not found")
+		return
+	}
+
+	docs := make([]PublicVerificationDocument, 0, len(env.Documents))
+	for _, d := range env.Documents {
+		docs = append(docs, PublicVerificationDocument{
+			Filename: d.Filename,
+			SHA256:   d.SHA256,
+		})
+	}
+
+	completedAt := env.FinishedAt
+	signers := make([]PublicVerificationSigner, 0, len(env.Signers))
+	for _, s := range env.Signers {
+		if completedAt == nil && s.SignedAt != nil {
+			t := *s.SignedAt
+			completedAt = &t
+		} else if s.SignedAt != nil && completedAt != nil && env.FinishedAt == nil && s.SignedAt.After(*completedAt) {
+			t := *s.SignedAt
+			completedAt = &t
+		}
+		signers = append(signers, PublicVerificationSigner{
+			Name:      s.Name,
+			EmailHint: maskEmailHint(s.Email),
+			Role:      s.Role,
+			Status:    s.Status,
+			SignedAt:  s.SignedAt,
+		})
+	}
+	if env.Status != envelope.StatusFinished {
+		completedAt = nil
+	}
+	kind := env.Kind
+	if kind == "" {
+		kind = envelope.EnvelopeKindContract
+	}
+
+	response.Success(c, "Signature verification retrieved", PublicVerificationResponse{
+		ContractID:  env.ContractID,
+		EnvelopeID:  env.ID,
+		Kind:        kind,
+		Status:      env.Status,
+		Verified:    env.Status == envelope.StatusFinished,
+		CreatedAt:   env.CreatedAt,
+		CompletedAt: completedAt,
+		Documents:   docs,
+		Signers:     signers,
+	})
 }
 
 // GetByContractInternal is the X-Internal-Key variant used by toca-deal
