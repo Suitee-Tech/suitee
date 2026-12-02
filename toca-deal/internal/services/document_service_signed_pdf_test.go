@@ -925,6 +925,45 @@ func TestEnsureSignedPDFURL_RefreshesLegacyDocumentWithoutSourceHash(t *testing.
 	}
 }
 
+func TestEnsureSignedPDFURL_RecoversMissingStorageObject(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-missing-s3")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:               "doc-missing-obj",
+			TenantID:         "tenant-1",
+			ContractID:       "contract-missing-s3",
+			Category:         document.CategoryContrato,
+			Status:           document.StatusAssinado,
+			StorageKey:       "tenant-1/contrato/stale.pdf",
+			FileType:         "application/pdf",
+			SignedSourceHash: "prior-hash",
+		}},
+	}
+	stor := &fakeStorage{existsResult: false}
+	lookup := &fakeContractLookupSigned{
+		refreshedSignedURLByContract: map[string]string{"contract-missing-s3": srv.URL},
+	}
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc.SetContractLookup(lookup)
+
+	url, err := svc.EnsureSignedPDFURL(context.Background(), "tenant-1", "contract-missing-s3")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if url == "" {
+		t.Fatal("expected repaired presigned URL")
+	}
+	if lookup.refreshCalls != 1 || stor.uploadCalls != 1 {
+		t.Fatalf("expected missing object to trigger refresh and upload, got refresh=%d upload=%d", lookup.refreshCalls, stor.uploadCalls)
+	}
+}
+
 // ── Backfill (Fase 3/S6) ──
 
 // fakeContractLookupSigned satisfies ContractSignedURLLookup with a

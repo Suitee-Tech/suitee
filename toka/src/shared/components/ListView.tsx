@@ -1,16 +1,22 @@
 import { useMemo } from "react";
-import { MoreVertical, Mail, Phone, ExternalLink, Calendar } from "lucide-react";
+import { MoreVertical, Mail, Phone, ExternalLink, Calendar, MessageCircle, ArrowUpRight } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Lead, resolvePropertyDisplay } from "../data";
 import type { Agent } from "../types/agent";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { Avatar, AvatarImage, AvatarFallback } from "../ui/avatar";
 import { Button } from "../ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { getAvatarThumbUrl } from "../media";
 import { formatPhoneBR } from "../utils/masks";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
-import { formatBRL, formatLeadDate } from "../lib/leads/format";
-import { getLeadTypeDetails } from "../lib/leads/labels";
+import { formatLeadDate, formatLeadInterest, formatLeadValue } from "../lib/leads/format";
+import { buildWhatsAppHref, getLeadTypeDetails } from "../lib/leads/labels";
 import { SharedBadge } from "./SharedBadge";
 import { ResponsiveTable } from "../ui/responsive-table";
 
@@ -112,21 +118,29 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
      {
        key: "interesse",
        header: "Interesse (Imóvel)",
-       cell: (lead) => (
-         <div className="flex items-center text-sm text-foreground font-medium whitespace-nowrap">
-           {resolvePropertyDisplay(lead.property, properties)}
-           <ExternalLink className="w-3.5 h-3.5 ml-2 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer hover:text-primary-600" />
-         </div>
-       ),
+       cell: (lead) => {
+         const interest = formatLeadInterest(resolvePropertyDisplay(lead.property, properties), lead.leadType, lead.budget);
+         return (
+           <div className={`flex items-center text-sm whitespace-nowrap ${interest.isPlaceholder ? "text-muted-foreground font-normal" : "text-foreground font-medium"}`}>
+             {interest.text}
+             {!interest.isPlaceholder && (
+               <ExternalLink className="w-3.5 h-3.5 ml-2 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+             )}
+           </div>
+         );
+       },
      },
      {
        key: "valor",
        header: "Valor do negócio",
-       cell: (lead) => (
-         <div className="text-sm font-semibold text-foreground whitespace-nowrap">
-           {formatBRL(lead.budget)}
-         </div>
-       ),
+       cell: (lead) => {
+         const formatted = formatLeadValue(lead.budget, lead.leadType);
+         return (
+           <div className={`text-sm whitespace-nowrap ${formatted === "—" ? "text-muted-foreground font-normal" : "font-semibold text-foreground"}`}>
+             {formatted}
+           </div>
+         );
+       },
      },
      {
        key: "status",
@@ -168,20 +182,38 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
        key: "acoes",
        header: <span className="text-right block">Ações</span>,
        className: "text-right",
-       cell: (lead) => (
-         <div className="flex justify-end">
-           <Button
-             type="button"
-             variant="ghost"
-             size="icon"
-             onClick={(e) => { e.stopPropagation(); }}
-             aria-label="Mais ações"
-             className="size-9 text-muted-foreground"
-           >
-             <MoreVertical className="w-5 h-5" aria-hidden="true" />
-           </Button>
-         </div>
-       ),
+       cell: (lead) => {
+         const waHref = buildWhatsAppHref(lead.phone);
+         return (
+           <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+             <DropdownMenu>
+               <DropdownMenuTrigger asChild>
+                 <Button
+                   type="button"
+                   variant="ghost"
+                   size="icon"
+                   aria-label={`Ações de ${lead.name}`}
+                   className="size-9 text-muted-foreground"
+                 >
+                   <MoreVertical className="w-5 h-5" aria-hidden="true" />
+                 </Button>
+               </DropdownMenuTrigger>
+               <DropdownMenuContent align="end">
+                 <DropdownMenuItem onClick={() => navigate(`/leads/${lead.id}`)}>
+                   <ArrowUpRight className="w-4 h-4 mr-2" />
+                   Abrir ficha
+                 </DropdownMenuItem>
+                 {waHref && (
+                   <DropdownMenuItem onClick={() => window.open(waHref, "_blank", "noopener,noreferrer")}>
+                     <MessageCircle className="w-4 h-4 mr-2" />
+                     Conversar no WhatsApp
+                   </DropdownMenuItem>
+                 )}
+               </DropdownMenuContent>
+             </DropdownMenu>
+           </div>
+         );
+       },
      },
    ]}
  />

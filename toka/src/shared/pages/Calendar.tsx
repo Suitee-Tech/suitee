@@ -930,8 +930,8 @@ function ListView({
                 onClick={() => onOpenDetail(apt)}
                 className="w-full text-left p-4 hover:bg-muted/40 transition-colors"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className={clsx("px-2 py-0.5 rounded-md border text-caption font-bold", cfg.bg, cfg.border, cfg.color)}>
                         {cfg.label}
@@ -944,12 +944,12 @@ function ListView({
                     <p className="text-xs text-muted-foreground truncate">{apt.client}</p>
                     {showAgent && apt.agentName ? <p className="text-xs font-medium text-primary-700 truncate">Corretor: {apt.agentName}</p> : null}
                   </div>
-                  <div className="text-right shrink-0">
+                  <div className="text-right shrink-0 max-w-[200px] sm:max-w-xs md:max-w-md">
                     <p className="text-xs font-bold text-foreground">
                       {format(parseISO(`${apt.date}T${apt.time}`), "dd/MM/yyyy HH:mm")}
                     </p>
                     {apt.location ? (
-                      <p className="text-xs text-muted-foreground truncate max-w-[160px]">
+                      <p title={apt.location} className="text-xs text-muted-foreground truncate">
                         {apt.location}
                       </p>
                     ) : null}

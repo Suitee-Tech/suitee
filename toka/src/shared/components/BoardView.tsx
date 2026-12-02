@@ -22,8 +22,8 @@ import { Avatar, AvatarImage, AvatarFallback } from "../ui/avatar";
 import { Button } from "../ui/button";
 import { getAvatarThumbUrl } from "../media";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
-import { formatBRL } from "../lib/leads/format";
-import { getLeadTypeDetails } from "../lib/leads/labels";
+import { formatBRL, formatLeadInterest, formatLeadValue } from "../lib/leads/format";
+import { buildWhatsAppHref, getLeadTypeDetails } from "../lib/leads/labels";
 import { SharedBadge } from "./SharedBadge";
 
 interface BoardViewProps {
@@ -206,7 +206,13 @@ function Card({
  }),
  }), [isMoving, lead.id, lead.status]);
 
- const formattedValue = formatBRL(lead.budget);
+ const formattedValue = formatLeadValue(lead.budget, lead.leadType);
+ const interestSummary = formatLeadInterest(
+   resolvePropertyDisplay(lead.property, properties),
+   lead.leadType,
+   lead.budget,
+ );
+ const whatsAppHref = buildWhatsAppHref(lead.phone);
 
  const agent = lead.agentId ? agentById[lead.agentId] : undefined;
  const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
@@ -261,7 +267,7 @@ function Card({
  <div className="flex items-center justify-between text-sm">
  <div className="flex items-center text-muted-foreground truncate max-w-[70%]">
  <Building2 className="w-4 h-4 mr-2 text-muted-foreground shrink-0" />
-  <span className="truncate">{resolvePropertyDisplay(lead.property, properties)}</span>
+  <span className="truncate" title={interestSummary.text}>{interestSummary.text}</span>
  </div>
  <div className="flex items-center gap-1.5" title={assignedAgent ? `Atribuído a ${assignedAgent.name}` : "Sem responsável"}>
  <LeadAssigneePicker
@@ -289,9 +295,13 @@ function Card({
  <Button
  variant="ghost"
  size="icon"
- title="WhatsApp"
+ title={whatsAppHref ? "WhatsApp" : "Telefone não informado"}
  aria-label="Contato via WhatsApp"
- onClick={(e) => { e.stopPropagation(); window.open(`https://wa.me/${lead.phone.replace(/\D/g, '')}`, '_blank'); }}
+ disabled={!whatsAppHref}
+ onClick={(e) => {
+   e.stopPropagation();
+   if (whatsAppHref) window.open(whatsAppHref, "_blank", "noopener,noreferrer");
+ }}
  className="size-8 text-muted-foreground hover:text-[#25D366] hover:bg-[#25D366]/10"
  >
  <MessageCircle className="w-4 h-4" />

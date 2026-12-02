@@ -417,6 +417,9 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		}
 		env.Signers[i].ClicksignSignerKey = csSigner.ID
 		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
+		if url := ResolveDocumensoSigningURL(csSigner.Attributes.RequestSignatureKey); url != "" {
+			env.Signers[i].SigningURL = url
+		}
 		log.Info("add signer ok",
 			"signer_id", signerID,
 			"signer_key", csSigner.ID,
@@ -510,27 +513,6 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	// Publicar evento de ativação para que toca-comm envie WhatsApp via OpenWA.
 	// Feito após o Update para não bloquear a resposta em caso de falha do bus.
 	if s.eventBus != nil {
-		activatedSigners := make([]pkgevents.SignatureEnvelopeActivatedSigner, 0, len(env.Signers))
-		for _, sg := range env.Signers {
-			// SigningURL: no Documenso é construída a partir de RequestSignatureKey.
-			// No Clicksign, o link é enviado pelo próprio Clicksign via email.
-			signingURL := ""
-			if sg.RequestSignatureKey != "" {
-				baseURL := documensoPublicURL()
-				if baseURL != "" {
-					signingURL = baseURL + "/sign/" + sg.RequestSignatureKey
-				}
-			}
-			activatedSigners = append(activatedSigners, pkgevents.SignatureEnvelopeActivatedSigner{
-				SignerID:     sg.SignerID,
-				Name:         sg.Name,
-				Email:        sg.Email,
-				PhoneNumber:  sg.PhoneNumber,
-				Role:         string(sg.Role),
-				SigningURL:   signingURL,
-				SigningToken: sg.RequestSignatureKey,
-			})
-		}
 		activatedEvt := pkgevents.SignatureEnvelopeActivatedEvent{
 			Data: pkgevents.SignatureEnvelopeActivatedEventPayload{
 				TenantID:           tenantID,
@@ -539,7 +521,7 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 				ExternalEnvelopeID: env.ExternalEnvelopeID,
 				Provider:           signatureProviderName(ctx),
 				ActivatedAt:        env.UpdatedAt.Format(time.RFC3339),
-				Signers:            activatedSigners,
+				Signers:            buildActivatedSigners(env.Signers),
 				Timestamp:          time.Now().UTC().Format(time.RFC3339),
 			},
 		}
@@ -553,7 +535,6 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	return env, nil
 }
 
-// signatureProviderName retorna o nome do provider ativo lido da variável de
 // documensoPublicURL retorna a URL pública do Documenso, acessível pelo browser
 // e pelos clientes externos (WhatsApp, email). Prioriza DOCUMENSO_PUBLIC_URL;
 // cai em DOCUMENSO_BASE_URL como fallback de retrocompatibilidade.
@@ -561,9 +542,62 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 // chamadas API servidor-a-servidor, mas NÃO deve ser exposta ao browser.
 func documensoPublicURL() string {
 	if v := strings.TrimSpace(os.Getenv("DOCUMENSO_PUBLIC_URL")); v != "" {
-		return v
+		return strings.TrimRight(v, "/")
 	}
-	return strings.TrimSpace(os.Getenv("DOCUMENSO_BASE_URL"))
+	return strings.TrimRight(strings.TrimSpace(os.Getenv("DOCUMENSO_BASE_URL")), "/")
+}
+
+// ResolveDocumensoSigningURL constrói a URL pública de assinatura quando o
+// provider ativo não é Clicksign e o token/base estão presentes.
+func ResolveDocumensoSigningURL(requestSignatureKey string) string {
+	token := strings.TrimSpace(requestSignatureKey)
+	if token == "" {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("SIGNATURE_PROVIDER")), "clicksign") {
+		return ""
+	}
+	baseURL := documensoPublicURL()
+	if baseURL == "" {
+		return ""
+	}
+	return baseURL + "/sign/" + token
+}
+
+// HydrateSigningURLs preenche SigningURL ausentes em signatários a partir de
+// RequestSignatureKey para envelopes criados antes da persistência do campo.
+func HydrateSigningURLs(env *envelope.SignatureEnvelope) {
+	if env == nil {
+		return
+	}
+	for i := range env.Signers {
+		if env.Signers[i].SigningURL != "" {
+			continue
+		}
+		if url := ResolveDocumensoSigningURL(env.Signers[i].RequestSignatureKey); url != "" {
+			env.Signers[i].SigningURL = url
+		}
+	}
+}
+
+func buildActivatedSigners(signers []envelope.Signer) []pkgevents.SignatureEnvelopeActivatedSigner {
+	activated := make([]pkgevents.SignatureEnvelopeActivatedSigner, 0, len(signers))
+	for _, sg := range signers {
+		signingURL := sg.SigningURL
+		if signingURL == "" {
+			signingURL = ResolveDocumensoSigningURL(sg.RequestSignatureKey)
+		}
+		activated = append(activated, pkgevents.SignatureEnvelopeActivatedSigner{
+			SignerID:     sg.SignerID,
+			Name:         sg.Name,
+			Email:        sg.Email,
+			PhoneNumber:  sg.PhoneNumber,
+			Role:         string(sg.Role),
+			SigningURL:   signingURL,
+			SigningToken: sg.RequestSignatureKey,
+		})
+	}
+	return activated
 }
 
 // signatureProviderName retorna o nome do provider de assinatura configurado no
@@ -677,10 +711,8 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		}
 		env.Signers[i].ClicksignSignerKey = csSigner.ID
 		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
-		if csSigner.Attributes.RequestSignatureKey != "" {
-			if baseURL := documensoPublicURL(); baseURL != "" {
-				env.Signers[i].SigningURL = baseURL + "/sign/" + csSigner.Attributes.RequestSignatureKey
-			}
+		if url := ResolveDocumensoSigningURL(csSigner.Attributes.RequestSignatureKey); url != "" {
+			env.Signers[i].SigningURL = url
 		}
 
 		authAtoms := expandAuthMethods(env.Signers[i].Auth)
@@ -731,24 +763,6 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 
 	// Publicar evento de ativação (igual ao CreateForContract).
 	if s.eventBus != nil {
-		activatedSigners := make([]pkgevents.SignatureEnvelopeActivatedSigner, 0, len(env.Signers))
-		for _, sg := range env.Signers {
-			signingURL := ""
-			if sg.RequestSignatureKey != "" {
-				if baseURL := documensoPublicURL(); baseURL != "" {
-					signingURL = baseURL + "/sign/" + sg.RequestSignatureKey
-				}
-			}
-			activatedSigners = append(activatedSigners, pkgevents.SignatureEnvelopeActivatedSigner{
-				SignerID:     sg.SignerID,
-				Name:         sg.Name,
-				Email:        sg.Email,
-				PhoneNumber:  sg.PhoneNumber,
-				Role:         string(sg.Role),
-				SigningURL:   signingURL,
-				SigningToken: sg.RequestSignatureKey,
-			})
-		}
 		activatedEvt := pkgevents.SignatureEnvelopeActivatedEvent{
 			Data: pkgevents.SignatureEnvelopeActivatedEventPayload{
 				TenantID:           tenantID,
@@ -757,7 +771,7 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 				ExternalEnvelopeID: env.ExternalEnvelopeID,
 				Provider:           signatureProviderName(ctx),
 				ActivatedAt:        env.UpdatedAt.Format(time.RFC3339),
-				Signers:            activatedSigners,
+				Signers:            buildActivatedSigners(env.Signers),
 				Timestamp:          time.Now().UTC().Format(time.RFC3339),
 			},
 		}
@@ -1023,6 +1037,7 @@ func (s *EnvelopeService) AddSignerToEnvelope(ctx context.Context, tenantID, env
 		Auth:                auth,
 		Status:              envelope.SignerStatusPending,
 		RequestSignatureKey: csSigner.Attributes.RequestSignatureKey,
+		SigningURL:          ResolveDocumensoSigningURL(csSigner.Attributes.RequestSignatureKey),
 		Group:               in.Group,
 	}
 	env.Signers = append(env.Signers, newSigner)

@@ -522,11 +522,11 @@ export function PropertyDetails() {
       <div className="flex-1 p-6 lg:p-8">
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="bg-card rounded-3xl border border-border shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-5">
-            <div className="lg:col-span-3 bg-muted">
+            <div className="lg:col-span-3 bg-muted min-w-0 flex flex-col">
               {gallery.length > 0 ? (
                 <Carousel
                   opts={{ loop: true }}
-                  className="h-[280px] sm:h-[360px] lg:h-[440px]"
+                  className="h-[280px] sm:h-[360px] lg:h-[440px] w-full overflow-hidden"
                   setApi={(api) => {
                     if (!api) return;
                     setCurrent(api.selectedScrollSnap());
@@ -535,11 +535,11 @@ export function PropertyDetails() {
                 >
                   <CarouselContent className="h-full">
                     {gallery.map((img, idx) => (
-                      <CarouselItem key={`${img.url}-${idx}`} className="h-full">
+                      <CarouselItem key={`${img.url}-${idx}`} className="h-full overflow-hidden">
                         <img
                           src={getImgproxyUrl(toGatewayUrl(img.url), { width: 1400, height: 900 })}
                           alt={property.title}
-                          className="w-full h-full object-cover"
+                          className="block w-full h-full object-cover"
                         />
                       </CarouselItem>
                     ))}

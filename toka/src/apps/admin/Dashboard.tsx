@@ -3,8 +3,6 @@ import {
   Calendar,
   FileText,
   Wallet,
-  Clock,
-  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   TrendingUp,
@@ -15,14 +13,16 @@ import {
   Target,
 } from "lucide-react";
 import { EmptyState } from "../../shared/ui/EmptyState";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { resolvePropertyDisplay } from "../../shared/data";
+import { formatLeadInterest } from "../../shared/lib/leads/format";
+import { buildWhatsAppHref, leadSourceLabel } from "../../shared/lib/leads/labels";
 import { useLeadsContext } from "../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
 import { useCalendarContext } from "../../shared/context/CalendarContext";
@@ -38,6 +38,28 @@ import { Button } from "../../shared/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "../../shared/ui/avatar";
 import { MediaImage } from "../../shared/components/MediaImage";
 import { getAvatarThumbUrl } from "../../shared/media";
+
+function getDealNextStep(stage: string): string {
+  switch (stage) {
+    case "Em Negociação":
+      return "Registrar ou enviar proposta";
+    case "Proposta":
+      return "Aguardando aceite das partes";
+    case "Análise":
+      return "Validar documentos para minuta";
+    case "Contrato":
+      return "Aguardando assinaturas digitais";
+    default:
+      return "Acompanhar andamento na esteira";
+  }
+}
+
+function handleCardKeyDown(e: ReactKeyboardEvent<HTMLElement>, onActivate: () => void) {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    onActivate();
+  }
+}
 
 export function Dashboard() {
   const navigate = useNavigate();
@@ -130,6 +152,84 @@ export function Dashboard() {
   // Sem o ×100, 100% aparecia como "1%".
   const formatConversionRate = (rate: number | undefined) => `${Math.round((rate ?? 0) * 100)}%`;
 
+  const todayDate = new Date();
+  const todayStr =
+    todayDate.getFullYear() +
+    "-" +
+    String(todayDate.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(todayDate.getDate()).padStart(2, "0");
+
+  const dashboardTasks = useMemo(
+    () =>
+      appointments
+        .filter((apt) => apt.date === todayStr && apt.status !== "Cancelado")
+        .slice(0, 5)
+        .map((apt) => ({
+          id: apt.id,
+          type: apt.type.toLowerCase(),
+          title: apt.title,
+          time: apt.time,
+          client: apt.client,
+          status: apt.status === "Concluido" ? "completed" : "pending",
+        })),
+    [appointments, todayStr],
+  );
+
+  const dashboardLeads = useMemo(
+    () =>
+      leads
+        .filter((l) => l.status === "Novo" || l.status === "Em Atendimento")
+        .slice(0, 5)
+        .map((l) => ({
+          id: l.id,
+          name: l.name,
+          interest: formatLeadInterest(resolvePropertyDisplay(l.property, properties), l.leadType, l.budget).text,
+          status: l.status,
+          source: leadSourceLabel(l.source),
+          whatsappHref: buildWhatsAppHref(l.phone),
+          avatar: l.avatar,
+        })),
+    [leads, properties],
+  );
+
+  const myNegotiations = useMemo(
+    () =>
+      deals
+        .filter((d) => d.brokerId === user?.id && d.stage !== "Concluído" && d.stage !== "Perdido")
+        .slice(0, 5)
+        .map((d) => {
+          const prop = properties.find((p) => p.id === d.propertyId);
+          return {
+            id: d.id,
+            client: d.client,
+            property: d.property,
+            type: d.type,
+            value: d.value,
+            stage: d.stage,
+            nextStep: getDealNextStep(d.stage),
+            // Sem foto do imóvel, `MediaImage` já cai no próprio fallback — o
+            // placeholder remoto do Unsplash saiu do projeto (a requisição externa
+            // vazava do gate e2e).
+            image: prop?.image,
+          };
+        }),
+    [deals, properties, user?.id],
+  );
+
+  const activeLeadsCount = useMemo(
+    () => leads.filter((l) => l.status !== "Perdido" && l.status !== "Convertido").length,
+    [leads],
+  );
+  const visitsTodayCount = useMemo(
+    () => appointments.filter((a) => a.date === todayStr && a.type === "Visita").length,
+    [appointments, todayStr],
+  );
+  const pendingProposalsCount = useMemo(
+    () => deals.filter((d) => d.stage === "Proposta" || d.stage === "Análise").length,
+    [deals],
+  );
+
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-muted ">
@@ -141,62 +241,6 @@ export function Dashboard() {
   const companiesList = Array.isArray(companies) ? companies : [];
   const currentCompany = companiesList.find((c) => c.id === user?.current_company_id) || companiesList[0];
   const companyName = currentCompany?.name || "Sua Imobiliária";
-
-  const todayDate = new Date();
-  const todayStr =
-    todayDate.getFullYear() +
-    "-" +
-    String(todayDate.getMonth() + 1).padStart(2, "0") +
-    "-" +
-    String(todayDate.getDate()).padStart(2, "0");
-  const dashboardTasks = appointments
-    .filter((apt) => apt.date === todayStr && apt.status !== "Cancelado")
-    .slice(0, 5)
-    .map((apt) => ({
-      id: apt.id,
-      type: apt.type.toLowerCase(),
-      title: apt.title,
-      time: apt.time,
-      client: apt.client,
-      status: apt.status === "Concluido" ? "completed" : "pending",
-    }));
-
-  const dashboardLeads = leads
-    .filter((l) => l.status === "Novo" || l.status === "Em Atendimento")
-    .slice(0, 5)
-    .map((l) => ({
-      id: l.id,
-      name: l.name,
-      interest: resolvePropertyDisplay(l.property, properties),
-      status: l.status,
-      sla: "Novo Lead",
-      time: "Recente",
-      source: "Website",
-      avatar: l.avatar,
-    }));
-
-  const myNegotiations = deals
-    .filter((d) => d.brokerId === user?.id && d.stage !== "Concluído" && d.stage !== "Perdido")
-    .slice(0, 5)
-    .map((d) => {
-      const prop = properties.find((p) => p.id === d.propertyId);
-      return {
-        id: d.id,
-        client: d.client,
-        property: d.property,
-        value: d.value,
-        stage: d.stage,
-        action: "Ver detalhes",
-        // Sem foto do imóvel, `MediaImage` já cai no próprio fallback — o
-        // placeholder remoto do Unsplash saiu do projeto (a requisição externa
-        // vazava do gate e2e).
-        image: prop?.image,
-      };
-    });
-
-  const activeLeadsCount = leads.filter((l) => l.status !== "Perdido" && l.status !== "Convertido").length;
-  const visitsTodayCount = appointments.filter((a) => a.date === todayStr && a.type === "Visita").length;
-  const pendingProposalsCount = deals.filter((d) => d.stage === "Proposta" || d.stage === "Análise").length;
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
@@ -221,7 +265,7 @@ export function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Button onClick={() => navigate("/leads")} className="flex items-center justify-center gap-2" variant="default">
+            <Button onClick={() => navigate("/leads")} className="flex items-center justify-center gap-2" variant="outline">
               <Users className="w-4 h-4" />
               <span>Atender Novo Lead</span>
             </Button>
@@ -243,7 +287,13 @@ export function Dashboard() {
               style={{ overflow: "hidden" }}
             >
               <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-                <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => navigate("/leads")}
+                  onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/leads"))}
+                  className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-primary-300 dark:hover:border-primary-600 transition-all"
+                >
                   <div>
                     <p className="text-muted-foreground text-sm font-medium mb-1">Leads Ativos</p>
                     <h2 className="text-2xl font-bold text-foreground ">{activeLeadsCount}</h2>
@@ -254,7 +304,10 @@ export function Dashboard() {
                 </div>
 
                 <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => navigate("/agenda")}
+                  onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/agenda"))}
                   className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-stage-contract/40 dark:hover:border-stage-contract transition-all"
                 >
                   <div>
@@ -266,7 +319,13 @@ export function Dashboard() {
                   </div>
                 </div>
 
-                <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-orange-300 dark:hover:border-orange-600 transition-all">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => navigate("/esteira")}
+                  onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/esteira"))}
+                  className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-orange-300 dark:hover:border-orange-600 transition-all"
+                >
                   <div>
                     <p className="text-muted-foreground text-sm font-medium mb-1">Propostas Pendentes</p>
                     <h2 className="text-2xl font-bold text-foreground ">{pendingProposalsCount}</h2>
@@ -276,7 +335,13 @@ export function Dashboard() {
                   </div>
                 </div>
 
-                <div className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-status-ok/40 dark:hover:border-status-ok transition-all">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => navigate("/financeiro/comissoes")}
+                  onKeyDown={(e) => handleCardKeyDown(e, () => navigate("/financeiro/comissoes"))}
+                  className="bg-card p-5 rounded-2xl border border-border shadow-sm flex items-center justify-between group cursor-pointer hover:border-status-ok/40 dark:hover:border-status-ok transition-all"
+                >
                   <div>
                     <p className="text-muted-foreground text-sm font-medium mb-1">Comissões (Est.)</p>
                     <h2 className="text-2xl font-bold text-foreground ">{formatCurrency(commissionValue)}</h2>
@@ -426,7 +491,16 @@ export function Dashboard() {
                       </p>
                     </div>
                     <div className="flex gap-2">
-                      <Button variant="secondary" onClick={(e) => e.stopPropagation()} className="flex-1 text-xs gap-1">
+                      <Button
+                        variant="secondary"
+                        disabled={!lead.whatsappHref}
+                        title={lead.whatsappHref ? "Abrir conversa no WhatsApp" : "Telefone não informado"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (lead.whatsappHref) window.open(lead.whatsappHref, "_blank", "noopener,noreferrer");
+                        }}
+                        className="flex-1 text-xs gap-1"
+                      >
                         <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                       </Button>
                       <Button
@@ -522,11 +596,14 @@ export function Dashboard() {
                         </div>
                         <p className="text-xs text-muted-foreground truncate mb-1">{neg.property}</p>
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-foreground ">{formatCurrency(neg.value)}</span>
+                          <span className="text-xs font-semibold text-foreground ">
+                            {formatCurrency(neg.value)}
+                            {neg.type === "Locação" && <span className="text-muted-foreground font-normal">/mês</span>}
+                          </span>
                         </div>
-                        <div className="mt-2 bg-status-warning-soft text-status-warning text-micro font-medium p-1.5 rounded flex items-center gap-1.5">
-                          <AlertTriangle className="w-3 h-3 shrink-0" />
-                          <span className="truncate">{neg.action}</span>
+                        <div className="mt-2 bg-muted text-muted-foreground text-micro font-medium px-2 py-1.5 rounded-md flex items-center justify-between gap-1.5">
+                          <span className="truncate">{neg.nextStep}</span>
+                          <ArrowRight className="w-3 h-3 shrink-0 opacity-70" />
                         </div>
                       </div>
                     </div>

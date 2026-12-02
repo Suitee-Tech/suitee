@@ -75,6 +75,9 @@ func (h *EnvelopeHandler) List(c *gin.Context) {
 		response.InternalError(c, err)
 		return
 	}
+	for i := range envs {
+		service.HydrateSigningURLs(envs[i])
+	}
 	response.Success(c, "Envelopes retrieved successfully", envs)
 }
 
@@ -102,6 +105,7 @@ func (h *EnvelopeHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, "envelope not found")
 		return
 	}
+	service.HydrateSigningURLs(env)
 	response.Success(c, "Envelope retrieved successfully", env)
 }
 
@@ -129,6 +133,7 @@ func (h *EnvelopeHandler) GetByContract(c *gin.Context) {
 		response.NotFound(c, "envelope not found for contract")
 		return
 	}
+	service.HydrateSigningURLs(env)
 	response.Success(c, "Envelope retrieved successfully", env)
 }
 
@@ -433,6 +438,7 @@ func (h *EnvelopeHandler) GetByContractInternal(c *gin.Context) {
 		response.NotFound(c, "envelope not found for contract")
 		return
 	}
+	service.HydrateSigningURLs(env)
 	response.Success(c, "Envelope retrieved successfully", env)
 }
 
