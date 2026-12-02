@@ -224,3 +224,113 @@ func TestToClicksignPayload_Completed_HasSignedURL(t *testing.T) {
 		t.Error("Document.SignedFileURL deve estar preenchido em document.completed")
 	}
 }
+
+func TestToClicksignPayload_V2MultiRecipient_SelectsMatchingSigner(t *testing.T) {
+	t.Run("DOCUMENT_SIGNED picks the second recipient when only the second has signed", func(t *testing.T) {
+		body := []byte(`{
+			"event": "DOCUMENT_SIGNED",
+			"createdAt": "2026-12-02T10:05:00Z",
+			"payload": {
+				"id": 77,
+				"externalId": "env-77",
+				"status": "PENDING",
+				"recipient": [
+					{"id": 101, "name": "Lucas Comprador", "email": "lucas@teste.com", "signingStatus": "NOT_SIGNED", "readStatus": "NOT_OPENED"},
+					{"id": 102, "name": "Marcelo Proprietário", "email": "marcelo@teste.com", "signingStatus": "SIGNED", "readStatus": "OPENED", "signedAt": "2026-12-02T10:04:59Z"}
+				]
+			}
+		}`)
+		p, err := documenso.ParsePayload(body)
+		if err != nil {
+			t.Fatalf("ParsePayload: %v", err)
+		}
+		cs, err := documenso.ToClicksignPayload(p)
+		if err != nil {
+			t.Fatalf("ToClicksignPayload: %v", err)
+		}
+		if cs.Signer == nil || cs.Signer.Key != "102" || cs.Signer.Email != "marcelo@teste.com" {
+			t.Fatalf("Signer = %+v, want ID 102 (marcelo@teste.com)", cs.Signer)
+		}
+	})
+
+	t.Run("DOCUMENT_SIGNED picks the latest signedAt when both recipients are marked SIGNED", func(t *testing.T) {
+		body := []byte(`{
+			"event": "DOCUMENT_SIGNED",
+			"createdAt": "2026-12-02T10:10:00Z",
+			"payload": {
+				"id": 78,
+				"externalId": "env-78",
+				"status": "COMPLETED",
+				"recipient": [
+					{"id": 201, "name": "Marcelo Proprietário", "email": "marcelo@teste.com", "signingStatus": "SIGNED", "signedAt": "2026-12-02T10:02:00Z"},
+					{"id": 202, "name": "Lucas Comprador", "email": "lucas@teste.com", "signingStatus": "SIGNED", "signedAt": "2026-12-02T10:09:50Z"}
+				]
+			}
+		}`)
+		p, err := documenso.ParsePayload(body)
+		if err != nil {
+			t.Fatalf("ParsePayload: %v", err)
+		}
+		cs, err := documenso.ToClicksignPayload(p)
+		if err != nil {
+			t.Fatalf("ToClicksignPayload: %v", err)
+		}
+		if cs.Signer == nil || cs.Signer.Key != "202" || cs.Signer.Email != "lucas@teste.com" {
+			t.Fatalf("Signer = %+v, want ID 202 (lucas@teste.com)", cs.Signer)
+		}
+	})
+
+	t.Run("DOCUMENT_REJECTED picks the recipient that declined", func(t *testing.T) {
+		body := []byte(`{
+			"event": "DOCUMENT_REJECTED",
+			"createdAt": "2026-12-02T10:12:00Z",
+			"payload": {
+				"id": 79,
+				"externalId": "env-79",
+				"status": "DECLINED",
+				"recipient": [
+					{"id": 301, "name": "Lucas Comprador", "email": "lucas@teste.com", "signingStatus": "NOT_SIGNED"},
+					{"id": 302, "name": "Marcelo Proprietário", "email": "marcelo@teste.com", "signingStatus": "REJECTED", "status": "DECLINED"}
+				]
+			}
+		}`)
+		p, err := documenso.ParsePayload(body)
+		if err != nil {
+			t.Fatalf("ParsePayload: %v", err)
+		}
+		cs, err := documenso.ToClicksignPayload(p)
+		if err != nil {
+			t.Fatalf("ToClicksignPayload: %v", err)
+		}
+		if cs.Signer == nil || cs.Signer.Key != "302" {
+			t.Fatalf("Signer = %+v, want ID 302", cs.Signer)
+		}
+	})
+
+	t.Run("DOCUMENT_OPENED picks the unopened-unsigned recipient who opened", func(t *testing.T) {
+		body := []byte(`{
+			"event": "DOCUMENT_OPENED",
+			"createdAt": "2026-12-02T10:15:00Z",
+			"payload": {
+				"id": 80,
+				"externalId": "env-80",
+				"status": "PENDING",
+				"recipient": [
+					{"id": 401, "name": "Lucas Comprador", "email": "lucas@teste.com", "readStatus": "NOT_OPENED", "signingStatus": "NOT_SIGNED"},
+					{"id": 402, "name": "Marcelo Proprietário", "email": "marcelo@teste.com", "readStatus": "OPENED", "signingStatus": "NOT_SIGNED"}
+				]
+			}
+		}`)
+		p, err := documenso.ParsePayload(body)
+		if err != nil {
+			t.Fatalf("ParsePayload: %v", err)
+		}
+		cs, err := documenso.ToClicksignPayload(p)
+		if err != nil {
+			t.Fatalf("ToClicksignPayload: %v", err)
+		}
+		if cs.Signer == nil || cs.Signer.Key != "402" {
+			t.Fatalf("Signer = %+v, want ID 402", cs.Signer)
+		}
+	})
+}

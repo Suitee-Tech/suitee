@@ -33,6 +33,35 @@ export const MoneyInput = React.forwardRef<HTMLInputElement, MoneyInputProps>(
   ({ value, onChange, fractionDigits = 2, withSymbol = false, onBlur, ...props }, ref) => {
     const [draft, setDraft] = React.useState<string | null>(null);
     const lastTypedRef = React.useRef<number | undefined>(undefined);
+    const prevValueRef = React.useRef<number | undefined>(value);
+    const localInputRef = React.useRef<HTMLInputElement | null>(null);
+
+    const setInputRef = React.useCallback(
+      (node: HTMLInputElement | null) => {
+        localInputRef.current = node;
+        if (typeof ref === "function") {
+          ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+      },
+      [ref],
+    );
+
+    // Resets stale local draft when the parent replaces `value` externally
+    // (e.g., modal reopen, deal switch, or type toggle), while keeping live
+    // typing echo values intact.
+    React.useEffect(() => {
+      if (Object.is(prevValueRef.current, value)) return;
+      prevValueRef.current = value;
+      const isFocused =
+        typeof document !== "undefined" && document.activeElement === localInputRef.current;
+      const hasExternalNumericValue = value != null && Number.isFinite(value);
+      if (value !== lastTypedRef.current && (hasExternalNumericValue || !isFocused)) {
+        lastTypedRef.current = undefined;
+        setDraft(null);
+      }
+    }, [value]);
 
     const display = draft ?? fmtValue(value, withSymbol, fractionDigits);
 
@@ -69,7 +98,7 @@ export const MoneyInput = React.forwardRef<HTMLInputElement, MoneyInputProps>(
 
     return (
       <input
-        ref={ref}
+        ref={setInputRef}
         type="text"
         inputMode="numeric"
         value={display}

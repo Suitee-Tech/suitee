@@ -1,3 +1,5 @@
+import type { LeadType } from "../../data";
+
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -18,6 +20,54 @@ const numericDate = new Intl.DateTimeFormat("pt-BR", {
 export function formatBRL(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return brl.format(0);
   return brl.format(value);
+}
+
+/**
+ * Formata o valor de negócio/orçamento de um lead para exibição em tabelas e cards:
+ * retorna "—" quando ausente/zero e acrescenta "/mês" em leads de locação.
+ */
+export function formatLeadValue(budget: number | null | undefined, leadType?: LeadType | string | null): string {
+  if (budget == null || !Number.isFinite(budget) || budget <= 0) return "—";
+  const base = brl.format(budget);
+  return leadType === "locacao" ? `${base}/mês` : base;
+}
+
+/**
+ * Formata o resumo de interesse de um lead evitando o rótulo genérico
+ * "Interesse Geral" quando há tipo de atendimento ou orçamento preenchidos.
+ */
+export function formatLeadInterest(
+  resolvedProperty: string | null | undefined,
+  leadType?: LeadType | string | null,
+  budget?: number | null,
+): { text: string; isPlaceholder: boolean } {
+  const clean = resolvedProperty?.trim();
+  if (clean && clean.toLowerCase() !== "interesse geral") {
+    return { text: clean, isPlaceholder: false };
+  }
+
+  const formattedValue = formatLeadValue(budget, leadType);
+  const hasValue = formattedValue !== "—";
+
+  switch (leadType) {
+    case "captacao":
+      return {
+        text: hasValue ? `Captação • ${formattedValue}` : "Captação sem imóvel vinculado",
+        isPlaceholder: true,
+      };
+    case "locacao":
+      return {
+        text: hasValue ? `Busca locação • ${formattedValue}` : "Busca imóvel para locação",
+        isPlaceholder: true,
+      };
+    case "compra_venda":
+      return {
+        text: hasValue ? `Busca compra • até ${formattedValue}` : "Busca imóvel para compra",
+        isPlaceholder: true,
+      };
+    default:
+      return { text: hasValue ? `Interesse geral • ${formattedValue}` : "Interesse geral", isPlaceholder: true };
+  }
 }
 
 export type LeadDateVariant = "short" | "numeric";

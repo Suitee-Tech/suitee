@@ -19,8 +19,8 @@ export function FinanceAreaNav() {
   const { pathname } = useLocation();
 
   return (
-    <nav aria-label="Áreas do financeiro" className="max-w-full overflow-x-auto pb-1">
-      <div className="flex w-max min-w-full gap-1 rounded-xl border border-border bg-muted p-1">
+    <nav aria-label="Áreas do financeiro" className="max-w-full">
+      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-muted p-1">
         {FINANCE_AREAS.map((item) => {
           const isActive = item.end
             ? pathname === item.to
@@ -31,7 +31,7 @@ export function FinanceAreaNav() {
             to={item.to}
             aria-current={isActive ? "page" : undefined}
             className={clsx(
-              "rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors",
+              "rounded-lg px-2.5 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors",
               isActive
                 ? "bg-card text-primary-700 shadow-sm"
                 : "text-muted-foreground hover:bg-card/70 hover:text-foreground",
