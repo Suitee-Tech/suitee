@@ -41,6 +41,13 @@ import { formatPhoneBR } from "../../../../shared/utils/masks";
 import { formatISODateBR } from "../../../../shared/utils/format";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
+import {
+  ensureSuperDocTheme,
+  SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_UI_CONFIG,
+  SUPERDOC_VIEWING_UI_CONFIG,
+  SUPERDOC_ZOOM_CONFIG,
+} from "../../../../shared/components/contract-editor/superdocConfig";
 import { flags } from "../../../../shared/config/flags";
 import { Button } from "../../../../shared/ui/button";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
@@ -1334,12 +1341,22 @@ export function ContractTab({
                   </Button>
                 </div>
               )}
-              <div className={clsx("flex-1 overflow-hidden", isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "")}>
-                <div className={clsx("h-full overflow-y-auto", isFullScreen ? "w-full max-w-[850px] bg-card shadow-xl" : "w-full")}>
-                  <div className="min-h-full">
-                    <SuperDocEditor ref={editorRef} document={previewFile} user={editorUser} isInternal={true} hideToolbar={false} />
-                  </div>
-                </div>
+              <div className="flex-1 min-h-0 overflow-hidden bg-muted">
+                <SuperDocEditor
+                  ref={editorRef}
+                  document={previewFile}
+                  user={editorUser}
+                  isInternal={true}
+                  hideToolbar={false}
+                  contained={true}
+                  ui={SUPERDOC_UI_CONFIG}
+                  uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
+                  zoom={SUPERDOC_ZOOM_CONFIG}
+                  onReady={() => {
+                    void ensureSuperDocTheme();
+                  }}
+                  className="h-full w-full"
+                />
               </div>
               <div className="border-t border-border bg-muted/40 px-4 py-2 text-caption text-muted-foreground">
                 Você pode ajustar qualquer texto diretamente no documento antes de concluir abaixo.
@@ -1570,12 +1587,23 @@ export function ContractTab({
                   </div>
                 </div>
 
-                <div className={clsx("flex-1 overflow-hidden", isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "h-[540px]")}>
-                  <div className={clsx("h-full overflow-y-auto", isFullScreen ? "w-full max-w-[850px] bg-card shadow-xl" : "w-full")}>
-                    <div className="min-h-full">
-                      <SuperDocEditor document={generatedContractFile} user={editorUser} isInternal={true} hideToolbar={true} />
-                    </div>
-                  </div>
+                <div className={clsx("overflow-hidden bg-muted", isFullScreen ? "flex-1 min-h-0" : "h-[540px]")}>
+                  <SuperDocEditor
+                    document={generatedContractFile}
+                    user={editorUser}
+                    isInternal={true}
+                    hideToolbar={true}
+                    documentMode="viewing"
+                    allowSelectionInViewMode={true}
+                    contained={true}
+                    ui={SUPERDOC_VIEWING_UI_CONFIG}
+                    uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
+                    zoom={SUPERDOC_ZOOM_CONFIG}
+                    onReady={() => {
+                      void ensureSuperDocTheme();
+                    }}
+                    className="h-full w-full"
+                  />
                 </div>
               </motion.div>
             )}
