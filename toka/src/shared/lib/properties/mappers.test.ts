@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { NavigateFunction } from "react-router";
-import { mapPropertyDtoToProperty } from "./mappers";
+import { buildPropertyLegalDto, mapPropertyDtoToProperty } from "./mappers";
 import type { PropertyDTO } from "../../services/property.service";
 import { buildContractIssues } from "../../utils/contractIssues";
 
@@ -155,5 +155,37 @@ describe("buildContractIssues — rental charge config", () => {
 
     expect(issues.find((i) => i.ref === "owner")).toBeUndefined();
     expect(issues).toHaveLength(0);
+  });
+});
+
+describe("mapPropertyDtoToProperty & buildPropertyLegalDto — registro em cartório", () => {
+  it("mapeia matrícula e cartório do imóvel e preserva deedStatus em updates", () => {
+    const mapped = mapPropertyDtoToProperty({
+      ...buildDto(),
+      legal: {
+        registration_number: "Matrícula 45.821",
+        notary_office: "4º Cartório de Registro de Imóveis",
+        deed_status: "regular",
+      },
+    });
+
+    expect(mapped.legal).toEqual({
+      registrationNumber: "Matrícula 45.821",
+      notaryOffice: "4º Cartório de Registro de Imóveis",
+      deedStatus: "regular",
+    });
+
+    expect(
+      buildPropertyLegalDto(
+        { registrationNumber: "  Matrícula 99.000  ", notaryOffice: " 2º CRI " },
+        mapped.legal,
+      ),
+    ).toEqual({
+      registration_number: "Matrícula 99.000",
+      notary_office: "2º CRI",
+      deed_status: "regular",
+    });
+
+    expect(buildPropertyLegalDto({ registrationNumber: "   ", notaryOffice: "" })).toBeUndefined();
   });
 });

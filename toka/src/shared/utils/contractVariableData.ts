@@ -1,4 +1,19 @@
 import { CONTRACT_DATE_BASE_KEYS, resolveContractDateVariable } from "../contracts/contractDateVariables";
+import {
+  formatCaptureExclusivityLabel,
+  formatCndStatusLabel,
+  formatContractRoleLabel,
+  formatContractStatusLabel,
+  formatContractTypeLabel,
+  formatDealStatusLabel,
+  formatDueDiligenceStatusLabel,
+  formatPaymentMethodLabel,
+  formatPropertyConditionLabel,
+  formatPropertyStatusLabel,
+  formatProposalStatusLabel,
+  formatSignatureProviderLabel,
+  formatSignerStatusLabel,
+} from "../contracts/contractSemantics";
 import { PARTY_QUALIFICATION_FIELDS, type PartyLike } from "./contractParties";
 import type { Contract } from "../contracts/types";
 import type { FirstChargeType } from "../rentals/types";
@@ -86,6 +101,10 @@ export function buildContractVariableData({
         representative_name: representative?.name || "", representative_document: representative?.document || "", representative_email: representative?.email || "",
         represented_party_names_list: represented.map((item) => item.name).filter(Boolean).join("; "),
       }, PLACEHOLDER),
+      // Preserva role/kind crus neste array intermediário para os filtros por papel (tenants, buyers, etc.);
+      // a conversão semântica acontece na montagem final de cada objeto e lista via toPartyLoopItemUtil.
+      role: party.role,
+      kind: party.kind,
       name: party.name || lead?.name || "",
       email: party.email || lead?.email || "",
       phone: party.phone || lead?.phone || "",
@@ -222,7 +241,11 @@ export function buildContractVariableData({
   };
 
   const brokerParticipationsSummary =
-    [captador ? `captador: ${participationToText(captador)}` : "", visitador ? `visitador: ${participationToText(visitador)}` : "", fechamento ? `fechamento: ${participationToText(fechamento)}` : ""]
+    [
+      captador ? `${formatContractRoleLabel("captador")}: ${participationToText(captador)}` : "",
+      visitador ? `${formatContractRoleLabel("visitador")}: ${participationToText(visitador)}` : "",
+      fechamento ? `${formatContractRoleLabel("fechamento")}: ${participationToText(fechamento)}` : "",
+    ]
       .filter(Boolean)
       .join(" | ") || PLACEHOLDER;
 
@@ -245,7 +268,7 @@ export function buildContractVariableData({
       .map((c) => {
         const b = brokersById[c.id];
         const name = b?.name || c.id;
-        return `${c.role}: ${name}`;
+        return `${formatContractRoleLabel(c.role)}: ${name}`;
       })
       .join(" | ") || PLACEHOLDER;
 
@@ -296,8 +319,8 @@ export function buildContractVariableData({
   const signerList = signers.map((signer) => ({
     name: signer.name,
     email: signer.email,
-    role: signer.role,
-    status: signer.status,
+    role: formatContractRoleLabel(signer.role),
+    status: formatSignerStatusLabel(signer.status),
     signed_at: signer.signed_at ? dateBR(signer.signed_at) : "",
     is_required: signer.is_required === false ? "Não" : "Sim",
   }));
@@ -371,8 +394,8 @@ export function buildContractVariableData({
 
     property_id: property?.id || "",
     property_description: property?.description || "",
-    property_status: property?.status || "",
-    property_condition: property?.condition || "",
+    property_status: formatPropertyStatusLabel(property?.status),
+    property_condition: formatPropertyConditionLabel(property?.condition),
     property_country: property?.address?.country || "",
     property_state_code: property?.address?.state_code || property?.address?.stateCode || "",
     property_postal_code: property?.address?.postal_code || property?.address?.postalCode || "",
@@ -385,7 +408,7 @@ export function buildContractVariableData({
     property_suites: property?.features?.suites !== undefined ? String(property.features.suites) : "",
     property_parking_spaces: property?.features?.parking_spaces !== undefined ? String(property.features.parking_spaces) : "",
     property_amenities_list: property?.amenities?.join("; ") || "",
-    property_capture_exclusivity: property?.capture_exclusivity || "",
+    property_capture_exclusivity: formatCaptureExclusivityLabel(property?.capture_exclusivity),
     property_intermediation_contract_id: property?.intermediation_contract_id || "",
     property_title: property?.title || "",
     property_display_id: property?.display_id || "",
@@ -397,7 +420,7 @@ export function buildContractVariableData({
     property_city: property?.address?.city || "",
     property_state: property?.address?.state || "",
     property_zip: (property?.address as any)?.postalCode || (property?.address as any)?.postal_code || "",
-    property_registration: PLACEHOLDER,
+    property_registration: property?.legal?.registration_number?.trim() || PLACEHOLDER,
     property_area: property?.areas?.total_area_m2?.toString() || "",
     property_rooms: property?.features?.bedrooms?.toString() || "",
     property_type: propertyTypeLabel,
@@ -421,7 +444,7 @@ export function buildContractVariableData({
     financed_value_written: currencyToWordsBRL(financedValue),
     commission_value: formatCurrencyBRL(commissionValue),
     commission_pct: String(commissionPct),
-    payment_method: proposal?.payment_method || "À Vista",
+    payment_method: formatPaymentMethodLabel(proposal?.payment_method) || "À Vista",
 
     deal_property_id: dealDetails.property_id || "",
     deal_customer_id: dealDetails.customer_id || "",
@@ -429,7 +452,7 @@ export function buildContractVariableData({
     deal_created_at: dateBR(dealDetails.created_at),
     deal_updated_at: dateBR(dealDetails.updated_at),
     proposal_id: proposal?.id || "",
-    proposal_status: proposal?.status || "",
+    proposal_status: formatProposalStatusLabel(proposal?.status),
     proposal_counter_value: proposal?.counter_value !== undefined ? formatCurrencyBRL(proposal.counter_value) : "",
     proposal_notes: proposal?.notes || "",
     proposal_created_at: dateBR(proposal?.created_at),
@@ -437,11 +460,11 @@ export function buildContractVariableData({
     ...brokerRoleAliases,
     deal_id: dealDetails.id,
     deal_display_id: dealDetails.display_id || "",
-    deal_type: dealDetails.type,
-    deal_type_label: dealDetails.type === "SALE" ? "Venda" : "Locação",
-    deal_status: dealDetails.status,
+    deal_type: formatContractTypeLabel(dealDetails.type),
+    deal_type_label: formatContractTypeLabel(dealDetails.type),
+    deal_status: formatDealStatusLabel(dealDetails.status),
     proposal_value: formatCurrencyBRL(proposal?.value || dealValue),
-    proposal_payment_method: proposal?.payment_method || "",
+    proposal_payment_method: formatPaymentMethodLabel(proposal?.payment_method),
     proposal_installments: proposal?.installments ? String(proposal.installments) : "",
     proposal_down_payment: formatCurrencyBRL(proposal?.down_payment || 0),
     signers_count: String(signers.length),
@@ -454,9 +477,9 @@ export function buildContractVariableData({
     broker_captador_name: captador ? brokersById[captador.broker_id]?.name || captador.broker_id : PLACEHOLDER,
     broker_visitador_name: visitador ? brokersById[visitador.broker_id]?.name || visitador.broker_id : PLACEHOLDER,
     broker_fechamento_name: fechamento ? brokersById[fechamento.broker_id]?.name || fechamento.broker_id : PLACEHOLDER,
-    due_diligence_status: dd?.status || PLACEHOLDER,
+    due_diligence_status: formatDueDiligenceStatusLabel(dd?.status) || PLACEHOLDER,
     due_diligence_score_serasa: typeof dd?.score_serasa === "number" ? String(dd.score_serasa) : PLACEHOLDER,
-    due_diligence_cnd_status: dd?.cnd_status || PLACEHOLDER,
+    due_diligence_cnd_status: formatCndStatusLabel(dd?.cnd_status) || PLACEHOLDER,
     due_diligence_legal_opinion: dd?.legal_opinion || PLACEHOLDER,
     due_diligence_updated_at: dd?.updated_at ? dateBR(dd.updated_at) : PLACEHOLDER,
     checklist_total: String(checklist.length),
@@ -469,7 +492,7 @@ export function buildContractVariableData({
     rent_monthly_amount_written: isRentalDeal ? currencyToWordsBRL(dealValue) : PLACEHOLDER,
     rent_default_due_day: isRentalDeal ? String(defaultDueDay) : PLACEHOLDER,
     rent_first_charge_date: isRentalDeal ? dateBR(firstChargeIso) : PLACEHOLDER,
-    rent_first_charge_type: isRentalDeal ? firstChargeType : PLACEHOLDER,
+    rent_first_charge_type: isRentalDeal ? firstChargeTypeLabel : PLACEHOLDER,
     rent_first_charge_type_label: isRentalDeal ? firstChargeTypeLabel : PLACEHOLDER,
     rent_standard_due_date: isRentalDeal ? dateBR(standardDueIso) : PLACEHOLDER,
 
@@ -480,7 +503,7 @@ export function buildContractVariableData({
     company_phone: company?.phone || PLACEHOLDER,
     company_address: companyAddress || PLACEHOLDER,
 
-    contract_type: contract?.type || "",
+    contract_type: formatContractTypeLabel(contract?.type || dealDetails.type),
     contract_value_written: contract?.value !== undefined ? currencyToWordsBRL(contract.value) : "",
     contract_late_fee_pct: contract?.late_fee_pct !== undefined ? String(contract.late_fee_pct) : "",
     contract_monthly_interest_pct: contract?.monthly_interest_pct !== undefined ? String(contract.monthly_interest_pct) : "",
@@ -489,10 +512,10 @@ export function buildContractVariableData({
     contract_created_at: dateBR(contract?.created_at),
     contract_updated_at: dateBR(contract?.updated_at),
     contract_signatories_count: contract ? String(contract.signatories?.length || 0) : "",
-    contract_signature_provider: contract?.signature_provider || "",
+    contract_signature_provider: formatSignatureProviderLabel(contract?.signature_provider),
     contract_id: contract?.id || PLACEHOLDER,
     contract_display_id: contract?.display_id || PLACEHOLDER,
-    contract_status: contract?.status || PLACEHOLDER,
+    contract_status: formatContractStatusLabel(contract?.status) || PLACEHOLDER,
     contract_value: contract?.value !== undefined ? formatCurrencyBRL(contract.value) : PLACEHOLDER,
     contract_commission_pct: contract?.commission_pct !== undefined ? String(contract.commission_pct) : PLACEHOLDER,
     contract_adjust_index: contract?.adjust_index || contract?.index || PLACEHOLDER,

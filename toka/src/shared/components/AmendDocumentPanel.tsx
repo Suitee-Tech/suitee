@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   Check,
@@ -26,6 +26,7 @@ import {
   fillDocxTemplate,
 } from "../utils/docx";
 import { useContractVariableData } from "../hooks/useContractVariableData";
+import { useOptionalAuthUser } from "../context/AuthUserContext";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
@@ -64,6 +65,14 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
   const editing = mode === "edit";
   const navigate = useNavigate();
   const editorRef = useRef<SuperDocRef>(null);
+  const authUser = useOptionalAuthUser();
+  const editorUser = useMemo(
+    () => ({
+      name: authUser?.fullname || [authUser?.firstname, authUser?.lastname].filter(Boolean).join(" ") || "Operador",
+      email: authUser?.email || "operador@suitee.com",
+    }),
+    [authUser?.email, authUser?.firstname, authUser?.fullname, authUser?.lastname],
+  );
 
   // Só carrega o contexto quando o painel está aberto: não faz sentido gastar
   // requisições de negócio, imóvel, partes e corretores com o painel fechado.
@@ -559,7 +568,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                     <SuperDocEditor
                       ref={editorRef}
                       document={editorFile}
-                      user={{ name: "Operador", email: "operador@suitee.com" }}
+                      user={editorUser}
                       isInternal
                       hideToolbar={false}
                     />

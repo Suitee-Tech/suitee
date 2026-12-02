@@ -9,6 +9,7 @@ import {
   Square,
   User,
   Briefcase,
+  FileText,
   Plus,
   Trash2,
   ChevronsUpDown,
@@ -17,13 +18,14 @@ import {
   X,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AMENITY_SUGGESTIONS, Property, PropertyStatus } from "../data";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useAuth } from "../context/AuthContext";
 import { useLeadsContext } from "../context/LeadsContext";
+import { usePermissionsContext } from "../context/PermissionsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../ui/command";
 import { TagInput } from "../ui/tag-input";
@@ -31,8 +33,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Switch } from "../ui/switch";
 import { PropertyMediaSection } from "./PropertyMediaSection";
+import {
+  PropertyDocumentsSection,
+  propertyEntityDocumentsQueryKey,
+  type PendingPropertyDocument,
+} from "./PropertyDocumentsSection";
 import { MapPinPicker } from "./MapPinPicker";
 import { propertyService, type PropertyDTO } from "../services/property.service";
+import { documentService } from "../services/document.service";
+import { defaultDocumentTitleFromFilename } from "../documents/upload";
 import { stateCodeFromName, stateNameFromCode } from "../utils/uf";
 import { lookupCep } from "../services/cep.service";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
@@ -122,10 +131,26 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuth();
+  const { can, profile, isLoading: permissionsLoading } = usePermissionsContext();
   const tenantId = user?.current_company_id;
   const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
   const pendingDeletesRef = useRef<string[]>([]);
+  const [pendingDocUploads, setPendingDocUploads] = useState<PendingPropertyDocument[]>([]);
+  const [pendingDocDeleteIds, setPendingDocDeleteIds] = useState<Set<string>>(() => new Set());
+
+  // Em testes isolados sem PermissionsProvider, `profile === null` e `permissionsLoading === true`.
+  const hasLoadedPermissions = profile !== null || !permissionsLoading;
+  const canReadDocs = !hasLoadedPermissions || can("documents:read");
+  const canWriteDocs = !hasLoadedPermissions || can("documents:write");
+  const canDeleteDocs = !hasLoadedPermissions || can("documents:delete");
+
+  useEffect(() => {
+    if (!isOpen) {
+      setPendingDocUploads([]);
+      setPendingDocDeleteIds(new Set());
+    }
+  }, [isOpen, property?.id]);
 
   const displayAgents = useMemo(() => {
     const currentAgents = Array.isArray(agents) ? [...agents] : [];
@@ -195,6 +220,11 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         intermediationContractId: property.intermediationContractId || "",
         captureExclusivity: property.captureExclusivity || "open",
         partnershipPortfolio: property.partnershipPortfolio ?? false,
+        legal: {
+          registrationNumber: property.legal?.registrationNumber || "",
+          notaryOffice: property.legal?.notaryOffice || "",
+          deedStatus: property.legal?.deedStatus || "",
+        },
       }
       : {
         title: "",
@@ -235,6 +265,10 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
         intermediationContractId: "",
         captureExclusivity: "open",
         partnershipPortfolio: false,
+        legal: {
+          registrationNumber: "",
+          notaryOffice: "",
+        },
       },
   });
 
@@ -315,6 +349,69 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   };
 
   if (!isOpen) return null;
+
+  const syncPropertyDocuments = async (
+    savedPropertyId: string,
+    keepOpenOnFailure: boolean,
+    isCurrent: () => boolean,
+  ): Promise<boolean> => {
+    const uploads = canWriteDocs ? [...pendingDocUploads] : [];
+    const deletes = canDeleteDocs ? Array.from(pendingDocDeleteIds) : [];
+    if (uploads.length === 0 && deletes.length === 0) return true;
+
+    const uploadResults =
+      uploads.length > 0
+        ? await Promise.allSettled(
+            uploads.map((item) =>
+              documentService.upload(item.file, {
+                name: item.name.trim() || defaultDocumentTitleFromFilename(item.file.name),
+                category: item.category,
+                entity_id: savedPropertyId,
+                entity_type: "property",
+                source: "toca-core",
+              }),
+            ),
+          )
+        : [];
+
+    const deleteResults =
+      deletes.length > 0
+        ? await Promise.allSettled(deletes.map((docId) => documentService.delete(docId)))
+        : [];
+
+    const failedUploads = uploads.filter((_, index) => uploadResults[index]?.status === "rejected");
+    const failedDeletes = new Set(
+      deletes.filter((_, index) => deleteResults[index]?.status === "rejected"),
+    );
+
+    if (!isCurrent()) return true;
+    setPendingDocUploads(failedUploads);
+    setPendingDocDeleteIds(failedDeletes);
+
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: propertyEntityDocumentsQueryKey(savedPropertyId, tenantId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["documents", tenantId ?? "no-tenant"],
+      }),
+    ]);
+
+    const uploadFailCount = failedUploads.length;
+    const deleteFailCount = failedDeletes.size;
+    if (uploadFailCount === 0 && deleteFailCount === 0) return true;
+
+    const issues: string[] = [];
+    if (uploadFailCount > 0) issues.push(`${uploadFailCount} documento(s) não puderam ser enviados`);
+    if (deleteFailCount > 0) issues.push(`${deleteFailCount} documento(s) não puderam ser removidos`);
+
+    toast.error(
+      keepOpenOnFailure
+        ? `Alterações do imóvel salvas, porém ${issues.join(" e ")}. Tente novamente.`
+        : `Imóvel criado, porém ${issues.join(" e ")}. Abra o imóvel para concluir os anexos.`,
+    );
+    return !keepOpenOnFailure;
+  };
 
   const onSubmit = async (data: PropertyFormData) => {
     const isCurrent = beginScopedRequest();
@@ -401,6 +498,9 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
             console.error(e);
           }
         }
+
+        const docsOk = await syncPropertyDocuments(property.id, true, isCurrent);
+        if (!docsOk || !isCurrent()) return;
       } else {
         const externalImages = normalizedImages.filter(
           (img) => !String(img.url || "").startsWith("blob:"),
@@ -502,6 +602,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
             }
           }
 
+          await syncPropertyDocuments(created.id, false, isCurrent);
           if (!isCurrent()) return;
           setProperties((current) =>
             current.map((item) => (item.id === created.id ? syncedProperty : item)),
@@ -527,7 +628,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
           }
 
           await queryClient.invalidateQueries({ queryKey: ["properties"] });
-          if (isCurrent()) onCreated?.(created);
+          if (isCurrent()) onCreated?.(syncedProperty);
           if (!isCurrent()) return;
         }
       }
@@ -974,6 +1075,76 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                 />
               </div>
             </div>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-bold text-foreground border-b border-border pb-2 mb-4 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-primary-500 dark:text-primary-400" /> Documentação e Registro
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="property-registration-number"
+                  className="flex items-center gap-2 text-sm font-bold text-foreground mb-2"
+                >
+                  Número de registro no cartório (Matrícula)
+                </label>
+                <input
+                  id="property-registration-number"
+                  {...register("legal.registrationNumber")}
+                  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  placeholder="Ex: Matrícula 45.821"
+                />
+                <p className="text-xs text-muted-foreground mt-1.5">
+                  Preenchido automaticamente nos contratos pela variável {"{{property_registration}}"}.
+                </p>
+              </div>
+              <div>
+                <label
+                  htmlFor="property-notary-office"
+                  className="flex items-center gap-2 text-sm font-bold text-foreground mb-2"
+                >
+                  Cartório de Registro <span className="font-normal text-xs text-muted-foreground">(opcional)</span>
+                </label>
+                <input
+                  id="property-notary-office"
+                  {...register("legal.notaryOffice")}
+                  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  placeholder="Ex: 4º Oficial de Registro de Imóveis"
+                />
+              </div>
+            </div>
+
+            <PropertyDocumentsSection
+              propertyId={property?.id}
+              tenantId={tenantId}
+              canReadDocuments={canReadDocs}
+              canWriteDocuments={canWriteDocs}
+              canDeleteDocuments={canDeleteDocs}
+              pendingUploads={pendingDocUploads}
+              onAddPendingUploads={(items) =>
+                setPendingDocUploads((current) => [...current, ...items])
+              }
+              onUpdatePendingUpload={(localId, patch) =>
+                setPendingDocUploads((current) =>
+                  current.map((item) => (item.localId === localId ? { ...item, ...patch } : item)),
+                )
+              }
+              onRemovePendingUpload={(localId) =>
+                setPendingDocUploads((current) => current.filter((item) => item.localId !== localId))
+              }
+              pendingDeleteIds={pendingDocDeleteIds}
+              onToggleDeleteExisting={(docId) =>
+                setPendingDocDeleteIds((current) => {
+                  const next = new Set(current);
+                  if (next.has(docId)) next.delete(docId);
+                  else next.add(docId);
+                  return next;
+                })
+              }
+              disabled={isSubmitting}
+            />
           </div>
 
           <div className="space-y-4">

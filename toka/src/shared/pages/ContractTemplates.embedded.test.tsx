@@ -1,8 +1,15 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { forwardRef, useImperativeHandle } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContractTemplates } from "./ContractTemplates";
+
+const editorSpies = vi.hoisted(() => ({
+  insert: vi.fn(async () => ({ success: true })),
+  selectionCurrent: vi.fn(async () => ({ selectionTarget: { from: 1, to: 1 } })),
+  replaceDocument: vi.fn(async () => ({ ok: true })),
+}));
 
 // O editor de modelos é DOCX (SuperDoc) + detecção de variáveis: pesado e
 // dependente de canvas. Aqui ele é reduzido ao mínimo para provar o CONTRATO do
@@ -18,16 +25,35 @@ vi.mock("superdoc", () => ({
 }));
 
 vi.mock("@superdoc-dev/react", () => ({
-  SuperDocEditor: () => <div data-testid="superdoc-editor" />,
+  SuperDocEditor: forwardRef((_props: unknown, ref) => {
+    useImperativeHandle(ref, () => ({
+      getInstance: () => ({
+        replaceDocument: editorSpies.replaceDocument,
+        activeEditor: {
+          doc: {
+            selection: { current: editorSpies.selectionCurrent },
+            insert: editorSpies.insert,
+          },
+        },
+      }),
+    }));
+    return <div data-testid="superdoc-editor" />;
+  }),
 }));
 
 vi.mock("../hooks/useVariableDetection", () => ({
-  useVariableDetection: () => ({ variables: [], triggerScan: vi.fn() }),
+  useVariableDetection: () => ({ allFoundKeys: [], identifiedVars: [], unidentifiedKeys: [], isScanning: false, triggerScan: vi.fn() }),
 }));
 
 vi.mock("../hooks/useDomVariableHighlight", () => ({ useDomVariableHighlight: vi.fn() }));
 
-vi.mock("../components/contract-editor/VariableSidebar", () => ({ VariableSidebar: () => null }));
+vi.mock("../components/contract-editor/VariableSidebar", () => ({
+  VariableSidebar: ({ onInsertVariable }: { onInsertVariable: (key: string) => void }) => (
+    <button type="button" onClick={() => onInsertVariable("buyer_name")}>
+      {"Inserir {{buyer_name}}"}
+    </button>
+  ),
+}));
 vi.mock("../components/contract-editor/TextToVariablePopover", () => ({ TextToVariablePopover: () => null }));
 vi.mock("../components/contract-editor/VariableMappingDialog", () => ({ VariableMappingDialog: () => null }));
 
@@ -76,5 +102,40 @@ describe("ContractTemplates no modo embutido", () => {
 
     expect(await screen.findByRole("heading", { name: "Modelos de Contrato" })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Nome do modelo...")).not.toBeInTheDocument();
+  });
+
+  it("insere variável diretamente no cursor do editor ao clicar na barra lateral", async () => {
+    const user = userEvent.setup();
+    render(<ContractTemplates embedded onExit={vi.fn()} onSaved={vi.fn()} />);
+
+    const insertBtn = await screen.findByRole("button", { name: /Inserir/ });
+    await user.click(insertBtn);
+
+    await waitFor(() =>
+      expect(editorSpies.insert).toHaveBeenCalledWith({
+        target: { from: 1, to: 1 },
+        value: "{{buyer_name}}",
+        type: "text",
+      }),
+    );
+  });
+
+  it("abre diretamente um modelo existente no modo embutido via initialTemplateId e filtra na lista", async () => {
+    templateMocks.list.mockResolvedValue([
+      { id: "tpl-venda", name: "Contrato de Venda Residencial", description: "Modelo padrão", content: "", variables: ["deal_type"], created_at: "", updated_at: "" },
+      { id: "tpl-loc", name: "Contrato de Locação", description: "Residencial", content: "", variables: ["rent_monthly_amount"], created_at: "", updated_at: "" },
+    ]);
+
+    const { unmount } = render(<ContractTemplates embedded initialTemplateId="tpl-venda" onExit={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByDisplayValue("Contrato de Venda Residencial")).toBeInTheDocument();
+    unmount();
+
+    render(<ContractTemplates />);
+    expect(await screen.findByText("Contrato de Venda Residencial")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar modelo de contrato" }), {
+      target: { value: "Locação" },
+    });
+    expect(screen.queryByText("Contrato de Venda Residencial")).not.toBeInTheDocument();
+    expect(screen.getByText("Contrato de Locação")).toBeInTheDocument();
   });
 });

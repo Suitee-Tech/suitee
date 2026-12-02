@@ -7,7 +7,7 @@ import { propertyService, type CreatePropertyDTO, type PropertyDTO, type UpdateP
 import { partnershipService, type SharedProperty } from "../services/partnership.service";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
-import { mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
+import { buildPropertyLegalDto, mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
 import { resolvePropertyDetailSnapshot } from "../lib/properties/detailState";
 import {
   fetchPropertiesList,
@@ -322,6 +322,7 @@ export function PropertiesProvider({
             available_for: pricing.availableFor as any,
             partnership_portfolio: property.partnershipPortfolio,
             capture_exclusivity: property.captureExclusivity || "open",
+            legal: buildPropertyLegalDto(property.legal),
           };
 
           const response = await propertyService.create(dto);
@@ -574,6 +575,7 @@ export function PropertiesProvider({
             available_for: resolvedPricing.availableFor as any,
             partnership_portfolio: updates.partnershipPortfolio !== undefined ? updates.partnershipPortfolio : oldProp.partnershipPortfolio,
             capture_exclusivity: updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
+            legal: buildPropertyLegalDto(updates.legal !== undefined ? updates.legal : oldProp.legal, oldProp.legal),
           };
 
           const response = await propertyService.update(id, dto);

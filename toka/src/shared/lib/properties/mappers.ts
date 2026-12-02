@@ -1,7 +1,28 @@
-import type { Property } from "../../data";
-import type { PropertyDTO, PropertyStatus as BackendPropertyStatus } from "../../services/property.service";
+import type { Property, PropertyLegal } from "../../data";
+import type {
+  PropertyDTO,
+  PropertyLegalDTO,
+  PropertyStatus as BackendPropertyStatus,
+} from "../../services/property.service";
 import { getMediaUrl } from "../../media";
 import { resolvePropertyListingType } from "../../utils/listingPrice";
+
+export function buildPropertyLegalDto(
+  next?: PropertyLegal,
+  prev?: PropertyLegal,
+): PropertyLegalDTO | undefined {
+  const registrationNumber = next?.registrationNumber?.trim() || "";
+  const notaryOffice = next?.notaryOffice?.trim() || "";
+  const deedStatus = next?.deedStatus?.trim() || prev?.deedStatus?.trim() || "";
+  if (!registrationNumber && !notaryOffice && !deedStatus) {
+    return undefined;
+  }
+  return {
+    ...(registrationNumber ? { registration_number: registrationNumber } : {}),
+    ...(notaryOffice ? { notary_office: notaryOffice } : {}),
+    ...(deedStatus ? { deed_status: deedStatus } : {}),
+  };
+}
 
 export const propertyStatusFromBackend: Record<string, Property["status"]> = {
   prospecting: "Em Captação",
@@ -86,6 +107,20 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   const salePrice = pricing.sale_price?.current_amount || 0;
   const rentPrice = pricing.rent_price?.current_amount || 0;
   const effectiveListingType = resolvePropertyListingType(dto.available_for, dto.listing_type);
+  const rawLegal = dto.legal as
+    | (PropertyLegalDTO & { registrationNumber?: string; notaryOffice?: string; deedStatus?: string })
+    | undefined;
+  const registrationNumber = rawLegal?.registration_number?.trim() || rawLegal?.registrationNumber?.trim() || "";
+  const notaryOffice = rawLegal?.notary_office?.trim() || rawLegal?.notaryOffice?.trim() || "";
+  const deedStatus = rawLegal?.deed_status?.trim() || rawLegal?.deedStatus?.trim() || "";
+  const legal: PropertyLegal | undefined =
+    registrationNumber || notaryOffice || deedStatus
+      ? {
+          ...(registrationNumber ? { registrationNumber } : {}),
+          ...(notaryOffice ? { notaryOffice } : {}),
+          ...(deedStatus ? { deedStatus } : {}),
+        }
+      : undefined;
 
   return {
     id: dto.id,
@@ -146,6 +181,7 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     activeDealId: dto.active_deal_id,
     partnershipPortfolio: dto.partnership_portfolio,
     captureExclusivity: dto.capture_exclusivity || "open",
+    legal,
     publicationStatus: dto.publication_status || "draft",
     listingType: effectiveListingType,
     condition: dto.condition || "used",

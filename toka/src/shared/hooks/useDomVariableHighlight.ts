@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isSystemVariable } from "../contracts/contractVariables";
 
 const VAR_REGEX = /\{\{\s*([#/^]?)\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
 
@@ -95,9 +96,16 @@ export function useDomVariableHighlight(
           range.setEnd(textNode, end);
 
           const span = document.createElement("span");
-          span.className = "variable-highlight";
+          const recognized = isSystemVariable(key) || (key.includes(".") && isSystemVariable(key.split(".")[0]));
+          span.className = recognized
+            ? "variable-highlight"
+            : "variable-highlight variable-highlight-unidentified";
           span.setAttribute("data-variable-key", key);
           span.setAttribute("data-variable-marker", marker);
+          span.setAttribute("data-variable-status", recognized ? "identified" : "unidentified");
+          span.title = recognized
+            ? `{{${key}}} — clique para alterar`
+            : `{{${key}}} — variável pendente de mapeamento (clique para corrigir)`;
           span.textContent = text;
 
           range.deleteContents();

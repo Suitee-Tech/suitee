@@ -11,6 +11,8 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
+  FileText,
   Image as ImageIcon,
   LoaderCircle,
   MapPin,
@@ -27,7 +29,12 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
 import { propertyService, type PropertyDTO } from "../services/property.service";
+import { documentService, type DocumentDTO } from "../services/document.service";
+import { PROPERTY_DOCUMENT_CATEGORIES } from "../documents/upload";
+import { EntityDocumentsSection } from "../components/documents/EntityDocumentsSection";
+import { propertyEntityDocumentsQueryKey } from "../components/PropertyDocumentsSection";
 import { unwrapApiData, toGatewayUrl } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { getImgproxyUrl } from "../services/imgproxy";
 import { SharedBadge } from "../components/SharedBadge";
@@ -198,11 +205,15 @@ export function PropertyDetails() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const tenantId = user?.current_company_id;
-  const { can } = usePermissionsContext();
+  const { can, profile, isLoading: permissionsLoading } = usePermissionsContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
   // `properties:create` nunca existiu no catálogo (ver Properties.tsx).
   const canWrite = can("properties:write") || can("properties:capture");
+  const hasLoadedPermissions = profile !== null || !permissionsLoading;
+  const canReadDocs = !hasLoadedPermissions || can("documents:read");
+  const canWriteDocs = !hasLoadedPermissions || can("documents:write");
+  const canDeleteDocs = !hasLoadedPermissions || can("documents:delete");
 
   // Owners are stored on the property as bare lead references and capturing
   // brokers as bare agent references — resolve their ids to display names so
@@ -249,6 +260,19 @@ export function PropertyDetails() {
       : fallbackQuery.data && !propertyNeedsHydration(fallbackQuery.data)
         ? resolvePropertyDetailSnapshot(fromContext, fallbackQuery.data)
         : null;
+
+  const propertyDocsQuery = useQuery({
+    queryKey: propertyEntityDocumentsQueryKey(property?.id ?? "", tenantId),
+    queryFn: async () => {
+      if (!property?.id) return [] as DocumentDTO[];
+      const res = await documentService.getByEntity(property.id, "property");
+      const docs = unwrapApiData<DocumentDTO[]>(res) ?? [];
+      return Array.isArray(docs) ? docs : [];
+    },
+    enabled: Boolean(property?.id && tenantId && canReadDocs),
+    staleTime: 30_000,
+  });
+  const propertyDocs = propertyDocsQuery.data ?? [];
 
   const [current, setCurrent] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
@@ -668,7 +692,9 @@ export function PropertyDetails() {
             <TabsList className="grid grid-cols-2 lg:grid-cols-4 w-full">
               <TabsTrigger value="details">Detalhes & Características</TabsTrigger>
               <TabsTrigger value="finance">Financeiro & Avaliação</TabsTrigger>
-              <TabsTrigger value="docs">Documentação</TabsTrigger>
+              <TabsTrigger value="docs">
+                Documentação{propertyDocs.length > 0 ? ` (${propertyDocs.length})` : ""}
+              </TabsTrigger>
               <TabsTrigger value="history">Histórico & CRM</TabsTrigger>
             </TabsList>
 
@@ -701,6 +727,37 @@ export function PropertyDetails() {
                     <p className="text-sm text-muted-foreground">Nenhuma comodidade cadastrada.</p>
                   )}
                 </div>
+                <div className="rounded-2xl border border-border bg-card p-5 lg:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+                    <div>
+                      <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                        Matrícula / Registro no Cartório
+                      </p>
+                      <p className="text-sm font-bold text-foreground">
+                        {property.legal?.registrationNumber || "Não informado"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                        Cartório de Registro
+                      </p>
+                      <p className="text-sm font-bold text-foreground">
+                        {property.legal?.notaryOffice || "Não informado"}
+                      </p>
+                    </div>
+                  </div>
+                  {canWrite ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => navigate(`/imoveis/${property.id}?edit=1`)}
+                      className="shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      {property.legal?.registrationNumber ? "Editar registro" : "Informar registro"}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             </TabsContent>
 
@@ -724,17 +781,79 @@ export function PropertyDetails() {
             </TabsContent>
 
             <TabsContent value="docs" className="mt-6">
-              <div className="rounded-2xl border border-border bg-card p-6 flex items-start justify-between gap-6">
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-foreground">Documentos do Imóvel</p>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    A listagem de documentos por imóvel ainda não está integrada nesta tela.
-                  </p>
-                </div>
-                <Button variant="outline" onClick={() => navigate("/documentos")}>
-                  Abrir documentos
-                </Button>
-              </div>
+              {!canReadDocs ? (
+                <EmptyState
+                  icon={FileText}
+                  title="Acesso restrito a documentos"
+                  message="Seu perfil atual não possui permissão para visualizar documentos vinculados a imóveis."
+                />
+              ) : (
+                <EntityDocumentsSection
+                  title="Documentos do Imóvel"
+                  subtitle="Matrícula, escritura, certidões, IPTU e demais comprovantes vinculados a este imóvel."
+                  emptyTitle="Nenhum documento anexado"
+                  emptyMessage="Clique em 'Adicionar Documento' para enviar matrícula, certidões ou IPTU."
+                  uploadTitle="Adicionar documento ao imóvel"
+                  uploadDescription="Envie matrícula, escritura, certidão negativa, IPTU ou laudo em PDF, JPG ou PNG."
+                  namePlaceholder="Ex: Matrícula atualizada do imóvel"
+                  documents={propertyDocs}
+                  loading={propertyDocsQuery.isLoading}
+                  error={propertyDocsQuery.isError}
+                  errorDescription="Não foi possível carregar os documentos deste imóvel."
+                  onRetry={() => void propertyDocsQuery.refetch()}
+                  canWrite={canWriteDocs}
+                  canDelete={canDeleteDocs}
+                  categories={PROPERTY_DOCUMENT_CATEGORIES}
+                  defaultCategory="juridico"
+                  headerAction={
+                    <Button variant="outline" onClick={() => navigate("/documentos")}>
+                      <ExternalLink className="w-4 h-4" />
+                      Central de Documentos
+                    </Button>
+                  }
+                  onUploadNew={async ({ file, name, category, notes }) => {
+                    try {
+                      await documentService.upload(file, {
+                        name,
+                        category,
+                        entity_id: property.id,
+                        entity_type: "property",
+                        source: "toca-core",
+                        notes,
+                      });
+                      await Promise.all([
+                        queryClient.invalidateQueries({
+                          queryKey: propertyEntityDocumentsQueryKey(property.id, tenantId),
+                        }),
+                        queryClient.invalidateQueries({
+                          queryKey: ["documents", tenantId ?? "no-tenant"],
+                        }),
+                      ]);
+                      toast.success("Documento anexado ao imóvel!");
+                    } catch (err) {
+                      notifyApiError(err, { context: "Enviar documento do imóvel" });
+                      throw err;
+                    }
+                  }}
+                  onDelete={async (doc) => {
+                    try {
+                      await documentService.delete(doc.id);
+                      await Promise.all([
+                        queryClient.invalidateQueries({
+                          queryKey: propertyEntityDocumentsQueryKey(property.id, tenantId),
+                        }),
+                        queryClient.invalidateQueries({
+                          queryKey: ["documents", tenantId ?? "no-tenant"],
+                        }),
+                      ]);
+                      toast.success("Documento removido.");
+                    } catch (err) {
+                      notifyApiError(err, { context: "Remover documento do imóvel" });
+                      throw err;
+                    }
+                  }}
+                />
+              )}
             </TabsContent>
 
             <TabsContent value="history" className="mt-6">
