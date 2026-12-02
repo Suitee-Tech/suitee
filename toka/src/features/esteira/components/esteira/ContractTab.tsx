@@ -2,13 +2,13 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, RefreshCw, Send, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Pencil, Plus, RefreshCw, Send, SlidersHorizontal, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { logger } from "../../../../lib/logger";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
-import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
+import { PreviewVariableForm, type PreviewVariableFormDraft } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useAuthUser } from "../../../../shared/context/AuthUserContext";
 import { useOptionalAuth } from "../../../../shared/context/AuthContext";
@@ -34,6 +34,7 @@ import { notifyApiError } from "../../../../shared/services/errorToast";
 import {
   base64ToFile,
   extractDocxTemplateVariables,
+  fileToBase64,
   fillDocxTemplate,
 } from "../../../../shared/utils/docx";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
@@ -389,15 +390,29 @@ export function ContractTab({
   // editor da tela "Modelos de Contrato" (embutido), em vez de mandar o
   // operador procurar a tela e perder o negócio aberto.
   const [creatingTemplate, setCreatingTemplate] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | undefined>(undefined);
   const [showPreview, setShowPreview] = useState(false);
   const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [showVariableForm, setShowVariableForm] = useState(false);
   const [autoFilledData, setAutoFilledData] = useState<Record<string, any>>({});
+  const [variableFormDraft, setVariableFormDraft] = useState<PreviewVariableFormDraft | null>(null);
   const [previewTemplateId, setPreviewTemplateId] = useState("");
   const [previewSourceFingerprint, setPreviewSourceFingerprint] = useState("");
   const [previewFormRevision, setPreviewFormRevision] = useState(0);
   const [previewVariableKeys, setPreviewVariableKeys] = useState<string[]>([]);
   const editorRef = useRef<SuperDocRef>(null);
+
+  const editorUser = useMemo(
+    () => ({
+      name: me?.fullname || "Operador",
+      email: me?.email || "operador@suitee.com",
+    }),
+    [me?.fullname, me?.email],
+  );
+  const generatedContractFile = useMemo(
+    () => (contract?.content ? base64ToFile(contract.content, "contrato.docx") : null),
+    [contract?.content],
+  );
 
   const signers = dealDetails?.signers || [];
   const proposals = dealDetails?.proposals || [];
@@ -532,6 +547,7 @@ export function ContractTab({
     setShowVariableForm(false);
     setShowPreview(false);
     setPreviewFile(null);
+    setVariableFormDraft(null);
     setPreviewTemplateId("");
     setPreviewSourceFingerprint("");
     setPreviewVariableKeys([]);
@@ -600,6 +616,7 @@ export function ContractTab({
       setShowPreview(false);
       setPreviewFile(null);
       setShowVariableForm(false);
+      setVariableFormDraft(null);
       setIsFullScreen(false);
       setRegenerating(true);
     } catch (error) {
@@ -666,11 +683,40 @@ export function ContractTab({
     // novo formulário ainda não foi confirmado.
     setShowPreview(false);
     setPreviewFile(null);
+    setVariableFormDraft(null);
     setPreviewTemplateId("");
     setPreviewSourceFingerprint("");
     setPreviewFormRevision((revision) => revision + 1);
     setShowVariableForm(true);
   };
+
+  const handleReopenVariableForm = () => {
+    setShowPreview(false);
+    setShowVariableForm(true);
+  };
+
+  const handleRefreshPreviewVariables = () => {
+    const freshData = buildVariableData();
+    const template = templates.find((t) => t.id === selectedTemplateId);
+    setAutoFilledData(freshData);
+    if (template) {
+      setPreviewVariableKeys(Array.from(new Set([
+        ...(template.variables || []),
+        ...extractDocxTemplateVariables(template.content, freshData),
+      ])));
+    }
+    setPreviewFormRevision((revision) => revision + 1);
+    setShowPreview(false);
+    setPreviewFile(null);
+    setShowVariableForm(true);
+  };
+
+  const currentSourceFingerprint = fingerprintVariableData(buildVariableData());
+  const previewIsStale = Boolean(
+    showPreview &&
+    previewFile &&
+    (previewTemplateId !== selectedTemplateId || previewSourceFingerprint !== currentSourceFingerprint),
+  );
 
   const handleVariableFormConfirm = (finalData: Record<string, any>) => {
     const template = templates.find((t) => t.id === selectedTemplateId);
@@ -694,15 +740,6 @@ export function ContractTab({
       }
       console.error(e);
     }
-  };
-
-  const fileToBase64 = (file: File | Blob): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (error) => reject(error);
-    });
   };
 
   const handleGenerateContract = async () => {
@@ -1038,7 +1075,52 @@ export function ContractTab({
           </div>
 
           <div className="mb-5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 block">Template</label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Template</label>
+              {templates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {canWriteTemplates && selectedTemplateId && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        setEditingTemplateId(selectedTemplateId);
+                        setCreatingTemplate(true);
+                      }}
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Editar modelo
+                    </Button>
+                  )}
+                  {canWriteTemplates && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs text-primary hover:text-primary"
+                      onClick={() => {
+                        setEditingTemplateId(undefined);
+                        setCreatingTemplate(true);
+                      }}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Novo modelo
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="size-7 text-muted-foreground hover:text-foreground"
+                    title="Atualizar lista de modelos"
+                    aria-label="Atualizar lista de modelos"
+                    onClick={() => void loadTemplates()}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              )}
+            </div>
             {templates.length === 0 ? (
               <div className="p-4 border border-border rounded-lg bg-muted/40 space-y-3">
                 <p className="text-sm text-muted-foreground">
@@ -1047,7 +1129,14 @@ export function ContractTab({
                 </p>
                 {canWriteTemplates ? (
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" onClick={() => setCreatingTemplate(true)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        setEditingTemplateId(undefined);
+                        setCreatingTemplate(true);
+                      }}
+                    >
                       <Plus className="w-4 h-4" /> Criar modelo de contrato
                     </Button>
                     <Button
@@ -1071,23 +1160,47 @@ export function ContractTab({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {templates.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => {
-                      if (t.id === selectedTemplateId) return;
-                      selectTemplate(t.id);
-                    }}
-                    className={clsx(
-                      "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
-                      selectedTemplateId === t.id ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:border-border",
-                    )}
-                  >
-                    <FileText className="w-4 h-4 mb-1" />
-                    {t.name}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {templates.map((t) => {
+                  const selected = selectedTemplateId === t.id;
+                  const varCount = t.variables?.length ?? 0;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        if (selected) return;
+                        selectTemplate(t.id);
+                      }}
+                      className={clsx(
+                        "p-3.5 rounded-xl border-2 text-left transition-all text-sm flex flex-col gap-1",
+                        selected
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-card text-foreground hover:border-primary/40 hover:bg-muted/30",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="inline-flex items-center gap-1.5 font-semibold min-w-0 truncate">
+                          <FileText className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{t.name}</span>
+                        </span>
+                        <span
+                          className={clsx(
+                            "text-caption font-medium px-1.5 py-0.5 rounded shrink-0",
+                            selected ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          {varCount} var.
+                        </span>
+                      </div>
+                      {t.description && (
+                        <span className="text-xs text-muted-foreground line-clamp-1 font-normal">
+                          {t.description}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1151,6 +1264,8 @@ export function ContractTab({
                 key={`${selectedTemplateId}:${previewFormRevision}`}
                 templateVariables={previewVariableKeys}
                 autoFilledData={autoFilledData}
+                initialDraft={variableFormDraft}
+                onDraftChange={setVariableFormDraft}
                 onConfirm={handleVariableFormConfirm}
                 onCancel={() => setShowVariableForm(false)}
               />
@@ -1158,32 +1273,76 @@ export function ContractTab({
           )}
 
           {showPreview && previewFile && (
-            <div className={clsx("flex flex-col bg-card", isFullScreen ? "fixed inset-0 z-50 p-4 bg-muted" : "mb-5 border border-border rounded-xl h-[500px]")}>
-              <div className="flex justify-between items-center px-4 py-2 border-b border-border bg-card">
-                <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Editor de Contrato</h4>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsFullScreen(!isFullScreen)}
-                  className="gap-1 text-xs font-medium text-muted-foreground"
-                >
-                  {isFullScreen ? (
-                    <>
-                      <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
-                    </>
-                  ) : (
-                    <>
-                      <Maximize2 className="w-4 h-4" /> Tela Cheia
-                    </>
-                  )}
-                </Button>
+            <div className={clsx("flex flex-col bg-card", isFullScreen ? "fixed inset-0 z-50 p-4 bg-muted" : "mb-5 border border-border rounded-xl h-[560px]")}>
+              <div className="flex flex-wrap justify-between items-center gap-2 px-4 py-2 border-b border-border bg-card">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Prévia Editável da Minuta</h4>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleReopenVariableForm}
+                    className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" /> Revisar Variáveis
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const url = URL.createObjectURL(previewFile);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = previewFile.name;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Baixar Prévia
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setIsFullScreen(!isFullScreen)}
+                    className="gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    {isFullScreen ? (
+                      <>
+                        <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="w-4 h-4" /> Tela Cheia
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
+              {previewIsStale && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-status-warning/30 bg-status-warning-soft px-4 py-2 text-xs text-status-warning">
+                  <span className="flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Os dados da negociação ou partes foram atualizados desde a geração desta prévia.
+                  </span>
+                  <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={handleRefreshPreviewVariables}>
+                    <RefreshCw className="w-3 h-3" /> Atualizar variáveis
+                  </Button>
+                </div>
+              )}
               <div className={clsx("flex-1 overflow-hidden", isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "")}>
                 <div className={clsx("h-full overflow-y-auto", isFullScreen ? "w-full max-w-[850px] bg-card shadow-xl" : "w-full")}>
                   <div className="min-h-full">
-                    <SuperDocEditor ref={editorRef} document={previewFile} user={{ name: "Admin", email: "admin@suitee.com" }} isInternal={true} hideToolbar={false} />
+                    <SuperDocEditor ref={editorRef} document={previewFile} user={editorUser} isInternal={true} hideToolbar={false} />
                   </div>
                 </div>
+              </div>
+              <div className="border-t border-border bg-muted/40 px-4 py-2 text-caption text-muted-foreground">
+                Você pode ajustar qualquer texto diretamente no documento antes de concluir abaixo.
               </div>
             </div>
           )}
@@ -1261,7 +1420,7 @@ export function ContractTab({
                   size="sm"
                   onClick={() => {
                     if (!showPreview) {
-                      setIsFullScreen(true);
+                      setIsFullScreen(false);
                       setShowPreview(true);
                     } else {
                       setIsFullScreen(false);
@@ -1370,31 +1529,51 @@ export function ContractTab({
           </div>
 
           <AnimatePresence>
-            {showPreview && contract.content && !contractSigned && (
+            {showPreview && generatedContractFile && !contractSigned && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
-                className={clsx("overflow-hidden", isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-muted p-4" : "")}
+                className={clsx("overflow-hidden", isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-muted p-4" : "mt-4 rounded-xl border border-border bg-card")}
               >
-                {isFullScreen && (
-                  <div className="flex justify-between items-center px-4 py-2 mb-4 border-b border-border bg-card rounded-xl shadow-sm">
-                    <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Visualização do Contrato</h4>
+                <div className="flex justify-between items-center px-4 py-2 border-b border-border bg-card">
+                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Visualização do Contrato</h4>
+                  <div className="flex items-center gap-1.5">
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setIsFullScreen(false)}
+                      onClick={() => setIsFullScreen((value) => !value)}
                       className="gap-1 text-xs font-medium text-muted-foreground"
                     >
-                      <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
+                      {isFullScreen ? (
+                        <>
+                          <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="w-4 h-4" /> Tela Cheia
+                        </>
+                      )}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Fechar visualização do contrato"
+                      onClick={() => {
+                        setIsFullScreen(false);
+                        setShowPreview(false);
+                      }}
+                      className="size-8 text-muted-foreground"
+                    >
+                      <X className="w-4 h-4" />
                     </Button>
                   </div>
-                )}
+                </div>
 
-                <div className={clsx("flex-1 overflow-hidden", isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "mt-4 border border-border rounded-xl h-[500px]")}>
+                <div className={clsx("flex-1 overflow-hidden", isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "h-[540px]")}>
                   <div className={clsx("h-full overflow-y-auto", isFullScreen ? "w-full max-w-[850px] bg-card shadow-xl" : "w-full")}>
                     <div className="min-h-full">
-                      <SuperDocEditor document={base64ToFile(contract.content, "contrato.docx")} user={{ name: "Admin", email: "admin@suitee.com" }} isInternal={true} hideToolbar={true} />
+                      <SuperDocEditor document={generatedContractFile} user={editorUser} isInternal={true} hideToolbar={true} />
                     </div>
                   </div>
                 </div>
@@ -1506,11 +1685,14 @@ export function ContractTab({
           entra selecionado. */}
       <ExpandableSidePanel
         open={creatingTemplate}
-        onClose={() => setCreatingTemplate(false)}
+        onClose={() => {
+          setCreatingTemplate(false);
+          setEditingTemplateId(undefined);
+        }}
         defaultSize="full"
         expandedSize="full"
         zIndex={LAYER.panelTop}
-        ariaLabel="Novo modelo de contrato"
+        ariaLabel={editingTemplateId ? "Editar modelo de contrato" : "Novo modelo de contrato"}
       >
         {creatingTemplate && (
           <Suspense
@@ -1522,11 +1704,21 @@ export function ContractTab({
           >
             <ContractTemplateEditor
               embedded
-              onExit={() => setCreatingTemplate(false)}
-              onSaved={(created) => {
+              initialTemplateId={editingTemplateId}
+              onExit={() => {
                 setCreatingTemplate(false);
-                void loadTemplates().then(() => selectTemplate(created.id));
-                toast.success(`Modelo "${created.name}" criado e selecionado para gerar a minuta.`);
+                setEditingTemplateId(undefined);
+              }}
+              onSaved={(saved) => {
+                setCreatingTemplate(false);
+                const wasEditing = Boolean(editingTemplateId);
+                setEditingTemplateId(undefined);
+                void loadTemplates().then(() => selectTemplate(saved.id));
+                toast.success(
+                  wasEditing
+                    ? `Modelo "${saved.name}" atualizado e selecionado.`
+                    : `Modelo "${saved.name}" criado e selecionado para gerar a minuta.`,
+                );
               }}
             />
           </Suspense>

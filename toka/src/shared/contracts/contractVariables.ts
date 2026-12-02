@@ -201,7 +201,7 @@ const BASE_CONTRACT_VARIABLES: ContractVariable[] = [
  // Negociação
  { key: 'deal_id', label: 'ID da Negociação', category: 'Negociação' },
  { key: 'deal_display_id', label: 'Código da Negociação', category: 'Negociação' },
- { key: 'deal_type', label: 'Tipo da Negociação (SALE/RENT)', category: 'Negociação' },
+ { key: 'deal_type', label: 'Tipo da Negociação (Venda/Locação)', category: 'Negociação' },
  { key: 'deal_type_label', label: 'Tipo do Negócio (Venda/Locação)', category: 'Negociação' },
  { key: 'deal_status', label: 'Status da Negociação', category: 'Negociação' },
  { key: 'proposal_value', label: 'Valor da Proposta', category: 'Negociação' },
@@ -355,9 +355,17 @@ const additionalVariables: ContractVariable[] = [
   ["proposal_counter_value", "Valor da contraproposta"], ["proposal_notes", "Observações da proposta"], ["proposal_created_at", "Data da proposta"],
   ["broker_primary_registration", "CRECI do corretor responsável (captação)"],
  ].map(([key, label]): ContractVariable => ({ key, label, category: "Negociação" })),
- ...["listing", "visiting", "closing"].flatMap((role) => ["id", "name", "email"].map((field): ContractVariable => ({
-  key: `broker_${role}_${field}`, label: `Corretor ${role}: ${field}`, category: "Negociação",
- }))),
+ ...(["listing", "visiting", "closing"] as const).flatMap((role) => {
+  const roleLabel = role === "listing" ? "captador" : role === "visiting" ? "visitador" : "de fechamento";
+  return (["id", "name", "email"] as const).map((field): ContractVariable => {
+   const fieldLabel = field === "id" ? "ID" : field === "name" ? "Nome" : "Email";
+   return {
+    key: `broker_${role}_${field}`,
+    label: `Corretor ${roleLabel}: ${fieldLabel}`,
+    category: "Negociação",
+   };
+  });
+ }),
  ...[
   ["contract_type", "Tipo do contrato"], ["contract_value_written", "Valor do contrato por extenso"],
   ["contract_late_fee_pct", "Multa por atraso (%)"], ["contract_monthly_interest_pct", "Juros mensais (%)"],
@@ -386,7 +394,7 @@ for (const [legacy, canonical] of [["captador", "listing"], ["visitador", "visit
  if (variable) variableMap.set(key, { ...variable, legacyAliasFor: `broker_${canonical}_name`, description: `Compatibilidade com modelos existentes. Prefira {{broker_${canonical}_name}}.` });
 }
 const registration = variableMap.get("property_registration");
-if (registration) variableMap.set(registration.key, { ...registration, description: "Matrícula ainda não disponível no cadastro retornado do imóvel. Preencha na revisão do contrato." });
+if (registration) variableMap.set(registration.key, { ...registration, description: "Matrícula / número de registro do imóvel no cartório (preenchido pelo cadastro do imóvel quando disponível)." });
 
 export const CONTRACT_VARIABLES: ContractVariable[] = [...variableMap.values()];
 

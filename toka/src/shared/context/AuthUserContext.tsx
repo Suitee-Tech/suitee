@@ -28,3 +28,8 @@ export function useAuthUser() {
   if (!ctx) throw new Error("useAuthUser must be used within an AuthUserProvider");
   return ctx;
 }
+
+/** Versão segura para componentes que podem ser montados fora do AuthUserProvider (ex.: rotas isoladas ou testes). */
+export function useOptionalAuthUser(): AuthUserLike {
+  return useContext(AuthUserContext)?.user ?? null;
+}

@@ -9,7 +9,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "../../ui/sheet";
-import { CONTRACT_VARIABLE_CATEGORIES, CONTRACT_VARIABLES } from "../../contracts/contractVariables";
+import { CONTRACT_VARIABLE_CATEGORIES, CONTRACT_VARIABLES, getVariableByKey } from "../../contracts/contractVariables";
 import { ScrollArea } from "../../ui/scroll-area";
 import { Button } from "../../ui/button";
 import type { DocxVariableMarker } from "../../utils/docx";
@@ -49,22 +49,32 @@ export function VariableMappingDialog({
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"choose" | "existing" | "custom" | "date">("choose");
   const [customKey, setCustomKey] = useState("");
+  const [replaceAllOccurrences, setReplaceAllOccurrences] = useState(
+    !(mappingTarget?.isSingleReplace ?? false),
+  );
 
   const searchLower = search.toLowerCase();
+  const knownVariable = getVariableByKey(variableKey);
+  const canChooseScope = Boolean(mappingTarget?.occurrenceIndex !== undefined && !mappingTarget?.marker);
 
   useEffect(() => {
     if (open) {
       setView("choose");
       setSearch("");
       setCustomKey(variableKey.replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase());
+      setReplaceAllOccurrences(!(mappingTarget?.isSingleReplace ?? false));
     }
-  }, [open, variableKey]);
+  }, [open, variableKey, mappingTarget?.isSingleReplace]);
+
+  const effectiveSingleReplace = canChooseScope
+    ? !replaceAllOccurrences
+    : mappingTarget?.isSingleReplace;
 
   const handleSelect = (newKey: string) => {
     onSelect(
       variableKey,
       newKey,
-      mappingTarget?.isSingleReplace,
+      effectiveSingleReplace,
       mappingTarget?.occurrenceIndex,
       mappingTarget?.marker,
       mappingTarget?.sourceTag,
@@ -81,7 +91,7 @@ export function VariableMappingDialog({
     onSelect(
       variableKey,
       customKey.trim(),
-      mappingTarget?.isSingleReplace,
+      effectiveSingleReplace,
       mappingTarget?.occurrenceIndex,
       mappingTarget?.marker,
       mappingTarget?.sourceTag,
@@ -128,15 +138,54 @@ export function VariableMappingDialog({
           </div>
           {view === "choose" && (
             <SheetDescription asChild>
-              <div className="flex flex-wrap items-center gap-2 mt-2">
-                <span className="text-xs text-muted-foreground">Variável no documento:</span>
-                <code className="break-all px-2 py-1 bg-status-warning-soft border border-status-warning/30 rounded-md text-status-warning font-mono text-xs font-semibold">
-                  {`{{${variableKey}}}`}
-                </code>
+              <div className="space-y-2 mt-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Variável no documento:</span>
+                  <code
+                    className={
+                      mode === "remap"
+                        ? "break-all px-2 py-1 bg-status-ok-soft border border-status-ok/30 rounded-md text-status-ok font-mono text-xs font-semibold"
+                        : "break-all px-2 py-1 bg-status-warning-soft border border-status-warning/30 rounded-md text-status-warning font-mono text-xs font-semibold"
+                    }
+                  >
+                    {`{{${variableKey}}}`}
+                  </code>
+                </div>
+                {knownVariable?.label && (
+                  <p className="text-xs text-muted-foreground">
+                    Mapeamento atual: <span className="font-medium text-foreground">{knownVariable.label}</span>
+                  </p>
+                )}
               </div>
             </SheetDescription>
           )}
           {view !== "choose" && <SheetDescription className="sr-only">Escolha a variável que substituirá {`{{${variableKey}}}`} no documento.</SheetDescription>}
+          {canChooseScope && (
+            <div className="mt-2.5 flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-1 text-caption">
+              <button
+                type="button"
+                onClick={() => setReplaceAllOccurrences(false)}
+                className={`flex-1 rounded-md px-2 py-1 font-medium transition-colors ${
+                  !replaceAllOccurrences
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Só esta ocorrência
+              </button>
+              <button
+                type="button"
+                onClick={() => setReplaceAllOccurrences(true)}
+                className={`flex-1 rounded-md px-2 py-1 font-medium transition-colors ${
+                  replaceAllOccurrences
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Todas no modelo
+              </button>
+            </div>
+          )}
         </SheetHeader>
 
         {view === "choose" && (
