@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, Upload, ChevronDown, PanelLeftOpen, Search } from "lucide-react";
+import { Plus, Edit2, Trash2, Copy, FileText, Save, X, Maximize2, Minimize2, Upload, ChevronDown, PanelLeftOpen, Search, Eye, ClipboardCheck } from "lucide-react";
 import { templateService, ContractTemplate } from "../services/template.service";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
@@ -17,7 +17,25 @@ import { useDomVariableHighlight } from "../hooks/useDomVariableHighlight";
 import { useIsAtLeastMd } from "../hooks/useMediaQuery";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
-import { TextToVariablePopover } from "../components/contract-editor/TextToVariablePopover";
+import {
+  TextToVariablePopover,
+  type TextToVariableExternalRequest,
+} from "../components/contract-editor/TextToVariablePopover";
+import { TemplateSimulationModal } from "../components/contract-editor/TemplateSimulationModal";
+import { renderTemplateAuditSurface } from "../components/contract-editor/templateAudit";
+import {
+  computeDropCaretRect,
+  computeFloatingSelectionPosition,
+  executeVariableDropInsert,
+  resolveCaretPointAtCoordinates,
+  type DropCaretRect,
+} from "../components/contract-editor/dropPosition";
+import {
+  createTemplateEditorUiConfig,
+  ensureSuperDocTheme,
+  SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_ZOOM_CONFIG,
+} from "../components/contract-editor/superdocConfig";
 import { getVariableByKey, isSystemVariable } from "../contracts/contractVariables";
 import {
   base64ToFile,
@@ -47,46 +65,7 @@ const copyToClipboard = async (text: string): Promise<boolean> => {
   }
 };
 
-
-/**
- * Lê o texto renderizado nas coordenadas (x, y) usando caretRangeFromPoint.
- * Retorna uma string única o suficiente para localizar a posição no documento.
- */
-function getTextAtPoint(x: number, y: number): string | null {
-  try {
-    const doc = document as any;
-    let range: Range | null = null;
-
-    if (doc.caretRangeFromPoint) {
-      range = doc.caretRangeFromPoint(x, y);
-    } else if (doc.caretPositionFromPoint) {
-      const pos = doc.caretPositionFromPoint(x, y);
-      if (pos) {
-        range = document.createRange();
-        range.setStart(pos.offsetNode, pos.offset);
-        range.collapse(true);
-      }
-    }
-
-    if (!range) return null;
-
-    // Expande o range para pegar contexto ao redor (até 40 chars)
-    const node = range.startContainer;
-    if (node.nodeType !== Node.TEXT_NODE) return null;
-
-    const text = node.textContent || "";
-    const offset = range.startOffset;
-
-    // Pega até 30 caracteres antes e depois da posição
-    const start = Math.max(0, offset - 30);
-    const end = Math.min(text.length, offset + 30);
-    const context = text.substring(start, end).trim();
-
-    return context || null;
-  } catch {
-    return null;
-  }
-}
+const VARIABLE_TOKEN_RE = /^\{\{[\s\S]+\}\}$/;
 
 const injectVariableStyles = () => {
   if (document.getElementById("superdoc-variable-styles")) return;
@@ -192,6 +171,22 @@ export function ContractTemplates({
   }>({ key: "", mode: "map" });
 
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
+  const [dropCaret, setDropCaret] = useState<DropCaretRect | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [simulationOpen, setSimulationOpen] = useState(false);
+  const [simulationBase64, setSimulationBase64] = useState<string | null>(null);
+  const [textToVarRequest, setTextToVarRequest] = useState<TextToVariableExternalRequest | null>(null);
+  const [selectionQuickAction, setSelectionQuickAction] = useState<{
+    text: string;
+    target: unknown;
+    left: number;
+    top: number;
+  } | null>(null);
+  const editorReadyRef = useRef(false);
+  const handleSaveRef = useRef<() => Promise<void> | void>(() => {});
+  const selectionCleanupRef = useRef<(() => void) | null>(null);
+  const auditListenersRef = useRef<Set<() => void>>(new Set());
+  const auditKeysRef = useRef<string[]>([]);
 
   useEffect(() => {
     const stored = Number(window.localStorage.getItem("contract-editor-sidebar-width"));
@@ -256,6 +251,13 @@ export function ContractTemplates({
     return { ...detection, allFoundKeys: keys, identifiedVars, unidentifiedKeys };
   }, [detection, docxVariableKeys]);
 
+  useEffect(() => {
+    auditKeysRef.current = mergedDetection.allFoundKeys;
+    auditListenersRef.current.forEach((listener) => listener());
+  }, [mergedDetection.allFoundKeys]);
+
+  useEffect(() => () => selectionCleanupRef.current?.(), []);
+
   // Highlight DOM de variáveis e click delegation (v2 native fallback)
   useDomVariableHighlight(editorCanvasRef, !!templateFile);
 
@@ -264,11 +266,49 @@ export function ContractTemplates({
     if (!canvas) return;
 
     let dragCounter = 0;
+    let caretRafId = 0;
+    let pendingPoint: { x: number; y: number } | null = null;
+
+    const getEditorSurface = (): Element =>
+      canvas.querySelector(".superdoc-editor-container") ?? canvas;
+
+    const clearDragVisuals = () => {
+      if (caretRafId) {
+        cancelAnimationFrame(caretRafId);
+        caretRafId = 0;
+      }
+      pendingPoint = null;
+      dragCounter = 0;
+      setIsDraggingOverEditor(false);
+      setDropCaret(null);
+    };
+
+    const scheduleCaretPreview = (clientX: number, clientY: number) => {
+      pendingPoint = { x: clientX, y: clientY };
+      if (caretRafId) return;
+      caretRafId = requestAnimationFrame(() => {
+        caretRafId = 0;
+        if (!pendingPoint) return;
+        const editorSurface = getEditorSurface();
+        const resolved = resolveCaretPointAtCoordinates(
+          document,
+          editorSurface,
+          pendingPoint.x,
+          pendingPoint.y,
+        );
+        if (!resolved) {
+          setDropCaret(null);
+          return;
+        }
+        setDropCaret(computeDropCaretRect(resolved, canvas, editorSurface));
+      });
+    };
 
     const onDragOver = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes("text/plain")) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
+      scheduleCaretPreview(e.clientX, e.clientY);
     };
 
     const onDragEnter = (e: DragEvent) => {
@@ -280,85 +320,74 @@ export function ContractTemplates({
     const onDragLeave = () => {
       dragCounter--;
       if (dragCounter <= 0) {
-        dragCounter = 0;
-        setIsDraggingOverEditor(false);
+        clearDragVisuals();
       }
     };
 
-    const onDropFallback = async (e: DragEvent) => {
-      dragCounter = 0;
-      setIsDraggingOverEditor(false);
-
-      const text = e.dataTransfer?.getData("text/plain");
-      if (!text || !/^\{\{.+\}\}$/.test(text)) return;
+    const onDropVariable = async (e: DragEvent) => {
+      const rawText = e.dataTransfer?.getData("text/plain") ?? "";
+      const text = rawText.trim();
+      if (!text || !VARIABLE_TOKEN_RE.test(text)) {
+        clearDragVisuals();
+        return;
+      }
 
       e.preventDefault();
+      e.stopPropagation();
 
-      // 1. Lê o texto renderizado nas coordenadas do drop
-      const contextText = getTextAtPoint(e.clientX, e.clientY);
+      const editorSurface = getEditorSurface();
+      const dropPoint = resolveCaretPointAtCoordinates(
+        document,
+        editorSurface,
+        e.clientX,
+        e.clientY,
+      );
+      clearDragVisuals();
 
-      // 2. Usa Document API para localizar e inserir
       try {
         const superdoc = editorRef.current?.getInstance();
         const editor = superdoc?.activeEditor;
-
-        if (contextText && editor?.doc?.query?.match && editor?.doc?.replace) {
-          // Escapa caracteres especiais de regex
-          const escaped = contextText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const result = await editor.doc.query.match({
-            select: { type: "text", pattern: escaped },
-          });
-
-          if ((result as any)?.items?.length > 0) {
-            const target = (result as any).items[0].target;
-            // Substitui o texto encontrado por ele mesmo + variável
-            await editor.doc.replace({
-              target,
-              text: contextText + text,
-            });
-            setTimeout(() => detection.triggerScan(), 500);
-            toast.success(`Variável ${text} inserida no documento`);
-            return;
-          }
-        }
-
-        // Fallback: tenta selectionTarget (insere no cursor atual)
-        if (editor?.doc?.selection?.current && editor?.doc?.replace) {
-          const sel = await editor.doc.selection.current({ includeText: false });
-          const writeTarget = (sel as any)?.selectionTarget ?? (sel as any)?.target;
-          if (writeTarget) {
-            await editor.doc.replace({ target: writeTarget, text });
-            setTimeout(() => detection.triggerScan(), 500);
-            toast.success(`Variável ${text} inserida no documento`);
-            return;
-          }
+        const inserted = await executeVariableDropInsert(
+          editor as any,
+          text,
+          dropPoint,
+          editorSurface,
+        );
+        if (inserted) {
+          setHasUnsavedChanges(true);
+          setTimeout(() => detection.triggerScan(), 400);
+          toast.success(`Variável ${text} inserida no documento`);
+          return;
         }
       } catch (err) {
         console.error("Erro ao inserir via Document API", err);
       }
 
-      // Último fallback: clipboard
-      navigator.clipboard.writeText(text);
-      toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
+      const copied = await copyToClipboard(text);
+      if (copied) {
+        toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
+      } else {
+        toast.error("Não foi possível inserir a variável automaticamente.");
+      }
     };
 
     const onDragEnd = () => {
-      dragCounter = 0;
-      setIsDraggingOverEditor(false);
+      clearDragVisuals();
       setTimeout(() => detection.triggerScan(), 800);
     };
 
     canvas.addEventListener("dragover", onDragOver, true);
     canvas.addEventListener("dragenter", onDragEnter, true);
     canvas.addEventListener("dragleave", onDragLeave, true);
-    canvas.addEventListener("drop", onDropFallback, false);
+    canvas.addEventListener("drop", onDropVariable, true);
     window.addEventListener("dragend", onDragEnd, false);
 
     return () => {
+      clearDragVisuals();
       canvas.removeEventListener("dragover", onDragOver, true);
       canvas.removeEventListener("dragenter", onDragEnter, true);
       canvas.removeEventListener("dragleave", onDragLeave, true);
-      canvas.removeEventListener("drop", onDropFallback, false);
+      canvas.removeEventListener("drop", onDropVariable, true);
       window.removeEventListener("dragend", onDragEnd, false);
     };
   }, [detection, templateFile]);
@@ -427,6 +456,8 @@ export function ContractTemplates({
     setEditingTemplate(null);
     setTemplateName("");
     setTemplateDesc("");
+    setHasUnsavedChanges(false);
+    editorReadyRef.current = false;
     const file = await loadBlankDocx();
     setTemplateFile(file);
     setEditorMountKey((k) => k + 1);
@@ -465,6 +496,8 @@ export function ContractTemplates({
     setEditingTemplate(tpl);
     setTemplateName(tpl.name);
     setTemplateDesc(tpl.description || "");
+    setHasUnsavedChanges(false);
+    editorReadyRef.current = false;
     const file = base64ToFile(tpl.content, `${tpl.name}.docx`);
     setTemplateFile(file);
     setEditorMountKey((k) => k + 1);
@@ -482,7 +515,9 @@ export function ContractTemplates({
       return;
     }
 
+    editorReadyRef.current = false;
     setTemplateFile(file);
+    setHasUnsavedChanges(true);
     setEditorMountKey((k) => k + 1);
     toast.success("Documento importado com sucesso!");
     e.target.value = "";
@@ -568,6 +603,17 @@ export function ContractTemplates({
             const snap = superdoc.ui.selection.capture();
             selectionTarget = snap?.selectionTarget ?? snap?.target ?? null;
           }
+          if (!selectionTarget && (typeof editor.focus === "function" || typeof editor.authoring?.focusEditable === "function")) {
+            try {
+              editor.authoring?.focusEditable?.() ?? editor.focus?.();
+              if (editor.doc.selection?.current) {
+                const retrySel = await editor.doc.selection.current({ includeText: false });
+                selectionTarget = (retrySel as any)?.selectionTarget ?? (retrySel as any)?.target ?? null;
+              }
+            } catch {
+              // fallback segue para área de transferência
+            }
+          }
           if (selectionTarget) {
             let receipt: any;
             if (editor.doc.insert) {
@@ -584,6 +630,7 @@ export function ContractTemplates({
             }
             const failed = receipt?.success === false || receipt?.ok === false;
             if (receipt && !failed) {
+              setHasUnsavedChanges(true);
               void copyToClipboard(token);
               toast.success(`Inserido no documento: ${token}`);
               setTimeout(() => detection.triggerScan(), 350);
@@ -611,7 +658,7 @@ export function ContractTemplates({
     [detection],
   );
 
-  const handleLocateVariable = useCallback((key: string) => {
+  const handleLocateVariable = useCallback(async (key: string) => {
     const root = editorCanvasRef.current;
     if (!root) return;
     const target = `{{${key}}}`;
@@ -637,6 +684,35 @@ export function ContractTemplates({
           : `Localizada no documento: ${target}`,
       );
       return;
+    }
+
+    const superdoc = editorRef.current?.getInstance();
+    const editor = superdoc?.activeEditor as any;
+    if (editor?.doc?.query?.match && editor?.authoring?.setSelectionTarget) {
+      try {
+        const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const matched = await editor.doc.query.match({
+          select: { type: "text", pattern: escaped },
+        });
+        const items = Array.isArray(matched?.items) ? matched.items : [];
+        if (items.length > 0) {
+          const currentIdx = locateCursorRef.current[key] ?? -1;
+          const nextIdx = (currentIdx + 1) % items.length;
+          locateCursorRef.current[key] = nextIdx;
+          const hitTarget = items[nextIdx]?.target;
+          if (hitTarget) {
+            await editor.authoring.setSelectionTarget({ target: hitTarget, focus: true });
+            toast.info(
+              items.length > 1
+                ? `Ocorrência ${nextIdx + 1} de ${items.length}: ${target}`
+                : `Localizada no documento: ${target}`,
+            );
+            return;
+          }
+        }
+      } catch {
+        // segue para fallback DOM / search
+      }
     }
 
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -673,7 +749,6 @@ export function ContractTemplates({
       return;
     }
 
-    const superdoc = editorRef.current?.getInstance();
     const snapshot = superdoc?.ui?.search?.find?.(target);
     if (snapshot && snapshot.total > 0) {
       superdoc?.ui?.search?.next?.();
@@ -727,11 +802,57 @@ export function ContractTemplates({
           return;
         }
 
+        // Quando possível no corpo sem marcador de loop, substitui in-place via Document API
+        // para preservar Undo/Redo, zoom e rolagem sem recarregar o worker.
+        const editor = superdoc.activeEditor as any;
+        const oldTag = sourceTag || `{{${oldKey}}}`;
+        const newTag = `{{${newKey}}}`;
+        if (!marker && editor?.doc?.query?.match && editor?.doc?.replace) {
+          try {
+            const escaped = oldTag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const queryResult = await editor.doc.query.match({
+              select: { type: "text", pattern: escaped },
+            });
+            const items = Array.isArray(queryResult?.items) ? queryResult.items : [];
+            const expectedCount = replaceDocxVariable(arrayBuffer, oldKey, newKey, {
+              replaceAll: true,
+              marker,
+              sourceTag,
+            }).replacements;
+
+            if (items.length === expectedCount && items.length > 0) {
+              const targetIndexes = isSingleReplace
+                ? [Math.min(Math.max(0, occurrenceIndex ?? 0), items.length - 1)]
+                : items.map((_: unknown, idx: number) => idx).reverse();
+
+              let replacedInPlace = 0;
+              for (const idx of targetIndexes) {
+                const itemTarget = items[idx]?.target;
+                if (!itemTarget) continue;
+                const receipt = await editor.doc.replace({ target: itemTarget, text: newTag });
+                if (receipt && receipt.success !== false && receipt.ok !== false) {
+                  replacedInPlace++;
+                }
+              }
+
+              if (replacedInPlace === targetIndexes.length) {
+                setHasUnsavedChanges(true);
+                toast.success(`${replacedInPlace} ocorrência(s) de {{${oldKey}}} substituída(s) por {{${newKey}}}`);
+                setTimeout(() => detection.triggerScan(), 400);
+                return;
+              }
+            }
+          } catch {
+            // Segue para aplicação via OOXML quando o body não cobrir todas as ocorrências (ex.: cabeçalho/rodapé).
+          }
+        }
+
         const newFile = new File([result.content], templateFile?.name || "template.docx", {
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         });
 
         await applyUpdatedDocxFile(newFile);
+        setHasUnsavedChanges(true);
         toast.success(
           `${result.replacements} ocorrência(s) de {{${oldKey}}} substituída(s) por {{${newKey}}}`,
         );
@@ -759,6 +880,7 @@ export function ContractTemplates({
           });
           const failed = (receipt as any)?.success === false || (receipt as any)?.ok === false;
           if (!failed) {
+            setHasUnsavedChanges(true);
             setTimeout(() => detection.triggerScan(), 500);
             return true;
           }
@@ -803,6 +925,7 @@ export function ContractTemplates({
         });
 
         await applyUpdatedDocxFile(newFile);
+        setHasUnsavedChanges(true);
         setTimeout(() => detection.triggerScan(), 400);
         return true;
       } catch (e) {
@@ -841,6 +964,7 @@ export function ContractTemplates({
 
       // Embutido, quem fecha o painel e recarrega a lista é a esteira — o
       // modelo salvo volta por `onSaved` para já entrar selecionado.
+      setHasUnsavedChanges(false);
       if (embedded) {
         if (saved) onSaved?.(saved);
         return;
@@ -923,6 +1047,207 @@ export function ContractTemplates({
     }
   };
 
+  handleSaveRef.current = handleSaveTemplate;
+
+  const closeEditorView = useCallback(() => {
+    setHasUnsavedChanges(false);
+    if (embedded) {
+      onExit?.();
+      return;
+    }
+    setIsCreating(false);
+    setEditingTemplate(null);
+    setTemplateFile(null);
+    setIsFullScreen(false);
+  }, [embedded, onExit]);
+
+  const handleRequestExit = useCallback(() => {
+    if (!hasUnsavedChanges) {
+      closeEditorView();
+      return;
+    }
+    confirmAction(
+      "Existem alterações não salvas neste modelo. Deseja descartá-las e sair?",
+      () => closeEditorView(),
+      { title: "Alterações não salvas", confirmLabel: "Descartar e sair", variant: "warning" },
+    );
+  }, [hasUnsavedChanges, closeEditorView, confirmAction]);
+
+  const handleOpenSimulation = useCallback(async () => {
+    try {
+      const superdoc = editorRef.current?.getInstance();
+      let base64: string | null = null;
+      if (superdoc?.exportEditorsToDOCX) {
+        const blobs = await superdoc.exportEditorsToDOCX();
+        if (blobs && blobs.length > 0) {
+          base64 = await fileToBase64(blobs[0]);
+        }
+      }
+      if (!base64 && templateFile) {
+        base64 = await fileToBase64(templateFile);
+      }
+      if (!base64) {
+        toast.error("Carregue ou aguarde o documento inicializar antes de simular.");
+        return;
+      }
+      setSimulationBase64(base64);
+      setSimulationOpen(true);
+    } catch {
+      toast.error("Não foi possível preparar a simulação do modelo.");
+    }
+  }, [templateFile]);
+
+  const convertSelectionTriggerRef = useRef<
+    (selectedText: string, payload?: unknown) => Promise<void>
+  >(async () => {});
+
+  convertSelectionTriggerRef.current = async (selectedText, payload) => {
+    let selectionTarget: unknown;
+    try {
+      const superdoc = editorRef.current?.getInstance();
+      const editor = superdoc?.activeEditor as any;
+      if (editor?.doc?.selection?.current) {
+        const sel = await editor.doc.selection.current({ includeText: true });
+        selectionTarget = sel?.selectionTarget ?? sel?.target;
+      }
+      if (!selectionTarget && superdoc?.ui?.selection?.capture) {
+        const captured = superdoc.ui.selection.capture();
+        selectionTarget = captured?.selectionTarget ?? captured?.target;
+      }
+      if (!selectionTarget && (payload as any)?.context?.selectionTarget) {
+        selectionTarget = (payload as any).context.selectionTarget;
+      }
+    } catch {
+      // fallback continua usando o texto selecionado
+    }
+    setTextToVarRequest({
+      text: selectedText,
+      target: selectionTarget,
+      nonce: Date.now(),
+    });
+  };
+
+  const templateUiConfig = useMemo(
+    () =>
+      createTemplateEditorUiConfig((text, payload) => {
+        void convertSelectionTriggerRef.current(text, payload);
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (!isCreating && !editingTemplate) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!savingTemplate) {
+          void handleSaveRef.current();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isCreating, editingTemplate, savingTemplate]);
+
+  const handleOpenAuditSurface = useCallback(() => {
+    const superdoc = editorRef.current?.getInstance() as any;
+    if (typeof superdoc?.openSurface !== "function") {
+      toast.info("Checklist de cláusulas disponível com o editor carregado.");
+      return;
+    }
+    superdoc.openSurface({
+      id: "template-clause-audit",
+      mode: "floating",
+      title: "Checklist de Cláusulas",
+      floating: {
+        placement: "bottom-right",
+        width: 340,
+        maxHeight: 440,
+        closeOnOutsidePointerDown: false,
+      },
+      render: ({ container }: { container: HTMLElement }) =>
+        renderTemplateAuditSurface(container, {
+          getFoundKeys: () => auditKeysRef.current,
+          subscribe: (listener) => {
+            auditListenersRef.current.add(listener);
+            return () => auditListenersRef.current.delete(listener);
+          },
+          onInsertVariable: (key) => {
+            void handleInsertVariable(key);
+          },
+          onLocateVariable: (key) => {
+            void handleLocateVariable(key);
+          },
+        }),
+    });
+  }, [handleInsertVariable, handleLocateVariable]);
+
+  const attachSuperDocObservers = useCallback((superdoc: any) => {
+    selectionCleanupRef.current?.();
+    selectionCleanupRef.current = null;
+    if (!superdoc?.ui) return;
+
+    let lastCapture: any = null;
+
+    const updateQuickActionPosition = () => {
+      const canvas = editorCanvasRef.current;
+      const target = lastCapture?.selectionTarget ?? lastCapture?.target;
+      const text = lastCapture?.quotedText?.trim() ?? "";
+      if (!canvas || !target || !text || /^\{\{[^}]+\}\}$/.test(text)) {
+        setSelectionQuickAction(null);
+        return;
+      }
+
+      const geometry = superdoc.ui.viewport?.getRect?.({ target, relativeTo: canvas });
+      const rects = geometry?.rects ?? (geometry?.rect ? [geometry.rect] : []);
+      if (!rects.length) {
+        setSelectionQuickAction(null);
+        return;
+      }
+
+      const toolbarEl = canvas.querySelector<HTMLElement>(".superdoc-toolbar-container");
+      const toolbarHeight = toolbarEl?.offsetHeight ?? 44;
+      const pos = computeFloatingSelectionPosition(rects, {
+        width: canvas.clientWidth,
+        minTop: toolbarHeight + 4,
+        maxBottom: canvas.clientHeight,
+      });
+      if (!pos) {
+        setSelectionQuickAction(null);
+        return;
+      }
+
+      setSelectionQuickAction({ text, target, left: pos.left, top: pos.top });
+    };
+
+    const stopSelection = superdoc.ui.selection?.observe?.((slice: any) => {
+      if (!slice || slice.status !== "ready" || slice.empty) {
+        lastCapture = null;
+        setSelectionQuickAction(null);
+        return;
+      }
+      const captured = superdoc.ui.selection?.capture?.();
+      if (!captured?.quotedText?.trim()) {
+        lastCapture = null;
+        setSelectionQuickAction(null);
+        return;
+      }
+      lastCapture = captured;
+      updateQuickActionPosition();
+    });
+
+    const stopViewport = superdoc.ui.viewport?.observe?.(() => {
+      if (lastCapture) updateQuickActionPosition();
+    });
+
+    selectionCleanupRef.current = () => {
+      stopSelection?.();
+      stopViewport?.();
+      lastCapture = null;
+      setSelectionQuickAction(null);
+    };
+  }, []);
+
   if (isCreating || editingTemplate) {
     return (
       <div
@@ -938,16 +1263,7 @@ export function ContractTemplates({
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => {
-                  if (embedded) {
-                    onExit?.();
-                    return;
-                  }
-                  setIsCreating(false);
-                  setEditingTemplate(null);
-                  setTemplateFile(null);
-                  setIsFullScreen(false);
-                }}
+                onClick={handleRequestExit}
                 className="size-8 shrink-0"
                 title={embedded ? "Fechar" : "Voltar"}
                 aria-label={embedded ? "Fechar cadastro do modelo" : "Voltar para a lista de modelos"}
@@ -955,28 +1271,67 @@ export function ContractTemplates({
                 <X className="w-4 h-4" />
               </Button>
               <div className="min-w-0 flex-1 space-y-0.5">
-                <input
-                  type="text"
-                  placeholder="Nome do modelo..."
-                  aria-label="Nome do modelo"
-                  title={templateName}
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                  className="w-full min-w-0 rounded-sm border-none bg-transparent px-0 py-1 text-base font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nome do modelo..."
+                    aria-label="Nome do modelo"
+                    title={templateName}
+                    value={templateName}
+                    onChange={(e) => {
+                      setTemplateName(e.target.value);
+                      setHasUnsavedChanges(true);
+                    }}
+                    className="w-full min-w-0 rounded-sm border-none bg-transparent px-0 py-1 text-base font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
+                  />
+                  {hasUnsavedChanges && (
+                    <span className="hidden shrink-0 rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-xs font-medium text-status-warning sm:inline-flex">
+                      Alterações não salvas
+                    </span>
+                  )}
+                </div>
                 <input
                   type="text"
                   placeholder="Descrição (opcional)"
                   aria-label="Descrição do modelo"
                   value={templateDesc}
-                  onChange={(e) => setTemplateDesc(e.target.value)}
+                  onChange={(e) => {
+                    setTemplateDesc(e.target.value);
+                    setHasUnsavedChanges(true);
+                  }}
                   className="w-full rounded-sm border-none bg-transparent px-0 py-0.5 text-xs text-muted-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
                 />
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto justify-between md:justify-end border-t md:border-0 border-border pt-3 md:pt-0">
               <div className="flex items-center gap-2">
-                <TextToVariablePopover onCreateVariable={handleCreateVariableFromText} editorRef={editorRef} />
+                <TextToVariablePopover
+                  onCreateVariable={handleCreateVariableFromText}
+                  editorRef={editorRef}
+                  externalRequest={textToVarRequest}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleOpenSimulation}
+                  className="text-muted-foreground hover:text-foreground"
+                  title="Visualizar contrato preenchido com dados de exemplo"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span className="hidden sm:inline">Simular</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleOpenAuditSurface}
+                  className="text-muted-foreground hover:text-foreground"
+                  title="Abrir checklist flutuante de cláusulas e variáveis"
+                >
+                  <ClipboardCheck className="w-4 h-4" />
+                  <span className="hidden sm:inline">Checklist</span>
+                </Button>
                 <div className="h-5 w-px bg-muted hidden sm:block" />
                 <div className="flex items-center">
                   <input
@@ -1014,7 +1369,13 @@ export function ContractTemplates({
               </div>
               <div className="flex items-center gap-2">
                 <div className="h-5 w-px bg-muted hidden md:block" />
-                <Button size="sm" onClick={handleSaveTemplate} loading={savingTemplate} loadingText="Salvando...">
+                <Button
+                  size="sm"
+                  onClick={handleSaveTemplate}
+                  loading={savingTemplate}
+                  loadingText="Salvando..."
+                  title="Salvar modelo (Ctrl/Cmd + S)"
+                >
                   <Save className="w-4 h-4" /> Salvar
                 </Button>
               </div>
@@ -1022,7 +1383,7 @@ export function ContractTemplates({
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col-reverse overflow-hidden md:flex-row">
+        <div className="flex flex-1 min-h-0 flex-col-reverse overflow-hidden md:flex-row">
           <div
             ref={sidebarRef}
             style={isDesktop ? { width: sidebarCollapsed ? 0 : sidebarWidth } : undefined}
@@ -1075,39 +1436,94 @@ export function ContractTemplates({
           )}
 
           {templateFile && (
-            <div ref={editorCanvasRef} className="relative h-full flex-1 overflow-auto bg-muted">
+            <div
+              ref={editorCanvasRef}
+              className={cn(
+                "relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-muted transition-shadow duration-150",
+                isDraggingOverEditor && "ring-2 ring-inset ring-primary-400",
+              )}
+            >
               {sidebarCollapsed && (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setSidebarCollapsed(false)}
-                  className="absolute left-3 top-3 z-20 hidden gap-1.5 md:flex"
+                  className="absolute bottom-4 left-4 z-30 hidden gap-1.5 bg-card/95 shadow-sm backdrop-blur-sm md:flex"
                   aria-label="Abrir painel de variáveis"
                 >
                   <PanelLeftOpen className="size-4" /> Variáveis
                 </Button>
               )}
-              <div className="flex justify-center min-h-full py-6 px-4">
+              {dropCaret && (
                 <div
-                  className={`w-full max-w-[850px] bg-card rounded-lg shadow-md min-h-full transition-all duration-150 ${
-                    isDraggingOverEditor
-                      ? "ring-2 ring-primary-400 ring-offset-2 border border-primary-300 shadow-lg shadow-primary-100"
-                      : "border border-border"
-                  }`}
+                  data-drop-caret="true"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-40 w-0.5 rounded-full bg-primary-600 shadow-[0_0_0_2px_rgba(37,99,235,0.2)]"
+                  style={{
+                    left: `${dropCaret.left}px`,
+                    top: `${dropCaret.top}px`,
+                    height: `${dropCaret.height}px`,
+                  }}
                 >
-                  <SuperDocEditor
-                    key={editorMountKey}
-                    ref={editorRef}
-                    document={templateFile}
-                    user={editorUser}
-                    isInternal={true}
-                    hideToolbar={false}
-                    onEditorCreate={() => {
-                      injectVariableStyles();
-                    }}
-                  />
+                  <span className="absolute -left-[3px] -top-1 size-2 rounded-full bg-primary-600" />
                 </div>
-              </div>
+              )}
+              {selectionQuickAction && (
+                <div
+                  className="pointer-events-auto absolute z-40 flex items-center gap-1 rounded-full border border-primary/30 bg-card/95 px-2.5 py-1 shadow-md backdrop-blur-sm"
+                  style={{
+                    left: `${selectionQuickAction.left}px`,
+                    top: `${selectionQuickAction.top}px`,
+                  }}
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setTextToVarRequest({
+                        text: selectionQuickAction.text,
+                        target: selectionQuickAction.target,
+                        nonce: Date.now(),
+                      });
+                      setSelectionQuickAction(null);
+                    }}
+                    className="h-6 rounded-full px-2 text-xs font-medium text-primary hover:bg-primary/10 hover:text-primary"
+                  >
+                    <Plus className="size-3.5" /> Transformar em variável
+                  </Button>
+                </div>
+              )}
+              <SuperDocEditor
+                key={editorMountKey}
+                ref={editorRef}
+                document={templateFile}
+                user={editorUser}
+                isInternal={true}
+                hideToolbar={false}
+                contained={true}
+                ui={templateUiConfig}
+                uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
+                zoom={SUPERDOC_ZOOM_CONFIG}
+                className="h-full w-full"
+                onReady={({ superdoc }) => {
+                  editorReadyRef.current = true;
+                  void ensureSuperDocTheme();
+                  attachSuperDocObservers(superdoc);
+                }}
+                onEditorCreate={() => {
+                  injectVariableStyles();
+                }}
+                onEditorDestroy={() => {
+                  selectionCleanupRef.current?.();
+                }}
+                onEditorUpdate={() => {
+                  if (editorReadyRef.current) {
+                    setHasUnsavedChanges(true);
+                  }
+                }}
+              />
             </div>
           )}
         </div>
@@ -1119,6 +1535,12 @@ export function ContractTemplates({
           mode={mappingTarget.mode}
           mappingTarget={mappingTarget}
           onSelect={handleReplaceVariable}
+        />
+        <TemplateSimulationModal
+          open={simulationOpen}
+          onOpenChange={setSimulationOpen}
+          templateBase64={simulationBase64}
+          templateName={templateName}
         />
         {confirmationDialog}
       </div>

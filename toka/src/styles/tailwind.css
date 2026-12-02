@@ -251,23 +251,90 @@
   --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.50), 0 8px 10px -6px rgb(0 0 0 / 0.45);
 }
 
-/* Superdoc Toolbar Fix */
-.superdoc-toolbar-container {
-    position: sticky !important;
-    top: 0 !important;
-    z-index: 40 !important;
-    background-color: white !important;
-    border-bottom: 1px solid var(--border) !important;
-    border-top-left-radius: 0.5rem;
-    border-top-right-radius: 0.5rem;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+/* SuperDoc UI Tokens — Alinhados ao Design System (Claro + Escuro) */
+:root {
+    --sd-action-primary: hsl(var(--primary));
+    --sd-action-primary-hover: hsl(var(--primary));
+    --sd-border-default: hsl(var(--border));
+    --sd-border-focus: hsl(var(--ring));
+    --sd-border-subtle: hsl(var(--border));
+    --sd-ui-action: hsl(var(--primary));
+    --sd-ui-action-hover: hsl(var(--primary));
+    --sd-ui-action-text: hsl(var(--primary-foreground));
+    --sd-ui-bg: hsl(var(--card));
+    --sd-layout-page-bg: #ffffff;
+    --sd-layout-page-shadow: 0 2px 12px rgb(15 23 42 / 0.12);
+    --sd-ui-border: hsl(var(--border));
+    --sd-ui-text: hsl(var(--foreground));
+    --sd-ui-text-muted: hsl(var(--muted-foreground));
+    --sd-ui-hover-bg: hsl(var(--muted));
+    --sd-ui-active-bg: hsl(var(--accent));
+    --sd-ui-toolbar-bg: hsl(var(--card));
+    --sd-ui-toolbar-button-text: hsl(var(--foreground));
+    --sd-ui-toolbar-button-hover-bg: hsl(var(--muted));
+    --sd-ui-toolbar-button-active-bg: hsl(var(--accent));
+    --sd-ui-dropdown-bg: hsl(var(--popover));
+    --sd-ui-dropdown-border: hsl(var(--border));
+    --sd-ui-dropdown-text: hsl(var(--popover-foreground));
+    --sd-ui-dropdown-hover-bg: hsl(var(--muted));
+    --sd-ui-dropdown-hover-text: hsl(var(--foreground));
+    --sd-ui-dropdown-active-bg: hsl(var(--accent));
+    --sd-ui-dropdown-selected-text: hsl(var(--foreground));
+    --sd-ui-menu-bg: hsl(var(--popover));
+    --sd-ui-menu-border: hsl(var(--border));
+    --sd-ui-menu-text: hsl(var(--popover-foreground));
+    --sd-ui-menu-text-muted: hsl(var(--muted-foreground));
+    --sd-ui-menu-item-hover-bg: hsl(var(--muted));
+    --sd-ui-menu-item-active-bg: hsl(var(--accent));
+    --sd-ui-menu-item-active-text: hsl(var(--foreground));
+    --sd-ui-tooltip-bg: hsl(var(--foreground));
+    --sd-ui-tooltip-text: hsl(var(--background));
+    --sd-ui-surface-bg: hsl(var(--popover));
+    --sd-ui-surface-border: hsl(var(--border));
+    --sd-ui-find-replace-input-bg: hsl(var(--background));
+    --sd-ui-find-replace-input-border: hsl(var(--border));
+    --sd-ui-find-replace-input-focus-border: hsl(var(--ring));
+    --sd-ui-find-replace-action-btn-bg: hsl(var(--primary));
+    --sd-ui-find-replace-action-btn-color: hsl(var(--primary-foreground));
+    --sd-ui-font-family: var(--font-sans, "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 
-.superdoc-toolbar, 
-.superdoc-toolbar > div, 
-.superdoc-toolbar .button-group {
-    flex-wrap: wrap !important;
-    gap: 4px;
+/* SuperDoc Editor & Toolbar Layout */
+.superdoc-wrapper {
+    width: 100%;
+    min-width: 0;
+}
+
+.superdoc-toolbar-container {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    flex-shrink: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    background-color: hsl(var(--card));
+    border-bottom: 1px solid hsl(var(--border));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+.superdoc-toolbar {
+    min-height: 44px;
+    max-width: 100%;
+    min-width: 0;
+    align-items: center;
+    background-color: hsl(var(--card)) !important;
+}
+
+.superdoc-editor-container {
+    min-width: 0;
+}
+
+.superdoc--contained .superdoc__sub-document {
+    background-color: hsl(var(--muted) / 0.65);
+    padding: 1.25rem 1rem;
 }
 
 @layer components {
