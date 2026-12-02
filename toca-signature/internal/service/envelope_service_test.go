@@ -109,6 +109,10 @@ func (f *fakeRepo) GetByContractID(_ context.Context, _, contractID string) (*en
 	return f.byContract[contractID], nil
 }
 
+func (f *fakeRepo) GetByContractIDService(_ context.Context, contractID string) (*envelope.SignatureEnvelope, error) {
+	return f.byContract[contractID], nil
+}
+
 func (f *fakeRepo) GetByExternalID(_ context.Context, externalID string) (*envelope.SignatureEnvelope, error) {
 	return f.byExternalID[externalID], nil
 }

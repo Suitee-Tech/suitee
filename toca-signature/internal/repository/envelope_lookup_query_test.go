@@ -105,12 +105,13 @@ func TestServiceScopeReadsUseServicePool(t *testing.T) {
 	}
 
 	serviceScoped := map[string]string{
-		"ListStaleActive":    "QueryServiceRows",
-		"GetByIDService":     "QueryServiceRow",
-		"GetByExternalID":    "QueryServiceRow",
-		"GetByDocumentKey":   "QueryServiceRow",
-		"UpdateService":      "QueryServiceRow",
-		"AppendWebhookEvent": "ExecService",
+		"ListStaleActive":        "QueryServiceRows",
+		"GetByIDService":         "QueryServiceRow",
+		"GetByContractIDService": "QueryServiceRow",
+		"GetByExternalID":        "QueryServiceRow",
+		"GetByDocumentKey":       "QueryServiceRow",
+		"UpdateService":          "QueryServiceRow",
+		"AppendWebhookEvent":     "ExecService",
 	}
 	for fn, want := range serviceScoped {
 		body, ok := bodies[fn]
