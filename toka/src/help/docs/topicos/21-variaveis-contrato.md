@@ -754,7 +754,7 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{property_city}}` | Cidade do Imóvel | — |
 | `{{property_state}}` | Estado do Imóvel | — |
 | `{{property_zip}}` | CEP do Imóvel | — |
-| `{{property_registration}}` | Matrícula do Imóvel — Matrícula ainda não disponível no cadastro retornado do imóvel. Preencha na revisão do contrato. | — |
+| `{{property_registration}}` | Matrícula / número de registro do imóvel no cartório (preenchido pelo cadastro do imóvel quando disponível). | — |
 | `{{property_area}}` | Área Total | — |
 | `{{property_rooms}}` | Número de Quartos | — |
 | `{{property_type}}` | Tipo do Imóvel | — |
@@ -806,7 +806,7 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 |---|---|---|
 | `{{deal_id}}` | ID da Negociação | — |
 | `{{deal_display_id}}` | Código da Negociação | — |
-| `{{deal_type}}` | Tipo da Negociação (SALE/RENT) | — |
+| `{{deal_type}}` | Tipo da Negociação (Venda/Locação) | — |
 | `{{deal_type_label}}` | Tipo do Negócio (Venda/Locação) | — |
 | `{{deal_status}}` | Status da Negociação | — |
 | `{{proposal_value}}` | Valor da Proposta | — |
@@ -845,15 +845,15 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{proposal_notes}}` | Observações da proposta | — |
 | `{{proposal_created_at}}` | Data da proposta | — |
 | `{{broker_primary_registration}}` | CRECI do corretor responsável (captação) | — |
-| `{{broker_listing_id}}` | Corretor listing: id | — |
-| `{{broker_listing_name}}` | Corretor listing: name | — |
-| `{{broker_listing_email}}` | Corretor listing: email | — |
-| `{{broker_visiting_id}}` | Corretor visiting: id | — |
-| `{{broker_visiting_name}}` | Corretor visiting: name | — |
-| `{{broker_visiting_email}}` | Corretor visiting: email | — |
-| `{{broker_closing_id}}` | Corretor closing: id | — |
-| `{{broker_closing_name}}` | Corretor closing: name | — |
-| `{{broker_closing_email}}` | Corretor closing: email | — |
+| `{{broker_listing_id}}` | Corretor captador: ID | — |
+| `{{broker_listing_name}}` | Corretor captador: Nome | — |
+| `{{broker_listing_email}}` | Corretor captador: Email | — |
+| `{{broker_visiting_id}}` | Corretor visitador: ID | — |
+| `{{broker_visiting_name}}` | Corretor visitador: Nome | — |
+| `{{broker_visiting_email}}` | Corretor visitador: Email | — |
+| `{{broker_closing_id}}` | Corretor de fechamento: ID | — |
+| `{{broker_closing_name}}` | Corretor de fechamento: Nome | — |
+| `{{broker_closing_email}}` | Corretor de fechamento: Email | — |
 
 ### Financeiro (9)
 

@@ -304,4 +304,55 @@ describe('PreviewVariableForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gerar Preview' }));
     expect(renderReviewedWordText([key], onConfirm.mock.calls[0][0])).toBe(expected);
   });
+
+  it('filtra variáveis pendentes, permite restaurar valor automático e orienta modelos sem variáveis', () => {
+    const onConfirm = vi.fn();
+    render(
+      <PreviewVariableForm
+        templateVariables={['buyer_name', 'seller_name', 'custom_pending', 'deal_value', 'property_city', 'contract_type', 'deal_type']}
+        autoFilledData={{
+          buyer_name: 'Maria',
+          seller_name: 'Carlos',
+          deal_value: 'R$ 500.000,00',
+          property_city: 'São Paulo',
+          contract_type: 'Venda',
+          deal_type: 'Venda',
+        }}
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /1 pendentes/ }));
+    expect(document.getElementById('contract-variable-custom_pending')).toBeInTheDocument();
+    expect(document.getElementById('contract-variable-buyer_name')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Todas/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filtrar variáveis do contrato' }), {
+      target: { value: 'buyer_name' },
+    });
+    const buyerInput = document.getElementById('contract-variable-buyer_name') as HTMLInputElement;
+    expect(buyerInput).toBeInTheDocument();
+
+    fireEvent.change(buyerInput, { target: { value: 'Maria Alterada' } });
+    expect(buyerInput).toHaveValue('Maria Alterada');
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar valor automático de buyer_name' }));
+    expect(buyerInput).toHaveValue('Maria');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtro' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar Preview' }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ buyer_name: 'Maria' }));
+  });
+
+  it('exibe orientação clara quando o modelo não possui variáveis', () => {
+    render(
+      <PreviewVariableForm
+        templateVariables={[]}
+        autoFilledData={{}}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Este modelo não possui variáveis dinâmicas/)).toBeInTheDocument();
+  });
 });

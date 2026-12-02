@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { Plus, Type, ArrowRight, Search, ChevronLeft } from "lucide-react";
 import { toast } from "sonner";
 import { SuperDocRef } from "@superdoc-dev/react";
@@ -37,8 +37,47 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [selectionTarget, setSelectionTarget] = useState<unknown>();
+  const pendingSelectionRef = useRef<{ text: string; target?: unknown } | null>(null);
 
   const searchLower = search.toLowerCase();
+
+  const captureCurrentEditorSelection = useCallback(async () => {
+    const superdoc = editorRef.current?.getInstance();
+    const editor = superdoc?.activeEditor;
+
+    let text = "";
+    let target: unknown;
+
+    if (editor?.doc?.selection?.current) {
+      const sel = await editor.doc.selection.current({ includeText: true });
+      text = (sel as any)?.text?.trim() || "";
+      target = (sel as any)?.selectionTarget ?? (sel as any)?.target;
+    }
+
+    if (!text && superdoc?.ui?.selection?.capture) {
+      const captured = superdoc.ui.selection.capture();
+      text = captured?.quotedText?.trim() || "";
+      target = captured?.selectionTarget ?? captured?.target;
+    }
+
+    if (!text) {
+      const sel = window.getSelection();
+      text = sel?.toString().trim() || "";
+    }
+
+    return { text, target };
+  }, [editorRef]);
+
+  const handleMouseDown = useCallback(async (e: React.MouseEvent) => {
+    // Impede perda prematura de foco/seleção antes de capturar o trecho no editor.
+    e.preventDefault();
+    try {
+      const snapshot = await captureCurrentEditorSelection();
+      pendingSelectionRef.current = snapshot.text ? snapshot : null;
+    } catch {
+      pendingSelectionRef.current = null;
+    }
+  }, [captureCurrentEditorSelection]);
 
   const handleOpen = useCallback(async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -46,33 +85,18 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
     setLoading(true);
 
     try {
-      // v2: usa Document API (editor.doc.selection.current) para obter texto selecionado
-      const superdoc = editorRef.current?.getInstance();
-      const editor = superdoc?.activeEditor;
+      const cached = pendingSelectionRef.current;
+      pendingSelectionRef.current = null;
+      const resolved = cached?.text ? cached : await captureCurrentEditorSelection();
 
-      let text = "";
-      let target: unknown;
-
-      if (editor?.doc?.selection?.current) {
-        const sel = await editor.doc.selection.current({ includeText: true });
-        text = (sel as any)?.text?.trim() || "";
-        target = (sel as any)?.selectionTarget ?? (sel as any)?.target;
-      }
-
-      // Fallback: tenta window.getSelection() (funciona em modo view/edit de alguns editores)
-      if (!text) {
-        const sel = window.getSelection();
-        text = sel?.toString().trim() || "";
-      }
-
-      if (!text) {
+      if (!resolved.text) {
         toast.info("Selecione um trecho de texto no documento primeiro");
         return;
       }
 
-      setSelectedText(text);
-      setSelectionTarget(target);
-      setCustomKey(slugifyVariableName(text));
+      setSelectedText(resolved.text);
+      setSelectionTarget(resolved.target);
+      setCustomKey(slugifyVariableName(resolved.text));
       setMode("choose");
       setSearch("");
       setOpen(true);
@@ -82,7 +106,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
     } finally {
       setLoading(false);
     }
-  }, [editorRef]);
+  }, [captureCurrentEditorSelection]);
 
   const handleSelectExisting = async (key: string) => {
     const replaced = await onCreateVariable(selectedText, key, selectionTarget);
@@ -105,6 +129,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
       <SheetTrigger asChild>
         <Button
           variant="outline"
+          onMouseDown={handleMouseDown}
           onClick={handleOpen}
           disabled={loading}
           className="border-primary/30 text-primary hover:bg-primary/10 hover:text-primary"

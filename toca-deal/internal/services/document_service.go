@@ -430,12 +430,27 @@ func (s *DocumentService) GetFileURL(ctx context.Context, id string) (string, er
 // The lookup prefers the local on-disk path (dev) and signs remote objects
 // before fetching them. Network failures surface to the caller; we don't try
 // to recover by re-uploading from Clicksign.
+// isSystemContractDocument reports whether d is the contract-managed primary
+// document (draft DOCX or signature-provider PDF), excluding manual files
+// attached by operators.
+func isSystemContractDocument(d *document.Document) bool {
+	return d != nil && d.Category == document.CategoryContrato && d.Source != document.SourceManual
+}
+
+func findSystemContractDocument(docs []*document.Document) *document.Document {
+	for _, d := range docs {
+		if isSystemContractDocument(d) {
+			return d
+		}
+	}
+	return nil
+}
+
 // signedPDFNeedsRefresh identifica o PDF assinado antigo, persistido antes
 // de versionarmos a origem. Ele pode ser o arquivo de uma tentativa cancelada;
 // o próximo acesso deve buscar o PDF do envelope final antes de servi-lo.
 func signedPDFNeedsRefresh(d *document.Document) bool {
-	return d != nil &&
-		d.Category == document.CategoryContrato &&
+	return isSystemContractDocument(d) &&
 		d.ContractID != "" &&
 		d.StorageKey != "" &&
 		strings.EqualFold(d.FileType, "application/pdf") &&
@@ -449,7 +464,7 @@ func (s *DocumentService) contractPDFRequiresPersist(ctx context.Context, d *doc
 	if signedPDFNeedsRefresh(d) {
 		return true
 	}
-	if d == nil || d.Category != document.CategoryContrato || d.ContractID == "" || d.StorageKey == "" {
+	if !isSystemContractDocument(d) || d.ContractID == "" || d.StorageKey == "" {
 		return false
 	}
 	if !strings.EqualFold(d.FileType, "application/pdf") {
@@ -618,6 +633,9 @@ func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, 
 	}
 	updated := 0
 	for _, d := range docs {
+		if !isSystemContractDocument(d) && len(d.Signers) == 0 {
+			continue
+		}
 		if d.Status == target {
 			continue
 		}
@@ -634,7 +652,7 @@ func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, 
 
 // EnsureForContract creates a placeholder Document tied to a contract when
 // none exists yet. Idempotent: re-running is a no-op once the placeholder
-// (or any operator-uploaded document) is already linked. Used by
+// (or any system contract document) is already linked. Used by
 // ContractService.CreateContract so the Central de Documentos always shows
 // contracts even before the operator uploads a file.
 //
@@ -656,7 +674,7 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 	if err != nil {
 		return err
 	}
-	if len(existing) > 0 {
+	if findSystemContractDocument(existing) != nil {
 		return nil
 	}
 	_ = dealID // reserved for future use — Document has no first-class deal id field today
@@ -687,6 +705,29 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 	return s.repo.Create(ctx, d)
 }
 
+func (s *DocumentService) ensureSystemContractDocument(ctx context.Context, tenantID, contractID, uploadedBy string) (*document.Document, error) {
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("list documents for contract %s: %w", contractID, err)
+	}
+	if d := findSystemContractDocument(docs); d != nil {
+		return d, nil
+	}
+	name := fmt.Sprintf("Contrato %s", contractID)
+	if err := s.EnsureForContract(ctx, tenantID, contractID, "", name, uploadedBy); err != nil {
+		return nil, fmt.Errorf("ensure document for contract %s: %w", contractID, err)
+	}
+	docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("re-list documents for contract %s: %w", contractID, err)
+	}
+	d := findSystemContractDocument(docs)
+	if d == nil {
+		return nil, fmt.Errorf("contract document missing after EnsureForContract for %s", contractID)
+	}
+	return d, nil
+}
+
 // UploadDocxForContract persists the contract's DOCX bytes to MinIO and
 // updates the linked Document row so the Central de Documentos surfaces a
 // downloadable draft (file_size, file_url, file_type) instead of the empty
@@ -706,35 +747,9 @@ func (s *DocumentService) UploadDocxForContract(ctx context.Context, tenantID, c
 		return fmt.Errorf("storage service not configured")
 	}
 
-	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	d, err := s.ensureSystemContractDocument(ctx, tenantID, contractID, uploadedBy)
 	if err != nil {
-		return fmt.Errorf("list documents for contract %s: %w", contractID, err)
-	}
-	var d *document.Document
-	for _, x := range docs {
-		if x.Category == document.CategoryContrato {
-			d = x
-			break
-		}
-	}
-	if d == nil {
-		name := fmt.Sprintf("Contrato %s", contractID)
-		if err := s.EnsureForContract(ctx, tenantID, contractID, "", name, uploadedBy); err != nil {
-			return fmt.Errorf("ensure document for contract %s: %w", contractID, err)
-		}
-		docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
-		if err != nil {
-			return fmt.Errorf("re-list documents for contract %s: %w", contractID, err)
-		}
-		for _, x := range docs {
-			if x.Category == document.CategoryContrato {
-				d = x
-				break
-			}
-		}
-		if d == nil {
-			return fmt.Errorf("contract document missing after EnsureForContract for %s", contractID)
-		}
+		return err
 	}
 
 	// Once the envelope is in flight or signed, the DOCX is no longer the
@@ -788,39 +803,9 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	sourceSum := sha256.Sum256([]byte(sourceIdentity))
 	sourceHash := hex.EncodeToString(sourceSum[:])
 
-	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	d, err := s.ensureSystemContractDocument(ctx, tenantID, contractID, "Clicksign")
 	if err != nil {
-		return fmt.Errorf("list documents for contract %s: %w", contractID, err)
-	}
-	var d *document.Document
-	for _, x := range docs {
-		if x.Category == document.CategoryContrato {
-			d = x
-			break
-		}
-	}
-	if d == nil {
-		// Placeholder was never created (createContract path didn't reach
-		// EnsureForContract). Create one now so we always have a Document
-		// row to attach the file to. "Clicksign" as uploadedBy because the
-		// only reason we'd be here is the signed-PDF webhook recovery.
-		name := fmt.Sprintf("Contrato %s", contractID)
-		if err := s.EnsureForContract(ctx, tenantID, contractID, "", name, "Clicksign"); err != nil {
-			return fmt.Errorf("ensure document for contract %s: %w", contractID, err)
-		}
-		docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
-		if err != nil {
-			return fmt.Errorf("re-list documents for contract %s: %w", contractID, err)
-		}
-		for _, x := range docs {
-			if x.Category == document.CategoryContrato {
-				d = x
-				break
-			}
-		}
-		if d == nil {
-			return fmt.Errorf("contract document still missing after EnsureForContract for %s", contractID)
-		}
+		return err
 	}
 
 	// Idempotência verdadeira: só pula o download quando o row já carrega o

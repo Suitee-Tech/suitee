@@ -42,6 +42,14 @@ import {
 } from "../contracts/types";
 import type { ContractDocument, DocumentCategory, DocumentStatus, DocumentSigner } from "../types/contractDocument";
 import { useDocumentsContext } from "../context/DocumentsContext";
+import { documentService } from "../services/document.service";
+import { notifyApiError } from "../services/errorToast";
+import {
+  DOCUMENT_UPLOAD_ACCEPT,
+  DOCUMENT_UPLOAD_FORMATS_LABEL,
+  defaultDocumentTitleFromFilename,
+  validateDocumentUploadFile,
+} from "../documents/upload";
 import { useConfirmAction } from "../hooks/useConfirmAction";
 import { SignaturePad, formatFileSize } from "./DocumentsTabSignaturePad";
 import { AuditTrailPanel } from "./AuditTrailPanel";
@@ -75,7 +83,7 @@ interface DocumentsTabProps {
 
 export function DocumentsTab({ contract }: DocumentsTabProps) {
  const { confirmAction, confirmationDialog } = useConfirmAction();
- const { documents, addDocument, updateDocument, deleteDocument } = useDocumentsContext();
+ const { documents, updateDocument, deleteDocument, fetchDocumentsByContract } = useDocumentsContext();
  const { getAuditLog } = useAuditLogContext();
  const [filter, setFilter] = useState<string>("Todos");
  const [searchTerm, setSearchTerm] = useState("");
@@ -98,6 +106,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  signers: [] as Omit<DocumentSigner, "id" | "status" | "signedAt">[],
  notes: "",
  });
+ const [uploadedFile, setUploadedFile] = useState<File | null>(null);
  const [uploadedFileName, setUploadedFileName] = useState("");
  const [uploadedFileSize, setUploadedFileSize] = useState(0);
  const fileInputRef = useRef<HTMLInputElement>(null);
@@ -249,17 +258,27 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  );
 
  // --- File Upload Handlers ---
- const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
- const file = e.target.files?.[0];
+ const applySelectedFile = (file?: File) => {
  if (!file) return;
+ const error = validateDocumentUploadFile(file);
+ if (error) {
+  toast.error(error);
+  return;
+ }
+ setUploadedFile(file);
  setUploadedFileName(file.name);
  setUploadedFileSize(file.size);
- if (!uploadForm.name) {
- setUploadForm((prev) => ({
- ...prev,
- name: file.name.replace(/\.[^/.]+$/, ""),
- }));
+ if (!uploadForm.name.trim()) {
+  setUploadForm((prev) => ({
+   ...prev,
+   name: defaultDocumentTitleFromFilename(file.name),
+  }));
  }
+ };
+
+ const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+ applySelectedFile(e.target.files?.[0]);
+ e.target.value = "";
  };
 
  const handleDragOver = (e: React.DragEvent) => {
@@ -272,16 +291,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  const handleDrop = (e: React.DragEvent) => {
  e.preventDefault();
  setIsDragging(false);
- const file = e.dataTransfer.files[0];
- if (!file) return;
- setUploadedFileName(file.name);
- setUploadedFileSize(file.size);
- if (!uploadForm.name) {
- setUploadForm((prev) => ({
- ...prev,
- name: file.name.replace(/\.[^/.]+$/, ""),
- }));
- }
+ applySelectedFile(e.dataTransfer.files[0]);
  };
 
  const addSigner = () => {
@@ -310,47 +320,39 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  };
 
  const handleUploadSubmit = async () => {
- if (!uploadedFileName || !uploadForm.name.trim()) return;
+ if (!uploadedFile || !uploadForm.name.trim()) return;
 
- const ext = uploadedFileName.split(".").pop()?.toUpperCase() || "PDF";
  const signers: DocumentSigner[] = uploadForm.signers.map((s, i) => ({
- id: `S-NEW-${Date.now()}-${i}`,
- name: s.name,
- email: s.email,
- role: s.role,
- status: "pendente" as const,
+  id: `S-NEW-${Date.now()}-${i}`,
+  name: s.name,
+  email: s.email,
+  role: s.role,
+  status: "pendente" as const,
  }));
-
- const newDoc: ContractDocument = {
- id: `DOC-${contract.id.replace("CTR-", "")}-${Date.now()}`,
- contractId: contract.id,
- name: uploadForm.name,
- category: uploadForm.category,
- fileType: ext,
- fileSize: uploadedFileSize,
- uploadDate: "12/03/2026",
- uploadedBy: "Joao Corretor",
- status:
- signers.length > 0
- ? "pendente_assinatura"
- : uploadForm.notes
- ? "rascunho"
- : "assinado",
- signers,
- notes: uploadForm.notes || undefined,
- };
 
  setDocumentMutationPending(true);
  try {
-  const applied = await addDocument({
-  ...newDoc,
-  file_type: newDoc.fileType,
+  const uploaded = await documentService.upload(uploadedFile, {
+   name: uploadForm.name.trim(),
+   category: uploadForm.category,
+   contract_id: contract.id,
+   entity_id: contract.id,
+   entity_type: "contract",
+   source: "manual",
+   notes: uploadForm.notes.trim() || undefined,
   });
-  if (!applied) return;
+  if (uploaded?.id && signers.length > 0) {
+   await updateDocument(uploaded.id, {
+    signers,
+    status: "pendente_assinatura",
+   });
+  }
+  await fetchDocumentsByContract(contract.id);
+  toast.success("Documento enviado com sucesso!");
   resetUploadForm();
   setShowUploadModal(false);
- } catch {
-  // The context already surfaced the API error; keep the form open.
+ } catch (err) {
+  notifyApiError(err, { context: "Enviar documento do contrato" });
  } finally {
   setDocumentMutationPending(false);
  }
@@ -367,6 +369,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  signers: [],
  notes: "",
  });
+ setUploadedFile(null);
  setUploadedFileName("");
  setUploadedFileSize(0);
  };
@@ -496,7 +499,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <input
  ref={fileInputRef}
  type="file"
- accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+ accept={DOCUMENT_UPLOAD_ACCEPT}
  onChange={handleFilePick}
  className="hidden"
  />
@@ -516,6 +519,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  size="sm"
  onClick={(e) => {
  e.stopPropagation();
+ setUploadedFile(null);
  setUploadedFileName("");
  setUploadedFileSize(0);
  }}
@@ -534,7 +538,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Arraste o arquivo aqui ou clique para selecionar
  </p>
  <p className="text-xs text-muted-foreground mt-1">
- PDF, DOC, DOCX, JPG, PNG (max. 25MB)
+ {DOCUMENT_UPLOAD_FORMATS_LABEL}
  </p>
  </div>
  </div>
@@ -874,7 +878,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </Button>
  <Button
  onClick={handleUploadSubmit}
- disabled={documentMutationPending || !uploadedFileName || !uploadForm.name.trim()}
+ disabled={documentMutationPending || !uploadedFile || !uploadForm.name.trim()}
  >
  <Upload className="w-4 h-4" />
  {uploadForm.requireSignatures && uploadForm.signers.length > 0
