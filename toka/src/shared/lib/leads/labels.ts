@@ -32,3 +32,32 @@ export function leadStatusLabel(apiStatus?: string | null): string {
   if (!apiStatus) return "—";
   return apiLeadStatusToLeadStatus[apiStatus] ?? apiStatus;
 }
+
+const LEAD_SOURCE_DISPLAY: Record<string, string> = {
+  Site: "Site",
+  WEBSITE: "Site",
+  Indicacao: "Indicação",
+  REFERRAL: "Indicação",
+  "Redes Sociais": "Redes Sociais",
+  SOCIAL: "Redes Sociais",
+  Manual: "Manual",
+  MANUAL: "Manual",
+  Campanha: "Campanha",
+  CAMPAIGN: "Campanha",
+  Outros: "Outros",
+  OTHER: "Outros",
+};
+
+/** Traduz a origem do lead (enum da UI ou da API) para exibição em pt-BR. */
+export function leadSourceLabel(source?: string | null): string {
+  if (!source) return "Manual";
+  return LEAD_SOURCE_DISPLAY[source] ?? source;
+}
+
+/** Monta o link wa.me normalizado para telefone BR (ou null se inválido). */
+export function buildWhatsAppHref(phone?: string | null): string | null {
+  const digits = (phone || "").replace(/\D/g, "");
+  if (digits.length < 8) return null;
+  const international = digits.length <= 11 && !digits.startsWith("55") ? `55${digits}` : digits;
+  return `https://wa.me/${international}`;
+}

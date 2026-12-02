@@ -8,6 +8,7 @@ package documenso
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -229,38 +230,127 @@ type WebhookData struct {
 // recipient é um alias interno para evitar recursão em UnmarshalJSON.
 type recipient = RecipientResource
 
-// EffectiveRecipient decodifica RawRecipient tolerando tanto um objeto único
-// ({"id":1,...}) quanto um array ([{"id":1,...}]). Retorna nil se vazio ou null.
-func (d *WebhookData) EffectiveRecipient() *RecipientResource {
+// parseRawRecipients decodifica RawRecipient como slice (suporta objeto único ou array).
+func (d *WebhookData) parseRawRecipients() []RecipientResource {
 	if len(d.RawRecipient) == 0 {
 		return nil
 	}
 	raw := d.RawRecipient
-	// Detectar o primeiro caractere não-branco
 	for _, b := range raw {
 		if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
 			continue
 		}
 		switch b {
 		case '[':
-			// É array — pegar o primeiro elemento
 			var arr []recipient
 			if err := json.Unmarshal(raw, &arr); err != nil || len(arr) == 0 {
 				return nil
 			}
-			r := arr[0]
-			return &r
+			return arr
 		case 'n':
-			// É "null" — tratar como ausente
 			return nil
 		}
 		break
 	}
-	// É objeto único
 	var r recipient
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil
 	}
+	return []RecipientResource{r}
+}
+
+// EffectiveRecipient decodifica RawRecipient tolerando tanto um objeto único
+// ({"id":1,...}) quanto um array ([{"id":1,...}]). Retorna nil se vazio ou null.
+func (d *WebhookData) EffectiveRecipient() *RecipientResource {
+	arr := d.parseRawRecipients()
+	if len(arr) == 0 {
+		return nil
+	}
+	r := arr[0]
+	return &r
+}
+
+func isSignedRecipient(r RecipientResource) bool {
+	return strings.EqualFold(r.SigningStatus, "SIGNED") ||
+		r.Status == RecipientStatusSigned ||
+		r.Status == RecipientStatusCompleted ||
+		r.SignedAt != nil
+}
+
+func isDeclinedRecipient(r RecipientResource) bool {
+	return r.Status == RecipientStatusDeclined ||
+		strings.EqualFold(r.SigningStatus, "REJECTED") ||
+		strings.EqualFold(r.SigningStatus, "DECLINED")
+}
+
+func isOpenedRecipient(r RecipientResource) bool {
+	return strings.EqualFold(r.ReadStatus, "OPENED") ||
+		r.Status == RecipientStatusViewed
+}
+
+// EffectiveRecipientForEvent seleciona o recipient correspondente ao evento quando
+// o payload do Documenso v2 envia todos os signatários em "recipient" ou "recipients".
+func (d *WebhookData) EffectiveRecipientForEvent(evt WebhookEventType) *RecipientResource {
+	candidates := d.parseRawRecipients()
+	if len(candidates) == 0 {
+		candidates = d.Recipients
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	if len(candidates) == 1 {
+		r := candidates[0]
+		return &r
+	}
+
+	switch evt {
+	case WebhookEventDocumentSigned, WebhookEventV2DocumentSigned,
+		WebhookEventRecipientCompleted, WebhookEventV2RecipientCompleted:
+		var best *RecipientResource
+		for i := range candidates {
+			cand := candidates[i]
+			if !isSignedRecipient(cand) {
+				continue
+			}
+			if best == nil {
+				c := cand
+				best = &c
+				continue
+			}
+			if cand.SignedAt != nil && (best.SignedAt == nil || cand.SignedAt.After(*best.SignedAt)) {
+				c := cand
+				best = &c
+			}
+		}
+		if best != nil {
+			return best
+		}
+	case WebhookEventDocumentDeclined, WebhookEventV2DocumentDeclined:
+		for i := range candidates {
+			if isDeclinedRecipient(candidates[i]) {
+				r := candidates[i]
+				return &r
+			}
+		}
+	case WebhookEventDocumentOpened, WebhookEventV2DocumentOpened:
+		// Prefere quem abriu e ainda não assinou; se todos assinaram, cai no último que abriu.
+		var fallback *RecipientResource
+		for i := range candidates {
+			if !isOpenedRecipient(candidates[i]) {
+				continue
+			}
+			c := candidates[i]
+			if !isSignedRecipient(c) {
+				return &c
+			}
+			fallback = &c
+		}
+		if fallback != nil {
+			return fallback
+		}
+	}
+
+	r := candidates[0]
 	return &r
 }
 

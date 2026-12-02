@@ -267,7 +267,7 @@ export function Properties() {
               >
                 <div className="aspect-[16/10] bg-muted overflow-hidden">
                   {p.image ? (
-                    <img src={toGatewayUrl(p.image)} alt={p.title} className="w-full h-full object-cover" />
+                    <img src={toGatewayUrl(p.image)} alt={p.title} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-muted-foreground/60">
                       <Building2 className="w-8 h-8" />
@@ -294,23 +294,30 @@ export function Properties() {
                     ) : null}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {(p.availableFor && p.availableFor.length > 0 ? p.availableFor : p.listingType ? [p.listingType] : []).map((t) => {
-                      const tone = BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "status-info";
-                      return (
-                        <span
-                          key={t}
-                          className={"px-2 py-0.5 rounded-md text-caption font-bold uppercase tracking-wide " + (BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "bg-status-info-soft text-status-info border-status-info/30")}
-                        >
-                          {BUSINESS_TYPE_LABEL[String(t).toLowerCase()] || t}
-                        </span>
-                      );
-                    })}
+                    {(p.availableFor && p.availableFor.length > 0 ? p.availableFor : p.listingType ? [p.listingType] : []).map((t) => (
+                      <span
+                        key={t}
+                        className={"px-2 py-0.5 rounded-md text-caption font-bold uppercase tracking-wide " + (BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "bg-status-info-soft text-status-info border-status-info/30")}
+                      >
+                        {BUSINESS_TYPE_LABEL[String(t).toLowerCase()] || t}
+                      </span>
+                    ))}
                   </div>
                   {(p.salePrice ?? 0) > 0 && (
                     <p className="text-sm font-bold text-foreground">Venda: {formatMoneyBR(p.salePrice)}</p>
                   )}
                   {(p.rentPrice ?? 0) > 0 && (
                     <p className="text-sm font-bold text-foreground">Locação: {formatMoneyBR(p.rentPrice)}<span className="text-muted-foreground font-medium">/mês</span></p>
+                  )}
+                  {(p.beds > 0 || (p.parkingSpaces ?? 0) > 0 || p.area > 0) && (
+                    <p className="text-xs text-muted-foreground">
+                      {[
+                        p.beds > 0 ? `${p.beds} ${p.beds === 1 ? "quarto" : "quartos"}` : null,
+                        (p.suites ?? 0) > 0 ? `${p.suites} ${p.suites === 1 ? "suíte" : "suítes"}` : null,
+                        (p.parkingSpaces ?? 0) > 0 ? `${p.parkingSpaces} ${p.parkingSpaces === 1 ? "vaga" : "vagas"}` : null,
+                        p.area > 0 ? `${p.area} m²` : null,
+                      ].filter(Boolean).join(" · ")}
+                    </p>
                   )}
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-xs text-muted-foreground">{p.type}</span>
