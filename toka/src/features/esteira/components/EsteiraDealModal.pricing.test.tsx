@@ -206,4 +206,37 @@ describe("EsteiraDealModal — pricing sync for sale, rent and dual-purpose prop
     });
     expect(mocks.updateDealStatus).not.toHaveBeenCalled();
   });
+
+  it("does not leak stale sale value after closing and reopening without a property or for a rental property", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <EsteiraDealModal open onClose={onClose} initialPropertyId="prop-both" />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      const valueInput = document.querySelector<HTMLInputElement>('input[name="value"]');
+      expect(valueInput?.value).toMatch(/1\.450\.000/);
+    });
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <EsteiraDealModal open={false} onClose={onClose} initialPropertyId="prop-both" />
+      </QueryClientProvider>,
+    );
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <EsteiraDealModal open onClose={onClose} initialPropertyId="prop-rent" />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      const valueInput = document.querySelector<HTMLInputElement>('input[name="value"]');
+      expect(valueInput?.value).toMatch(/9\.000/);
+    });
+    expect(screen.getByText(/Valor mensal do aluguel/i)).toBeInTheDocument();
+  });
 });

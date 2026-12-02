@@ -163,3 +163,30 @@ describe("MoneyInput — readOnly", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+describe("MoneyInput — sincronização com reset externo", () => {
+  it("atualiza o display quando o prop value muda externamente após digitação", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <MoneyInput aria-label="valor" value={undefined} onChange={onChange} fractionDigits={0} />,
+    );
+    const el = screen.getByLabelText("valor") as HTMLInputElement;
+    await user.click(el);
+    fireEvent.change(el, { target: { value: "1850000" } });
+    expect(el.value).toBe("1.850.000");
+
+    // Parent resets form externally (e.g., deal switch / type toggle)
+    rerender(
+      <MoneyInput aria-label="valor" value={9000} onChange={onChange} fractionDigits={0} />,
+    );
+    expect(el.value).toBe("9.000");
+
+    // Reopen with empty form resets draft when input blurs
+    fireEvent.blur(el);
+    rerender(
+      <MoneyInput aria-label="valor" value={undefined} onChange={onChange} fractionDigits={0} />,
+    );
+    expect(el.value).toBe("");
+  });
+});

@@ -24,11 +24,21 @@ export function StageContract({
     );
   }
 
-  const mySignerInfo = deal.signers?.find((s) => s.email === userEmail);
+  const normalizedEmail = userEmail?.trim().toLowerCase();
+  const mySignerInfo = normalizedEmail
+    ? deal.signers?.find((s) => s.email?.trim().toLowerCase() === normalizedEmail)
+    : undefined;
+  const totalSigners = signatureView?.total_count ?? deal.signers?.length ?? 0;
+  const signedSigners =
+    signatureView?.signed_count ?? deal.signers?.filter((s) => s.status === "SIGNED").length ?? 0;
+  const allSigned = totalSigners > 0 && signedSigners >= totalSigners;
+  const contractSummary = allSigned
+    ? "Todas as assinaturas deste contrato foram concluídas."
+    : "O contrato está pronto para assinatura digital.";
 
   return (
     <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl space-y-4">
-      <p className="text-label text-muted-foreground">O contrato está pronto para assinatura digital.</p>
+      <p className="text-label text-muted-foreground">{contractSummary}</p>
 
       {mySignerInfo && (
         <ClientSignaturePanel
@@ -36,6 +46,7 @@ export function StageContract({
           userEmail={userEmail}
           mySignerInfo={mySignerInfo}
           realtimeNonce={signatureRealtimeNonce}
+          hideOtherSigners
         />
       )}
 
