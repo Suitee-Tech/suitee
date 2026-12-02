@@ -56,6 +56,26 @@ describe("contract variable actions", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("permite alternar substituição para todas as ocorrências ao mapear variável clicada", () => {
+    const onSelect = vi.fn();
+    render(
+      <VariableMappingDialog
+        open
+        onOpenChange={vi.fn()}
+        variableKey="due_date"
+        mode="remap"
+        mappingTarget={{ key: "due_date", mode: "remap", isSingleReplace: true, occurrenceIndex: 1, sourceTag: "{{due_date}}" }}
+        onSelect={onSelect}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Todas no modelo" }));
+    fireEvent.click(screen.getByRole("button", { name: /Calcular data ou vencimento/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Usar variável de data" }));
+
+    expect(onSelect).toHaveBeenCalledWith("due_date", "current_date_plus_30_days", false, 1, undefined, "{{due_date}}");
+  });
+
   it("replaces selected text with a computed date and retains its selection target", async () => {
     const onCreateVariable = vi.fn().mockResolvedValue(true);
     const selectionTarget = { from: 8, to: 18 };

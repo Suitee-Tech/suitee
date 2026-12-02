@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle, FileText, Users, Hash, Type, List } from "lucide-react";
+import { AlertTriangle, CheckCircle, FileText, Users, Hash, Type, List, Search, RotateCcw, X } from "lucide-react";
 import { Button } from "../../ui/button";
 import { NativeSelect } from "../../ui/native-select";
 import { getVariableByKey } from "../../contracts/contractVariables";
@@ -19,11 +19,19 @@ import {
 
 const PLACEHOLDER = "______________________";
 
+export interface PreviewVariableFormDraft {
+  formData: Record<string, string>;
+  editedKeys: string[];
+  dateFormats: Record<string, ContractDateFormat>;
+}
+
 interface PreviewVariableFormProps {
   templateVariables: string[];
   autoFilledData: Record<string, any>;
   onConfirm: (finalData: Record<string, any>) => void;
   onCancel: () => void;
+  initialDraft?: PreviewVariableFormDraft | null;
+  onDraftChange?: (draft: PreviewVariableFormDraft) => void;
   /**
    * Valor gravado nas variáveis que ficaram em branco.
    *
@@ -70,6 +78,8 @@ export function PreviewVariableForm({
   autoFilledData,
   onConfirm,
   onCancel,
+  initialDraft,
+  onDraftChange,
   emptyValue = PLACEHOLDER,
 }: PreviewVariableFormProps) {
   const variableKeys = useMemo(
@@ -101,10 +111,16 @@ export function PreviewVariableForm({
         initial[key] = '';
       }
     }
-    return initial;
+    return initialDraft?.formData ? { ...initial, ...initialDraft.formData } : initial;
   });
-  const [editedKeys, setEditedKeys] = useState<Set<string>>(() => new Set());
-  const [dateFormats, setDateFormats] = useState<Record<string, ContractDateFormat>>({});
+  const [editedKeys, setEditedKeys] = useState<Set<string>>(
+    () => new Set(initialDraft?.editedKeys ?? []),
+  );
+  const [dateFormats, setDateFormats] = useState<Record<string, ContractDateFormat>>(
+    () => initialDraft?.dateFormats ?? {},
+  );
+  const [filterMode, setFilterMode] = useState<'all' | 'pending' | 'filled'>('all');
+  const [search, setSearch] = useState('');
 
   const reviewedData = useMemo(() => {
     const context = { ...autoFilledData };
@@ -213,10 +229,68 @@ export function PreviewVariableForm({
     return { filledCount: filled, missingCount: missing, groupedVars: grouped };
   }, [variableKeys, reviewedData, formData, editedKeys, varMeta]);
 
-  const handleChange = (key: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [key]: value }));
-    setEditedKeys((prev) => new Set([...prev, key]));
+  const notifyDraft = (
+    nextFormData: Record<string, string>,
+    nextEditedKeys: Set<string>,
+    nextDateFormats: Record<string, ContractDateFormat>,
+  ) => {
+    onDraftChange?.({
+      formData: nextFormData,
+      editedKeys: Array.from(nextEditedKeys),
+      dateFormats: nextDateFormats,
+    });
   };
+
+  const handleChange = (key: string, value: string) => {
+    const nextFormData = { ...formData, [key]: value };
+    const nextEdited = new Set([...editedKeys, key]);
+    setFormData(nextFormData);
+    setEditedKeys(nextEdited);
+    notifyDraft(nextFormData, nextEdited, dateFormats);
+  };
+
+  const handleResetField = (key: string) => {
+    const nextEdited = new Set(editedKeys);
+    nextEdited.delete(key);
+    const original = resolveTemplateValue(autoFilledData, key);
+    const meta = classifyVariableValue(original);
+    const reverted =
+      meta?.type === 'string' || meta?.type === 'number' || meta?.type === 'boolean'
+        ? original === PLACEHOLDER || original === null || original === undefined
+          ? ''
+          : meta.type === 'boolean'
+            ? original
+              ? 'Sim'
+              : 'Não'
+            : String(original)
+        : '';
+    const nextFormData = { ...formData, [key]: reverted };
+    setFormData(nextFormData);
+    setEditedKeys(nextEdited);
+    notifyDraft(nextFormData, nextEdited, dateFormats);
+  };
+
+  const filteredGroupedVars = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const filtered: typeof groupedVars = {};
+    for (const [category, vars] of Object.entries(groupedVars)) {
+      const items = vars.filter((item) => {
+        if (filterMode === 'pending' && item.isFilled) return false;
+        if (filterMode === 'filled' && !item.isFilled) return false;
+        if (
+          query &&
+          !item.key.toLowerCase().includes(query) &&
+          !item.label.toLowerCase().includes(query) &&
+          !category.toLowerCase().includes(query)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      if (items.length > 0) filtered[category] = items;
+    }
+    return filtered;
+  }, [groupedVars, filterMode, search]);
 
   const handleSubmit = () => {
     // Mantém todo o contexto. A lista de metadados pode estar incompleta em
@@ -294,24 +368,92 @@ export function PreviewVariableForm({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 mt-3">
-          <span className="inline-flex items-center gap-1 text-caption font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 px-2 py-0.5 rounded-full">
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          {variableKeys.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFilterMode('all')}
+              className={`inline-flex items-center gap-1 text-caption font-medium px-2.5 py-0.5 rounded-full border transition-colors ${
+                filterMode === 'all'
+                  ? 'border-primary-300 bg-primary-50 text-primary-700'
+                  : 'border-border bg-muted text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Todas ({variableKeys.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setFilterMode((curr) => (curr === 'filled' ? 'all' : 'filled'))}
+            className={`inline-flex items-center gap-1 text-caption font-medium text-status-ok bg-status-ok-soft border px-2 py-0.5 rounded-full transition-colors ${
+              filterMode === 'filled' ? 'border-status-ok ring-1 ring-status-ok/30' : 'border-status-ok/30'
+            }`}
+          >
             <CheckCircle className="w-3 h-3" />
             {filledCount} preenchidas
-          </span>
+          </button>
           {missingCount > 0 && (
-            <span className="inline-flex items-center gap-1 text-caption font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 px-2 py-0.5 rounded-full">
+            <button
+              type="button"
+              onClick={() => setFilterMode((curr) => (curr === 'pending' ? 'all' : 'pending'))}
+              className={`inline-flex items-center gap-1 text-caption font-medium text-status-warning bg-status-warning-soft border px-2 py-0.5 rounded-full transition-colors ${
+                filterMode === 'pending' ? 'border-status-warning ring-1 ring-status-warning/30' : 'border-status-warning/30'
+              }`}
+            >
               <AlertTriangle className="w-3 h-3" />
               {missingCount} pendentes
-            </span>
+            </button>
           )}
         </div>
+        {variableKeys.length > 6 && (
+          <div className="relative mt-2.5">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 w-3.5 h-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Filtrar variáveis pelo nome ou categoria..."
+              aria-label="Filtrar variáveis do contrato"
+              className="w-full rounded-lg border border-border bg-muted/60 py-1.5 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary-300 focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary-100"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Limpar filtro"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Lista de variáveis */}
       <div className="flex-1 overflow-y-auto min-h-0 custom-scrollbar">
         <div className="px-5 py-4 space-y-5">
-          {Object.entries(groupedVars).map(([category, vars]) => (
+          {variableKeys.length === 0 ? (
+            <div className="rounded-xl border border-border bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground">
+              Este modelo não possui variáveis dinâmicas (<code>{"{{...}}"}</code>). Clique em{" "}
+              <strong className="text-foreground">Gerar Preview</strong> para revisar o texto completo antes de concluir a minuta.
+            </div>
+          ) : Object.keys(filteredGroupedVars).length === 0 ? (
+            <div className="rounded-xl border border-border bg-muted/40 p-4 text-center text-xs text-muted-foreground space-y-2">
+              <p>Nenhuma variável encontrada para os filtros aplicados.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterMode('all');
+                  setSearch('');
+                }}
+                className="font-medium text-primary-700 hover:underline"
+              >
+                Limpar filtros
+              </button>
+            </div>
+          ) : (
+            Object.entries(filteredGroupedVars).map(([category, vars]) => (
             <div key={category}>
               <h4 className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-3">
                 {category}
@@ -371,7 +513,7 @@ export function PreviewVariableForm({
                           )}
                         </div>
                       ) : (
-                        <div className="relative">
+                      <div className="relative">
                           <input
                             id={`contract-variable-${key}`}
                             type="text"
@@ -379,15 +521,29 @@ export function PreviewVariableForm({
                             onChange={(e) => handleChange(key, e.target.value)}
                             placeholder={isPlaceholder ? (date ? "DD/MM/AAAA ou AAAA-MM-DD" : "Preencher valor...") : undefined}
                             className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
+                              !isPlaceholder && (!editedKeys.has(key) || currentValue) ? "pr-20" : ""
+                            } ${
                               isPlaceholder
                                 ? "border-status-warning/30 bg-status-warning-soft placeholder:text-status-warning text-status-warning"
                                 : "border-border bg-card text-foreground"
                             }`}
                           />
-                          {!isPlaceholder && !currentValue && (
-                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-caption font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                          {!isPlaceholder && !editedKeys.has(key) && (
+                            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-caption font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                               Auto
                             </span>
+                          )}
+                          {editedKeys.has(key) && (
+                            <button
+                              type="button"
+                              onClick={() => handleResetField(key)}
+                              title="Restaurar valor automático"
+                              aria-label={`Restaurar valor automático de ${key}`}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-caption font-medium text-primary-700 bg-primary-50 hover:bg-primary-100 px-1.5 py-0.5 rounded"
+                            >
+                              <RotateCcw className="w-2.5 h-2.5" />
+                              Auto
+                            </button>
                           )}
                         </div>
                       )}
@@ -401,7 +557,14 @@ export function PreviewVariableForm({
                             compact
                             aria-label={`Formato da data no contrato: ${key}`}
                             value={dateFormats[key] || date.format}
-                            onChange={(event) => setDateFormats((previous) => ({ ...previous, [key]: event.target.value as ContractDateFormat }))}
+                            onChange={(event) => {
+                              const nextFormats = {
+                                ...dateFormats,
+                                [key]: event.target.value as ContractDateFormat,
+                              };
+                              setDateFormats(nextFormats);
+                              notifyDraft(formData, editedKeys, nextFormats);
+                            }}
                           >
                             <option value="br">Português brasileiro — DD/MM/AAAA</option>
                             <option value="written">Português brasileiro — por extenso</option>
@@ -418,7 +581,8 @@ export function PreviewVariableForm({
                 })}
               </div>
             </div>
-          ))}
+          ))
+          )}
         </div>
       </div>
 

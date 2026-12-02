@@ -17,8 +17,6 @@ import {
   Percent,
   History,
   PenTool,
-  Plus,
-  Upload,
   X,
   ShieldAlert,
   TrendingUp,
@@ -27,11 +25,15 @@ import {
   Crown,
 } from "lucide-react";
 import { useMemo, useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
 import { signatureService } from "../services/signature.service";
-import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } from "../services/document.service";
+import { documentService, DocumentDTO } from "../services/document.service";
 import { unwrapApiData } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
+import { CONTRACT_DOCUMENT_CATEGORIES } from "../documents/upload";
+import { EntityDocumentsSection } from "../components/documents/EntityDocumentsSection";
 import { ContractStatus, type Contract, type SignatureEnvelope, type SignatureSignerStatus } from "../contracts/types";
 import { SendForSignatureModal } from "../components/signature/SendForSignatureModal";
 import { ContractSignaturePanel } from "../components/signature/ContractSignaturePanel";
@@ -57,9 +59,10 @@ import {
   signedContractFilename,
   useSignedContractDocument,
 } from "../components/signature/useSignedContractDocument";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
+import { useAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
+import { usePermissionsContext } from "../context/PermissionsContext";
 import { useSubscriptionAccess } from "../context/SubscriptionAccessContext";
 import { TerminateContractModal } from "../components/ContractLifecycleModals";
 import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
@@ -67,14 +70,21 @@ import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ResponsiveTable } from "../ui/responsive-table";
-import { NativeSelect } from "../ui/native-select";
 
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
   const { focusMode } = useFocusMode();
+  const { can, profile, isLoading: permissionsLoading } = usePermissionsContext();
   const { hasFeature } = useSubscriptionAccess();
   const canUseSignature = hasFeature("electronic_signature");
+  const hasLoadedPermissions = profile !== null || !permissionsLoading;
+  const canReadDocs = !hasLoadedPermissions || can("documents:read");
+  const canWriteDocs = !hasLoadedPermissions || can("documents:write");
+  const canDeleteDocs = !hasLoadedPermissions || can("documents:delete");
 
   const [contract, setContract] = useState<Contract | null>(null);
   // O PDF assinado é sempre pedido na hora do clique: o campo
@@ -85,18 +95,15 @@ export function ContractDetails() {
   const [charges, setCharges] = useState<Charge[]>([]);
   const [planLoading, setPlanLoading] = useState(false);
   const [documents, setDocuments] = useState<DocumentDTO[]>([]);
+  const [docsError, setDocsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "assinatura" | "documentos">(() => searchParams.get("aba") === "locacao" ? "locacao" : "geral");
-  const [showBillingPlanWizard, setShowBillingPlanWizard] = useState(false);
-  const [showAddDoc, setShowAddDoc] = useState(false);
-  const [addingDoc, setAddingDoc] = useState(false);
-  const [newDoc, setNewDoc] = useState<CreateDocumentDTO>({
-    contract_id: "",
-    name: "",
-    category: "outros",
-    file_type: "application/pdf",
+  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "assinatura" | "documentos">(() => {
+    const aba = searchParams.get("aba");
+    if (aba === "locacao" || aba === "financeiro" || aba === "assinatura" || aba === "documentos") return aba;
+    return "geral";
   });
+  const [showBillingPlanWizard, setShowBillingPlanWizard] = useState(false);
   const [showSendModal, setShowSendModal] = useState(false);
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
   const [signedFileUrl, setSignedFileUrl] = useState<string | null>(null);
@@ -188,13 +195,7 @@ export function ContractDetails() {
         setCharges([]);
       }
 
-      try {
-        const docRes = await documentService.getByContract(contractId);
-        const docs = unwrapApiData<DocumentDTO[]>(docRes) ?? [];
-        setDocuments(Array.isArray(docs) ? docs : []);
-      } catch {
-        setDocuments([]);
-      }
+      await refreshContractDocuments(contractId);
     } catch (error) {
       console.error("Failed to load contract", error);
       toast.error("Erro ao carregar contrato");
@@ -203,56 +204,83 @@ export function ContractDetails() {
     }
   };
 
-  const handleAddDocument = async () => {
-    if (!contract || !newDoc.name) return;
-    setAddingDoc(true);
+  const refreshContractDocuments = async (contractId: string) => {
+    if (!canReadDocs) {
+      setDocuments([]);
+      setDocsError(false);
+      return;
+    }
     try {
-      const res = await documentService.create({ ...newDoc, contract_id: contract.id });
-      const created = unwrapApiData<DocumentDTO>(res);
-      if (created) {
-        setDocuments((prev) => [...prev, created]);
-        toast.success("Documento adicionado!");
+      const docRes = await documentService.getByContract(contractId);
+      const docs = unwrapApiData<DocumentDTO[]>(docRes) ?? [];
+      setDocuments(Array.isArray(docs) ? docs : []);
+      setDocsError(false);
+    } catch {
+      setDocsError(true);
+    }
+  };
+
+  const invalidateDocumentsQueries = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["documents", tenantId ?? "no-tenant"] });
+  };
+
+  const handleUploadNewDocument = async (payload: {
+    file: File;
+    name: string;
+    category: DocumentDTO["category"];
+    notes?: string;
+  }) => {
+    if (!contract) return;
+    try {
+      const created = await documentService.upload(payload.file, {
+        name: payload.name,
+        category: payload.category,
+        contract_id: contract.id,
+        entity_id: contract.id,
+        entity_type: "contract",
+        source: "manual",
+        notes: payload.notes,
+      });
+      if (created?.id) {
+        setDocuments((prev) => [created, ...prev.filter((d) => d.id !== created.id)]);
+      } else {
+        await refreshContractDocuments(contract.id);
       }
-      setShowAddDoc(false);
-      setNewDoc({ contract_id: "", name: "", category: "outros", file_type: "application/pdf" });
-    } catch {
-      toast.error("Erro ao adicionar documento.");
-    } finally {
-      setAddingDoc(false);
+      await invalidateDocumentsQueries();
+      toast.success("Documento enviado e vinculado ao contrato!");
+    } catch (err) {
+      notifyApiError(err, { context: "Enviar documento do contrato" });
+      throw err;
     }
   };
 
-  const handleDeleteDocument = async (docId: string) => {
+  const handleUploadExistingDocument = async (doc: DocumentDTO, file: File) => {
+    if (!contract) return;
     try {
-      await documentService.delete(docId);
-      setDocuments((prev) => prev.filter((d) => d.id !== docId));
-      toast.success("Documento removido.");
-    } catch {
-      toast.error("Erro ao remover documento.");
+      const updated = await documentService.uploadToExisting(doc.id, file);
+      if (updated?.id) {
+        setDocuments((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      } else {
+        await refreshContractDocuments(contract.id);
+      }
+      await invalidateDocumentsQueries();
+      toast.success("Arquivo anexado ao documento!");
+    } catch (err) {
+      notifyApiError(err, { context: "Enviar arquivo do documento" });
+      throw err;
     }
   };
 
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return "0 B";
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
-  };
-
-  const CATEGORY_LABELS: Record<string, string> = {
-    contrato: "Contrato",
-    vistoria: "Vistoria",
-    financeiro: "Financeiro",
-    juridico: "Jurídico",
-    outros: "Outros",
-  };
-
-  const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-    pendente: { bg: "bg-status-warning-soft", text: "text-status-warning", border: "border-status-warning/30" },
-    assinado: { bg: "bg-status-ok-soft", text: "text-status-ok", border: "border-status-ok/30" },
-    expirado: { bg: "bg-muted", text: "text-muted-foreground", border: "border-border" },
-    cancelado: { bg: "bg-status-critical-soft", text: "text-status-critical", border: "border-status-critical/30" },
+  const handleDeleteDocument = async (doc: DocumentDTO) => {
+    try {
+      await documentService.delete(doc.id);
+      setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+      await invalidateDocumentsQueries();
+      toast.success("Documento removido.");
+    } catch (err) {
+      notifyApiError(err, { context: "Remover documento" });
+      throw err;
+    }
   };
 
   const handleSendForSignature = async (
@@ -572,7 +600,7 @@ export function ContractDetails() {
             { id: "locacao", label: "Locação", icon: Building2 },
             { id: "financeiro", label: "Financeiro", icon: DollarSign },
             { id: "assinatura", label: "Assinatura", icon: FileSignature },
-            { id: "documentos", label: "Documentos", icon: FileText },
+            { id: "documentos", label: documents.length > 0 ? `Documentos (${documents.length})` : "Documentos", icon: FileText },
           ]
             .filter((tab) => tab.id !== "locacao" || isRentalContract)
             .map((tab) => (
@@ -874,162 +902,34 @@ export function ContractDetails() {
 
           {activeTab === "documentos" && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-              <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-                <div className="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-primary-600" />
-                    Documentação Anexada
-                    <span className="text-sm font-normal text-muted-foreground">({documents.length})</span>
-                  </h3>
-                  <Button variant="outline" onClick={() => setShowAddDoc(true)}>
-                    <Plus className="w-4 h-4" />
-                    Adicionar Documento
-                  </Button>
-                </div>
-
-                {documents.length === 0 ? (
-                  <EmptyState
-                    icon={Upload}
-                    title="Nenhum documento anexado"
-                    message="Clique em 'Adicionar Documento' para enviar arquivos."
-                    className="border-none bg-transparent my-6"
-                  />
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-6">
-                    {documents.map((doc) => {
-                      const sc = STATUS_COLORS[doc.status] || STATUS_COLORS.pendente;
-                      return (
-                        <div
-                          key={doc.id}
-                          className="flex items-center p-4 border border-border rounded-lg hover:border-primary-300 transition-colors group bg-muted hover:bg-card"
-                        >
-                          <div className="w-10 h-10 rounded bg-primary-100 text-primary-600 flex items-center justify-center shrink-0">
-                            <FileText className="w-5 h-5" />
-                          </div>
-                          <div className="ml-4 flex-1 min-w-0">
-                            <p className="font-medium text-foreground text-sm truncate">{doc.name}</p>
-                            <div className="flex items-center gap-2 mt-1">
-                              <span className="text-xs text-muted-foreground">
-                                {doc.file_size ? formatFileSize(doc.file_size) : doc.file_type} •{" "}
-                                {formatISODateBR(doc.upload_date || doc.created_at)}
-                              </span>
-                              <span
-                                className={clsx(
-                                  "text-micro font-bold uppercase px-1.5 py-0.5 rounded border",
-                                  sc.bg,
-                                  sc.text,
-                                  sc.border,
-                                )}
-                              >
-                                {doc.status}
-                              </span>
-                              <span className="text-micro text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                                {CATEGORY_LABELS[doc.category] || doc.category}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="ml-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="size-9 rounded-full text-muted-foreground hover:text-primary-600"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              onClick={() => handleDeleteDocument(doc.id)}
-                              className="size-9 rounded-full text-muted-foreground hover:text-status-critical"
-                            >
-                              <X className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <Dialog open={showAddDoc} onOpenChange={(next) => { if (!next) setShowAddDoc(false); }}>
-                <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
-                  <div className="px-6 py-4 border-b border-border pr-12">
-                    <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-                      <Upload className="w-5 h-5 text-primary-600" />
-                      Novo Documento
-                    </DialogTitle>
-                    <DialogDescription className="sr-only">Adicione um novo documento ao contrato</DialogDescription>
-                  </div>
-                  <div className="p-6 space-y-4">
-                    <div>
-                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
-                        Nome do Documento
-                      </label>
-                      <input
-                        type="text"
-                        value={newDoc.name}
-                        onChange={(e) => setNewDoc((prev) => ({ ...prev, name: e.target.value }))}
-                        placeholder="Ex: contrato_locacao.pdf"
-                        className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
-                          Categoria
-                        </label>
-                        <NativeSelect
-                          value={newDoc.category}
-                          onChange={(e) => setNewDoc((prev) => ({ ...prev, category: e.target.value as DocumentCategory }))}
-                          className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none appearance-none"
-                        >
-                          <option value="contrato">Contrato</option>
-                          <option value="vistoria">Vistoria</option>
-                          <option value="financeiro">Financeiro</option>
-                          <option value="juridico">Jurídico</option>
-                          <option value="outros">Outros</option>
-                        </NativeSelect>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
-                          Tipo de Arquivo
-                        </label>
-                        <NativeSelect
-                          value={newDoc.file_type}
-                          onChange={(e) => setNewDoc((prev) => ({ ...prev, file_type: e.target.value }))}
-                          className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none appearance-none"
-                        >
-                          <option value="application/pdf">PDF</option>
-                          <option value="image/jpeg">JPEG</option>
-                          <option value="image/png">PNG</option>
-                          <option value="application/zip">ZIP</option>
-                          <option value="application/msword">DOC</option>
-                        </NativeSelect>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Observações</label>
-                      <input
-                        type="text"
-                        value={newDoc.notes || ""}
-                        onChange={(e) => setNewDoc((prev) => ({ ...prev, notes: e.target.value }))}
-                        placeholder="Opcional"
-                        className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
-                      />
-                    </div>
-                  </div>
-                  <div className="px-6 py-4 border-t border-border flex justify-end gap-3">
-                    <Button variant="ghost" onClick={() => setShowAddDoc(false)}>
-                      Cancelar
-                    </Button>
-                    <Button onClick={handleAddDocument} loading={addingDoc} loadingText="Adicionando..." disabled={!newDoc.name}>
-                      <Plus className="w-4 h-4" />
-                      Adicionar
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
+              {!canReadDocs ? (
+                <EmptyState
+                  icon={FileText}
+                  title="Acesso restrito a documentos"
+                  message="Seu perfil atual não possui permissão para visualizar os documentos vinculados a contratos."
+                />
+              ) : (
+                <EntityDocumentsSection
+                  title="Documentação Anexada"
+                  subtitle="Anexe aditivos, termos, vistorias, procurações ou comprovantes diretamente a este contrato."
+                  emptyTitle="Nenhum documento anexado"
+                  emptyMessage="Clique em 'Adicionar Documento' para enviar arquivos em PDF, JPG ou PNG."
+                  uploadTitle="Adicionar documento ao contrato"
+                  uploadDescription="Envie um arquivo em PDF, JPG ou PNG para anexar manualmente a este contrato."
+                  namePlaceholder="Ex: Aditivo assinado ou laudo de vistoria"
+                  documents={documents}
+                  error={docsError}
+                  errorDescription="Não foi possível carregar os documentos vinculados a este contrato."
+                  onRetry={() => void refreshContractDocuments(contract.id)}
+                  canWrite={canWriteDocs}
+                  canDelete={canDeleteDocs}
+                  categories={CONTRACT_DOCUMENT_CATEGORIES}
+                  defaultCategory="outros"
+                  onUploadNew={handleUploadNewDocument}
+                  onUploadExisting={handleUploadExistingDocument}
+                  onDelete={handleDeleteDocument}
+                />
+              )}
             </motion.div>
           )}
         </div>

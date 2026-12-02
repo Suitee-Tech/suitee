@@ -1,4 +1,9 @@
 import { resolveContractDateVariable } from "../contracts/contractDateVariables";
+import {
+  formatContractRoleLabel,
+  formatMaritalStatusLabel,
+  formatPartyKindLabel,
+} from "../contracts/contractSemantics";
 
 export interface PartyLike {
   id?: string;
@@ -97,8 +102,8 @@ export function toPartyLoopItem(p: PartyLike, placeholder = PARTY_DEFAULT_PLACEH
     email: p.email || placeholder,
     phone: p.phone || placeholder,
     document: p.document || placeholder,
-    role: p.role || "",
-    kind: p.kind || "",
+    role: formatContractRoleLabel(p.role),
+    kind: formatPartyKindLabel(p.kind),
     is_primary: !!p.is_primary,
     share_pct: typeof p.share_pct === "number" ? p.share_pct : undefined,
     signature_required: p.signature_required ?? !!p.is_primary,
@@ -106,7 +111,7 @@ export function toPartyLoopItem(p: PartyLike, placeholder = PARTY_DEFAULT_PLACEH
     birth_date_iso: birthDateIso,
     identity_document: partyText(p, "identity_document", "rg"),
     nationality: partyText(p, "nationality", "nacionalidade"),
-    marital_status: partyText(p, "marital_status", "estado_civil"),
+    marital_status: formatMaritalStatusLabel(partyText(p, "marital_status", "estado_civil")),
     occupation: partyText(p, "occupation", "profissao"),
     address,
     address_street: addressStreet,
@@ -124,7 +129,7 @@ export function toPartyLoopItem(p: PartyLike, placeholder = PARTY_DEFAULT_PLACEH
     spouse_name: partyText(p, "spouse_name"),
     spouse_document: partyText(p, "spouse_document"),
     spouse_email: partyText(p, "spouse_email"),
-    representation_type: p.representation?.type || partyText(p, "representation_type"),
+    representation_type: formatContractRoleLabel(p.representation?.type || partyText(p, "representation_type")),
     representative_party_id: p.representation?.representative_party_id || "",
     representative_name: partyText(p, "representative_name"),
     representative_document: partyText(p, "representative_document"),

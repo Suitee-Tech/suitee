@@ -98,6 +98,12 @@ export interface Media {
  virtual_tours?: { url: string }[];
 }
 
+export interface PropertyLegalDTO {
+ registration_number?: string;
+ notary_office?: string;
+ deed_status?: string;
+}
+
 /** Owner reference — supports multiple owners with percentage */
 export interface OwnerRef {
  id: string;
@@ -144,6 +150,7 @@ export interface PropertyDTO {
  features: Features;
  amenities?: string[];
  media?: Media;
+ legal?: PropertyLegalDTO;
  /** Legacy single owner (backward compat) */
  owner?: OwnerRef;
  /** Legacy single broker (backward compat) */
