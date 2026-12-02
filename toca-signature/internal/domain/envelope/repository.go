@@ -44,6 +44,10 @@ type Repository interface {
 	// GetByIDService (a varredura não tem JWT para satisfazer a política de RLS).
 	UpdateService(ctx context.Context, e *SignatureEnvelope) error
 	GetByContractID(ctx context.Context, tenantID, contractID string) (*SignatureEnvelope, error)
+	// GetByContractIDService lê o envelope mais relevante pelo contract_id no pool
+	// service-role (sem filtro de tenant) para o endpoint público de verificação
+	// do certificado de assinatura (/public/signature/verify/:contractId).
+	GetByContractIDService(ctx context.Context, contractID string) (*SignatureEnvelope, error)
 
 	// GetByExternalID busca o envelope a partir do ID retornado pela Clicksign.
 	// Service-scope: NÃO recebe tenantID porque o webhook chega sem JWT, mas

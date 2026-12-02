@@ -9,6 +9,7 @@ const EXACT_TITLES: Record<string, string> = {
   "/inteligencia": "Inteligência artificial",
   "/privacy": "Política de Privacidade",
   "/terms": "Termos de Uso",
+  "/verify": "Verificação de Assinatura",
   "/access-denied": "Acesso negado",
 
   "/leads": "Leads (CRM)",
@@ -80,6 +81,7 @@ const PATTERN_TITLES: Array<[RegExp, string]> = [
   [/^\/portal\/imoveis\/[^/]+$/, "Detalhes do imóvel"],
   [/^\/portal\/locacao\/[^/]+$/, "Detalhes da locação"],
   [/^\/financeiro\/[^/]+$/, "Financeiro"],
+  [/^\/verify\/[^/]+$/, "Verificação de Assinatura"],
 ];
 
 /**

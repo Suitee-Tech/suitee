@@ -191,6 +191,24 @@ func (r *envelopePostgresRepository) GetByContractID(ctx context.Context, tenant
 	return decodeEnvelope(metadata)
 }
 
+// GetByContractIDService busca o envelope pelo contract_id no pool service-role
+// (bypass RLS) para o fluxo público de verificação de autenticidade.
+func (r *envelopePostgresRepository) GetByContractIDService(ctx context.Context, contractID string) (*envelope.SignatureEnvelope, error) {
+	return scanEnvelopeRow(
+		r.db.QueryServiceRow(ctx, `
+			SELECT metadata
+			  FROM signature.envelopes
+			 WHERE contract_id = $1
+			   AND deleted_at IS NULL
+			 ORDER BY (COALESCE(kind, 'contract') = 'contract') DESC,
+			          (status = 'FINISHED') DESC,
+			          created_at DESC
+			 LIMIT 1
+		`, contractID),
+		"contract_id="+contractID,
+	)
+}
+
 // externalIDLookupQuery busca o envelope pelo id externo da Clicksign. Fica em
 // constante para o teste de forma (envelope_postgres_query_test.go) travar o
 // contrato da query.

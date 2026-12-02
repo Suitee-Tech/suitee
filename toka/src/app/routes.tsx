@@ -32,6 +32,7 @@ const InteligenciaPage = withSuspense(lazy(() => import("./pages/Inteligencia"))
 
 const PrivacyPagePage = withSuspense(lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
 const TermsPagePage = withSuspense(lazy(() => import("./pages/TermsPage").then((m) => ({ default: m.TermsPage }))));
+const VerifySignaturePage = withSuspense(lazy(() => import("./pages/VerifySignature").then((m) => ({ default: m.VerifySignature }))));
 
 export const router = createBrowserRouter([
   ...getPortalRouteObjects(),
@@ -52,6 +53,8 @@ export const router = createBrowserRouter([
       { path: "/onboarding", Component: OnboardingPage },
       { path: "/privacy", Component: PrivacyPagePage },
       { path: "/terms", Component: TermsPagePage },
+      { path: "/verify", Component: VerifySignaturePage },
+      { path: "/verify/:contractId", Component: VerifySignaturePage },
       {
         element: <ProtectedRoute />,
         errorElement: routeError,
