@@ -16,6 +16,7 @@ interface VariableChipProps {
   description?: string;
   inDocument?: boolean;
   onInsert?: (key: string) => void;
+  onCopy?: (key: string) => void;
   onMap?: (key: string) => void;
   onRemap?: (key: string) => void;
   onLocate?: (key: string) => void;
@@ -75,6 +76,7 @@ export const VariableChip = memo(function VariableChip({
   description,
   inDocument,
   onInsert,
+  onCopy,
   onMap,
   onRemap,
   onLocate,
@@ -116,8 +118,8 @@ export const VariableChip = memo(function VariableChip({
     e.stopPropagation();
     if (status === "identified" && onRemap) {
       onRemap(variableKey);
-    } else if (status === "system" && onInsert) {
-      onInsert(variableKey);
+    } else if (status === "system" && (onCopy || onInsert)) {
+      (onCopy || onInsert)!(variableKey);
     } else if (status === "unidentified" && onMap) {
       onMap(variableKey);
     }
@@ -153,6 +155,10 @@ export const VariableChip = memo(function VariableChip({
             <GripVertical className="mt-0.5 w-3.5 h-3.5 opacity-30 group-hover:opacity-60 group-hover:text-primary-600 shrink-0 cursor-grab transition-colors" />
             <button
               type="button"
+              onMouseDown={(event) => {
+                // Evita roubar o foco do editor antes de inserir no cursor.
+                if (status === "system") event.preventDefault();
+              }}
               onClick={handleClick}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
@@ -190,13 +196,13 @@ export const VariableChip = memo(function VariableChip({
               </button>
             )}
 
-            {status === "system" && onInsert && (
+            {status === "system" && (onCopy || onInsert) && (
               <button
                 type="button"
                 onClick={handleSecondaryAction}
-                aria-label={`Copiar código {{${variableKey}}}`}
+                aria-label={`Copiar apenas o código {{${variableKey}}}`}
                 className="shrink-0 rounded-md p-1 text-muted-foreground/60 transition-colors hover:bg-primary-50 hover:text-primary-700"
-                title="Copiar código"
+                title="Copiar código para a área de transferência"
               >
                 <Copy className="size-3.5" />
               </button>
@@ -235,7 +241,7 @@ export const VariableChip = memo(function VariableChip({
             {description && <p className="opacity-80 mt-0.5">{description}</p>}
             <p className="mt-1 opacity-60">
               {status === "unidentified" && "Clique para mapear a uma variável do sistema"}
-              {status === "system" && "Arraste para o documento ou clique para copiar"}
+              {status === "system" && "Clique para inserir no cursor, copie no ícone ou arraste para o documento"}
               {status === "identified" && "Identificada no documento"}
             </p>
           </div>

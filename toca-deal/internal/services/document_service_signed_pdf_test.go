@@ -1273,3 +1273,65 @@ func TestListByDealIncludingContracts_Deduplicates(t *testing.T) {
 		t.Errorf("expected dedup to collapse cross-linked doc to one entry, got %d", len(got))
 	}
 }
+
+func TestManualContractDocumentsAreNotOverwrittenBySystemPipeline(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-manual-safe")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	manualDoc := &document.Document{
+		ID:         "doc-manual-contract-attachment",
+		TenantID:   "tenant-1",
+		Name:       "Minuta externa revisada",
+		ContractID: "contract-manual-safe",
+		Category:   document.CategoryContrato,
+		Status:     document.StatusPendente,
+		Source:     document.SourceManual,
+		StorageKey: "tenant-1/contrato/manual-upload.pdf",
+		FileType:   "application/pdf",
+	}
+	repo := &fakeDocumentRepo{docs: []*document.Document{manualDoc}}
+	stor := &fakeStorage{existsResult: false}
+	lookup := &fakeContractLookupSigned{
+		refreshedSignedURLByContract: map[string]string{"contract-manual-safe": srv.URL},
+	}
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc.SetContractLookup(lookup)
+
+	// 1) SyncFromContractStatus must keep manual attachment status untouched.
+	updatedCount, err := svc.SyncFromContractStatus(context.Background(), "tenant-1", "contract-manual-safe", "SIGNED")
+	if err != nil {
+		t.Fatalf("SyncFromContractStatus() error = %v", err)
+	}
+	if updatedCount != 0 || manualDoc.Status != document.StatusPendente {
+		t.Fatalf("manual document status altered: count=%d status=%s", updatedCount, manualDoc.Status)
+	}
+
+	// 2) GetDownloadURL on the manual PDF must return its own presigned URL,
+	//    never calling EnsureSignedPDFURL / overwriting its StorageKey.
+	gotURL, err := svc.GetDownloadURL(context.Background(), manualDoc.ID, "tenant-1")
+	if err != nil {
+		t.Fatalf("GetDownloadURL() error = %v", err)
+	}
+	if gotURL != "http://fake-storage/presigned/tenant-1/contrato/manual-upload.pdf" {
+		t.Fatalf("GetDownloadURL() = %q, want manual upload URL", gotURL)
+	}
+	if lookup.refreshCalls != 0 {
+		t.Fatalf("expected 0 contract PDF refreshes for manual upload, got %d", lookup.refreshCalls)
+	}
+
+	// 3) PersistSignedContractPDF must create/update a separate system row and
+	//    preserve manualDoc intact.
+	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-manual-safe", srv.URL); err != nil {
+		t.Fatalf("PersistSignedContractPDF() error = %v", err)
+	}
+	if len(repo.docs) != 2 {
+		t.Fatalf("expected separate system contract doc to be created alongside manual doc, got %d docs", len(repo.docs))
+	}
+	if manualDoc.StorageKey != "tenant-1/contrato/manual-upload.pdf" || manualDoc.SignedSourceHash != "" {
+		t.Fatalf("manual document was overwritten: %+v", manualDoc)
+	}
+}
