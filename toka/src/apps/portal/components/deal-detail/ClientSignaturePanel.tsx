@@ -8,17 +8,21 @@ import { SignatureStatusBadge } from "../../../../shared/components/signature/Si
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { downloadUrlAsFile } from "../../../../shared/components/signature/useSignedContractDocument";
 import { portalService, PortalSignatureView } from "../../services/portal.service";
+import { portalRoleLabel } from "../../lib/portalPersona";
 
 export function ClientSignaturePanel({
   dealId,
   userEmail: _userEmail,
   mySignerInfo,
   realtimeNonce,
+  hideOtherSigners = false,
 }: {
   dealId: string;
   userEmail?: string;
   mySignerInfo: { role?: string; status?: string };
   realtimeNonce?: number;
+  /** Oculta a lista duplicada quando a tela pai já renderiza DealSignersList. */
+  hideOtherSigners?: boolean;
 }) {
   const [view, setView] = useState<PortalSignatureView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,7 +73,7 @@ export function ClientSignaturePanel({
     <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
       <h4 className="text-sm font-bold text-foreground mb-1">Sua Assinatura</h4>
       <div className="flex items-center justify-between mb-3">
-        <span className="text-xs text-muted-foreground capitalize">Papel: {role}</span>
+        <span className="text-xs text-muted-foreground">Papel: {portalRoleLabel(role)}</span>
         <SignatureStatusBadge kind="signer" size="sm" status={myStatus} />
       </div>
 
@@ -92,13 +96,13 @@ export function ClientSignaturePanel({
           return (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">{summary}</p>
-              {otherSigners.length > 0 && (
+              {!hideOtherSigners && otherSigners.length > 0 && (
                 <ul className="space-y-1">
                   {otherSigners.map((s) => (
                     <li key={s.signer_id} className="flex items-center justify-between text-xs">
                       <span className="truncate">
                         <span className="font-medium text-foreground">{s.name}</span>
-                        {s.role && <span className="text-muted-foreground"> · {s.role}</span>}
+                        {s.role && <span className="text-muted-foreground"> · {portalRoleLabel(s.role)}</span>}
                       </span>
                       <SignatureStatusBadge kind="signer" size="sm" status={s.status} />
                     </li>

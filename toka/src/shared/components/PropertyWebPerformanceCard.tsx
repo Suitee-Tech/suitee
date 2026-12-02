@@ -62,7 +62,7 @@ export function PropertyWebPerformanceCard({ propertyId }: { propertyId: string 
   if (!canReadSite) return null;
 
   const published = Boolean(data?.public_url);
-  const statusLabel = published ? "Ativo" : "Rascunho";
+  const statusLabel = published ? "No site" : "Fora do site";
   const statusClass = published
     ? "bg-status-ok-soft text-status-ok border-status-ok/30"
     : "bg-status-warning-soft text-status-warning border-status-warning/30";

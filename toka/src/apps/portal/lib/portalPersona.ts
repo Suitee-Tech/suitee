@@ -63,6 +63,7 @@ export const PORTAL_ROLE_LABELS: Record<string, string> = {
   legal_representative: "Representante legal",
   guardian: "Tutor(a)",
   curator: "Curador(a)",
+  sign: "Signatário",
 };
 
 export function portalRoleLabel(role?: string | null): string {

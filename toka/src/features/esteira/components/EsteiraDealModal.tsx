@@ -289,6 +289,10 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  useEffect(() => {
   if (!open) {
    wasOpenRef.current = false;
+   lastAutoPropertyRef.current = "";
+   lastAutoTypeRef.current = "";
+   lastAutoValueRef.current = 0;
+   reset(formDefaults);
    return;
   }
 
@@ -314,6 +318,9 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    lastAutoValueRef.current = 0;
    return;
   }
+  // Wait for RHF reset(formDefaults) to commit before auto-pricing, otherwise
+  // the stale watchProperty closure from a prior open can overwrite the new form.
+  if (getValues("property") !== watchProperty) return;
   if (!selectedProperty || !selectedPropertyPricing) return;
 
   const propertyChanged = lastAutoPropertyRef.current !== selectedProperty.id;
@@ -349,7 +356,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
   lastAutoPropertyRef.current = selectedProperty.id;
   lastAutoTypeRef.current = effectiveType;
- }, [open, dealToEdit, selectedProperty, selectedPropertyPricing, watchType, getValues, setValue]);
+ }, [open, dealToEdit, watchProperty, selectedProperty, selectedPropertyPricing, watchType, getValues, setValue]);
 
  const roleLabel: Record<string, string> = {
   tenant: "Inquilino",

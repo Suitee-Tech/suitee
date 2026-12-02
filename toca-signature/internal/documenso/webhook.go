@@ -108,7 +108,7 @@ func ToClicksignPayload(p *WebhookPayload) (*clicksign.WebhookPayload, error) {
 	}
 
 	// Recipient (signatário Documenso → signer Clicksign)
-	if r := data.EffectiveRecipient(); r != nil {
+	if r := data.EffectiveRecipientForEvent(p.Event); r != nil {
 		out.Signer = &clicksign.WebhookSigner{
 			Key:   fmt.Sprintf("%d", r.ID),
 			Email: r.Email,

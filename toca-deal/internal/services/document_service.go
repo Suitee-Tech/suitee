@@ -442,6 +442,27 @@ func signedPDFNeedsRefresh(d *document.Document) bool {
 		d.SignedSourceHash == ""
 }
 
+// contractPDFRequiresPersist returns true when a contract-linked PDF needs to
+// be downloaded and persisted again — either because it lacks a source hash
+// (legacy row) or because its object is no longer present in object storage.
+func (s *DocumentService) contractPDFRequiresPersist(ctx context.Context, d *document.Document) bool {
+	if signedPDFNeedsRefresh(d) {
+		return true
+	}
+	if d == nil || d.Category != document.CategoryContrato || d.ContractID == "" || d.StorageKey == "" {
+		return false
+	}
+	if !strings.EqualFold(d.FileType, "application/pdf") {
+		return false
+	}
+	if s.storage != nil && s.contractLookup != nil {
+		if exists, err := s.storage.Exists(ctx, documentBucket, d.StorageKey); err == nil && !exists {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*document.Document, []byte, error) {
 	tenantID, err := tenantFromContext(ctx)
 	if err != nil {
@@ -451,7 +472,7 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 	if err != nil {
 		return nil, nil, err
 	}
-	if signedPDFNeedsRefresh(doc) && s.contractLookup != nil {
+	if s.contractPDFRequiresPersist(ctx, doc) && s.contractLookup != nil {
 		if _, refreshErr := s.EnsureSignedPDFURL(ctx, tenantID, doc.ContractID); refreshErr == nil {
 			if fresh, freshErr := s.GetByID(ctx, tenantID, id); freshErr == nil {
 				doc = fresh
@@ -533,7 +554,7 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 	if doc.TenantID != tenantID {
 		return "", fmt.Errorf("access denied")
 	}
-	if signedPDFNeedsRefresh(doc) && s.contractLookup != nil {
+	if s.contractPDFRequiresPersist(ctx, doc) && s.contractLookup != nil {
 		if fresh, refreshErr := s.EnsureSignedPDFURL(ctx, tenantID, doc.ContractID); refreshErr == nil && fresh != "" {
 			return fresh, nil
 		}
@@ -1001,7 +1022,9 @@ func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenant
 			d.PersistenceStatus == document.PersistenceStored &&
 			strings.EqualFold(d.FileType, "application/pdf") &&
 			d.SignedSourceHash != "" {
-			continue
+			if exists, err := s.storage.Exists(ctx, documentBucket, d.StorageKey); err == nil && exists {
+				continue
+			}
 		}
 		if d.ContractID == "" {
 			// Not contract-linked → we don't know where to fetch the
@@ -1106,7 +1129,7 @@ func (s *DocumentService) EnsureSignedPDFURL(ctx context.Context, tenantID, cont
 		stale := false
 		if listErr == nil {
 			for _, d := range docs {
-				if signedPDFNeedsRefresh(d) {
+				if s.contractPDFRequiresPersist(ctx, d) {
 					stale = true
 					break
 				}
