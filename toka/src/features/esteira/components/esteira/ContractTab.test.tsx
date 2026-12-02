@@ -51,20 +51,22 @@ vi.mock("../../../../shared/services/template.service", () => ({
 vi.mock("../../../../shared/pages/ContractTemplates", () => ({
   ContractTemplates: ({
     embedded,
+    initialTemplateId,
     onExit,
     onSaved,
   }: {
     embedded?: boolean;
+    initialTemplateId?: string;
     onExit?: () => void;
     onSaved?: (template: { id: string; name: string }) => void;
   }) =>
     embedded ? (
       <div>
-        <span>Editor de modelos embutido</span>
+        <span>Editor de modelos embutido{initialTemplateId ? `:${initialTemplateId}` : ""}</span>
         <button type="button" onClick={() => onExit?.()}>Fechar cadastro do modelo</button>
         <button
           type="button"
-          onClick={() => onSaved?.({ id: "template-9", name: "Modelo novo" })}
+          onClick={() => onSaved?.({ id: initialTemplateId || "template-9", name: initialTemplateId ? "Modelo editado" : "Modelo novo" })}
         >
           Salvar modelo
         </button>
@@ -561,5 +563,62 @@ describe("ContractTab — primeiro modelo de contrato", () => {
 
     expect(await screen.findByText(/Peça a um administrador ou gestor/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Criar modelo de contrato/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ContractTab — revisão de variáveis, edição de modelo e valores semânticos", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissionMocks.can.mockReturnValue(true);
+    permissionMocks.isLoading = false;
+    mocks.useRealTemplatePipeline = true;
+    mocks.list.mockResolvedValue([]);
+    mocks.envelope.mockResolvedValue(null);
+    mocks.create.mockResolvedValue({ ...draft, status: ContractStatus.DRAFT, signature_locked_at: undefined });
+  });
+
+  it("permite voltar da prévia para revisar variáveis preservando ajustes manuais e grava tipo semântico no DOCX", async () => {
+    const templateZip = new PizZip();
+    templateZip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    templateZip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    templateZip.file("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{{deal_type}} | {{contract_type}} | {{clausula_extra}}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+    mocks.templatesList.mockResolvedValue([
+      { id: "template-1", name: "Modelo Venda", description: "Venda padrão", content: templateZip.generate({ type: "base64" }), variables: [] },
+    ]);
+
+    const user = userEvent.setup();
+    mount();
+
+    await user.click(await screen.findByRole("button", { name: "Pré-visualizar Contrato" }));
+    const customInput = document.getElementById("contract-variable-clausula_extra") as HTMLInputElement;
+    await user.type(customInput, "Multa ajustada");
+    await user.click(screen.getByRole("button", { name: "Gerar Preview" }));
+
+    expect(screen.getByText("Editor da nova minuta")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Revisar Variáveis" }));
+    expect(document.getElementById("contract-variable-clausula_extra")).toHaveValue("Multa ajustada");
+
+    await user.click(screen.getByRole("button", { name: "Gerar Preview" }));
+    await user.click(screen.getByRole("button", { name: "Finalizar e Gerar Contrato" }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    const [, request] = mocks.create.mock.calls[0];
+    const savedZip = new PizZip(request.content.split(",").at(-1), { base64: true });
+    const savedXml = savedZip.file("word/document.xml")!.asText();
+    expect(savedXml).toContain("Venda | Venda | Multa ajustada");
+    expect(savedXml).not.toContain("SALE");
+    expect(savedXml).not.toContain("RENT");
+  });
+
+  it("oferece Editar modelo e Novo modelo mesmo quando já existem templates cadastrados", async () => {
+    mocks.templatesList.mockResolvedValue([
+      { id: "template-7", name: "Locação Padrão", content: "template", variables: ["deal_type"] },
+    ]);
+    const user = userEvent.setup();
+    mount();
+
+    await user.click(await screen.findByRole("button", { name: /Editar modelo/ }));
+    const painel = await screen.findByRole("dialog", { name: "Editar modelo de contrato" });
+    expect(await within(painel).findByText("Editor de modelos embutido:template-7")).toBeInTheDocument();
   });
 });

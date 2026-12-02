@@ -32,5 +32,6 @@ export function resolvePropertyDetailSnapshot(
     videos: detailProperty.videos ?? contextProperty.videos,
     owners: detailProperty.owners ?? contextProperty.owners,
     capturingBrokers: detailProperty.capturingBrokers ?? contextProperty.capturingBrokers,
+    legal: contextProperty.legal ?? detailProperty.legal,
   };
 }

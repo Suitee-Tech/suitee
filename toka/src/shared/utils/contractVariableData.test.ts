@@ -131,10 +131,12 @@ describe("buildContractVariableData · vocabulário e qualificação", () => {
       property: { id: "p1", areas: { total_area_m2: 150, usable_area_m2: 120, land_area_m2: 200, built_area_m2: 140 },
         features: { bedrooms: 3, bathrooms: 2, suites: 1, parking_spaces: 0 }, capturing_brokers: [{ id: "b1", creci: "12345" }],
         address: { street: "Rua A", number: "10", neighborhood: "Centro", city: "SP", state: "SP", postal_code: "01000" },
+        legal: { registration_number: "Matrícula 45.821" },
         amenities: ["Piscina"], pricing: {}, owner: { id: "o1", percentage: 100 },
       } as never,
       contract: { id: "c1", signatories: [], late_fee_pct: 2, monthly_interest_pct: 1, security_deposit: 6000, adjust_index: "IPCA", auto_adjust: true, next_adjustment: "2027-09-14" } as never,
     });
+    expect(data.property_registration).toBe("Matrícula 45.821");
     expect(data.property_usable_area).toBe("120");
     expect(data.property_parking_spaces).toBe("0");
     expect(data.property_owners_count).toBe("1");
@@ -231,5 +233,118 @@ describe("buildContractVariableData · empresa", () => {
     expect(data.company_legal_name).toBe("Imobiliária Real Ltda.");
     expect(data.company_document).toBe("12.345.678/0001-90");
     expect(data.company_address).toContain("São Paulo");
+  });
+});
+
+describe("buildContractVariableData · valores semânticos traduzidos", () => {
+  it("traduz enums técnicos de negócio, imóvel, proposta, análise e contrato para português", () => {
+    const saleData = buildContractVariableData({
+      ...rentalArgs,
+      defaultDueDay: 10,
+      dealDetails: {
+        id: "deal-1",
+        type: "SALE",
+        status: "CONTRACT",
+        value: 850000,
+        parties: [
+          {
+            id: "party-1",
+            role: "buyer",
+            kind: "person",
+            name: "João Silva",
+            is_primary: true,
+            custom_fields: { marital_status: "married" },
+            representation: { type: "attorney", representative_party_id: "rep-1", requires_principal_signature: true, allow_representative_proposal: false },
+          },
+          {
+            id: "party-2",
+            role: "owner",
+            kind: "company",
+            name: "Construtora Alfa",
+          },
+        ],
+        proposals: [
+          {
+            id: "prop-1",
+            value: 840000,
+            status: "COUNTER_OFFER",
+            payment_method: "CREDIT_CARD",
+            created_at: "2026-10-01T00:00:00Z",
+          },
+        ],
+        due_diligence: {
+          status: "APPROVED",
+          cnd_status: "OK",
+          score_serasa: 820,
+          updated_at: "2026-10-02T00:00:00Z",
+        },
+        broker_participations: [{ broker_id: "b1", role: "captador", percentage: 50 }],
+      } as never,
+      property: {
+        id: "prop-1",
+        status: "published",
+        condition: "under_construction",
+        capture_exclusivity: "exclusive",
+        capturing_brokers: [{ id: "b2", role: "co_captador" }],
+      } as never,
+      brokersById: {
+        b1: { id: "b1", name: "Corretor Um" } as never,
+        b2: { id: "b2", name: "Corretor Dois" } as never,
+      },
+      signers: [
+        { id: "s1", name: "João", email: "joao@test.com", role: "comprador", status: "OPENED" } as never,
+      ],
+      contract: {
+        id: "contract-1",
+        status: "PENDING_SIGNATURE",
+        type: "SALE",
+        signature_provider: "documenso",
+      } as never,
+    });
+
+    expect(saleData.deal_type).toBe("Venda");
+    expect(saleData.deal_type_label).toBe("Venda");
+    expect(saleData.contract_type).toBe("Venda");
+    expect(saleData.deal_status).toBe("Contrato");
+    expect(saleData.property_status).toBe("Anunciado");
+    expect(saleData.property_condition).toBe("Em construção");
+    expect(saleData.property_capture_exclusivity).toBe("Exclusiva");
+    expect(saleData.proposal_status).toBe("Contraproposta");
+    expect(saleData.proposal_payment_method).toBe("Cartão de Crédito");
+    expect(saleData.payment_method).toBe("Cartão de Crédito");
+    expect(saleData.due_diligence_status).toBe("Aprovado");
+    expect(saleData.due_diligence_cnd_status).toBe("Regular");
+    expect(saleData.contract_status).toBe("Aguardando assinatura");
+    expect(saleData.contract_signature_provider).toBe("Documenso");
+    expect(saleData.property_capturing_brokers_summary).toBe("Co-captador: Corretor Dois");
+    expect(saleData.broker_participations_summary).toBe("Captador: Corretor Um (50%)");
+    expect(saleData.signers).toEqual([
+      {
+        name: "João",
+        email: "joao@test.com",
+        role: "Comprador",
+        status: "Visualizado",
+        signed_at: "",
+        is_required: "Sim",
+      },
+    ]);
+    expect((saleData.buyer as Record<string, unknown>).kind).toBe("Pessoa Física");
+    expect((saleData.buyer as Record<string, unknown>).role).toBe("Comprador");
+    expect((saleData.buyer as Record<string, unknown>).marital_status).toBe("Casado(a)");
+    expect((saleData.buyer as Record<string, unknown>).representation_type).toBe("Procurador");
+    expect((saleData.parties as Array<Record<string, unknown>>)[1].kind).toBe("Pessoa Jurídica");
+
+    const rentPreviewData = build({ defaultDueDay: 10 }.defaultDueDay);
+    expect(rentPreviewData.deal_type).toBe("Locação");
+    expect(rentPreviewData.contract_type).toBe("Locação");
+    expect(rentPreviewData.rent_first_charge_type).toBe("Mesmo mês (pro rata)");
+
+    const uncreatedSaleContractData = buildContractVariableData({
+      ...rentalArgs,
+      defaultDueDay: 10,
+      dealDetails: { type: "SALE", parties: [], value: 500000 } as never,
+      contract: null,
+    });
+    expect(uncreatedSaleContractData.contract_type).toBe("Venda");
   });
 });

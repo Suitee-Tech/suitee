@@ -26,6 +26,7 @@ interface VariableSidebarProps {
   detection: VariableDetectionState;
   onTriggerScan: () => void;
   onInsertVariable: (key: string) => void;
+  onCopyVariable?: (key: string) => void;
   onMapVariable: (key: string) => void;
   onRemapVariable: (key: string) => void;
   onLocateVariable?: (key: string) => void;
@@ -61,6 +62,7 @@ export function VariableSidebar({
   detection,
   onTriggerScan,
   onInsertVariable,
+  onCopyVariable,
   onMapVariable,
   onRemapVariable,
   onLocateVariable,
@@ -188,6 +190,7 @@ export function VariableSidebar({
               variable={variable}
               inDocument={documentIdentifiedKeys.has(variable.key)}
               onInsert={copyVariable}
+              onCopy={onCopyVariable}
               searchQuery={hasSearch ? searchLower : undefined}
               pinned={pinnedKeys.includes(variable.key)}
               onTogglePin={togglePin}
@@ -244,10 +247,15 @@ export function VariableSidebar({
             <span className="text-muted-foreground">Nenhuma variável detectada</span>
           )}
           {pendingCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 font-semibold text-status-warning">
+            <button
+              type="button"
+              onClick={() => selectTab("documento")}
+              className="inline-flex items-center gap-1.5 rounded font-semibold text-status-warning underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
+              title="Ver e mapear variáveis pendentes na aba No documento"
+            >
               <AlertTriangle className="size-3.5" />
               {plural(pendingCount, "pendente", "pendentes")}
-            </span>
+            </button>
           )}
         </div>
 
@@ -357,7 +365,7 @@ export function VariableSidebar({
               <details className="rounded-lg border border-border bg-muted/40">
                 <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-foreground">Como usar as variáveis</summary>
                 <p className="px-3 pb-3 text-xs leading-relaxed text-muted-foreground">
-                  Arraste uma variável para o documento ou clique para copiar o código completo. Use a busca para encontrar pelo nome em inglês ou pela descrição.
+                  Posicione o cursor no texto e clique na variável para inseri-la (ou arraste/copie pelo ícone). Pressione <kbd className="rounded border border-border bg-card px-1 text-micro">/</kbd> para buscar pelo nome ou descrição.
                 </p>
               </details>
 
@@ -424,6 +432,7 @@ export function VariableSidebar({
                               variable={v}
                               inDocument={documentIdentifiedKeys.has(v.key)}
                               onInsert={copyVariable}
+                              onCopy={onCopyVariable}
                               searchQuery={hasSearch ? searchLower : undefined}
                               pinned={pinnedKeys.includes(v.key)}
                               onTogglePin={togglePin}

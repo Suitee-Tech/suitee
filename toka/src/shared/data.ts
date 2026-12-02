@@ -108,6 +108,12 @@ export function resolvePropertyDisplay(
  return value;
 }
 
+export interface PropertyLegal {
+ registrationNumber?: string;
+ notaryOffice?: string;
+ deedStatus?: string;
+}
+
 export interface Property {
  id: string;
  displayId?: string;
@@ -140,6 +146,7 @@ export interface Property {
  partnershipPortfolio?: boolean;
  /** Exclusividade da captação: 'open' | 'exclusive'. */
  captureExclusivity?: 'open' | 'exclusive';
+ legal?: PropertyLegal;
  documents?: { name: string; createdAt: string; status: string; type: string }[];
  publicationStatus?: 'draft' | 'published';
  listingType?: 'sale' | 'rent' | 'exchange';
