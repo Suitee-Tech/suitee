@@ -705,3 +705,56 @@ func mustNewEnvelope(t *testing.T, tenantID, contractID string, signers []envelo
 	e.CreatedAt = time.Now().Add(-time.Hour)
 	return e
 }
+
+func TestCreateForContract_PopulatesDocumensoSigningURL(t *testing.T) {
+	t.Setenv("SIGNATURE_PROVIDER", "documenso")
+	t.Setenv("DOCUMENSO_PUBLIC_URL", "https://sign.suitee.com.br/")
+
+	repo := newFakeRepo()
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
+
+	env, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-url-1", service.CreateOptions{})
+	if err != nil {
+		t.Fatalf("CreateForContract: %v", err)
+	}
+	if len(env.Signers) == 0 {
+		t.Fatal("expected at least one signer")
+	}
+	for _, sg := range env.Signers {
+		want := "https://sign.suitee.com.br/sign/" + sg.RequestSignatureKey
+		if sg.SigningURL != want {
+			t.Errorf("signer %s SigningURL = %q, want %q", sg.Email, sg.SigningURL, want)
+		}
+	}
+}
+
+func TestHydrateSigningURLs_ProviderAware(t *testing.T) {
+	t.Run("hydrates empty SigningURL for documenso", func(t *testing.T) {
+		t.Setenv("SIGNATURE_PROVIDER", "documenso")
+		t.Setenv("DOCUMENSO_PUBLIC_URL", "http://localhost:3100/")
+		env := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{
+			{SignerID: "s1", Name: "Lucas", Email: "l@x.com", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, RequestSignatureKey: "tok-1"},
+			{SignerID: "s2", Name: "Marcelo", Email: "m@x.com", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, RequestSignatureKey: "tok-2", SigningURL: "https://custom/sign/tok-2"},
+		})
+		service.HydrateSigningURLs(env)
+		if env.Signers[0].SigningURL != "http://localhost:3100/sign/tok-1" {
+			t.Errorf("Signer[0].SigningURL = %q, want hydrated URL", env.Signers[0].SigningURL)
+		}
+		if env.Signers[1].SigningURL != "https://custom/sign/tok-2" {
+			t.Errorf("Signer[1].SigningURL overwritten = %q", env.Signers[1].SigningURL)
+		}
+	})
+
+	t.Run("does not generate Documenso URL when provider is clicksign", func(t *testing.T) {
+		t.Setenv("SIGNATURE_PROVIDER", "clicksign")
+		t.Setenv("DOCUMENSO_PUBLIC_URL", "http://localhost:3100")
+		env := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{
+			{SignerID: "s1", Name: "Lucas", Email: "l@x.com", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}, RequestSignatureKey: "rsk-clicksign"},
+		})
+		service.HydrateSigningURLs(env)
+		if env.Signers[0].SigningURL != "" {
+			t.Errorf("Signer[0].SigningURL = %q, want empty for clicksign", env.Signers[0].SigningURL)
+		}
+	})
+}

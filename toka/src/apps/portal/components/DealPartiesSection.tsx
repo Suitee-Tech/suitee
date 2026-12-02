@@ -34,8 +34,14 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
     <PortalSection title="Partes envolvidas" subtitle="Quem está envolvido nesta transação">
       <ul className="space-y-3">
         {parties.map((party) => {
-          const isMe = (myPartyId && party.id === myPartyId) || (myEmail && party.email && party.email === myEmail);
-          const associatedSigner = signers?.find((s) => s.email === party.email);
+          const normalizedMyEmail = myEmail?.trim().toLowerCase();
+          const normalizedPartyEmail = party.email?.trim().toLowerCase();
+          const isMe =
+            (myPartyId && party.id === myPartyId) ||
+            Boolean(normalizedMyEmail && normalizedPartyEmail && normalizedPartyEmail === normalizedMyEmail);
+          const associatedSigner = normalizedPartyEmail
+            ? signers?.find((s) => s.email?.trim().toLowerCase() === normalizedPartyEmail)
+            : undefined;
           const doc = maskDocument(party.document);
           return (
             <li key={party.id} className={clsx("rounded-xl border p-3 flex flex-col gap-2", isMe ? "border-status-ok/30 bg-status-ok-soft/50" : "border-border bg-card")}>
@@ -81,7 +87,11 @@ interface DealSignersListProps { signers?: Signer[]; myEmail?: string; signature
 
 export function DealSignersList({ signers, myEmail, signatureSnapshot }: DealSignersListProps) {
   if (!signers || signers.length === 0) return null;
-  const others = signers.filter((s) => s.email !== myEmail);
+  const normalizedMyEmail = myEmail?.trim().toLowerCase();
+  const others = signers.filter((s) => {
+    if (!normalizedMyEmail) return true;
+    return s.email?.trim().toLowerCase() !== normalizedMyEmail;
+  });
   if (others.length === 0) return null;
   const envFinished = (signatureSnapshot?.envelope_status ?? "").toUpperCase() === "FINISHED";
   const snapshotByName = new Map<string, { status?: string }>();
@@ -102,7 +112,7 @@ export function DealSignersList({ signers, myEmail, signatureSnapshot }: DealSig
                   <p className="text-label font-bold text-foreground truncate">{s.name}</p>
                   <RequiredSignaturePill required={isSignerRequired(s)} />
                 </div>
-                <p className="text-caption text-muted-foreground capitalize">{s.role}</p>
+                <p className="text-caption text-muted-foreground">{portalRoleLabel(s.role)}</p>
               </div>
               {effectiveStatus === "SIGNED" && <CheckCircle2 className="w-4 h-4 text-status-ok flex-shrink-0" aria-label="Assinado" />}
               {effectiveStatus === "PENDING" && <Clock className="w-4 h-4 text-status-pending flex-shrink-0" aria-label="Pendente" />}

@@ -159,6 +159,15 @@ export function Layout() {
     0;
 
   const isMinimal = theme.sidebarStyle === "minimal";
+  const aiTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (aiTimerRef.current != null) {
+        window.clearTimeout(aiTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleAIToggle = () => {
     if (!canUseAI) return;
@@ -167,11 +176,13 @@ export function Layout() {
       return;
     }
     if (!isAIPanelOpen && !isScanning) {
+      if (aiTimerRef.current != null) window.clearTimeout(aiTimerRef.current);
       setIsScanning(true);
-      setTimeout(() => {
+      aiTimerRef.current = window.setTimeout(() => {
         setIsScanning(false);
-        setTimeout(() => setIsAIPanelOpen(true), 300);
-      }, 2500);
+        setIsAIPanelOpen(true);
+        aiTimerRef.current = null;
+      }, 350);
     } else if (isAIPanelOpen) {
       setIsAIPanelOpen(false);
     }
@@ -307,10 +318,6 @@ export function Layout() {
                         <ChevronDown className={clsx("h-3.5 w-3.5 transition-transform", !groupOpen && "-rotate-90")} />
                       </span>
                       <span className="truncate text-xs font-bold text-foreground">{group.title}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-bold text-muted-foreground">{group.items.length}</span>
-                      <span className="text-caption font-bold text-primary-700"></span>
                     </span>
                   </button>
                 )}

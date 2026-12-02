@@ -25,12 +25,16 @@ type S3Config struct {
 
 type S3Storage struct {
 	client         *minio.Client
+	presignClient  *minio.Client
 	cfg            S3Config
 	publicBuckets  map[string]bool
 	privateBuckets map[string]bool
 }
 
 func NewS3Storage(cfg S3Config) (*S3Storage, error) {
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
 	client, err := minio.New(cfg.Endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
 		Secure: cfg.UseSSL,
@@ -38,6 +42,23 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create minio client: %w", err)
+	}
+
+	// Presigned URLs include the `Host` header in AWS SigV4. Signing with the
+	// internal host (e.g. minio:4566) and mutating Host afterward triggers
+	// 403 SignatureDoesNotMatch in real MinIO/S3, so create an offline signer
+	// bound directly to PublicEndpoint (Region is explicit -> no network lookup).
+	var presignClient *minio.Client
+	if cfg.PublicEndpoint != "" {
+		if pub, parseErr := url.Parse(cfg.PublicEndpoint); parseErr == nil && pub.Host != "" {
+			if pc, pcErr := minio.New(pub.Host, &minio.Options{
+				Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+				Secure: pub.Scheme == "https",
+				Region: cfg.Region,
+			}); pcErr == nil {
+				presignClient = pc
+			}
+		}
 	}
 
 	publicBuckets := map[string]bool{
@@ -87,6 +108,7 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 
 	return &S3Storage{
 		client:         client,
+		presignClient:  presignClient,
 		cfg:            cfg,
 		publicBuckets:  publicBuckets,
 		privateBuckets: privateBuckets,
@@ -125,21 +147,18 @@ func (s *S3Storage) GetURL(bucket, filename string) string {
 	return fmt.Sprintf("%s/%s/%s", s.cfg.PublicEndpoint, bucket, filename)
 }
 
+func (s *S3Storage) signerClient() *minio.Client {
+	if s.presignClient != nil {
+		return s.presignClient
+	}
+	return s.client
+}
+
 func (s *S3Storage) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
 	reqParams := make(map[string][]string)
-	u, err := s.client.PresignedGetObject(ctx, bucket, filename, expiry, reqParams)
+	u, err := s.signerClient().PresignedGetObject(ctx, bucket, filename, expiry, reqParams)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate presigned URL: %w", err)
-	}
-	// Rewrite host to the public endpoint so browsers can reach the URL.
-	// The minio-go client signs with the internal host (cfg.Endpoint); if a
-	// separate public-facing address is configured we swap just the scheme+host
-	// while keeping the signed path and query intact.
-	if s.cfg.PublicEndpoint != "" {
-		if pub, parseErr := url.Parse(s.cfg.PublicEndpoint); parseErr == nil && pub.Host != "" {
-			u.Scheme = pub.Scheme
-			u.Host = pub.Host
-		}
 	}
 	return u.String(), nil
 }
@@ -166,7 +185,7 @@ func (s *S3Storage) Download(ctx context.Context, bucket, filename string) (io.R
 }
 
 func (s *S3Storage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
-	url, err := s.client.PresignedPutObject(ctx, bucket, filename, expiry)
+	url, err := s.signerClient().PresignedPutObject(ctx, bucket, filename, expiry)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate presigned PUT URL: %w", err)
 	}
