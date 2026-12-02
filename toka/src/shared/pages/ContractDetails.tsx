@@ -45,6 +45,12 @@ import {
 } from "../components/signature/signingProgress";
 import { SuperDocEditor } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
+import {
+  ensureSuperDocTheme,
+  SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_VIEWING_UI_CONFIG,
+  SUPERDOC_ZOOM_CONFIG,
+} from "../components/contract-editor/superdocConfig";
 import { base64ToFile } from "../utils/docx";
 import { toast } from "sonner";
 import { invoiceService } from "../services/invoice.service";
@@ -634,7 +640,7 @@ export function ContractDetails() {
                       <PenTool className="w-4 h-4" /> Editar documento
                     </Button>
                   )}
-                  <div className="border border-border rounded-lg overflow-auto h-[520px]">
+                  <div className="border border-border rounded-lg overflow-hidden h-[520px]">
                     {signedFileUrl ? (
                       <iframe src={signedFileUrl} title="Contrato assinado" className="w-full h-full" />
                     ) : contract.content ? (
@@ -644,6 +650,15 @@ export function ContractDetails() {
                         isInternal
                         hideToolbar
                         documentMode="viewing"
+                        allowSelectionInViewMode
+                        contained
+                        ui={SUPERDOC_VIEWING_UI_CONFIG}
+                        uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
+                        zoom={SUPERDOC_ZOOM_CONFIG}
+                        onReady={() => {
+                          void ensureSuperDocTheme();
+                        }}
+                        className="h-full w-full"
                       />
                     ) : (
                       <p className="p-4 text-sm text-muted-foreground">Conteúdo do contrato indisponível.</p>
