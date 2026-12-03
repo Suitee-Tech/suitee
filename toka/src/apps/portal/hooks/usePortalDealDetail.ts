@@ -17,7 +17,7 @@ import {
   PortalPartyFieldsUpdateRequest,
   PortalSignatureView,
 } from "../services/portal.service";
-import { ChecklistItemDTO } from "../../../shared/services/deal.service";
+import { ChecklistItemDTO, type DealStatus } from "../../../shared/services/deal.service";
 import { PORTAL_DEAL_STAGES } from "../pages/PortalDealDetail.presentation";
 
 /** Mensagem do servidor quando existe; senão o texto genérico do fluxo. */
@@ -27,7 +27,7 @@ export function uploadErrorMessage(error: unknown): string {
   return typeof message === "string" && message.trim() ? message : "Erro ao enviar documento.";
 }
 
-export function usePortalDealDetail(id: string | undefined) {
+export function usePortalDealDetail(id: string | undefined, requestedStage?: DealStatus | null) {
   const queryClient = useQueryClient();
   const dealQuery = usePortalDealQuery(id);
   const propertyQuery = usePortalDealProperty(id);
@@ -35,8 +35,8 @@ export function usePortalDealDetail(id: string | undefined) {
   const appointmentsQuery = usePortalDealAppointments(id);
 
   const property = propertyQuery.data ?? null;
-  const checklist = checklistQuery.data ?? [];
-  const appointments = appointmentsQuery.data ?? [];
+  const checklist = useMemo(() => checklistQuery.data ?? [], [checklistQuery.data]);
+  const appointments = useMemo(() => appointmentsQuery.data ?? [], [appointmentsQuery.data]);
 
   const loading =
     Boolean(id) &&
@@ -153,13 +153,21 @@ export function usePortalDealDetail(id: string | undefined) {
     setScheduleModalOpen(false);
   }, [id]);
 
-  // Auto-expand current stage
+  // Auto-expand requested stage (e.g. ?etapa=ANALYSIS) or current deal stage
+  const dealStatus = deal?.status;
   useEffect(() => {
-    if (deal) {
-      const idx = PORTAL_DEAL_STAGES.findIndex((s) => s.key === deal.status);
+    if (requestedStage) {
+      const requestedIdx = PORTAL_DEAL_STAGES.findIndex((s) => s.key === requestedStage);
+      if (requestedIdx >= 0) {
+        setExpandedStage(requestedIdx);
+        return;
+      }
+    }
+    if (dealStatus) {
+      const idx = PORTAL_DEAL_STAGES.findIndex((s) => s.key === dealStatus);
       if (idx >= 0) setExpandedStage(idx);
     }
-  }, [deal?.status]);
+  }, [dealStatus, requestedStage]);
 
   // Fetch signature view
   useEffect(() => {

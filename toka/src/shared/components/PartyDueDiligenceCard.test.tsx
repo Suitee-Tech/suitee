@@ -225,4 +225,158 @@ describe("PartyDueDiligenceCard async state", () => {
     await user.selectOptions(screen.getByLabelText("Status do critério Score"), "approved");
     expect(updateCriterion).toHaveBeenCalledWith("score", "approved");
   });
+
+  it("exibe presets de CND/Parecer, faixa de score, comprometimento de renda e atalho de aprovação", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn().mockResolvedValue(undefined);
+    const updateCriterion = vi.fn().mockResolvedValue(undefined);
+    const openChecklistDoc = vi.fn();
+
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={makeParty()}
+        dealType="RENT"
+        dealValue={2000}
+        checklistDocuments={[
+          {
+            id: "chk-renda",
+            name: "Comprovante de Renda",
+            category: "financeiro",
+            status: "approved",
+            required: true,
+            fileName: "holerite.pdf",
+            fileUrl: "/api/v1/deals/deal-1/checklist/chk-renda/download",
+          },
+        ]}
+        onOpenChecklistDocument={openChecklistDoc}
+        onUpdatePartyDueDiligence={update}
+        onUpdateCriterion={updateCriterion}
+      />,
+    );
+
+    expect(screen.getByText("Faixa: Favorável")).toBeInTheDocument();
+    expect(screen.getByText(/Comprometimento de 40% do aluguel/i)).toBeInTheDocument();
+
+    // Documentos enviados pela parte no checklist ficam acessíveis diretamente na análise
+    await user.click(screen.getByRole("button", { name: /Documentos enviados pela parte no checklist/i }));
+    await user.click(screen.getByRole("button", { name: "Abrir" }));
+    expect(openChecklistDoc).toHaveBeenCalledWith(expect.objectContaining({ id: "chk-renda" }));
+
+    // Edição por critério abre apenas o critério clicado e salva direto dentro dele
+    await user.click(screen.getByRole("button", { name: "Ajustar CND" }));
+    expect(screen.getByLabelText("Situação da CND")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Score Serasa")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Salve ou cancele a edição acima para alterar a revisão deste critério/i),
+    ).toBeInTheDocument();
+
+    const presetChip = screen.getByRole("button", { name: "Negativa (Sem pendências)" });
+    await user.click(presetChip);
+    expect(presetChip.className).toContain("bg-primary");
+    expect(presetChip.className).toContain("text-primary-foreground");
+
+    const saveCndButton = screen.getByRole("button", { name: "Salvar CND" });
+    expect(saveCndButton.className).toContain("bg-primary");
+    expect(saveCndButton.className).toContain("text-primary-foreground");
+    await user.click(saveCndButton);
+
+    expect(update).toHaveBeenCalledWith(
+      "deal-1",
+      "party-1",
+      expect.objectContaining({
+        score_serasa: 700,
+        cnd_status: "Negativa (Sem pendências)",
+        legal_opinion: "Sem restrições",
+        monthly_income: 5000,
+      }),
+    );
+  });
+
+  it("evita perder rascunho ao sair de ajuste inline para edição completa e sinaliza alterações não salvas", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn().mockResolvedValue(undefined);
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={makeParty()}
+        onUpdatePartyDueDiligence={update}
+      />,
+    );
+
+    // Não existe botão ambíguo "Concluir edição"
+    await user.click(screen.getByRole("button", { name: "Editar análise" }));
+    expect(screen.queryByRole("button", { name: /Concluir edição/i })).not.toBeInTheDocument();
+    expect(screen.getByText("Modo de edição")).toBeInTheDocument();
+
+    const scoreInput = screen.getByLabelText("Score Serasa");
+    await user.clear(scoreInput);
+    await user.type(scoreInput, "1200");
+    expect(screen.getByText("Alterações não salvas")).toBeInTheDocument();
+    expect(screen.getByText("Informe um score entre 0 e 1000.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar análise" })).toBeDisabled();
+
+    // Cancelar restaura o valor original ao reabrir
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("button", { name: "Salvar análise" })).not.toBeInTheDocument();
+
+    // Ajuste inline seguido de clique em Editar análise mantém rascunho digitado
+    await user.click(screen.getByRole("button", { name: "Ajustar Score" }));
+    const inlineScore = screen.getByLabelText("Score Serasa");
+    await user.clear(inlineScore);
+    await user.type(inlineScore, "850");
+    await user.click(screen.getByRole("button", { name: "Editar análise" }));
+    expect(screen.getByLabelText("Score Serasa")).toHaveValue("850");
+    expect(screen.getByLabelText("Situação da CND")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar análise" }));
+
+    expect(update).toHaveBeenCalledWith(
+      "deal-1",
+      "party-1",
+      expect.objectContaining({ score_serasa: 850, cnd_status: "OK" }),
+    );
+  });
+
+  it("contabiliza critério dispensado nos totais do cabeçalho da parte", () => {
+    const party = makeParty();
+    party.due_diligence = {
+      status: "PENDING",
+      score_serasa: 900,
+      cnd_status: "",
+      criteria: {
+        cnd: { status: "waived" },
+      },
+      updated_at: "2026-07-28T12:00:00.000Z",
+    };
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={party}
+        onUpdatePartyDueDiligence={vi.fn()}
+        evidenceByCriterion={{
+          score: [
+            {
+              id: "ev-1",
+              tenant_id: "tenant-1",
+              name: "score.pdf",
+              file_type: "application/pdf",
+              file_size: 120,
+              category: "comprovante",
+              status: "assinado",
+              source: "toca-deal",
+              uploaded_by: "user-1",
+              upload_date: "2026-07-28T12:00:00.000Z",
+              signers: [],
+              version: 1,
+              created_at: "2026-07-28T12:00:00.000Z",
+              updated_at: "2026-07-28T12:00:00.000Z",
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("1/4 valores · 2/4 completos")).toBeInTheDocument();
+    expect(screen.getByText("disp.")).toBeInTheDocument();
+  });
 });
