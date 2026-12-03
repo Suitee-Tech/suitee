@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Briefcase, CheckCircle, CheckCircle2, Clock, FileBarChart2, ShieldCheck, UserCheck } from "lucide-react";
 import { NativeSelect } from "../../../../shared/ui/native-select";
 import { toast } from "sonner";
 import { flags } from "../../../../shared/config/flags";
@@ -9,15 +9,35 @@ import { notifyApiError } from "../../../../shared/services/errorToast";
 import type { DealDTO, DueDiligenceCriterionStatus } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";
 import type { AnalysisCriterion } from "../../../../shared/documents/types";
+import { Badge } from "../../../../shared/ui/badge";
 import { Button } from "../../../../shared/ui/button";
+import { Input } from "../../../../shared/ui/input";
+import { Textarea } from "../../../../shared/ui/textarea";
 import { StatusDot, StatusPill } from "./PanelPrimitives";
 import { MultiPartyAnalysis } from "./MultiPartyAnalysis";
+import { AnalysisReportModal } from "./analysisReport/AnalysisReportModal";
+import { buildAnalysisReportData, type AnalysisReportDealMeta } from "./analysisReport/analysisReportModel";
 
-export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
+type EsteiraTabId = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
+
+export function AnalysisTab({
+  dealDetails,
+  dealMeta,
+  generatedBy,
+  usersById,
+  onGoToTab,
+}: {
+  dealDetails: DealDTO | null;
+  dealMeta?: AnalysisReportDealMeta;
+  generatedBy?: string;
+  usersById?: Record<string, string>;
+  onGoToTab?: (tab: EsteiraTabId) => void;
+}) {
   const { updateDueDiligence, updatePartyDueDiligence, fetchDealById } = useDealsContext();
   const dd = dealDetails?.due_diligence;
   const parties = dealDetails?.parties ?? [];
   const [editing, setEditing] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [scoreSerasa, setScoreSerasa] = useState(dd?.score_serasa != null ? String(dd.score_serasa) : "");
   const [cndStatus, setCndStatus] = useState(dd?.cnd_status ?? "");
   const [legalOpinion, setLegalOpinion] = useState(dd?.legal_opinion ?? "");
@@ -33,6 +53,7 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
     saveRequestPending.current = false;
     setSaving(false);
     setEditing(false);
+    setReportOpen(false);
   }, [dealDetails?.id]);
 
   useEffect(() => {
@@ -83,26 +104,63 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
       await dealService.updatePartyDueDiligenceCriterion(dealDetails.id, partyId, criterion, {
         status,
       });
-      await fetchDealById(dealDetails.id);
+      await fetchDealById?.(dealDetails.id);
       toast.success("Status do critério atualizado.");
     } catch (error) {
       notifyApiError(error, { context: "Atualizar critério da análise" });
     }
   };
 
+  const singlePartyReport = useMemo(
+    () =>
+      reportOpen && dealDetails
+        ? buildAnalysisReportData({
+            dealDetails,
+            aggregateDueDiligence: dd,
+            documents: [],
+            checklistItems: dealDetails.checklist ?? [],
+            dealMeta,
+            generatedBy,
+            usersById,
+          })
+        : null,
+    [dd, dealDetails, dealMeta, generatedBy, reportOpen, usersById],
+  );
+
   if (dealDetails && flags.multiPartyUI && parties.length > 0) {
     return (
       <MultiPartyAnalysis
         dealDetails={dealDetails}
         aggregateDueDiligence={dd}
+        dealMeta={dealMeta}
+        generatedBy={generatedBy}
+        usersById={usersById}
         onUpdatePartyDueDiligence={updatePartyDueDiligence}
         onUpdateCriterion={handleUpdateCriterion}
+        onGoToTab={onGoToTab}
       />
     );
   }
 
   return (
     <div className="space-y-6">
+      {dealDetails && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+          <p className="text-caption text-muted-foreground">
+            Consolide a consulta de crédito, certidões e parecer em um documento executivo.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setReportOpen(true)}
+            className="h-8 gap-1.5 text-xs font-semibold"
+          >
+            <FileBarChart2 className="h-3.5 w-3.5" />
+            Exportar relatório
+          </Button>
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
           <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
@@ -110,15 +168,21 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
               <UserCheck className="w-4 h-4 text-primary" aria-hidden="true" />
               <h3 className="text-label font-bold text-foreground uppercase tracking-wide">Consulta CPF/CNPJ</h3>
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-8 -my-1 -mr-2 text-primary hover:bg-primary/10"
-              onClick={() => setEditing((v) => !v)}
-              disabled={saving}
-            >
-              {editing ? "Fechar" : "Editar"}
-            </Button>
+            {!editing ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs font-semibold"
+                onClick={() => setEditing(true)}
+                disabled={saving}
+              >
+                Editar
+              </Button>
+            ) : (
+              <Badge variant="info" className="rounded-full px-2.5 py-0.5 text-caption font-semibold">
+                Em edição
+              </Badge>
+            )}
           </header>
 
           <div className="p-5">
@@ -140,9 +204,10 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
             <div className="space-y-3 mt-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <div className="text-xs font-semibold text-muted-foreground">Status</div>
+                  <div className="text-xs font-semibold text-foreground/80">Status</div>
                   <NativeSelect
                     value={status}
+                    disabled={saving}
                     onChange={(e) => setStatus(e.target.value)}
                   >
                     <option value="PENDING">Pendente</option>
@@ -151,57 +216,64 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
                   </NativeSelect>
                 </div>
                 <div className="space-y-1">
-                  <div className="text-xs font-semibold text-muted-foreground">Score Serasa</div>
-                  <input
+                  <div className="text-xs font-semibold text-foreground/80">Score Serasa</div>
+                  <Input
                     value={scoreSerasa}
                     onChange={(e) => setScoreSerasa(e.target.value)}
                     placeholder="Ex: 750"
-                    className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                    disabled={saving}
                   />
                 </div>
               </div>
               <div className="space-y-1">
-                <div className="text-xs font-semibold text-muted-foreground">CND</div>
-                <input
+                <div className="text-xs font-semibold text-foreground/80">CND</div>
+                <Input
                   value={cndStatus}
                   onChange={(e) => setCndStatus(e.target.value)}
                   placeholder="Ex: OK / PENDENTE"
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  disabled={saving}
                 />
               </div>
               <div className="space-y-1">
-                <div className="text-xs font-semibold text-muted-foreground">Renda mensal (R$)</div>
-                <input
+                <div className="text-xs font-semibold text-foreground/80">Renda mensal (R$)</div>
+                <Input
                   value={monthlyIncome}
                   onChange={(e) => setMonthlyIncome(e.target.value.replace(/\D/g, ""))}
                   placeholder="Ex: 5000"
                   inputMode="numeric"
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  disabled={saving}
                 />
               </div>
               <div className="space-y-1">
-                <div className="text-xs font-semibold text-muted-foreground">Parecer jurídico</div>
-                <textarea
+                <div className="text-xs font-semibold text-foreground/80">Parecer jurídico</div>
+                <Textarea
                   value={legalOpinion}
                   onChange={(e) => setLegalOpinion(e.target.value)}
                   rows={3}
                   placeholder="Descreva o parecer..."
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  disabled={saving}
                 />
               </div>
               <div className="flex justify-end gap-2 pt-1">
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  onClick={() => setEditing(false)}
+                  onClick={() => {
+                    setScoreSerasa(dd?.score_serasa != null ? String(dd.score_serasa) : "");
+                    setCndStatus(dd?.cnd_status ?? "");
+                    setLegalOpinion(dd?.legal_opinion ?? "");
+                    setMonthlyIncome(dd?.monthly_income != null ? String(dd.monthly_income) : "");
+                    setStatus((dd?.status ?? "PENDING").toUpperCase());
+                    setEditing(false);
+                  }}
                   disabled={saving}
-                  className="text-xs font-bold"
+                  className="h-8 px-3 text-xs font-semibold"
                 >
                   Cancelar
                 </Button>
                 <Button
                   size="sm"
-                  className="text-xs font-bold"
+                  className="h-8 px-3 text-xs font-semibold"
                   onClick={handleSaveAggregate}
                   loading={saving}
                   loadingText="Salvando…"
@@ -256,6 +328,14 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
         </header>
         <p className="px-5 py-4 text-sm text-foreground/80 leading-relaxed">{dd?.legal_opinion || "Aguardando análise jurídica..."}</p>
       </section>
+
+      {singlePartyReport && (
+        <AnalysisReportModal
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          report={singlePartyReport}
+        />
+      )}
     </div>
   );
 }

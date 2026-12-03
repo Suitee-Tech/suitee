@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import {
   PORTAL_DEAL_STAGES,
   formatPortalDateTime,
+  getPortalAnalysisTrackingSummary,
   stageTimestamp,
 } from "../../pages/PortalDealDetail.presentation";
 import { StageDetails } from "./StageDetails";
@@ -72,6 +73,7 @@ export function DealStageTimeline({
   onRejectProposal,
 }: DealStageTimelineProps) {
   const currentIdx = PORTAL_DEAL_STAGES.findIndex((s) => s.key === deal.status);
+  const analysisTracking = getPortalAnalysisTrackingSummary(deal, checklist ?? []);
 
   return (
     <div className="relative mt-6 border-t border-border pt-5">
@@ -89,6 +91,30 @@ export function DealStageTimeline({
               ? "Próxima etapa"
               : "Não iniciada";
         const panelId = "portal-stage-panel-" + stage.key.toLowerCase();
+        const analysisChip =
+          stage.key === "ANALYSIS" && (analysisTracking.total > 0 || deal.status === "ANALYSIS")
+            ? analysisTracking.rejected > 0
+              ? {
+                  label: `${analysisTracking.rejected} correção solicitada`,
+                  className: "bg-status-critical-soft text-status-critical",
+                }
+              : analysisTracking.pending > 0
+                ? {
+                    label: `${analysisTracking.pending} pendente${analysisTracking.pending > 1 ? "s" : ""}`,
+                    className: "bg-status-warning-soft text-status-warning",
+                  }
+                : analysisTracking.uploaded > 0
+                  ? {
+                      label: `${analysisTracking.uploaded} em conferência`,
+                      className: "bg-status-info-soft text-status-info",
+                    }
+                  : analysisTracking.total > 0
+                    ? {
+                        label: `${analysisTracking.approved}/${analysisTracking.total} aprovado${analysisTracking.total > 1 ? "s" : ""}`,
+                        className: "bg-status-ok-soft text-status-ok",
+                      }
+                    : null
+            : null;
 
         return (
           <div
@@ -148,6 +174,16 @@ export function DealStageTimeline({
                     >
                       {stageState}
                     </span>
+                    {analysisChip && (
+                      <span
+                        className={clsx(
+                          "rounded-full px-2 py-0.5 text-micro font-bold",
+                          analysisChip.className,
+                        )}
+                      >
+                        {analysisChip.label}
+                      </span>
+                    )}
                   </div>
                   {subtitle && (
                     <p className="mt-0.5 text-xs font-medium text-muted-foreground">
