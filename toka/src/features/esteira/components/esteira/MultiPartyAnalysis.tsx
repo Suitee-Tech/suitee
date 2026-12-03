@@ -1,15 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, FileText, Loader2, Paperclip, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileBarChart2, FileText, FolderCheck, Loader2, Paperclip, PenTool, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
-import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS, PartyDueDiligenceCard, type AnalysisEvidenceByCriterion } from "../../../../shared/components/PartyDueDiligenceCard";
+import { ANALYSIS_CRITERIA, PartyDueDiligenceCard, type AnalysisEvidenceByCriterion } from "../../../../shared/components/PartyDueDiligenceCard";
+import { ANALYSIS_CRITERION_LABELS } from "../../../../shared/documents/types";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
+import type { DocumentChecklistItem } from "../../../../shared/data";
 import { partyRoleLabel } from "../../../../shared/deals/partyLabels";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
-import type { DealDTO, DueDiligence, DueDiligenceCriterionStatus, UpdateDueDiligenceDTO } from "../../../../shared/services/deal.service";
+import { getAccessToken, toGatewayUrl, unwrapApiData, withGatewayToken } from "../../../../shared/services/api";
+import {
+  dealService,
+  type ChecklistItemDTO,
+  type DealAuditLogEntry,
+  type DealDTO,
+  type DueDiligence,
+  type DueDiligenceCriterionStatus,
+  type PartyDTO,
+  type UpdateDueDiligenceDTO,
+} from "../../../../shared/services/deal.service";
 import { documentService, type AnalysisCriterion, type DocumentDTO } from "../../../../shared/services/document.service";
+import { settingsService } from "../../../../shared/services/settings.service";
+import { Badge } from "../../../../shared/ui/badge";
 import { Button } from "../../../../shared/ui/button";
 import { StatusPill, type StatusTone } from "./PanelPrimitives";
+import { AnalysisReportModal } from "./analysisReport/AnalysisReportModal";
+import { buildAnalysisReportData, type AnalysisReportDealMeta } from "./analysisReport/analysisReportModel";
 
 const MAX_ANALYSIS_FILE_SIZE = 25 * 1024 * 1024;
 
@@ -31,6 +47,40 @@ function isScopedAnalysisDocument(document: DocumentDTO): boolean {
   );
 }
 
+function evaluatePartyCriterion(
+  party: PartyDTO,
+  criterion: AnalysisCriterion,
+  documents: DocumentDTO[],
+) {
+  const dd = party.due_diligence;
+  const value =
+    criterion === "score"
+      ? dd?.score_serasa
+      : criterion === "cnd"
+        ? dd?.cnd_status
+        : criterion === "legal_opinion"
+          ? dd?.legal_opinion
+          : dd?.monthly_income;
+  const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
+  const evidenceCount = documents.filter(
+    (document) =>
+      document.analysis_party_id === party.id &&
+      document.analysis_criterion === criterion,
+  ).length;
+  const reviewStatus: DueDiligenceCriterionStatus = dd?.criteria?.[criterion]?.status ?? "pending";
+  const isWaived = reviewStatus === "waived";
+  const isRejected = reviewStatus === "rejected";
+  const isResolved = !isRejected && (isWaived || (hasValue && evidenceCount > 0));
+  return {
+    hasValue,
+    evidenceCount,
+    reviewStatus,
+    isWaived,
+    isRejected,
+    isResolved,
+  };
+}
+
 function countFilledCriteria(dueDiligence?: DueDiligence): number {
   if (!dueDiligence) return 0;
   return [dueDiligence.score_serasa, dueDiligence.cnd_status, dueDiligence.legal_opinion, dueDiligence.monthly_income].filter(
@@ -38,14 +88,37 @@ function countFilledCriteria(dueDiligence?: DueDiligence): number {
   ).length;
 }
 
+function toChecklistDocumentView(item: ChecklistItemDTO): DocumentChecklistItem {
+  return {
+    id: item.id,
+    name: item.name,
+    category: item.category as DocumentChecklistItem["category"],
+    partyId: item.party_id,
+    status: item.status.toLowerCase() as DocumentChecklistItem["status"],
+    required: item.required,
+    description: item.description,
+    fileUrl: item.file_url,
+    fileName: item.file_name,
+    uploadedAt: item.uploaded_at,
+    reviewedAt: item.reviewed_at,
+  };
+}
+
 export function MultiPartyAnalysis({
   dealDetails,
   aggregateDueDiligence,
+  dealMeta,
+  generatedBy,
+  usersById,
   onUpdatePartyDueDiligence,
   onUpdateCriterion,
+  onGoToTab,
 }: {
   dealDetails: DealDTO;
   aggregateDueDiligence?: DueDiligence;
+  dealMeta?: AnalysisReportDealMeta;
+  generatedBy?: string;
+  usersById?: Record<string, string>;
   onUpdatePartyDueDiligence: (
     dealId: string,
     partyId: string,
@@ -56,6 +129,7 @@ export function MultiPartyAnalysis({
     criterion: AnalysisCriterion,
     status: DueDiligenceCriterionStatus,
   ) => Promise<void>;
+  onGoToTab?: (tab: "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro") => void;
 }) {
   const relevantParties = useMemo(
     () => (dealDetails.parties ?? []).filter((party) => party.role !== "witness"),
@@ -65,7 +139,24 @@ export function MultiPartyAnalysis({
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState(false);
   const [showPending, setShowPending] = useState(false);
-  const [openPartyId, setOpenPartyId] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportSnapshotAt, setReportSnapshotAt] = useState<Date | null>(null);
+  const [liveDealSnapshot, setLiveDealSnapshot] = useState<DealDTO | null>(null);
+  const [reportAuditLogs, setReportAuditLogs] = useState<DealAuditLogEntry[]>([]);
+  const [reportMemberUsers, setReportMemberUsers] = useState<Record<string, string>>({});
+  const [refreshingReport, setRefreshingReport] = useState(false);
+  const [pendingFilter, setPendingFilter] = useState<
+    "all" | "missing_value" | "missing_evidence" | "rejected"
+  >("all");
+  const [openPartyId, setOpenPartyId] = useState<string | null>(() => {
+    const firstPending = relevantParties.find((party) => countFilledCriteria(party.due_diligence) < ANALYSIS_CRITERIA.length);
+    return firstPending?.id ?? relevantParties[0]?.id ?? null;
+  });
+  const [focusRequest, setFocusRequest] = useState<{
+    partyId: string;
+    criterion: AnalysisCriterion;
+    nonce: number;
+  } | null>(null);
   const [uploadingKeys, setUploadingKeys] = useState<Set<string>>(() => new Set());
   const [deletingDocumentId, setDeletingDocumentId] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
@@ -96,11 +187,88 @@ export function MultiPartyAnalysis({
     setDeletingDocumentId(null);
     setViewer(null);
     setShowPending(false);
-    setOpenPartyId(null);
+    setReportOpen(false);
+    setReportSnapshotAt(null);
+    setLiveDealSnapshot(null);
+    setReportAuditLogs([]);
+    setReportMemberUsers({});
+    setRefreshingReport(false);
+    setPendingFilter("all");
+    setFocusRequest(null);
+    const firstPending = relevantParties.find((party) => countFilledCriteria(party.due_diligence) < ANALYSIS_CRITERIA.length);
+    setOpenPartyId(firstPending?.id ?? relevantParties[0]?.id ?? null);
     void loadDocuments();
     // loadDocuments is scoped by dealDetails.id and guarded against stale responses.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dealDetails.id]);
+
+  useEffect(() => {
+    setLiveDealSnapshot(null);
+  }, [dealDetails]);
+
+  const refreshReportSnapshot = async () => {
+    const isCurrent = beginScopedRequest();
+    setReportSnapshotAt(new Date());
+    setRefreshingReport(true);
+    try {
+      const [dealRes, docsRes, auditRes, membersRes] = await Promise.allSettled([
+        typeof dealService?.getById === "function"
+          ? dealService.getById(dealDetails.id)
+          : Promise.resolve(null),
+        typeof documentService?.getByEntity === "function"
+          ? documentService.getByEntity(dealDetails.id, "analysis")
+          : Promise.resolve(null),
+        typeof dealService?.getAuditLog === "function"
+          ? dealService.getAuditLog(dealDetails.id, 100)
+          : Promise.resolve([]),
+        dealDetails.tenant_id && typeof settingsService?.listCompanyMembers === "function"
+          ? settingsService.listCompanyMembers(dealDetails.tenant_id)
+          : Promise.resolve([]),
+      ]);
+      if (!isCurrent()) return;
+
+      const unwrappedDeal =
+        dealRes.status === "fulfilled" && dealRes.value
+          ? unwrapApiData<DealDTO>(dealRes.value)
+          : null;
+      if (unwrappedDeal?.id) {
+        setLiveDealSnapshot(unwrappedDeal);
+      }
+      if (docsRes.status === "fulfilled" && Array.isArray(docsRes.value?.data)) {
+        setDocuments(docsRes.value.data);
+        setDocumentsError(false);
+      }
+      const unwrappedAudit =
+        auditRes.status === "fulfilled" && auditRes.value
+          ? unwrapApiData<DealAuditLogEntry[]>(auditRes.value)
+          : null;
+      if (Array.isArray(unwrappedAudit)) {
+        setReportAuditLogs(unwrappedAudit);
+      }
+      if (membersRes.status === "fulfilled" && Array.isArray(membersRes.value)) {
+        const nextUsers: Record<string, string> = {};
+        for (const member of membersRes.value) {
+          const memberId = member.account_id;
+          const memberName = (member.name || member.email || "").trim();
+          if (memberId && memberName) {
+            nextUsers[memberId] = memberName;
+          }
+        }
+        setReportMemberUsers(nextUsers);
+      }
+      setReportSnapshotAt(new Date());
+    } finally {
+      if (isCurrent()) {
+        setRefreshingReport(false);
+      }
+    }
+  };
+
+  const handleOpenReport = () => {
+    setReportSnapshotAt(new Date());
+    setReportOpen(true);
+    void refreshReportSnapshot();
+  };
 
   const uploadDocument = async (
     file: File,
@@ -199,31 +367,27 @@ export function MultiPartyAnalysis({
     (document) => !isScopedAnalysisDocument(document) || !activePartyIds.has(document.analysis_party_id ?? ""),
   );
   const scopedDocumentsCount = documents.length - generalDocuments.length;
-  const pendingCriteria = relevantParties.flatMap((party) =>
-    ANALYSIS_CRITERIA.flatMap((criterion) => {
-      const dd = party.due_diligence;
-      const value =
-        criterion === "score"
-          ? dd?.score_serasa
-          : criterion === "cnd"
-            ? dd?.cnd_status
-            : criterion === "legal_opinion"
-              ? dd?.legal_opinion
-              : dd?.monthly_income;
-      const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
-      const evidenceCount = documents.filter(
-        (document) =>
-          document.analysis_party_id === party.id &&
-          document.analysis_criterion === criterion,
-      ).length;
-      if (hasValue && evidenceCount > 0) return [];
-      return [{ party, criterion, hasValue, evidenceCount }];
-    }),
+  const criterionEvaluations = relevantParties.flatMap((party) =>
+    ANALYSIS_CRITERIA.map((criterion) => ({
+      party,
+      criterion,
+      ...evaluatePartyCriterion(party, criterion, documents),
+    })),
   );
-  const missingValueCount = pendingCriteria.filter((item) => !item.hasValue).length;
-  const missingEvidenceCount = pendingCriteria.filter(
-    (item) => item.hasValue && item.evidenceCount === 0,
-  ).length;
+  const pendingCriteria = criterionEvaluations
+    .filter((item) => !item.isResolved)
+    .map((item) => ({
+      ...item,
+      reason: (item.isRejected
+        ? "rejected"
+        : !item.hasValue
+          ? "missing_value"
+          : "missing_evidence") as "missing_value" | "missing_evidence" | "rejected",
+    }));
+  const waivedCount = criterionEvaluations.filter((item) => item.isWaived).length;
+  const rejectedCount = pendingCriteria.filter((item) => item.reason === "rejected").length;
+  const missingValueCount = pendingCriteria.filter((item) => item.reason === "missing_value").length;
+  const missingEvidenceCount = pendingCriteria.filter((item) => item.reason === "missing_evidence").length;
   const filledCriteria = relevantParties.reduce(
     (total, party) => total + countFilledCriteria(party.due_diligence),
     0,
@@ -231,8 +395,12 @@ export function MultiPartyAnalysis({
   const totalCriteria = relevantParties.length * ANALYSIS_CRITERIA.length;
   const completedCriteria = totalCriteria - pendingCriteria.length;
   const aggregateStatus = (aggregateDueDiligence?.status ?? "PENDING").toUpperCase();
+  const hasAnyRejected =
+    aggregateStatus === "REJECTED" ||
+    rejectedCount > 0 ||
+    relevantParties.some((party) => (party.due_diligence?.status ?? "").toUpperCase() === "REJECTED");
   const effectiveStatus =
-    aggregateStatus === "REJECTED"
+    hasAnyRejected
       ? "REJECTED"
       : pendingCriteria.length > 0
         ? aggregateStatus === "APPROVED"
@@ -254,6 +422,59 @@ export function MultiPartyAnalysis({
     PENDING: "Em andamento",
   };
 
+  const checklistItems = useMemo(() => dealDetails.checklist ?? [], [dealDetails.checklist]);
+  const checklistApprovedCount = checklistItems.filter((item) => item.status === "APPROVED").length;
+  const visiblePendingCriteria = pendingCriteria.filter((item) => {
+    if (pendingFilter === "all") return true;
+    return item.reason === pendingFilter;
+  });
+  const pct = (count: number) => (totalCriteria > 0 ? `${Math.round((count / totalCriteria) * 100)}%` : "0%");
+
+  const openChecklistDocument = (item: DocumentChecklistItem) => {
+    const fileUrl =
+      item.fileUrl || (dealDetails.id && item.id ? `/api/v1/deals/${dealDetails.id}/checklist/${item.id}/download` : "");
+    if (!fileUrl) {
+      toast.error("Arquivo ainda não disponível.");
+      return;
+    }
+    setViewer({ url: withGatewayToken(toGatewayUrl(fileUrl), getAccessToken()), title: item.name });
+  };
+
+  const mergedUsersById = useMemo(
+    () => ({ ...(usersById ?? {}), ...reportMemberUsers }),
+    [reportMemberUsers, usersById],
+  );
+  const reportDeal = liveDealSnapshot ?? dealDetails;
+  const reportData = useMemo(
+    () =>
+      reportOpen
+        ? buildAnalysisReportData({
+            dealDetails: reportDeal,
+            aggregateDueDiligence: liveDealSnapshot?.due_diligence ?? aggregateDueDiligence,
+            documents,
+            checklistItems: reportDeal.checklist ?? checklistItems,
+            dealMeta,
+            generatedBy,
+            usersById: mergedUsersById,
+            auditLogs: reportAuditLogs,
+            now: reportSnapshotAt ?? new Date(),
+          })
+        : null,
+    [
+      aggregateDueDiligence,
+      checklistItems,
+      dealMeta,
+      documents,
+      generatedBy,
+      liveDealSnapshot,
+      mergedUsersById,
+      reportAuditLogs,
+      reportDeal,
+      reportOpen,
+      reportSnapshotAt,
+    ],
+  );
+
   return (
     <div className="space-y-5">
       <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -262,23 +483,79 @@ export function MultiPartyAnalysis({
             <ShieldCheck className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <h3 className="text-label font-bold uppercase tracking-wide text-foreground">Resumo da análise</h3>
           </div>
-          <StatusPill tone={aggregateTone}>{aggregateLabel[effectiveStatus] ?? effectiveStatus}</StatusPill>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleOpenReport}
+              className="h-8 gap-1.5 text-xs font-semibold"
+            >
+              <FileBarChart2 className="h-3.5 w-3.5" />
+              Exportar relatório
+            </Button>
+            {checklistItems.length > 0 && onGoToTab && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onGoToTab("documentacao")}
+                className="h-8 gap-1.5 text-xs font-semibold"
+              >
+                <FolderCheck className="h-3.5 w-3.5" />
+                Checklist: {checklistApprovedCount}/{checklistItems.length} aprovados
+              </Button>
+            )}
+            {effectiveStatus === "APPROVED" && onGoToTab && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onGoToTab("contrato")}
+                className="h-8 gap-1.5 text-xs font-semibold"
+              >
+                <PenTool className="h-3.5 w-3.5" />
+                Ir para Assinatura
+              </Button>
+            )}
+            <StatusPill tone={aggregateTone}>{aggregateLabel[effectiveStatus] ?? effectiveStatus}</StatusPill>
+          </div>
         </header>
         <div className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 xl:grid-cols-4">
           <AnalysisSummaryMetric label="Partes analisadas" value={String(relevantParties.length)} helper="por papel no negócio" />
           <AnalysisSummaryMetric label="Critérios preenchidos" value={`${filledCriteria}/${totalCriteria}`} helper="Score, CND, Parecer e Renda" />
-          <AnalysisSummaryMetric label="Critérios completos" value={`${completedCriteria}/${totalCriteria}`} helper="valor + comprovante" />
+          <AnalysisSummaryMetric
+            label="Critérios completos"
+            value={`${completedCriteria}/${totalCriteria}`}
+            helper="valor + anexo ou dispensado"
+          />
           <AnalysisSummaryMetric label="Comprovantes anexados" value={String(scopedDocumentsCount)} helper="por parte e critério" />
         </div>
-        <p className="border-t border-border px-4 py-3 text-caption text-muted-foreground sm:px-5">
-          O status geral é derivado das análises individuais. Enquanto houver pendências, ele fica em andamento; anexe os comprovantes para concluir.
+        {totalCriteria > 0 && (
+          <div className="border-t border-border px-4 pt-3 sm:px-5">
+            <div className="flex h-2 overflow-hidden rounded-full bg-muted">
+              <span className="block bg-status-ok" style={{ width: pct(completedCriteria) }} />
+              <span className="block bg-status-info" style={{ width: pct(missingEvidenceCount) }} />
+            </div>
+            <p className="mt-1.5 text-caption text-muted-foreground">
+              {completedCriteria} atendido(s)
+              {waivedCount > 0 ? ` (${waivedCount} dispensado(s))` : ""} · {missingEvidenceCount} preenchido(s) aguardando comprovante
+            </p>
+          </div>
+        )}
+        <p className="px-4 py-2.5 text-caption text-muted-foreground sm:px-5">
+          O status geral é derivado das análises individuais. Preencha os valores e anexe os comprovantes (ou dispense na revisão) para concluir.
         </p>
 
         <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <p className="text-caption text-muted-foreground">
-            {pendingCriteria.length === 0
-              ? "Todos os critérios têm valor e comprovante."
-              : `${pendingCriteria.length} pendência(s): ${missingValueCount} sem valor · ${missingEvidenceCount} sem comprovante.`}
+          <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
+            {pendingCriteria.length === 0 ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5 text-status-ok" />
+                Todos os critérios foram comprovados ou dispensados pela revisão.
+              </>
+            ) : (
+              `${pendingCriteria.length} pendência(s): ${missingValueCount} sem valor · ${missingEvidenceCount} sem comprovante${rejectedCount > 0 ? ` · ${rejectedCount} reprovado(s)` : ""}.`
+            )}
           </p>
           {pendingCriteria.length > 0 && (
             <Button
@@ -288,52 +565,92 @@ export function MultiPartyAnalysis({
               className="w-full gap-2 sm:w-auto"
               onClick={() => setShowPending((value) => !value)}
             >
-              {showPending ? "Ocultar pendências" : "Ver pendências"}
+              {showPending ? "Ocultar pendências" : `Ver pendências (${pendingCriteria.length})`}
             </Button>
           )}
         </div>
 
         {showPending && pendingCriteria.length > 0 && (
-          <ul className="divide-y divide-border border-t border-border bg-card">
-            {pendingCriteria.map(({ party, criterion, hasValue }) => (
-              <li
-                key={`${party.id}:${criterion}`}
-                className="flex flex-col gap-2 px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-5"
-              >
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="truncate text-sm font-semibold text-foreground">{party.name}</span>
-                  <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-micro font-bold text-muted-foreground">
-                    {ANALYSIS_CRITERION_LABELS[criterion]}
-                  </span>
-                  <span
-                    className={`text-micro font-semibold ${
-                      hasValue ? "text-status-warning" : "text-status-critical"
-                    }`}
-                  >
-                    {hasValue ? "Sem comprovante" : "Sem valor"}
-                  </span>
-                </div>
-                <Button
+          <div className="border-t border-border bg-card">
+            <div className="flex flex-wrap gap-1.5 border-b border-border/60 bg-muted/20 px-4 py-2.5 sm:px-5">
+              {[
+                { id: "all" as const, label: `Todas (${pendingCriteria.length})` },
+                { id: "missing_value" as const, label: `Sem valor (${missingValueCount})` },
+                { id: "missing_evidence" as const, label: `Sem comprovante (${missingEvidenceCount})` },
+                ...(rejectedCount > 0
+                  ? [{ id: "rejected" as const, label: `Reprovados (${rejectedCount})` }]
+                  : []),
+              ].map((chip) => (
+                <button
+                  key={chip.id}
                   type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-8 self-start sm:self-auto"
-                  onClick={() => {
-                    setOpenPartyId(party.id);
-                    document
-                      .getElementById(`analysis-party-${party.id}`)
-                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }}
+                  onClick={() => setPendingFilter(chip.id)}
+                  className={`rounded-full border px-3 py-1 text-caption font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    pendingFilter === chip.id
+                      ? "border-primary bg-primary text-primary-foreground shadow-token-xs"
+                      : "border-border bg-card text-foreground/85 hover:bg-muted hover:text-foreground"
+                  }`}
                 >
-                  Abrir
-                </Button>
-              </li>
-            ))}
-          </ul>
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+            <ul className="divide-y divide-border">
+              {visiblePendingCriteria.map(({ party, criterion, reason }) => {
+                const reasonText =
+                  reason === "rejected"
+                    ? "Reprovado na revisão"
+                    : reason === "missing_evidence"
+                      ? "Sem comprovante"
+                      : "Sem valor";
+                const actionText =
+                  reason === "rejected"
+                    ? "Revisar"
+                    : reason === "missing_evidence"
+                      ? "Anexar comprovante"
+                      : "Preencher agora";
+                return (
+                  <li
+                    key={`${party.id}:${criterion}`}
+                    className="flex flex-col gap-2 px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-foreground">{party.name}</span>
+                      <Badge variant="neutral" className="rounded-full text-caption font-semibold text-foreground/85">
+                        {ANALYSIS_CRITERION_LABELS[criterion]}
+                      </Badge>
+                      <span
+                        className={`text-caption font-semibold ${
+                          reason === "missing_evidence" ? "text-status-warning" : "text-status-critical"
+                        }`}
+                      >
+                        {reasonText}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 self-start text-primary hover:bg-primary/10 sm:self-auto"
+                      onClick={() => {
+                        setOpenPartyId(party.id);
+                        setFocusRequest({ partyId: party.id, criterion, nonce: Date.now() });
+                        document
+                          .getElementById(`analysis-party-${party.id}`)
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                    >
+                      {actionText}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </section>
 
-      {filledCriteria === 0 && scopedDocumentsCount === 0 && relevantParties.length > 0 && (
+      {filledCriteria === 0 && scopedDocumentsCount === 0 && relevantParties.length > 0 && !openPartyId && (
         <div className="flex flex-col gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
             Comece pelo Score da primeira parte. Preencha o valor e anexe o comprovante no mesmo card.
@@ -345,6 +662,7 @@ export function MultiPartyAnalysis({
             className="w-full gap-2 sm:w-auto"
             onClick={() => {
               setOpenPartyId(relevantParties[0].id);
+              setFocusRequest({ partyId: relevantParties[0].id, criterion: "score", nonce: Date.now() });
               document
                 .getElementById(`analysis-party-${relevantParties[0].id}`)
                 ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -364,30 +682,14 @@ export function MultiPartyAnalysis({
             0,
           );
           const roleTotal = roleParties.length * ANALYSIS_CRITERIA.length;
-          const roleCompleted = roleParties.reduce((total, party) => {
-            const dd = party.due_diligence;
-            return (
+          const roleCompleted = roleParties.reduce(
+            (total, party) =>
               total +
-              ANALYSIS_CRITERIA.filter((criterion) => {
-                const value =
-                  criterion === "score"
-                    ? dd?.score_serasa
-                    : criterion === "cnd"
-                      ? dd?.cnd_status
-                      : criterion === "legal_opinion"
-                        ? dd?.legal_opinion
-                        : dd?.monthly_income;
-                const hasValue =
-                  value !== undefined && value !== null && String(value).trim() !== "";
-                const evidenceCount = documents.filter(
-                  (document) =>
-                    document.analysis_party_id === party.id &&
-                    document.analysis_criterion === criterion,
-                ).length;
-                return hasValue && evidenceCount > 0;
-              }).length
-            );
-          }, 0);
+              ANALYSIS_CRITERIA.filter(
+                (criterion) => evaluatePartyCriterion(party, criterion, documents).isResolved,
+              ).length,
+            0,
+          );
 
           return (
             <section key={role} className="overflow-hidden rounded-2xl border border-border bg-muted/20">
@@ -399,9 +701,9 @@ export function MultiPartyAnalysis({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h4 className="text-label font-bold uppercase tracking-wide text-foreground">{partyRoleLabel(role)}</h4>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-micro font-bold tabular-nums text-muted-foreground">
+                      <Badge variant="neutral" className="rounded-full text-caption font-bold tabular-nums text-foreground/85">
                         {roleParties.length}
-                      </span>
+                      </Badge>
                     </div>
                     <p className="mt-0.5 text-caption text-muted-foreground">
                       Análises e documentos das partes com este papel
@@ -425,11 +727,25 @@ export function MultiPartyAnalysis({
                     {},
                   );
 
+                  const partyChecklistDocs = checklistItems
+                    .filter(
+                      (item) =>
+                        item.file_url &&
+                        (item.status === "UPLOADED" || item.status === "APPROVED") &&
+                        (item.party_id === party.id || (!item.party_id && party.is_primary)),
+                    )
+                    .map(toChecklistDocumentView);
+
                   return (
                     <div key={party.id} id={`analysis-party-${party.id}`}>
                       <PartyDueDiligenceCard
                         dealId={dealDetails.id}
                         party={party}
+                        dealType={dealDetails.type}
+                        dealValue={dealDetails.value}
+                        checklistDocuments={partyChecklistDocs}
+                        onOpenChecklistDocument={openChecklistDocument}
+                        focusRequest={focusRequest}
                         open={openPartyId === party.id}
                         onOpenChange={(open) => setOpenPartyId(open ? party.id : null)}
                         onUpdatePartyDueDiligence={onUpdatePartyDueDiligence}
@@ -496,6 +812,16 @@ export function MultiPartyAnalysis({
           onOpenChange={(open) => !open && setViewer(null)}
           url={viewer.url}
           title={viewer.title}
+        />
+      )}
+
+      {reportData && (
+        <AnalysisReportModal
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          report={reportData}
+          refreshing={refreshingReport}
+          onRefreshSnapshot={() => void refreshReportSnapshot()}
         />
       )}
     </div>
@@ -604,10 +930,10 @@ function AnalysisAttachments({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-foreground" title={document.name}>{document.name}</p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-micro font-bold ${category.badgeClass}`}>
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-caption font-semibold ${category.badgeClass}`}>
                           {category.label}
                         </span>
-                        <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-micro font-bold ${status.badgeClass}`}>
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-caption font-semibold ${status.badgeClass}`}>
                           {status.label}
                         </span>
                       </div>

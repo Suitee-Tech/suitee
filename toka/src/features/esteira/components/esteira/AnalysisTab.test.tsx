@@ -14,6 +14,34 @@ const mocks = vi.hoisted(() => ({
   uploadAnalysisDocument: vi.fn(),
   deleteAnalysisDocument: vi.fn(),
   getPresignedDownloadUrl: vi.fn(),
+  saveBlobFile: vi.fn(),
+  exportAnalysisReportPdf: vi.fn(),
+  getDealById: vi.fn(),
+  getAuditLog: vi.fn(),
+  updateCriterion: vi.fn(),
+  listCompanyMembers: vi.fn(),
+}));
+
+vi.mock("../../../../shared/services/deal.service", () => ({
+  dealService: {
+    getById: mocks.getDealById,
+    getAuditLog: mocks.getAuditLog,
+    updatePartyDueDiligenceCriterion: mocks.updateCriterion,
+  },
+}));
+
+vi.mock("../../../../shared/services/settings.service", () => ({
+  settingsService: {
+    listCompanyMembers: mocks.listCompanyMembers,
+  },
+}));
+
+vi.mock("../../../../shared/utils/downloadFile", () => ({
+  saveBlobFile: mocks.saveBlobFile,
+}));
+
+vi.mock("./analysisReport/analysisReportPdf", () => ({
+  exportAnalysisReportPdf: mocks.exportAnalysisReportPdf,
 }));
 
 vi.mock("../../../../shared/context/DealsContext", () => ({
@@ -123,6 +151,10 @@ describe("AnalysisTab async state", () => {
     vi.clearAllMocks();
     mocks.getAnalysisDocuments.mockResolvedValue({ data: [] });
     mocks.uploadAnalysisDocument.mockResolvedValue({ id: "document-1", name: "cnd.pdf" });
+    mocks.getDealById.mockResolvedValue(null);
+    mocks.getAuditLog.mockResolvedValue([]);
+    mocks.listCompanyMembers.mockResolvedValue([]);
+    mocks.updateCriterion.mockResolvedValue({});
   });
 
   it("uses the canonical context mutation and keeps the aggregate editor pending", async () => {
@@ -239,5 +271,172 @@ describe("AnalysisTab async state", () => {
     expect(
       partyHeading.compareDocumentPosition(documentsHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("expande automaticamente a primeira parte pendente e permite navegar para Documentos", async () => {
+    const user = userEvent.setup();
+    const onGoToTab = vi.fn();
+    const dealWithChecklist: DealDTO = {
+      ...makeDeal(true),
+      checklist: [
+        {
+          id: "doc-1",
+          storage_key: "",
+          name: "RG",
+          category: "pessoal",
+          status: "APPROVED",
+          required: true,
+          solicited: true,
+        },
+      ],
+    };
+
+    render(<AnalysisTab dealDetails={dealWithChecklist} onGoToTab={onGoToTab} />);
+
+    await waitFor(() => {
+      expect(mocks.getAnalysisDocuments).toHaveBeenCalledWith("deal-1", "analysis");
+    });
+
+    await user.click(screen.getByRole("button", { name: /Checklist: 1\/1 aprovados/i }));
+    expect(onGoToTab).toHaveBeenCalledWith("documentacao");
+
+    await user.click(screen.getByRole("button", { name: /Ver pendências/i }));
+    expect(screen.getAllByRole("button", { name: "Preencher agora" }).length).toBeGreaterThan(0);
+  });
+
+  it("abre o relatório infográfico consolidado e exporta em SVG e PDF padrão", async () => {
+    const user = userEvent.setup();
+    mocks.exportAnalysisReportPdf.mockResolvedValueOnce(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+
+    render(
+      <AnalysisTab
+        dealDetails={makeDeal(true)}
+        dealMeta={{ property: "Casa Jardins 220m²", client: "Fernando Pessoa" }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(mocks.getAnalysisDocuments).toHaveBeenCalledWith("deal-1", "analysis");
+    });
+
+    await user.click(screen.getByRole("button", { name: /Exportar relatório/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(dialog).toHaveTextContent("Relatório Consolidado de Análise & Infográfico");
+    expect(dialog).toHaveTextContent("Casa Jardins 220m²");
+    expect(dialog).toHaveTextContent("Dossiê consolidado das partes (1)");
+
+    await user.click(screen.getByRole("button", { name: /Exportar infográfico \(SVG\)/i }));
+    expect(mocks.saveBlobFile).toHaveBeenCalledWith(
+      expect.stringMatching(/-infografico\.svg$/),
+      expect.any(Blob),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Exportar PDF padrão/i }));
+    await waitFor(() => {
+      expect(mocks.exportAnalysisReportPdf).toHaveBeenCalledTimes(1);
+      expect(mocks.saveBlobFile).toHaveBeenCalledWith(
+        expect.stringMatching(/\.pdf$/),
+        expect.any(Blob),
+      );
+    });
+  });
+
+  it("exibe o estado real com critério dispensado, metadados de governança e largura expandida no modal", async () => {
+    const user = userEvent.setup();
+    const deal = makeDeal(true);
+    deal.parties![0].due_diligence = {
+      status: "PENDING",
+      score_serasa: 900,
+      cnd_status: "",
+      criteria: {
+        score: {
+          status: "approved",
+          reviewed_by: "user-aud",
+          reviewed_at: "2026-12-02T21:40:00.000Z",
+          notes: "Score aprovado",
+        },
+        cnd: {
+          status: "waived",
+          reviewed_by: "user-aud",
+          reviewed_at: "2026-12-02T21:45:00.000Z",
+        },
+      },
+      updated_at: "2026-12-02T21:45:00.000Z",
+    };
+
+    mocks.getAnalysisDocuments.mockResolvedValue({
+      data: [
+        {
+          id: "doc-score",
+          name: "score-fernando.pdf",
+          category: "comprovante",
+          status: "assinado",
+          analysis_party_id: "party-1",
+          analysis_criterion: "score",
+          uploaded_by: "user-op",
+          upload_date: "2026-12-02T21:30:00.000Z",
+        },
+      ],
+    });
+    mocks.getDealById.mockResolvedValue({ data: { data: deal } });
+    mocks.getAuditLog.mockResolvedValue({
+      data: {
+        data: [
+          {
+            id: "audit-1",
+            entity_type: "due_diligence",
+            entity_id: "party-1",
+            action: "due_diligence.updated",
+            actor_id: "user-aud",
+            actor_type: "user",
+            after: { status: "APPROVED" },
+            created_at: "2026-12-02T21:46:00.000Z",
+          },
+        ],
+      },
+    });
+    mocks.listCompanyMembers.mockResolvedValue([
+      {
+        id: "m-1",
+        account_id: "user-aud",
+        name: "Mariana Auditora",
+        email: "mariana@example.com",
+      },
+    ]);
+
+    render(
+      <AnalysisTab
+        dealDetails={deal}
+        dealMeta={{ property: "Casa Condomínio Parque", client: "Fernando Pessoa" }}
+        generatedBy="Marina Gestora"
+        usersById={{ "user-op": "Rafael Operador" }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(mocks.getAnalysisDocuments).toHaveBeenCalledWith("deal-1", "analysis");
+    });
+
+    // Tanto o resumo quanto a barra contabilizam Score (valor+anexo) + CND (dispensado) = 2/4
+    expect(screen.getByText("2/4")).toBeInTheDocument();
+    expect(screen.getByText(/1 dispensado\(s\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Exportar relatório/i }));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(dialog.className).toContain("sm:max-w-5xl");
+    expect(dialog).toHaveTextContent("Emitido por Marina Gestora");
+    expect(dialog).toHaveTextContent("Dispensado pela revisão");
+    await waitFor(() => {
+      expect(dialog).toHaveTextContent("Mariana Auditora");
+    });
+    expect(dialog).toHaveTextContent("Rafael Operador");
+    expect(dialog).toHaveTextContent("Governança & Trilha de Auditoria");
+
+    await user.click(screen.getByRole("button", { name: /Atualizar estado/i }));
+    await waitFor(() => {
+      expect(mocks.getDealById).toHaveBeenCalledTimes(2);
+    });
   });
 });

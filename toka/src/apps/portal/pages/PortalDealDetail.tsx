@@ -1,4 +1,5 @@
-import { useParams, useNavigate } from "react-router";
+import { useParams, useNavigate, useSearchParams } from "react-router";
+import type { DealStatus } from "../../../shared/services/deal.service";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -35,7 +36,17 @@ import { portalCopy, resolvePortalPersona } from "../lib/portalPersona";
 export function PortalDealDetail() {
   const goBack = usePortalBack("/portal");
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const rawStageParam = (searchParams.get("etapa") || "").toUpperCase();
+  const requestedStage: DealStatus | null =
+    rawStageParam === "NEGOTIATION" ||
+    rawStageParam === "PROPOSAL" ||
+    rawStageParam === "ANALYSIS" ||
+    rawStageParam === "CONTRACT" ||
+    rawStageParam === "CONVERTED"
+      ? (rawStageParam as DealStatus)
+      : null;
 
   const {
     deal,
@@ -77,7 +88,7 @@ export function PortalDealDetail() {
     handleRejectClick,
     handleRejectConfirm,
     handleOpenChatDeal,
-  } = usePortalDealDetail(id);
+  } = usePortalDealDetail(id, requestedStage);
 
   if (loading) {
     return <PortalLoading rows={5} className="mx-auto max-w-6xl sm:px-6 lg:px-8" />;

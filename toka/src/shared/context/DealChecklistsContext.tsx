@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { notifyApiError } from "../services/errorToast";
 import {
   DEFAULT_CHECKLIST_TEMPLATES,
   type ChecklistItemStatus,
@@ -38,7 +39,7 @@ type DealChecklistsContextValue = {
       requestMode?: "upload" | "form";
       requestedFields?: ChecklistRequestedFieldDTO[];
     },
-  ) => Promise<void>;
+  ) => Promise<DocumentChecklistItem | undefined>;
   removeChecklistItem: (dealId: string, itemId: string) => Promise<void>;
   updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => Promise<void>;
   solicitChecklistItem: (
@@ -48,7 +49,19 @@ type DealChecklistsContextValue = {
     requestedFields?: ChecklistRequestedFieldDTO[],
     requestMode?: "upload" | "form",
   ) => Promise<void>;
-  solicitAllPending: (dealId: string, partyId?: string) => Promise<void>;
+  solicitItemForParties: (
+    dealId: string,
+    itemId: string,
+    partyIds: string[],
+    requestedFields?: ChecklistRequestedFieldDTO[],
+    requestMode?: "upload" | "form",
+  ) => Promise<void>;
+  solicitAllPending: (
+    dealId: string,
+    partyId?: string,
+    itemIds?: string[],
+    distributeGeneralToPartyIds?: string[],
+  ) => Promise<void>;
 };
 
 const DealChecklistsContext = createContext<DealChecklistsContextValue | null>(null);
@@ -182,8 +195,9 @@ export function DealChecklistsProvider({
         requestMode?: "upload" | "form";
         requestedFields?: ChecklistRequestedFieldDTO[];
       },
-    ) => {
+    ): Promise<DocumentChecklistItem | undefined> => {
       try {
+        const previousIds = new Set((dealChecklists[dealId] || []).map((i) => i.id));
         const deal = await addChecklistItemDTO(dealId, {
           name: item.name,
           category: item.category,
@@ -195,6 +209,13 @@ export function DealChecklistsProvider({
         });
         if (deal) updateChecklistFromDeal(dealId, deal);
         toast.success(`"${item.name}" adicionado ao checklist.`);
+        const normName = item.name.trim().toLowerCase();
+        const createdDto =
+          deal?.checklist?.find((c) => !previousIds.has(c.id)) ??
+          [...(deal?.checklist ?? [])]
+            .reverse()
+            .find((c) => (item.partyId ? c.party_id === item.partyId : !c.party_id) && c.name.trim().toLowerCase() === normName);
+        return createdDto ? mapChecklistDtoToLocal(createdDto) : undefined;
       } catch (error) {
         console.error("Erro ao adicionar item:", error);
         const newItem: DocumentChecklistItem = {
@@ -213,9 +234,10 @@ export function DealChecklistsProvider({
           [dealId]: [...(prev[dealId] || []), newItem],
         }));
         toast.success(`"${item.name}" adicionado localmente.`);
+        return newItem;
       }
     },
-    [addChecklistItemDTO, updateChecklistFromDeal],
+    [addChecklistItemDTO, dealChecklists, mapChecklistDtoToLocal, updateChecklistFromDeal],
   );
 
   const removeChecklistItem = useCallback(
@@ -271,6 +293,10 @@ export function DealChecklistsProvider({
         if (deal) updateChecklistFromDeal(dealId, deal);
       } catch (error) {
         console.error("Erro ao atualizar status:", error);
+        if (!dealId.startsWith("NEG-")) {
+          notifyApiError(error, { context: "Atualizar status do documento" });
+          throw error;
+        }
         setDealChecklists((prev) => ({
           ...prev,
           [dealId]: (prev[dealId] || []).map((i) =>
@@ -305,6 +331,10 @@ export function DealChecklistsProvider({
         toast.success("Solicitação enviada ao cliente via Portal.");
       } catch (error) {
         console.error("Erro ao solicitar item:", error);
+        if (!dealId.startsWith("NEG-")) {
+          notifyApiError(error, { context: "Solicitar documento" });
+          throw error;
+        }
         setDealChecklists((prev) => ({
           ...prev,
           [dealId]: (prev[dealId] || []).map((i) =>
@@ -326,20 +356,284 @@ export function DealChecklistsProvider({
     [solicitChecklistItemDTO, updateChecklistFromDeal],
   );
 
+  const distributeGeneralItemLocally = useCallback(
+    (
+      dealId: string,
+      sourceItem: DocumentChecklistItem,
+      targetPartyIds: string[],
+      requestedFields?: ChecklistRequestedFieldDTO[],
+      requestMode?: "upload" | "form",
+    ): number => {
+      const now = new Date().toISOString();
+      const normName = sourceItem.name.trim().toLowerCase();
+      let distributed = 0;
+      setDealChecklists((prev) => {
+        const list = [...(prev[dealId] || [])];
+        let reusedSource = Boolean(sourceItem.partyId);
+        targetPartyIds.forEach((partyId, index) => {
+          const existingIdx = list.findIndex(
+            (i) => i.partyId === partyId && i.name.trim().toLowerCase() === normName,
+          );
+          if (existingIdx >= 0) {
+            const existing = list[existingIdx];
+            if (existing.status === "uploaded" || existing.status === "approved") return;
+            list[existingIdx] = {
+              ...existing,
+              requestedFields: requestedFields ?? existing.requestedFields,
+              requestMode: requestMode ?? existing.requestMode,
+              solicited: true,
+              solicitedAt: now,
+            };
+            distributed++;
+            return;
+          }
+          if (!reusedSource && !sourceItem.partyId) {
+            const srcIdx = list.findIndex((i) => i.id === sourceItem.id);
+            if (srcIdx >= 0) {
+              list[srcIdx] = {
+                ...list[srcIdx],
+                partyId,
+                requestedFields: requestedFields ?? list[srcIdx].requestedFields,
+                requestMode: requestMode ?? list[srcIdx].requestMode,
+                solicited: true,
+                solicitedAt: now,
+              };
+              reusedSource = true;
+              distributed++;
+              return;
+            }
+          }
+          list.push({
+            ...sourceItem,
+            id: `chk-${dealId}-${Date.now()}-${index}`,
+            partyId,
+            status: "pending",
+            requestedFields: requestedFields ?? sourceItem.requestedFields,
+            requestMode: requestMode ?? sourceItem.requestMode,
+            solicited: true,
+            solicitedAt: now,
+          });
+          distributed++;
+        });
+        return { ...prev, [dealId]: list };
+      });
+      return distributed;
+    },
+    [],
+  );
+
+  const distributeGeneralItemPersisted = useCallback(
+    async (
+      dealId: string,
+      sourceItem: DocumentChecklistItem,
+      targetPartyIds: string[],
+      requestedFields: ChecklistRequestedFieldDTO[] | undefined,
+      requestMode: "upload" | "form" | undefined,
+      snapshot: DocumentChecklistItem[],
+      knownIds: Set<string>,
+    ): Promise<{ solicitedCount: number; errorCount: number; lastError: unknown }> => {
+      const normName = sourceItem.name.trim().toLowerCase();
+      const existingByParty = new Map<string, DocumentChecklistItem>();
+      for (const item of snapshot) {
+        if (item.partyId && item.name.trim().toLowerCase() === normName) {
+          existingByParty.set(item.partyId, item);
+        }
+      }
+
+      let reusedSource = Boolean(sourceItem.partyId);
+      let solicitedCount = 0;
+      let errorCount = 0;
+      let lastError: unknown = null;
+
+      for (const partyId of targetPartyIds) {
+        const existing = existingByParty.get(partyId);
+        if (existing) {
+          if (existing.status === "uploaded" || existing.status === "approved") continue;
+          try {
+            await solicitChecklistItemDTO(dealId, existing.id, partyId, requestedFields, requestMode);
+            solicitedCount++;
+          } catch (error) {
+            errorCount++;
+            lastError = error;
+          }
+          continue;
+        }
+
+        if (!reusedSource && !sourceItem.partyId) {
+          try {
+            await solicitChecklistItemDTO(dealId, sourceItem.id, partyId, requestedFields, requestMode);
+            reusedSource = true;
+            solicitedCount++;
+          } catch (error) {
+            errorCount++;
+            lastError = error;
+          }
+          continue;
+        }
+
+        try {
+          const addedDeal = await addChecklistItemDTO(dealId, {
+            name: sourceItem.name,
+            category: sourceItem.category,
+            party_id: partyId,
+            required: sourceItem.required,
+            description: sourceItem.description,
+            request_mode: requestMode ?? sourceItem.requestMode,
+            requested_fields: requestedFields ?? sourceItem.requestedFields,
+          });
+          const createdDto =
+            addedDeal?.checklist?.find((c) => !knownIds.has(c.id) && c.party_id === partyId) ??
+            [...(addedDeal?.checklist ?? [])]
+              .reverse()
+              .find((c) => c.party_id === partyId && c.name.trim().toLowerCase() === normName);
+          if (!createdDto?.id) {
+            errorCount++;
+            continue;
+          }
+          knownIds.add(createdDto.id);
+          await solicitChecklistItemDTO(dealId, createdDto.id, partyId, requestedFields, requestMode);
+          solicitedCount++;
+        } catch (error) {
+          errorCount++;
+          lastError = error;
+        }
+      }
+
+      return { solicitedCount, errorCount, lastError };
+    },
+    [addChecklistItemDTO, solicitChecklistItemDTO],
+  );
+
+  const solicitItemForParties = useCallback(
+    async (
+      dealId: string,
+      itemId: string,
+      partyIds: string[],
+      requestedFields?: ChecklistRequestedFieldDTO[],
+      requestMode?: "upload" | "form",
+    ) => {
+      const uniquePartyIds = Array.from(new Set(partyIds.map((id) => id.trim()).filter(Boolean)));
+      if (uniquePartyIds.length === 0) {
+        toast.info("Selecione ao menos uma parte para enviar a solicitação.");
+        return;
+      }
+
+      let currentItems = dealChecklists[dealId] || [];
+      let sourceItem = currentItems.find((i) => i.id === itemId);
+      if (!sourceItem && !dealId.startsWith("NEG-")) {
+        const refreshed = await fetchDealById(dealId);
+        if (refreshed) {
+          updateChecklistFromDeal(dealId, refreshed);
+          currentItems = (refreshed.checklist ?? []).map(mapChecklistDtoToLocal);
+          sourceItem = currentItems.find((i) => i.id === itemId);
+        }
+      }
+      if (!sourceItem) {
+        toast.error("Documento não encontrado no checklist.");
+        return;
+      }
+
+      if (dealId.startsWith("NEG-")) {
+        const distributed = distributeGeneralItemLocally(
+          dealId,
+          sourceItem,
+          uniquePartyIds,
+          requestedFields,
+          requestMode,
+        );
+        toast.success(`Solicitação registrada localmente para ${distributed} parte(s).`);
+        return;
+      }
+
+      const knownIds = new Set(currentItems.map((i) => i.id));
+      const { solicitedCount, errorCount, lastError } = await distributeGeneralItemPersisted(
+        dealId,
+        sourceItem,
+        uniquePartyIds,
+        requestedFields,
+        requestMode,
+        currentItems,
+        knownIds,
+      );
+
+      if (solicitedCount === 0 && lastError) {
+        notifyApiError(lastError, { context: "Solicitar documento para as partes" });
+        throw lastError;
+      }
+
+      try {
+        const updatedDeal = await fetchDealById(dealId);
+        updateChecklistFromDeal(dealId, updatedDeal);
+      } catch {
+        distributeGeneralItemLocally(dealId, sourceItem, uniquePartyIds, requestedFields, requestMode);
+      }
+
+      if (errorCount > 0) {
+        toast.warning(`Solicitação enviada para ${solicitedCount} parte(s); ${errorCount} não puderam ser enviadas.`);
+      } else {
+        toast.success(
+          `Solicitação enviada simultaneamente para ${solicitedCount} ${solicitedCount === 1 ? "parte" : "partes"}.`,
+        );
+      }
+    },
+    [
+      dealChecklists,
+      distributeGeneralItemLocally,
+      distributeGeneralItemPersisted,
+      fetchDealById,
+      mapChecklistDtoToLocal,
+      updateChecklistFromDeal,
+    ],
+  );
+
   const solicitAllPending = useCallback(
-    async (dealId: string, partyId?: string) => {
+    async (
+      dealId: string,
+      partyId?: string,
+      itemIds?: string[],
+      distributeGeneralToPartyIds?: string[],
+    ) => {
       const items = dealChecklists[dealId] || [];
+      const uniqueGeneralTargets = Array.from(
+        new Set((distributeGeneralToPartyIds ?? []).map((id) => id.trim()).filter(Boolean)),
+      );
+      const selectedSet = itemIds && itemIds.length > 0 ? new Set(itemIds) : null;
       const pendingItems = items.filter((i) => {
+        if (selectedSet && !selectedSet.has(i.id)) return false;
         if (i.status !== "pending" || i.solicited) return false;
-        // Solicitações form-only exigem parte-alvo (backend rejeita sem ela).
-        if (i.requestMode === "form" && !i.partyId) return false;
+        // Solicitações form-only exigem parte-alvo (a menos que sejam distribuídas às partes).
+        if (i.requestMode === "form" && !i.partyId && uniqueGeneralTargets.length === 0) return false;
         if (partyId === undefined) return true;
         if (partyId === "") return !i.partyId;
         return i.partyId === partyId;
       });
 
+      const knownIds = new Set(items.map((i) => i.id));
       let successCount = 0;
       for (const item of pendingItems) {
+        if (!item.partyId && uniqueGeneralTargets.length > 0) {
+          if (dealId.startsWith("NEG-")) {
+            successCount += distributeGeneralItemLocally(
+              dealId,
+              item,
+              uniqueGeneralTargets,
+              item.requestedFields,
+              item.requestMode,
+            );
+          } else {
+            const res = await distributeGeneralItemPersisted(
+              dealId,
+              item,
+              uniqueGeneralTargets,
+              item.requestedFields,
+              item.requestMode,
+              items,
+              knownIds,
+            );
+            successCount += res.solicitedCount;
+          }
+          continue;
+        }
         try {
           // Consistência kit x individual: a solicitação em lote carrega a
           // MESMA configuração do item (campos + modo), preservando o que o
@@ -351,6 +645,11 @@ export function DealChecklistsProvider({
         }
       }
 
+      if (successCount === 0 && pendingItems.length > 0 && !dealId.startsWith("NEG-")) {
+        toast.error("Não foi possível enviar as solicitações selecionadas.");
+        return;
+      }
+
       try {
         const deal = await fetchDealById(dealId);
         updateChecklistFromDeal(dealId, deal);
@@ -359,6 +658,7 @@ export function DealChecklistsProvider({
         setDealChecklists((prev) => ({
           ...prev,
           [dealId]: (prev[dealId] || []).map((i) => {
+            if (selectedSet && !selectedSet.has(i.id)) return i;
             const matches =
               i.status === "pending" &&
               !i.solicited &&
@@ -371,7 +671,14 @@ export function DealChecklistsProvider({
 
       toast.success(`${successCount || "Todas as"} solicitações enviadas ao cliente.`);
     },
-    [dealChecklists, fetchDealById, solicitChecklistItemDTO, updateChecklistFromDeal],
+    [
+      dealChecklists,
+      distributeGeneralItemLocally,
+      distributeGeneralItemPersisted,
+      fetchDealById,
+      solicitChecklistItemDTO,
+      updateChecklistFromDeal,
+    ],
   );
 
   useEffect(() => {
@@ -406,6 +713,7 @@ export function DealChecklistsProvider({
       removeChecklistItem,
       updateChecklistItemStatus,
       solicitChecklistItem,
+      solicitItemForParties,
       solicitAllPending,
     }),
     [
@@ -415,6 +723,7 @@ export function DealChecklistsProvider({
       removeChecklistItem,
       solicitAllPending,
       solicitChecklistItem,
+      solicitItemForParties,
       updateChecklistFromDeal,
       updateChecklistItemStatus,
     ],

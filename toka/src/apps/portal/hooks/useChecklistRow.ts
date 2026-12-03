@@ -160,11 +160,11 @@ export function useChecklistRow({ item, onUpdatePartyFields, dealParties }: UseC
     [],
   );
 
-  const handleSaveFields = useCallback(async () => {
-    if (!item.party_id) return;
+  const handleSaveFields = useCallback(async (): Promise<boolean> => {
+    if (!item.party_id) return false;
     const errs = validateForm();
     setFieldErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(errs).length > 0) return false;
     setIsSavingFields(true);
     try {
       await onUpdatePartyFields(item.id, {
@@ -179,9 +179,11 @@ export function useChecklistRow({ item, onUpdatePartyFields, dealParties }: UseC
           ? "Dados enviados — não é necessário anexar arquivo."
           : "Dados atualizados.",
       );
+      return true;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       toast.error("Não foi possível salvar os dados." + (msg ? " " + msg : ""));
+      return false;
     } finally {
       setIsSavingFields(false);
     }
