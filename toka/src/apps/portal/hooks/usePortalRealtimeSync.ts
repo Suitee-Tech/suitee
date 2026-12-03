@@ -25,6 +25,16 @@ export function usePortalRealtimeSync() {
         case "deal_status_changed":
         case "proposal_update":
         case "deal_contract_signed":
+        case "due_diligence_updated":
+          if (dealId) {
+            queryClient.invalidateQueries({ queryKey: portalKeys.dealChecklist(dealId) });
+          }
+          invalidateDealScope(dealId);
+          break;
+        case "checklist_updated":
+          if (dealId) {
+            queryClient.invalidateQueries({ queryKey: portalKeys.dealChecklist(dealId) });
+          }
           invalidateDealScope(dealId);
           break;
         case "checklist_solicited":

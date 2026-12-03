@@ -1,8 +1,18 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type SVGProps,
+} from "react";
 import { NativeSelect } from "../ui/native-select";
 import {
   BadgeCheck,
   Banknote,
+  Check,
   ChevronDown,
   FileCheck2,
   FileText,
@@ -14,18 +24,24 @@ import {
   Scale,
   Shield,
   Trash2,
+  UploadCloud,
+  X,
   XCircle,
 } from "lucide-react";
+import { toast } from "sonner";
 import type {
+  DealType,
   DueDiligenceCriterionReview,
   DueDiligenceCriterionStatus,
   PartyDTO,
   UpdateDueDiligenceDTO,
 } from "../services/deal.service";
+import type { DocumentChecklistItem } from "../data";
 import type { AnalysisCriterion, DocumentDTO } from "../services/document.service";
 import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../documents/types";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { notifyApiError } from "../services/errorToast";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Skeleton } from "../ui/skeleton";
@@ -33,7 +49,17 @@ import { Textarea } from "../ui/textarea";
 import { cn } from "../ui/utils";
 import { formatISODateBR } from "../utils/format";
 
+function presetChipClass(selected: boolean): string {
+  return cn(
+    "rounded-full border px-2.5 py-1 text-caption font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+    selected
+      ? "border-primary bg-primary text-primary-foreground shadow-token-xs"
+      : "border-border bg-card text-foreground/85 hover:border-primary/40 hover:bg-muted hover:text-foreground",
+  );
+}
+
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
+type EditScope = AnalysisCriterion | "all" | null;
 
 const STATUS_META = {
   APPROVED: {
@@ -75,7 +101,7 @@ const CRITERION_REVIEW_META: Record<
   },
   waived: {
     label: "Dispensado",
-    className: "bg-muted text-muted-foreground border-border",
+    className: "bg-muted text-foreground/85 border-border",
   },
 };
 export { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../documents/types";
@@ -149,9 +175,64 @@ function formatUploadDate(value?: string): string {
   return formatISODateBR(value);
 }
 
+const CND_PRESETS = [
+  "Negativa (Sem pendências)",
+  "Positiva com efeito de negativa",
+  "Positiva (Com pendências)",
+  "Em emissão",
+] as const;
+
+const LEGAL_OPINION_PRESETS = [
+  "Aprovado sem ressalvas",
+  "Aprovado com ressalvas",
+  "Documentação complementar solicitada",
+  "Reprovado",
+] as const;
+
+function scoreAssessment(raw: string | number | undefined): { label: string; className: string } | null {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return null;
+  const score = Number(raw);
+  if (!Number.isFinite(score) || score <= 0) return null;
+  if (score >= 700) {
+    return { label: "Favorável", className: "border-status-ok/25 bg-status-ok-soft text-status-ok" };
+  }
+  if (score >= 400) {
+    return { label: "Moderado", className: "border-status-warning/25 bg-status-warning-soft text-status-warning" };
+  }
+  return { label: "Risco elevado", className: "border-status-critical/25 bg-status-critical-soft text-status-critical" };
+}
+
+function incomeCommitment(
+  income: string | number | undefined,
+  dealType?: DealType,
+  dealValue?: number,
+): { label: string; className: string } | null {
+  const num = Number(income);
+  if (!Number.isFinite(num) || num <= 0 || !dealValue || dealValue <= 0) return null;
+  if (dealType === "RENT") {
+    const ratio = Math.round((dealValue / num) * 100);
+    if (ratio <= 30) {
+      return {
+        label: `Comprometimento de ${ratio}% do aluguel (ideal ≤ 30%)`,
+        className: "border-status-ok/25 bg-status-ok-soft text-status-ok",
+      };
+    }
+    return {
+      label: `Comprometimento de ${ratio}% do aluguel (atenção > 30%)`,
+      className: "border-status-warning/25 bg-status-warning-soft text-status-warning",
+    };
+  }
+  return null;
+}
+
 type PartyDueDiligenceCardProps = {
   dealId: string;
   party: PartyDTO;
+  dealType?: DealType;
+  dealValue?: number;
+  checklistDocuments?: DocumentChecklistItem[];
+  onOpenChecklistDocument?: (item: DocumentChecklistItem) => void;
+  focusRequest?: { partyId: string; criterion: AnalysisCriterion; nonce: number } | null;
   onUpdatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<unknown>;
   evidenceByCriterion?: AnalysisEvidenceByCriterion;
   evidenceLoading?: boolean;
@@ -173,6 +254,11 @@ type PartyDueDiligenceCardProps = {
 export function PartyDueDiligenceCard({
   dealId,
   party,
+  dealType,
+  dealValue,
+  checklistDocuments = [],
+  onOpenChecklistDocument,
+  focusRequest,
   onUpdatePartyDueDiligence,
   evidenceByCriterion = {},
   evidenceLoading = false,
@@ -188,16 +274,22 @@ export function PartyDueDiligenceCard({
   onOpenChange,
 }: PartyDueDiligenceCardProps) {
   const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editScope, setEditScope] = useState<EditScope>(null);
+  const [showChecklistDocs, setShowChecklistDocs] = useState(false);
+  const [highlightedCriterion, setHighlightedCriterion] = useState<AnalysisCriterion | null>(null);
   const [reviewingCriterion, setReviewingCriterion] = useState<AnalysisCriterion | null>(null);
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const isOpen = controlledOpen ?? internalOpen;
-  const setOpen = (value: boolean) => {
-    onOpenChange?.(value);
-    if (controlledOpen === undefined) setInternalOpen(value);
-  };
+  const editing = editScope !== null;
+  const editingAll = editScope === "all";
+
   const saveRequestPending = useRef(false);
+  const highlightTimerRef = useRef<number | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${dealId}:${party.id}`);
+  const scoreInputRef = useRef<HTMLInputElement>(null);
+  const cndInputRef = useRef<HTMLInputElement>(null);
+  const opinionInputRef = useRef<HTMLTextAreaElement>(null);
+  const incomeInputRef = useRef<HTMLInputElement>(null);
 
   const dd = party.due_diligence;
   const criterionReviews = dd?.criteria ?? {};
@@ -205,30 +297,91 @@ export function PartyDueDiligenceCard({
   const statusMeta = STATUS_META[normalizedStatus] ?? STATUS_META.PENDING;
   const StatusIcon = statusMeta.icon;
 
-  const [scoreSerasa, setScoreSerasa] = useState<string>(dd?.score_serasa != null ? String(dd.score_serasa) : "");
-  const [cndStatus, setCndStatus] = useState<string>(dd?.cnd_status ?? "");
-  const [legalOpinion, setLegalOpinion] = useState<string>(dd?.legal_opinion ?? "");
-  const [monthlyIncome, setMonthlyIncome] = useState<string>(
-    dd?.monthly_income != null ? String(dd.monthly_income) : "",
-  );
-  const [status, setStatus] = useState<string>((dd?.status ?? "PENDING").toUpperCase());
+  const serverScore = dd?.score_serasa != null ? String(dd.score_serasa) : "";
+  const serverCnd = dd?.cnd_status ?? "";
+  const serverOpinion = dd?.legal_opinion ?? "";
+  const serverIncome = dd?.monthly_income != null ? String(dd.monthly_income) : "";
+  const serverStatus = (dd?.status ?? "PENDING").toUpperCase();
+
+  const [scoreSerasa, setScoreSerasa] = useState<string>(serverScore);
+  const [cndStatus, setCndStatus] = useState<string>(serverCnd);
+  const [legalOpinion, setLegalOpinion] = useState<string>(serverOpinion);
+  const [monthlyIncome, setMonthlyIncome] = useState<string>(serverIncome);
+  const [status, setStatus] = useState<string>(serverStatus);
+
+  const resetDraftFromServer = () => {
+    setScoreSerasa(serverScore);
+    setCndStatus(serverCnd);
+    setLegalOpinion(serverOpinion);
+    setMonthlyIncome(serverIncome);
+    setStatus(serverStatus);
+  };
+
+  const setOpen = (value: boolean) => {
+    if (!value) {
+      resetDraftFromServer();
+      setEditScope(null);
+    }
+    onOpenChange?.(value);
+    if (controlledOpen === undefined) setInternalOpen(value);
+  };
+
+  const highlightCriterionTemporarily = (criterion: AnalysisCriterion) => {
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    setHighlightedCriterion(criterion);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedCriterion(null);
+      highlightTimerRef.current = null;
+    }, 2200);
+  };
+
+  const focusCriterionInput = (criterion: AnalysisCriterion) => {
+    window.setTimeout(() => {
+      const target =
+        criterion === "score"
+          ? scoreInputRef.current
+          : criterion === "cnd"
+            ? cndInputRef.current
+            : criterion === "legal_opinion"
+              ? opinionInputRef.current
+              : incomeInputRef.current;
+      target?.focus();
+    }, 30);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.partyId !== party.id) return;
+    highlightCriterionTemporarily(focusRequest.criterion);
+    setEditScope((current) => (current === "all" ? "all" : focusRequest.criterion));
+    focusCriterionInput(focusRequest.criterion);
+  }, [focusRequest, party.id]);
 
   useEffect(() => {
     saveRequestPending.current = false;
     setLoading(false);
-    setEditing(false);
+    setEditScope(null);
   }, [dealId, party.id]);
 
   useEffect(() => {
     if (editing || loading) return;
-    setScoreSerasa(dd?.score_serasa != null ? String(dd.score_serasa) : "");
-    setCndStatus(dd?.cnd_status ?? "");
-    setLegalOpinion(dd?.legal_opinion ?? "");
-    setMonthlyIncome(dd?.monthly_income != null ? String(dd.monthly_income) : "");
-    setStatus((dd?.status ?? "PENDING").toUpperCase());
-  }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.monthly_income, dd?.status, editing, loading]);
+    setScoreSerasa(serverScore);
+    setCndStatus(serverCnd);
+    setLegalOpinion(serverOpinion);
+    setMonthlyIncome(serverIncome);
+    setStatus(serverStatus);
+  }, [serverScore, serverCnd, serverOpinion, serverIncome, serverStatus, editing, loading]);
 
-  const run = async (data: UpdateDueDiligenceDTO) => {
+  const run = async (data: UpdateDueDiligenceDTO, successMessage = "Análise da parte salva.") => {
     if (saveRequestPending.current) return;
     const isCurrent = beginScopedRequest();
     saveRequestPending.current = true;
@@ -236,7 +389,8 @@ export function PartyDueDiligenceCard({
     try {
       await onUpdatePartyDueDiligence(dealId, party.id, data);
       if (!isCurrent()) return;
-      setEditing(false);
+      setEditScope(null);
+      toast.success(successMessage);
     } catch (error) {
       if (!isCurrent()) return;
       notifyApiError(error, { context: "Atualizar análise da parte" });
@@ -250,12 +404,12 @@ export function PartyDueDiligenceCard({
 
   const reviewCriterion = async (
     criterion: AnalysisCriterion,
-    status: DueDiligenceCriterionStatus,
+    nextStatus: DueDiligenceCriterionStatus,
   ) => {
     if (!onUpdateCriterion) return;
     setReviewingCriterion(criterion);
     try {
-      await onUpdateCriterion(criterion, status);
+      await onUpdateCriterion(criterion, nextStatus);
     } finally {
       setReviewingCriterion(null);
     }
@@ -267,6 +421,14 @@ export function PartyDueDiligenceCard({
     legal_opinion: dd?.legal_opinion,
     income: dd?.monthly_income,
   };
+
+  const scoreNumeric = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
+  const scoreError =
+    scoreSerasa.trim() !== "" &&
+    (scoreNumeric === undefined || !Number.isFinite(scoreNumeric) || scoreNumeric < 0 || scoreNumeric > 1000)
+      ? "Informe um score entre 0 e 1000."
+      : "";
+
   const incomeValue = parseBRLInput(monthlyIncome);
   const incomeError =
     monthlyIncome.trim() !== "" &&
@@ -275,70 +437,288 @@ export function PartyDueDiligenceCard({
       incomeValue > MAX_MONTHLY_INCOME)
       ? "Informe um valor entre R$ 1 e R$ 1.000.000."
       : "";
+
+  const dirtyByCriterion: Record<AnalysisCriterion, boolean> = {
+    score: scoreSerasa.trim() !== serverScore.trim(),
+    cnd: cndStatus.trim() !== serverCnd.trim(),
+    legal_opinion: legalOpinion.trim() !== serverOpinion.trim(),
+    income: monthlyIncome.trim() !== serverIncome.trim(),
+  };
+  const isAnyFieldDirty =
+    dirtyByCriterion.score ||
+    dirtyByCriterion.cnd ||
+    dirtyByCriterion.legal_opinion ||
+    dirtyByCriterion.income ||
+    status !== serverStatus;
+
   const filledCount = ANALYSIS_CRITERIA.filter((criterion) => {
     const value = values[criterion];
     return value !== undefined && value !== null && String(value).trim() !== "";
   }).length;
-  const completedCount = ANALYSIS_CRITERIA.filter((criterion) => {
+
+  const isCriterionCompleted = (criterion: AnalysisCriterion): boolean => {
     const value = values[criterion];
     const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
+    const rev = criterionReviews[criterion]?.status ?? "pending";
+    if (rev === "rejected") return false;
+    if (rev === "waived") return true;
     return hasValue && (evidenceByCriterion[criterion]?.length ?? 0) > 0;
-  }).length;
+  };
+
+  const completedCount = ANALYSIS_CRITERIA.filter(isCriterionCompleted).length;
+
+  const handleCancelEdit = () => {
+    if (loading) return;
+    resetDraftFromServer();
+    setEditScope(null);
+  };
+
+  const handleStartFullEdit = () => {
+    if (loading) return;
+    if (editScope === null) {
+      resetDraftFromServer();
+    }
+    setEditScope("all");
+  };
+
+  const handleQuickEditCriterion = (criterion: AnalysisCriterion) => {
+    if (loading) return;
+    if (editScope && editScope !== "all" && editScope !== criterion && dirtyByCriterion[editScope]) {
+      setEditScope("all");
+    } else if (editScope !== "all") {
+      resetDraftFromServer();
+      setEditScope(criterion);
+    }
+    highlightCriterionTemporarily(criterion);
+    focusCriterionInput(criterion);
+  };
+
+  const handleSaveAll = () => {
+    if (scoreError || incomeError) return;
+    void run(
+      {
+        score_serasa: Number.isFinite(scoreNumeric) ? scoreNumeric : undefined,
+        cnd_status: cndStatus.trim() || undefined,
+        legal_opinion: legalOpinion.trim() || undefined,
+        monthly_income: incomeValue,
+        status,
+      },
+      "Análise da parte salva.",
+    );
+  };
+
+  const saveCriterionAdjustment = (criterion: AnalysisCriterion) => {
+    if (criterion === "score" && scoreError) return;
+    if (criterion === "income" && incomeError) return;
+
+    const payload: UpdateDueDiligenceDTO = {
+      score_serasa:
+        criterion === "score"
+          ? Number.isFinite(scoreNumeric)
+            ? scoreNumeric
+            : undefined
+          : dd?.score_serasa,
+      cnd_status: criterion === "cnd" ? cndStatus.trim() || undefined : dd?.cnd_status,
+      legal_opinion: criterion === "legal_opinion" ? legalOpinion.trim() || undefined : dd?.legal_opinion,
+      monthly_income: criterion === "income" ? incomeValue : dd?.monthly_income,
+      status: serverStatus,
+    };
+    void run(payload, `${CRITERION_META[criterion].label} salvo.`);
+  };
+
+  const isCriterionEditing = (criterion: AnalysisCriterion) =>
+    editScope === "all" || editScope === criterion;
+
+  const scoreBadge = scoreAssessment(isCriterionEditing("score") ? scoreSerasa : values.score);
+  const incomeRatio = incomeCommitment(
+    isCriterionEditing("income") ? incomeValue : values.income,
+    dealType,
+    dealValue,
+  );
+
+  const handleInlineKeyDown = (
+    criterion: AnalysisCriterion,
+    event: KeyboardEvent<HTMLElement>,
+    allowEnterSave: boolean,
+  ) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      handleCancelEdit();
+      return;
+    }
+    if (allowEnterSave && event.key === "Enter" && editScope === criterion && !loading) {
+      event.preventDefault();
+      saveCriterionAdjustment(criterion);
+    }
+  };
+
+  const renderInlineFooter = (criterion: AnalysisCriterion, hasError: boolean) => {
+    if (editScope !== criterion) return null;
+    const isDirty = dirtyByCriterion[criterion];
+    return (
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5">
+        <span className="text-caption text-muted-foreground">
+          {isDirty ? "Alteração não salva" : "Enter salva · Esc cancela"}
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loading}
+            onClick={handleCancelEdit}
+            className="h-8 px-3 text-xs font-semibold"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="default"
+            loading={loading}
+            loadingText="Salvando…"
+            disabled={loading || hasError}
+            onClick={() => saveCriterionAdjustment(criterion)}
+            aria-label={`Salvar ${CRITERION_META[criterion].label}`}
+            className="h-8 gap-1.5 px-3 text-xs font-semibold"
+          >
+            <Save className="h-3.5 w-3.5" />
+            Salvar
+          </Button>
+        </div>
+      </div>
+    );
+  };
 
   const criterionEditors: Record<AnalysisCriterion, ReactNode> = {
     score: (
-      <Input
-        value={scoreSerasa}
-        onChange={(event) => setScoreSerasa(event.target.value)}
-        placeholder="Ex: 750"
-        inputMode="numeric"
-        aria-label="Score Serasa"
-      />
+      <div className="space-y-2">
+        <Input
+          ref={scoreInputRef}
+          value={scoreSerasa}
+          onChange={(event) => {
+            const digits = event.target.value.replace(/\D/g, "").slice(0, 4);
+            setScoreSerasa(digits);
+          }}
+          onKeyDown={(event) => handleInlineKeyDown("score", event, true)}
+          placeholder="Ex: 750 (0 a 1000)"
+          inputMode="numeric"
+          aria-label="Score Serasa"
+          aria-invalid={Boolean(scoreError)}
+          disabled={loading}
+        />
+        {scoreError && <p className="text-caption font-medium text-status-critical">{scoreError}</p>}
+        {!scoreError && scoreBadge && (
+          <span
+            className={cn(
+              "inline-flex items-center rounded-full border px-2.5 py-0.5 text-caption font-bold",
+              scoreBadge.className,
+            )}
+          >
+            Faixa: {scoreBadge.label}
+          </span>
+        )}
+        {renderInlineFooter("score", Boolean(scoreError))}
+      </div>
     ),
     cnd: (
-      <Input
-        value={cndStatus}
-        onChange={(event) => setCndStatus(event.target.value)}
-        placeholder="Ex: NEGATIVA"
-        aria-label="Situação da CND"
-      />
+      <div className="space-y-2">
+        <Input
+          ref={cndInputRef}
+          value={cndStatus}
+          onChange={(event) => setCndStatus(event.target.value)}
+          onKeyDown={(event) => handleInlineKeyDown("cnd", event, true)}
+          placeholder="Ex: Negativa"
+          aria-label="Situação da CND"
+          disabled={loading}
+        />
+        <div className="flex flex-wrap gap-1.5">
+          {CND_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={loading}
+              onClick={() => setCndStatus(preset)}
+              className={presetChipClass(cndStatus.trim().toLowerCase() === preset.toLowerCase())}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+        {renderInlineFooter("cnd", false)}
+      </div>
     ),
     legal_opinion: (
-      <Textarea
-        value={legalOpinion}
-        onChange={(event) => setLegalOpinion(event.target.value)}
-        rows={3}
-        placeholder="Descreva o parecer..."
-        aria-label="Parecer jurídico"
-      />
+      <div className="space-y-2">
+        <Textarea
+          ref={opinionInputRef}
+          value={legalOpinion}
+          onChange={(event) => setLegalOpinion(event.target.value)}
+          onKeyDown={(event) => handleInlineKeyDown("legal_opinion", event, false)}
+          rows={3}
+          placeholder="Descreva o parecer..."
+          aria-label="Parecer jurídico"
+          disabled={loading}
+        />
+        <div className="flex flex-wrap gap-1.5">
+          {LEGAL_OPINION_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={loading}
+              onClick={() => setLegalOpinion(preset)}
+              className={presetChipClass(
+                legalOpinion.trim().toLowerCase() === preset.toLowerCase(),
+              )}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+        {renderInlineFooter("legal_opinion", false)}
+      </div>
     ),
     income: (
-      <div>
+      <div className="space-y-1.5">
         <Input
+          ref={incomeInputRef}
           value={formatBRLInput(monthlyIncome)}
           onChange={(event) =>
             setMonthlyIncome(event.target.value.replace(/\D/g, "").slice(0, 9))
           }
+          onKeyDown={(event) => handleInlineKeyDown("income", event, true)}
           placeholder="R$ 0"
           inputMode="numeric"
           aria-label="Renda mensal (R$)"
           aria-invalid={Boolean(incomeError)}
           aria-describedby={incomeError ? `due-diligence-income-${party.id}-error` : undefined}
+          disabled={loading}
         />
         {incomeError && (
           <p
             id={`due-diligence-income-${party.id}-error`}
-            className="mt-1 text-micro text-status-critical"
+            className="mt-1 text-caption font-medium text-status-critical"
           >
             {incomeError}
           </p>
         )}
+        {!incomeError && incomeRatio && (
+          <span
+            className={cn(
+              "inline-flex items-center rounded-full border px-2.5 py-0.5 text-caption font-bold",
+              incomeRatio.className,
+            )}
+          >
+            {incomeRatio.label}
+          </span>
+        )}
+        {renderInlineFooter("income", Boolean(incomeError))}
       </div>
     ),
   };
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+    <article className="overflow-clip rounded-2xl border border-border bg-card shadow-sm">
       <header className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -346,34 +726,53 @@ export function PartyDueDiligenceCard({
               {party.name || party.email || party.id}
             </h5>
             {party.is_primary && (
-              <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-micro font-bold text-muted-foreground">
+              <Badge variant="neutral" className="rounded-full text-caption font-semibold text-foreground/85">
                 Parte principal
-              </span>
+              </Badge>
             )}
           </div>
           {party.email && <p className="mt-1 break-all text-caption text-muted-foreground">{party.email}</p>}
-          <span className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${statusMeta.className}`}>
+          <span
+            className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${statusMeta.className}`}
+          >
             <StatusIcon className="h-3.5 w-3.5" aria-hidden="true" />
             {statusMeta.label}
           </span>
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full bg-muted px-2 py-0.5 text-micro font-bold text-muted-foreground">
+            <Badge variant="neutral" className="rounded-full text-caption font-semibold text-foreground/85">
               {filledCount}/{ANALYSIS_CRITERIA.length} valores · {completedCount}/{ANALYSIS_CRITERIA.length} completos
-            </span>
+            </Badge>
             {ANALYSIS_CRITERIA.map((criterion) => {
               const value = values[criterion];
               const hasValue =
                 value !== undefined && value !== null && String(value).trim() !== "";
               const documents = evidenceByCriterion[criterion]?.length ?? 0;
+              const revStatus = criterionReviews[criterion]?.status;
+              const badgeText =
+                revStatus === "waived"
+                  ? "disp."
+                  : revStatus === "rejected"
+                    ? "✕"
+                    : hasValue
+                      ? "✓"
+                      : "—";
+              const badgeClass =
+                revStatus === "rejected"
+                  ? "text-status-critical"
+                  : revStatus === "waived"
+                    ? "text-primary"
+                    : hasValue
+                      ? "text-status-ok"
+                      : "text-foreground/65";
               return (
                 <span
                   key={criterion}
-                  className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-micro font-semibold text-muted-foreground"
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-caption font-semibold text-foreground/85"
                 >
                   {ANALYSIS_CRITERION_LABELS[criterion]}
-                  <span className={hasValue ? "text-status-ok" : "text-muted-foreground"} aria-hidden="true">
-                    {hasValue ? "✓" : "—"}
+                  <span className={badgeClass} aria-hidden="true">
+                    {badgeText}
                   </span>
                   {documents > 0 && (
                     <span className="tabular-nums text-primary">· {documents}</span>
@@ -386,29 +785,28 @@ export function PartyDueDiligenceCard({
 
         <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
           <Button
+            type="button"
             size="sm"
             variant="outline"
-            onClick={() => {
-              if (isOpen) setEditing(false);
-              setOpen(!isOpen);
-            }}
+            onClick={() => setOpen(!isOpen)}
+            disabled={loading}
             className="w-full gap-2 sm:w-auto"
             aria-expanded={isOpen}
           >
             <ChevronDown className={cn("h-4 w-4 transition-transform", isOpen && "rotate-180")} />
             {isOpen ? "Recolher análise" : "Abrir análise"}
           </Button>
-          {isOpen && (
+          {isOpen && !editingAll && (
             <Button
+              type="button"
               size="sm"
               variant="outline"
-              onClick={() => setEditing((value) => !value)}
+              onClick={handleStartFullEdit}
               disabled={loading}
               className="w-full gap-2 sm:w-auto"
-              aria-expanded={editing}
             >
               <Pencil className="h-4 w-4" />
-              {editing ? "Concluir edição" : "Editar análise"}
+              Editar análise
             </Button>
           )}
         </div>
@@ -416,78 +814,181 @@ export function PartyDueDiligenceCard({
 
       {isOpen && (
         <>
-          <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5">
-        {ANALYSIS_CRITERIA.map((criterion) => (
-          <CriterionEvidenceCard
-            key={criterion}
-            criterion={criterion}
-            value={values[criterion]}
-            documents={evidenceByCriterion[criterion] ?? []}
-            loading={evidenceLoading}
-            unavailable={evidenceUnavailable}
-            uploading={uploadingCriterion === criterion}
-            deletingDocumentId={deletingDocumentId}
-            review={criterionReviews[criterion]}
-            onReview={onUpdateCriterion ? reviewCriterion : undefined}
-            reviewing={reviewingCriterion === criterion}
-            editor={editing ? criterionEditors[criterion] : undefined}
-            onUpload={onUploadEvidence}
-            onOpen={onOpenEvidence}
-            onRemove={onRemoveEvidence}
-          />
-        ))}
-      </div>
+          {editingAll && (
+            <section
+              aria-label="Edição completa da análise da parte"
+              className="sticky top-0 z-10 flex flex-col gap-3 border-t border-primary/25 bg-primary/5 px-4 py-3 backdrop-blur-sm sm:flex-row sm:items-end sm:justify-between sm:px-5"
+            >
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3">
+                <label className="space-y-1">
+                  <span className="text-caption font-semibold text-foreground/80">
+                    Status geral da parte
+                  </span>
+                  <NativeSelect
+                    compact
+                    value={status}
+                    disabled={loading}
+                    onChange={(event) => setStatus(event.target.value)}
+                  >
+                    <option value="PENDING">Pendente</option>
+                    <option value="APPROVED">Aprovado</option>
+                    <option value="REJECTED">Reprovado</option>
+                  </NativeSelect>
+                </label>
+                <Badge
+                  variant={isAnyFieldDirty ? "warning" : "info"}
+                  className="rounded-full px-2.5 py-0.5 text-caption font-semibold"
+                >
+                  {isAnyFieldDirty ? "Alterações não salvas" : "Modo de edição"}
+                </Badge>
+              </div>
 
-      {editing && (
-        <section className="space-y-3 border-t border-border p-4 sm:p-5" aria-label="Status geral da análise da parte">
-          <p className="text-caption text-muted-foreground">
-            Os valores e comprovantes ficam em cada critério acima.
-          </p>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <label className="space-y-1 sm:max-w-xs">
-              <span className="text-xs font-semibold text-muted-foreground">Status geral da parte</span>
-              <NativeSelect
-                value={status}
-                onChange={(event) => setStatus(event.target.value)}
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleCancelEdit}
+                  disabled={loading}
+                  className="w-full sm:w-auto"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveAll}
+                  loading={loading}
+                  loadingText="Salvando…"
+                  disabled={loading || Boolean(scoreError || incomeError)}
+                  className="w-full gap-1.5 sm:w-auto"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Salvar análise
+                </Button>
+              </div>
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5">
+            {ANALYSIS_CRITERIA.map((criterion) => {
+              const activeEditor = isCriterionEditing(criterion)
+                ? criterionEditors[criterion]
+                : undefined;
+              return (
+                <CriterionEvidenceCard
+                  key={criterion}
+                  criterion={criterion}
+                  value={values[criterion]}
+                  insight={
+                    criterion === "score"
+                      ? scoreAssessment(values.score)
+                      : criterion === "income"
+                        ? incomeCommitment(values.income, dealType, dealValue)
+                        : null
+                  }
+                  highlighted={highlightedCriterion === criterion || editScope === criterion}
+                  documents={evidenceByCriterion[criterion] ?? []}
+                  loading={evidenceLoading}
+                  unavailable={evidenceUnavailable}
+                  uploading={uploadingCriterion === criterion}
+                  deletingDocumentId={deletingDocumentId}
+                  review={criterionReviews[criterion]}
+                  onReview={onUpdateCriterion ? reviewCriterion : undefined}
+                  reviewing={reviewingCriterion === criterion}
+                  editor={activeEditor}
+                  onQuickEdit={
+                    !activeEditor ? () => handleQuickEditCriterion(criterion) : undefined
+                  }
+                  onUpload={onUploadEvidence}
+                  onOpen={onOpenEvidence}
+                  onRemove={onRemoveEvidence}
+                />
+              );
+            })}
+          </div>
+
+          {checklistDocuments.length > 0 && (
+            <div className="border-t border-border bg-card px-4 py-3 sm:px-5">
+              <button
+                type="button"
+                onClick={() => setShowChecklistDocs((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 text-left"
               >
-                <option value="PENDING">Pendente</option>
-                <option value="APPROVED">Aprovado</option>
-                <option value="REJECTED">Reprovado</option>
-              </NativeSelect>
-            </label>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <span className="flex items-center gap-2 text-xs font-bold text-foreground">
+                  <FileCheck2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  Documentos enviados pela parte no checklist ({checklistDocuments.length})
+                </span>
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 text-muted-foreground transition-transform",
+                    showChecklistDocs && "rotate-180",
+                  )}
+                />
+              </button>
+              {showChecklistDocs && (
+                <ul className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {checklistDocuments.map((docItem) => (
+                    <li
+                      key={docItem.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-foreground" title={docItem.name}>
+                          {docItem.name}
+                        </p>
+                        <p className="truncate text-micro text-muted-foreground">
+                          {docItem.status === "approved" ? "Aprovado" : "Em análise"}
+                          {docItem.fileName ? ` · ${docItem.fileName}` : ""}
+                        </p>
+                      </div>
+                      {onOpenChecklistDocument && docItem.fileUrl && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="link"
+                          className="h-auto shrink-0 p-0 text-xs font-bold"
+                          onClick={() => onOpenChecklistDocument(docItem)}
+                        >
+                          Abrir
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {!editing && completedCount === ANALYSIS_CRITERIA.length && normalizedStatus !== "APPROVED" && (
+            <div className="flex flex-col gap-2 border-t border-border bg-status-ok-soft/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <p className="text-xs font-medium text-status-ok">
+                Todos os critérios desta parte foram comprovados ou dispensados.
+              </p>
               <Button
-                variant="outline"
-                onClick={() => setEditing(false)}
-                disabled={loading}
-                className="w-full sm:w-auto"
-              >
-                Cancelar
-              </Button>
-              <Button
-                onClick={() => {
-                  if (incomeError) return;
-                  const score = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
-                  void run({
-                    score_serasa: Number.isFinite(score) ? score : undefined,
-                    cnd_status: cndStatus.trim() || undefined,
-                    legal_opinion: legalOpinion.trim() || undefined,
-                    monthly_income: incomeValue,
-                    status,
-                  });
-                }}
+                type="button"
+                size="sm"
                 loading={loading}
                 loadingText="Salvando…"
-                disabled={Boolean(incomeError)}
-                className="w-full gap-2 sm:w-auto"
+                onClick={() =>
+                  void run(
+                    {
+                      score_serasa: dd?.score_serasa,
+                      cnd_status: dd?.cnd_status,
+                      legal_opinion: dd?.legal_opinion,
+                      monthly_income: dd?.monthly_income,
+                      status: "APPROVED",
+                    },
+                    "Análise da parte aprovada.",
+                  )
+                }
+                className="w-full gap-1.5 sm:w-auto"
               >
-                <Save className="h-4 w-4" />
-                Salvar análise
+                <BadgeCheck className="h-4 w-4" />
+                Aprovar análise da parte
               </Button>
             </div>
-          </div>
-        </section>
-      )}
+          )}
         </>
       )}
     </article>
@@ -497,6 +998,8 @@ export function PartyDueDiligenceCard({
 function CriterionEvidenceCard({
   criterion,
   value,
+  insight,
+  highlighted = false,
   documents,
   loading,
   unavailable,
@@ -509,9 +1012,12 @@ function CriterionEvidenceCard({
   onReview,
   reviewing,
   editor,
+  onQuickEdit,
 }: {
   criterion: AnalysisCriterion;
   value?: string | number;
+  insight?: { label: string; className: string } | null;
+  highlighted?: boolean;
   documents: DocumentDTO[];
   loading: boolean;
   unavailable: boolean;
@@ -527,8 +1033,10 @@ function CriterionEvidenceCard({
   ) => Promise<void>;
   reviewing: boolean;
   editor?: ReactNode;
+  onQuickEdit?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
   const meta = CRITERION_META[criterion];
   const CriterionIcon = meta.icon;
   const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
@@ -538,9 +1046,48 @@ function CriterionEvidenceCard({
       : String(value);
   const uploadNoun = "comprovante";
   const reviewMeta = review ? CRITERION_REVIEW_META[review.status] : null;
+  const isEditingCard = Boolean(editor);
+
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!onUpload) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!isDragOver) setIsDragOver(true);
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!onUpload) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragOver(false);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    if (!onUpload) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragOver(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file && !uploading) {
+      void onUpload(criterion, file);
+    }
+  };
 
   return (
-    <section className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-3.5" aria-label={`Critério ${meta.label}`}>
+    <section
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={cn(
+        "flex min-w-0 flex-col rounded-xl border bg-card p-3.5 transition-colors",
+        isDragOver
+          ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+          : highlighted
+            ? "border-primary ring-2 ring-primary/20"
+            : "border-border",
+      )}
+      aria-label={`Critério ${meta.label}`}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -551,32 +1098,61 @@ function CriterionEvidenceCard({
             <p className="mt-0.5 text-micro leading-snug text-muted-foreground">{meta.description}</p>
           </div>
         </div>
-        <span
-          className={`shrink-0 rounded-full border px-2 py-0.5 text-micro font-bold ${
-            reviewMeta
-              ? reviewMeta.className
-              : hasValue
-                ? "border-status-ok/20 bg-status-ok-soft text-status-ok"
-                : "border-border bg-muted text-muted-foreground"
-          }`}
-        >
-          {reviewMeta?.label ?? (hasValue ? "Preenchido" : "Pendente")}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onQuickEdit && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onQuickEdit}
+              className="h-7 gap-1 px-2.5 text-caption font-semibold text-foreground hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+              aria-label={`${hasValue ? "Ajustar" : "Preencher"} ${meta.label}`}
+            >
+              <Pencil className="h-3 w-3" />
+              {hasValue ? "Ajustar" : "Preencher"}
+            </Button>
+          )}
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-caption font-bold ${
+              reviewMeta
+                ? reviewMeta.className
+                : hasValue
+                  ? "border-status-ok/20 bg-status-ok-soft text-status-ok"
+                  : "border-border bg-muted text-foreground/80"
+            }`}
+          >
+            {reviewMeta?.label ?? (hasValue ? "Preenchido" : "Pendente")}
+          </span>
+        </div>
       </div>
 
-      {!editor && (
+      {!isEditingCard && (
         <div className="mt-3 min-h-10 rounded-lg bg-muted/60 px-3 py-2">
           <p className={`break-words text-sm ${hasValue ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
             {hasValue ? displayValue : meta.emptyLabel}
           </p>
+          {insight && (
+            <span
+              className={cn(
+                "mt-1.5 inline-flex items-center rounded-full border px-2.5 py-0.5 text-caption font-bold",
+                insight.className,
+              )}
+            >
+              {criterion === "score" ? `Faixa: ${insight.label}` : insight.label}
+            </span>
+          )}
         </div>
       )}
 
-      {editor && <div className="mt-2">{editor}</div>}
+      {isEditingCard && (
+        <div className="mt-2.5 rounded-xl border border-primary/25 bg-card p-3 shadow-token-xs">
+          {editor}
+        </div>
+      )}
 
-      {onReview && (
-        <div className="mt-2 flex items-center gap-2 text-micro">
-          <span className="shrink-0 font-semibold text-muted-foreground">Status</span>
+      {onReview && !isEditingCard && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-caption">
+          <span className="shrink-0 font-semibold text-foreground/80">Revisão</span>
           <NativeSelect
             compact
             value={review?.status ?? "pending"}
@@ -592,11 +1168,36 @@ function CriterionEvidenceCard({
               </option>
             ))}
           </NativeSelect>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={reviewing || review?.status === "approved"}
+              onClick={() => void onReview(criterion, "approved")}
+              className="inline-flex items-center gap-1 rounded-md border border-status-ok/30 bg-status-ok-soft px-2.5 py-1 text-caption font-semibold text-status-ok transition-colors hover:bg-status-ok hover:text-status-ok-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              title={`Aprovar ${meta.label}`}
+            >
+              <Check className="h-3.5 w-3.5" /> Aprovar
+            </button>
+            <button
+              type="button"
+              disabled={reviewing || review?.status === "rejected"}
+              onClick={() => void onReview(criterion, "rejected")}
+              className="inline-flex items-center gap-1 rounded-md border border-status-critical/30 bg-status-critical-soft px-2.5 py-1 text-caption font-semibold text-status-critical transition-colors hover:bg-status-critical hover:text-status-critical-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              title={`Reprovar ${meta.label}`}
+            >
+              <X className="h-3.5 w-3.5" /> Reprovar
+            </button>
+          </div>
           {reviewing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />}
         </div>
       )}
+      {onReview && isEditingCard && (
+        <p className="mt-2 text-caption text-muted-foreground">
+          Salve ou cancele a edição acima para alterar a revisão deste critério.
+        </p>
+      )}
       {review?.status === "approved" && documents.length === 0 && (
-        <p className="mt-1 text-micro font-semibold text-status-warning">
+        <p className="mt-1 text-caption font-semibold text-status-warning">
           Aprovado sem comprovante. Anexe para completar.
         </p>
       )}
@@ -632,7 +1233,10 @@ function CriterionEvidenceCard({
         ) : (
           <ul className="space-y-1.5">
             {documents.map((document) => (
-              <li key={document.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+              <li
+                key={document.id}
+                className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-2"
+              >
                 <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <button
@@ -645,10 +1249,7 @@ function CriterionEvidenceCard({
                     {document.name}
                   </button>
                   <p className="truncate text-micro text-muted-foreground">
-                    {[
-                      formatFileSize(document.file_size),
-                      formatUploadDate(document.upload_date),
-                    ]
+                    {[formatFileSize(document.file_size), formatUploadDate(document.upload_date)]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -694,10 +1295,24 @@ function CriterionEvidenceCard({
             disabled={uploading}
             aria-label={`${documents.length > 0 ? "Adicionar" : "Anexar"} ${uploadNoun} de ${meta.label}`}
           >
-            {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Paperclip className="h-3.5 w-3.5" />}
-            {uploading ? "Enviando…" : documents.length > 0 ? `Adicionar ${uploadNoun}` : `Anexar ${uploadNoun}`}
+            {uploading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : isDragOver ? (
+              <UploadCloud className="h-3.5 w-3.5" />
+            ) : (
+              <Paperclip className="h-3.5 w-3.5" />
+            )}
+            {uploading
+              ? "Enviando…"
+              : isDragOver
+                ? "Solte o arquivo aqui"
+                : documents.length > 0
+                  ? `Adicionar ${uploadNoun}`
+                  : `Anexar ${uploadNoun}`}
           </Button>
-          <p className="mt-1.5 text-center text-micro text-muted-foreground">PDF, DOC, DOCX, JPG ou PNG · até 25 MB</p>
+          <p className="mt-1.5 text-center text-micro text-muted-foreground">
+            Arraste aqui ou clique · PDF, DOC, DOCX, JPG ou PNG · até 25 MB
+          </p>
         </div>
       )}
     </section>

@@ -1,5 +1,5 @@
 import { format as formatDateFns } from "date-fns";
-import type { ChecklistItemDTO, DealStatus, DealType, DealHistory, PartyDTO, Proposal } from "../../../shared/services/deal.service";
+import type { ChecklistItemDTO, DealDTO, DealStatus, DealType, DealHistory, PartyDTO, Proposal } from "../../../shared/services/deal.service";
 import type { PortalVisitCopy } from "../lib/portalPersona";
 import { getProposalAcceptanceSummary } from "../lib/proposalAcceptance";
 import type { PortalAppointment, PortalSignatureView } from "../services/portal.service";
@@ -124,6 +124,69 @@ export function sortProposalsNewestFirst(proposals: Proposal[]): Proposal[] {
     if (Number.isNaN(bTime)) return -1;
     return bTime - aTime;
   });
+}
+
+export type PortalAnalysisTrackingPhase =
+  | "correction_needed"
+  | "awaiting_client"
+  | "under_review"
+  | "completed";
+
+export interface PortalAnalysisTrackingSummary {
+  total: number;
+  required: number;
+  approved: number;
+  uploaded: number;
+  rejected: number;
+  pending: number;
+  percent: number;
+  dueDiligenceStatus: string;
+  phase: PortalAnalysisTrackingPhase;
+}
+
+/** Resume o andamento da etapa de documentação e análise no Portal do Cliente sem expor notas internas. */
+export function getPortalAnalysisTrackingSummary(
+  deal: Pick<DealDTO, "status" | "my_party_id" | "due_diligence">,
+  checklist: readonly ChecklistItemDTO[],
+): PortalAnalysisTrackingSummary {
+  const myPartyId = deal.my_party_id;
+  const mine = checklist.filter((c) => !c.party_id || !myPartyId || c.party_id === myPartyId);
+  const total = mine.length;
+  const required = mine.filter((c) => c.required).length;
+  const approved = mine.filter((c) => c.status === "APPROVED").length;
+  const uploaded = mine.filter((c) => c.status === "UPLOADED").length;
+  const rejected = mine.filter((c) => c.status === "REJECTED").length;
+  const pending = mine.filter((c) => c.status === "PENDING").length;
+  const dueDiligenceStatus = (deal.due_diligence?.status ?? "PENDING").toUpperCase();
+  const doneOrInReview = approved + uploaded;
+  const percent = total === 0 ? 0 : Math.round((doneOrInReview / total) * 100);
+
+  let phase: PortalAnalysisTrackingPhase;
+  if (rejected > 0) {
+    phase = "correction_needed";
+  } else if (pending > 0) {
+    phase = "awaiting_client";
+  } else if (
+    dueDiligenceStatus === "APPROVED" ||
+    deal.status === "CONTRACT" ||
+    deal.status === "CONVERTED"
+  ) {
+    phase = "completed";
+  } else {
+    phase = "under_review";
+  }
+
+  return {
+    total,
+    required,
+    approved,
+    uploaded,
+    rejected,
+    pending,
+    percent,
+    dueDiligenceStatus,
+    phase,
+  };
 }
 
 export function getChecklistProgress(items: ChecklistItemDTO[]) {
