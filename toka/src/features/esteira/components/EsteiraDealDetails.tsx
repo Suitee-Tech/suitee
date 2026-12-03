@@ -8,6 +8,7 @@ import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
+import { useAgentsContext } from "../../../shared/context/AgentsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
@@ -47,7 +48,26 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const { leads } = useLeadsContext();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { agents } = useAgentsContext();
   const tenantId = getActiveCompanyId(user);
+
+  const reportGeneratedBy = useMemo(() => {
+    const full = [user?.firstname, user?.lastname].filter(Boolean).join(" ").trim();
+    return user?.fullname?.trim() || full || user?.email || undefined;
+  }, [user]);
+
+  const reportUsersById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const agent of agents) {
+      if (agent.id && agent.name) {
+        map[agent.id] = agent.name;
+      }
+    }
+    if (user?.id && reportGeneratedBy) {
+      map[user.id] = reportGeneratedBy;
+    }
+    return map;
+  }, [agents, reportGeneratedBy, user?.id]);
 
   // Mock IDs (created locally via the new-deal wizard before a backend ID is
   // assigned) start with "NEG-" and shouldn't trigger a fetch — the deal does
@@ -122,6 +142,32 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const dealId = dealDetails?.id ?? "";
   const checklist = dealId ? (dealChecklists[dealId] ?? []) : [];
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
+  const uploadedDocs = checklist.filter((i) => i.status === "uploaded").length;
+  const rejectedDocs = checklist.filter((i) => i.status === "rejected").length;
+  const analysisParties = (dealDetails?.parties ?? []).filter((p) => p.role !== "witness");
+  const analysisTotalCriteria = analysisParties.length * 4;
+  const analysisFilledCriteria = analysisParties.reduce((total, p) => {
+    const pdd = p.due_diligence;
+    if (!pdd) return total;
+    return (
+      total +
+      [pdd.score_serasa, pdd.cnd_status, pdd.legal_opinion, pdd.monthly_income].filter(
+        (v) => v !== undefined && v !== null && String(v).trim() !== "",
+      ).length
+    );
+  }, 0);
+  const analysisBadge =
+    analysisTotalCriteria > 0
+      ? `${analysisFilledCriteria}/${analysisTotalCriteria}`
+      : dealDetails?.due_diligence?.status === "APPROVED"
+        ? "OK"
+        : null;
+  const analysisRejected =
+    (dealDetails?.due_diligence?.status ?? "").toUpperCase() === "REJECTED" ||
+    analysisParties.some((p) => (p.due_diligence?.status ?? "").toUpperCase() === "REJECTED");
+  const hasAnalysisWarn =
+    analysisRejected ||
+    (dealDetails?.status === "ANALYSIS" && analysisTotalCriteria > 0 && analysisFilledCriteria < analysisTotalCriteria);
   const allSigners = dealDetails?.signers ?? [];
   const requiredSigners = allSigners.filter((s) => s.is_required ?? true);
   // When the contract itself reports SIGNED we trust that over the deal.signers
@@ -153,7 +199,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const visitAgentId = dealDetails?.broker_id || contract.brokerId || "";
   const visitSubtitle = [contract.property, visitClientName].filter(Boolean).join(" • ") || undefined;
   const hasPrimaryGap = isMultiParty && (!primaryCustomer || !primaryOwner);
-  const hasPendingDocs = pendingDocs > 0;
+  const hasPendingDocs = pendingDocs > 0 || uploadedDocs > 0 || rejectedDocs > 0;
   const hasPendingSigners = requiredSignersCount > 0 && signedRequiredCount < requiredSignersCount;
 
   return (
@@ -286,8 +332,8 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             {[
               { id: 'proposta', label: 'Propostas', icon: FileCheck, badge: proposalsCount, warn: false },
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
-              { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: checklist.length, warn: hasPendingDocs },
-              { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: null as any, warn: false },
+              { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: uploadedDocs > 0 ? `${uploadedDocs} p/ revisar` : checklist.length, warn: hasPendingDocs },
+              { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: analysisBadge, warn: hasAnalysisWarn },
               { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners },
               // Financeiro — antes do CONVERTED mostra prévia
               // (FinancialPreviewCard projeta charges/commissions/transfers
@@ -348,8 +394,16 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             >
               {activeTab === 'proposta' && <ProposalTab contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
               {activeTab === 'partes' && dealDetails && <PartiesPanel deal={dealDetails} onRefresh={refreshDetails} />}
-              {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} latestContract={latestContract} />}
-              {activeTab === 'analise' && <AnalysisTab dealDetails={dealDetails} />}
+              {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} latestContract={latestContract} onGoToTab={setActiveTab} />}
+              {activeTab === 'analise' && (
+                <AnalysisTab
+                  dealDetails={dealDetails}
+                  dealMeta={{ property: contract.property, client: contract.client }}
+                  generatedBy={reportGeneratedBy}
+                  usersById={reportUsersById}
+                  onGoToTab={setActiveTab}
+                />
+              )}
               {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
               {activeTab === 'financeiro' && (
                 <FinanceiroTab
