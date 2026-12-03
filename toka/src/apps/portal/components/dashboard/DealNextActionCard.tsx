@@ -10,6 +10,7 @@ import type { DealDTO } from "../../../../shared/services/deal.service";
 export interface DealNextActionCardProps {
   activeDeal: DealDTO;
   pendingDocs: number;
+  rejectedDocs?: number;
   isChecklistLoading: boolean;
   refreshChecklist: (dealId: string) => Promise<void>;
 }
@@ -17,16 +18,25 @@ export interface DealNextActionCardProps {
 export function DealNextActionCard({
   activeDeal,
   pendingDocs,
+  rejectedDocs = 0,
   isChecklistLoading,
   refreshChecklist,
 }: DealNextActionCardProps) {
   if (pendingDocs === 0 && activeDeal.status !== "CONTRACT") return null;
 
+  const docsLabel =
+    rejectedDocs > 0
+      ? pendingDocs > rejectedDocs
+        ? `${rejectedDocs} para corrigir e ${pendingDocs - rejectedDocs} pendente(s)`
+        : `${rejectedDocs} documento${rejectedDocs > 1 ? "s" : ""} precisa${rejectedDocs > 1 ? "m" : ""} de correção`
+      : `${pendingDocs} documento${pendingDocs > 1 ? "s" : ""} pendente${pendingDocs > 1 ? "s" : ""}`;
+  const docsHint = rejectedDocs > 0 ? "Veja o motivo e reenvie para avançar" : "Envie para avançar na análise";
+
   return (
     <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
       <div className="flex items-center justify-between p-4 pb-3 border-b border-border">
         <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-status-warning" />
+          <AlertCircle className={`w-4 h-4 ${rejectedDocs > 0 ? "text-status-critical" : "text-status-warning"}`} />
           Sua próxima ação
         </h2>
         <Button
@@ -46,18 +56,16 @@ export function DealNextActionCard({
       <div className="divide-y divide-border">
         {pendingDocs > 0 && (
           <Link
-            to={"/portal/deals/" + activeDeal.id}
+            to={`/portal/deals/${activeDeal.id}?etapa=ANALYSIS`}
             className="flex items-center justify-between p-4 hover:bg-muted/50 transition-colors"
           >
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-status-warning-soft flex items-center justify-center shrink-0">
-                <FileText className="w-4 h-4 text-status-warning" />
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${rejectedDocs > 0 ? "bg-status-critical-soft" : "bg-status-warning-soft"}`}>
+                <FileText className={`w-4 h-4 ${rejectedDocs > 0 ? "text-status-critical" : "text-status-warning"}`} />
               </div>
               <div>
-                <p className="text-sm font-semibold text-foreground">
-                  {pendingDocs} documento{pendingDocs > 1 ? "s" : ""} pendente{pendingDocs > 1 ? "s" : ""}
-                </p>
-                <p className="text-xs text-muted-foreground">Envie para avançar</p>
+                <p className="text-sm font-semibold text-foreground">{docsLabel}</p>
+                <p className="text-xs text-muted-foreground">{docsHint}</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-muted-foreground/60 shrink-0" />

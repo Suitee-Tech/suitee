@@ -89,6 +89,7 @@ export function PortalDashboardDeal({
   const navigate = useNavigate();
   const progress = getStageProgress(activeDeal.status);
   const pendingDocs = checklist.filter((c) => c.status === "PENDING" || c.status === "REJECTED").length;
+  const rejectedDocs = checklist.filter((c) => c.status === "REJECTED").length;
   const cityLine = activeProperty
     ? (activeProperty.neighborhood || "") +
       (activeProperty.neighborhood ? ", " : "") +
@@ -155,6 +156,7 @@ export function PortalDashboardDeal({
         <DealNextActionCard
           activeDeal={activeDeal}
           pendingDocs={pendingDocs}
+          rejectedDocs={rejectedDocs}
           isChecklistLoading={isChecklistLoading}
           refreshChecklist={refreshChecklist}
         />

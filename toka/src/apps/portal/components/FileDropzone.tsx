@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { UploadCloud, File as FileIcon, CheckCircle2, Loader2, X } from "lucide-react";
+import { AlertCircle, UploadCloud, CheckCircle2, Loader2 } from "lucide-react";
 import { cn } from "../../../shared/ui/utils";
 
 interface FileDropzoneProps {
@@ -8,10 +8,19 @@ interface FileDropzoneProps {
   onUpload: (file: File) => Promise<void>;
   disabled?: boolean;
   currentFile?: { name: string; url: string } | null;
+  onPreviewCurrentFile?: () => void;
   className?: string;
 }
 
-export function FileDropzone({ accept, maxSize, onUpload, disabled, currentFile, className }: FileDropzoneProps) {
+export function FileDropzone({
+  accept,
+  maxSize,
+  onUpload,
+  disabled,
+  currentFile,
+  onPreviewCurrentFile,
+  className,
+}: FileDropzoneProps) {
   const [isDragActive, setIsDragActive] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,13 +74,10 @@ export function FileDropzone({ accept, maxSize, onUpload, disabled, currentFile,
     }
   };
 
-  void FileIcon;
-  void X;
-
   return (
     <div
       className={cn(
-        "relative flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-xl transition-colors cursor-pointer",
+        "relative flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-xl transition-colors",
         isDragActive ? "border-status-ok bg-status-ok-soft/50" : "border-border hover:border-border",
         disabled ? "opacity-50 cursor-not-allowed" : "",
         className,
@@ -80,7 +86,6 @@ export function FileDropzone({ accept, maxSize, onUpload, disabled, currentFile,
       onDragOver={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      onClick={() => !disabled && inputRef.current?.click()}
     >
       <input
         type="file"
@@ -97,34 +102,66 @@ export function FileDropzone({ accept, maxSize, onUpload, disabled, currentFile,
           <span className="text-sm font-medium">Enviando arquivo...</span>
         </div>
       ) : currentFile ? (
-        <div className="flex flex-col items-center gap-2">
-          <CheckCircle2 className="w-8 h-8 text-status-ok" />
-          <div className="flex items-center gap-2 text-sm">
-            <span className="font-medium truncate max-w-[200px]">{currentFile.name}</span>
-            <a
-              href={currentFile.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-status-ok hover:underline"
-              onClick={(e) => e.stopPropagation()}
-            >
-              (Ver arquivo)
-            </a>
+        <div className="flex flex-col items-center gap-1.5 text-center">
+          <CheckCircle2 className="w-7 h-7 text-status-ok" />
+          <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
+            <span className="font-medium truncate max-w-[220px]" title={currentFile.name}>
+              {currentFile.name}
+            </span>
+            {onPreviewCurrentFile ? (
+              <button
+                type="button"
+                className="text-xs font-bold text-primary hover:underline"
+                onClick={onPreviewCurrentFile}
+              >
+                Ver arquivo
+              </button>
+            ) : (
+              <a
+                href={currentFile.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-status-ok hover:underline"
+              >
+                (Ver arquivo)
+              </a>
+            )}
           </div>
-          {!disabled && <span className="text-xs text-muted-foreground mt-1">Clique ou arraste outro arquivo para substituir</span>}
+          {!disabled && (
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Clique ou arraste outro arquivo para substituir
+            </button>
+          )}
         </div>
       ) : (
-        <div className="flex flex-col items-center gap-2 text-muted-foreground">
-          <UploadCloud className="w-8 h-8 mb-2" />
-          <span className="text-sm font-medium">Clique ou arraste um arquivo</span>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => inputRef.current?.click()}
+          className="flex w-full cursor-pointer flex-col items-center gap-1.5 text-center text-muted-foreground focus:outline-none disabled:cursor-not-allowed"
+        >
+          <UploadCloud className="w-7 h-7 mb-1" />
+          <span className="text-sm font-medium text-foreground">Clique ou arraste um arquivo</span>
           <span className="text-xs">
-            {accept ? accept.split(",").join(", ") : "Qualquer arquivo"}
+            {accept ? accept.split(",").join(", ") : "PDF, JPG, PNG ou DOC"}
             {maxSize ? ` até ${Math.round(maxSize / 1024 / 1024)}MB` : ""}
           </span>
-        </div>
+        </button>
       )}
 
-      {error && <div className="absolute -bottom-6 left-0 text-xs text-destructive">{error}</div>}
+      {error && (
+        <p
+          role="alert"
+          className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-status-critical-soft px-2.5 py-1 text-xs font-medium text-status-critical"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {error}
+        </p>
+      )}
     </div>
   );
 }
