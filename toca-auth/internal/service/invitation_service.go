@@ -158,6 +158,7 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 
 	invite := &invitation.Invitation{
 		ID:        uuid.New().String(),
+		Name:      strings.TrimSpace(req.Name),
 		Email:     req.Email,
 		CompanyID: companyID,
 		Role:      role,
@@ -299,6 +300,7 @@ func (s *InvitationService) ResendInvitation(ctx context.Context, requestorID, c
 
 	newInvite := &invitation.Invitation{
 		ID:        uuid.New().String(),
+		Name:      invite.Name,
 		Email:     invite.Email,
 		CompanyID: companyID,
 		Role:      invite.Role,

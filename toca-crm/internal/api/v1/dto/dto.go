@@ -14,6 +14,9 @@ type LeadResponse struct {
 	Name               string                 `json:"name"`
 	Email              string                 `json:"email"`
 	Phone              string                 `json:"phone"`
+	Document           string                 `json:"document,omitempty"`
+	CompanyName        string                 `json:"company_name,omitempty"`
+	Address            string                 `json:"address,omitempty"`
 	Avatar             string                 `json:"avatar,omitempty"`
 	Source             string                 `json:"source"`
 	Status             string                 `json:"status"`
@@ -32,6 +35,9 @@ type LeadResponse struct {
 	ContractID         string                 `json:"contract_id,omitempty"`
 	SLARetries         map[string]int         `json:"sla_retries,omitempty"`
 	Qualification      map[string]interface{} `json:"qualification,omitempty"`
+	// SLA and Routing fields
+	AssignedAt *time.Time `json:"assigned_at,omitempty"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	// PartnershipShared — per-lead opt-in to the partner shared-content feature.
 	PartnershipShared bool `json:"partnership_shared,omitempty"`
 }
@@ -147,12 +153,26 @@ func MapLeadToDTO(l *lead.Lead) *LeadResponse {
 		}
 	}
 
+	var assignedAt *time.Time
+	if !l.AssignedAt.IsZero() {
+		t := l.AssignedAt
+		assignedAt = &t
+	}
+	var expiresAt *time.Time
+	if !l.ExpiresAt.IsZero() {
+		t := l.ExpiresAt
+		expiresAt = &t
+	}
+
 	return &LeadResponse{
 		ID:                 l.ID,
 		DisplayID:          l.DisplayID,
 		Name:               l.Name,
 		Email:              l.Email,
 		Phone:              l.Phone,
+		Document:           l.Document,
+		CompanyName:        l.CompanyName,
+		Address:            l.Address,
 		Avatar:             l.Avatar,
 		Source:             string(l.Source),
 		Status:             string(l.Status),
@@ -171,6 +191,8 @@ func MapLeadToDTO(l *lead.Lead) *LeadResponse {
 		ContractID:         l.ContractID,
 		SLARetries:         l.SLARetries,
 		Qualification:      l.Qualification,
+		AssignedAt:         assignedAt,
+		ExpiresAt:          expiresAt,
 		PartnershipShared:  l.PartnershipShared,
 	}
 }

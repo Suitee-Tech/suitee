@@ -81,6 +81,8 @@ export function EditPartyDialog({
   };
 
   const documentValid = !docValue || isValidCpfCnpj(docValue);
+  const isCompany =
+    party?.kind === "company" || docValue.replace(/\D/g, "").length === 14;
   const canSubmit = name.trim() !== "" && email.trim() !== "" && documentValid && !saving;
 
   return (
@@ -110,48 +112,52 @@ export function EditPartyDialog({
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
-            <Label>Nome</Label>
+            <Label htmlFor="party-edit-name">Nome</Label>
             {origin(nameChanged, party?.field_provenance?.name)}
           </div>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Maria Silva" />
+          <Input id="party-edit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Maria Silva" />
           {!name.trim() && <p className="text-xs text-status-critical mt-1">Nome é obrigatório.</p>}
         </div>
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
-            <Label>Email</Label>
+            <Label htmlFor="party-edit-email">Email</Label>
             {origin(emailChanged, party?.field_provenance?.email)}
           </div>
-          <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="maria@exemplo.com" />
+          <Input id="party-edit-email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="maria@exemplo.com" />
           {!email.trim() && <p className="text-xs text-status-critical mt-1">E-mail é obrigatório.</p>}
         </div>
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
-            <Label>Telefone</Label>
+            <Label htmlFor="party-edit-phone">Telefone</Label>
             {origin(phoneChanged, party?.field_provenance?.phone)}
           </div>
-          <PhoneInput value={phone} onChange={setPhone} placeholder="(00) 00000-0000" className={inputClassNames} />
+          <PhoneInput id="party-edit-phone" value={phone} onChange={setPhone} placeholder="(00) 00000-0000" className={inputClassNames} />
         </div>
-        <div className="space-y-1">
-          <div className="flex items-center gap-1.5">
-            <Label>Data de nascimento</Label>
-            {origin(birthChanged, party?.field_provenance?.birth_date)}
+        {!isCompany && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="party-edit-birth">Data de nascimento</Label>
+              {origin(birthChanged, party?.field_provenance?.birth_date)}
+            </div>
+            <Input
+              id="party-edit-birth"
+              type="date"
+              value={birthDate}
+              onChange={(e) => setBirthDate(e.target.value)}
+              className={inputClassNames}
+            />
+            <p className="text-xs text-muted-foreground">
+              Opcional. Usada na qualificação das partes e no contrato.
+            </p>
           </div>
-          <Input
-            type="date"
-            value={birthDate}
-            onChange={(e) => setBirthDate(e.target.value)}
-            className={inputClassNames}
-          />
-          <p className="text-xs text-muted-foreground">
-            Opcional. Usada na qualificação das partes e no contrato.
-          </p>
-        </div>
+        )}
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
-            <Label>Documento (CPF/CNPJ)</Label>
+            <Label htmlFor="party-edit-doc">Documento (CPF/CNPJ)</Label>
             {origin(docChanged, party?.field_provenance?.document)}
           </div>
           <DocumentInput
+            id="party-edit-doc"
             value={docValue}
             onChange={setDocValue}
             placeholder="000.000.000-00"
@@ -174,11 +180,12 @@ export function EditPartyDialog({
             <div className="grid gap-3 sm:grid-cols-2">
               {Object.entries(customFields).map(([key, value]) => {
                 const changed = (party?.custom_fields?.[key] ?? "") !== value;
+                const fieldId = `party-custom-field-${key}`;
                 return (
                   <div key={key} className="min-w-0 space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <Label className="truncate">{customFieldLabel(key)}</Label>
+                        <Label htmlFor={fieldId} className="truncate">{customFieldLabel(key)}</Label>
                         {origin(changed, party?.field_provenance?.[key])}
                       </div>
                       <button
@@ -192,6 +199,7 @@ export function EditPartyDialog({
                       </button>
                     </div>
                     <Input
+                      id={fieldId}
                       value={value}
                       onChange={(e) =>
                         setCustomFields((prev) => ({ ...prev, [key]: e.target.value }))
@@ -205,6 +213,7 @@ export function EditPartyDialog({
           )}
           <div className="flex items-center gap-2 pt-1">
             <Input
+              aria-label="Nome do novo campo personalizado"
               value={newCustomKey}
               onChange={(e) => setNewCustomKey(e.target.value)}
               placeholder="Novo campo (ex.: profissão)"

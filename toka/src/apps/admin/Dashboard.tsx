@@ -39,7 +39,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "../../shared/ui/avatar";
 import { MediaImage } from "../../shared/components/MediaImage";
 import { getAvatarThumbUrl } from "../../shared/media";
 
-function getDealNextStep(stage: string): string {
+function getDealNextStep(stage: string, allSignersSigned?: boolean): string {
   switch (stage) {
     case "Em Negociação":
       return "Registrar ou enviar proposta";
@@ -48,7 +48,7 @@ function getDealNextStep(stage: string): string {
     case "Análise":
       return "Validar documentos para minuta";
     case "Contrato":
-      return "Aguardando assinaturas digitais";
+      return allSignersSigned ? "Contrato assinado — pronto para concluir" : "Aguardando assinaturas digitais";
     default:
       return "Acompanhar andamento na esteira";
   }
@@ -207,7 +207,7 @@ export function Dashboard() {
             type: d.type,
             value: d.value,
             stage: d.stage,
-            nextStep: getDealNextStep(d.stage),
+            nextStep: getDealNextStep(d.stage, d.allSignersSigned),
             // Sem foto do imóvel, `MediaImage` já cai no próprio fallback — o
             // placeholder remoto do Unsplash saiu do projeto (a requisição externa
             // vazava do gate e2e).

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -651,5 +652,73 @@ func TestUpdateUserInfo_AllowsPartialUpdateWithoutBanking(t *testing.T) {
 	// Banking nem foi mexido.
 	if !got.Banking.IsEmpty() {
 		t.Errorf("banking should remain empty, got %+v", got.Banking)
+	}
+}
+
+func TestLogin_PropagatesUpstreamOutageWithoutAuditingInvalidCredentials(t *testing.T) {
+	var recorded []audit.Entry
+	cleanup := audit.SetTestSink(func(e audit.Entry) { recorded = append(recorded, e) })
+	defer cleanup()
+
+	sb := &fakeSupabase{
+		signInErr: &supabaseauth.UpstreamStatusError{
+			Operation:  "request",
+			StatusCode: http.StatusGatewayTimeout,
+			Body:       "timeout",
+		},
+	}
+	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
+
+	_, err := svc.Login(context.Background(), &auth.LoginRequest{
+		Email:    "rafael@horizonteimoveis.com.br",
+		Password: "secret",
+	})
+	if !errors.Is(err, ErrAuthUpstreamUnavailable) {
+		t.Fatalf("expected ErrAuthUpstreamUnavailable, got %v", err)
+	}
+	if len(recorded) != 0 {
+		t.Fatalf("upstream outage must not audit auth.login_failed, got %+v", recorded)
+	}
+}
+
+func TestLogin_InvalidGrantRemainsInvalidCredentials(t *testing.T) {
+	var recorded []audit.Entry
+	cleanup := audit.SetTestSink(func(e audit.Entry) { recorded = append(recorded, e) })
+	defer cleanup()
+
+	sb := &fakeSupabase{
+		signInErr: &supabaseauth.UpstreamStatusError{
+			Operation:  "request",
+			StatusCode: http.StatusBadRequest,
+			Body:       "invalid_grant",
+		},
+	}
+	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
+
+	_, err := svc.Login(context.Background(), &auth.LoginRequest{
+		Email:    "rafael@horizonteimoveis.com.br",
+		Password: "wrong",
+	})
+	if err == nil || errors.Is(err, ErrAuthUpstreamUnavailable) {
+		t.Fatalf("expected credential error without ErrAuthUpstreamUnavailable, got %v", err)
+	}
+	if len(recorded) != 1 || recorded[0].Action != "auth.login_failed" {
+		t.Fatalf("expected auth.login_failed audit entry, got %+v", recorded)
+	}
+}
+
+func TestRefreshToken_PropagatesUpstreamOutage(t *testing.T) {
+	sb := &fakeSupabase{
+		refreshErr: &supabaseauth.UpstreamStatusError{
+			Operation:  "request",
+			StatusCode: http.StatusGatewayTimeout,
+			Body:       "timeout",
+		},
+	}
+	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
+
+	_, err := svc.RefreshToken(context.Background(), "valid-refresh")
+	if !errors.Is(err, ErrAuthUpstreamUnavailable) {
+		t.Fatalf("expected ErrAuthUpstreamUnavailable on refresh 504, got %v", err)
 	}
 }

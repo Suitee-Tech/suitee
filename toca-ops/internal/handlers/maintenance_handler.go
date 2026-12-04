@@ -453,3 +453,36 @@ func (h *MaintenanceHandler) ChangeStatus(c *gin.Context) {
 
 	response.Success(c, "Maintenance ticket status updated successfully", ticket)
 }
+
+type AddMaintenanceCommentRequest struct {
+	Body       string `json:"body" binding:"required"`
+	AuthorName string `json:"author_name"`
+	AuthorRole string `json:"author_role"`
+}
+
+func (h *MaintenanceHandler) AddComment(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req AddMaintenanceCommentRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	userID, _ := context.GetAccountID(c.Request.Context())
+	ticket, err := h.service.AddComment(c.Request.Context(), tenantID, id, userID, req.AuthorName, req.AuthorRole, req.Body)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	response.Created(c, "Comment added successfully", ticket)
+}

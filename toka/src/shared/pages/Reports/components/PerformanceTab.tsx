@@ -74,11 +74,11 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
             </div>
 
             <div className="mt-4 flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Tempo medio de resposta</span>
+              <span className="text-muted-foreground">Tempo médio de resposta</span>
               <span className="font-bold text-muted-foreground">{agent.avgResponseTime != null ? `${agent.avgResponseTime}min` : "N/D"}</span>
             </div>
             <div className="mt-1 flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Satisfacao</span>
+              <span className="text-muted-foreground">Satisfação</span>
               <span className="font-bold text-muted-foreground flex items-center gap-1">
                 {agent.satisfaction != null ? (
                   <>

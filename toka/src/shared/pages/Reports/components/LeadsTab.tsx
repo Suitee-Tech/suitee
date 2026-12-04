@@ -117,23 +117,28 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
           </RC>
         </ChartCard>
 
-        <ChartCard title="Origem dos Leads" subtitle="Distribuição por canal de captacao" delay={0.15}>
+        <ChartCard title="Origem dos Leads" subtitle="Distribuição por canal de captação" delay={0.15}>
           <RC height={300}>
             <RechartsPie>
               <Pie
                 data={leadSourceData}
                 cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={95}
+                cy="48%"
+                innerRadius={44}
+                outerRadius={70}
                 paddingAngle={3}
                 dataKey="value"
-                label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
+                labelLine={false}
+                label={({ percent }) => {
+                  const p = Math.round((percent ?? 0) * 100);
+                  return p >= 5 ? `${p}%` : "";
+                }}
                 isAnimationActive={false}>
                 {leadSourceData.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}
               </Pie>
+              <Legend wrapperStyle={{ fontSize: 11 }} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
             </RechartsPie>
           </RC>

@@ -49,6 +49,7 @@ interface ChannelSidebarProps {
   handleSelectChannel: (id: string) => void;
   resolveParticipantAvatar: (id: string, fallbackUrl?: string) => string | undefined;
   resolveParticipantName: (id: string, name?: string) => string;
+  resolveChannelName?: (channel: Channel) => string;
   userId: string;
 }
 
@@ -87,6 +88,7 @@ export function ChannelSidebar({
   handleSelectChannel,
   resolveParticipantAvatar,
   resolveParticipantName,
+  resolveChannelName,
   userId,
 }: ChannelSidebarProps) {
   return (
@@ -265,8 +267,11 @@ export function ChannelSidebar({
               const typeMeta = CHANNEL_TYPE_META[channel.type] || CHANNEL_TYPE_META.group;
               const TypeIcon = typeMeta.icon;
               const otherParticipant = getOtherChannelParticipant(channel, userId);
-              const displayName = channel.type === 'direct' && otherParticipant
-                ? resolveParticipantName(otherParticipant.id, otherParticipant.name) : channel.name;
+              const displayName = resolveChannelName
+                ? resolveChannelName(channel)
+                : channel.type === 'direct' && otherParticipant
+                  ? resolveParticipantName(otherParticipant.id, otherParticipant.name)
+                  : channel.name;
               const displayAvatar = channel.type === 'direct' && otherParticipant
                 ? resolveParticipantAvatar(otherParticipant.id, otherParticipant.avatar_url) : channel.avatar_url;
               const isActive = activeChannelId === channel.id;

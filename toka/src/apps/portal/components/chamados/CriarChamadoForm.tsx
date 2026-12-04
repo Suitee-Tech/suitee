@@ -31,25 +31,44 @@ export function CriarChamadoForm({
   onFileSelectMaintenance,
   onSubmit,
 }: CriarChamadoFormProps) {
+  const isMaintenanceMode = tab === "maintenance" || (tab === "all" && form.type === "maintenance");
+
   return (
     <Card className="mt-4">
       <CardContent className="p-5">
-        {tab === "maintenance" ? (
+        {isMaintenanceMode ? (
           <>
             <div className="grid grid-cols-2 gap-3">
+              {tab === "all" && (
+                <NativeSelect
+                  aria-label="Tipo de solicitação"
+                  value={form.type}
+                  onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
+                  className="col-span-2"
+                >
+                  <option value="support">Suporte</option>
+                  <option value="billing">Financeiro</option>
+                  <option value="documentation">Documentação</option>
+                  <option value="maintenance">Manutenção</option>
+                  <option value="general">Geral</option>
+                </NativeSelect>
+              )}
               <Input
+                aria-label="Tipo de manutenção"
                 value={maintenanceForm.type || ""}
                 onChange={(e) => setMaintenanceForm((p) => ({ ...p, type: e.target.value }))}
                 placeholder="Tipo (ex.: Hidráulica)"
                 className="h-11"
               />
               <Input
+                aria-label="Categoria de manutenção"
                 value={maintenanceForm.category || ""}
                 onChange={(e) => setMaintenanceForm((p) => ({ ...p, category: e.target.value }))}
                 placeholder="Categoria (ex.: Banheiro)"
                 className="h-11"
               />
               <NativeSelect
+                aria-label="Prioridade da manutenção"
                 value={maintenanceForm.priority || "Media"}
                 onChange={(e) => setMaintenanceForm((p) => ({ ...p, priority: e.target.value }))}
               >
@@ -59,6 +78,7 @@ export function CriarChamadoForm({
               </NativeSelect>
             </div>
             <Textarea
+              aria-label="Descrição do problema"
               value={maintenanceForm.description}
               onChange={(e) => setMaintenanceForm((p) => ({ ...p, description: e.target.value }))}
               placeholder="Descreva o problema e, se possível, quando percebeu..."
@@ -66,6 +86,7 @@ export function CriarChamadoForm({
             />
             <div className="mt-3">
               <input
+                aria-label="Anexar fotos do problema"
                 type="file"
                 accept="image/*"
                 multiple
@@ -85,12 +106,14 @@ export function CriarChamadoForm({
             <div className="grid grid-cols-2 gap-3">
               {tab === "all" ? (
                 <NativeSelect
+                  aria-label="Tipo de solicitação"
                   value={form.type}
                   onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
                 >
                   <option value="support">Suporte</option>
                   <option value="billing">Financeiro</option>
                   <option value="documentation">Documentação</option>
+                  <option value="maintenance">Manutenção</option>
                   <option value="general">Geral</option>
                 </NativeSelect>
               ) : (
@@ -99,6 +122,7 @@ export function CriarChamadoForm({
                 </div>
               )}
               <NativeSelect
+                aria-label="Categoria da solicitação"
                 value={form.category}
                 onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
               >
@@ -108,6 +132,7 @@ export function CriarChamadoForm({
                 <option value="technical">Técnico</option>
               </NativeSelect>
               <NativeSelect
+                aria-label="Prioridade da solicitação"
                 value={form.priority}
                 onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
               >
@@ -135,7 +160,7 @@ export function CriarChamadoForm({
         )}
 
         <Button type="button" onClick={onSubmit} disabled={isSubmitting} className="mt-4 w-full" size="lg">
-          {isSubmitting ? "Enviando..." : tab === "maintenance" ? "Solicitar manutenção" : "Abrir chamado"}
+          {isSubmitting ? "Enviando..." : isMaintenanceMode ? "Solicitar manutenção" : "Abrir chamado"}
         </Button>
       </CardContent>
     </Card>

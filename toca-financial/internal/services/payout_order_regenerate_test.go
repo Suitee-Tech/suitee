@@ -300,3 +300,40 @@ func TestCancel_ResolvesCommissionThroughTheObligationChain(t *testing.T) {
 	assert.Equal(t, payout_order.StatusCancelled, cancelled.Status)
 	assert.Equal(t, commission.StatusCancelled, commRepo.commission.Status, "a comissão da obrigação precisa cair junto")
 }
+
+func TestCreateForCommission_StandaloneAndIdempotent(t *testing.T) {
+	comm := &commission.Commission{
+		ID:          "comm-standalone",
+		TenantID:    "tenant-1",
+		ContractID:  "contract-1",
+		BrokerID:    "broker-1",
+		Role:        "captador",
+		Status:      commission.StatusApproved,
+		GrossAmount: 43500,
+		NetAmount:   41325,
+		RequestedBy: "creator-1",
+		ApprovedBy:  "approver-1",
+		UpdatedAt:   time.Now().Add(-time.Minute),
+	}
+	commRepo := &payoutAtomicCommissionRepo{commission: comm}
+	repo := &regenerateRepo{}
+
+	svc := NewPayoutOrderService(repo)
+	svc.SetCommissionService(NewCommissionService(commRepo))
+
+	order, err := svc.CreateForCommission(context.Background(), "tenant-1", comm.ID, "operator-2")
+	require.NoError(t, err)
+	require.NotNil(t, order)
+	assert.Equal(t, payout_order.SourceManual, order.SourceType)
+	assert.Equal(t, int64(4132500), order.AmountCents)
+	assert.Equal(t, payout_order.StatusApproved, order.Status)
+	assert.Equal(t, "broker-1", order.RecipientID)
+	assert.Equal(t, order.ID, commRepo.commission.PayoutOrderID)
+	assert.Equal(t, 1, repo.createCalls)
+
+	repo.order = order
+	again, err := svc.CreateForCommission(context.Background(), "tenant-1", comm.ID, "operator-2")
+	require.NoError(t, err)
+	assert.Equal(t, order.ID, again.ID)
+	assert.Equal(t, 1, repo.createCalls)
+}

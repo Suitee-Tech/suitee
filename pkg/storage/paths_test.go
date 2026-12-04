@@ -48,3 +48,50 @@ func TestExtractUploadObjectKey(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractStorageObjectKey(t *testing.T) {
+	cases := []struct {
+		name   string
+		bucket string
+		raw    string
+		want   string
+		ok     bool
+	}{
+		{
+			name:   "authenticated supabase url",
+			bucket: "toca-inspections",
+			raw:    "http://localhost:54321/storage/v1/object/authenticated/toca-inspections/tenants/t1/inspections/i1/f1/photo.jpg",
+			want:   "tenants/t1/inspections/i1/f1/photo.jpg",
+			ok:     true,
+		},
+		{
+			name:   "public supabase url",
+			bucket: "toca-inspections",
+			raw:    "https://proj.supabase.co/storage/v1/object/public/toca-inspections/tenants/t1/p.jpg?v=1",
+			want:   "tenants/t1/p.jpg",
+			ok:     true,
+		},
+		{
+			name:   "legacy upload path",
+			bucket: "toca-inspections",
+			raw:    "/uploads/toca-inspections/tenants/t1/p.jpg",
+			want:   "tenants/t1/p.jpg",
+			ok:     true,
+		},
+		{
+			name:   "already signed url re-extracts object key without token",
+			bucket: "toca-inspections",
+			raw:    "http://localhost:54321/storage/v1/object/sign/toca-inspections/tenants/t1/p.jpg?token=abc",
+			want:   "tenants/t1/p.jpg",
+			ok:     true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := ExtractStorageObjectKey(tc.bucket, tc.raw)
+			if ok != tc.ok || got != tc.want {
+				t.Fatalf("ExtractStorageObjectKey() = (%q, %t), want (%q, %t)", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}

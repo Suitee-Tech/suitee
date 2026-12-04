@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { CalendarDays, ChevronRight, Heart, Home, MessageSquareText } from "lucide-react";
 import { usePortalOverview } from "../hooks/usePortalOverview";
 import { usePortalDeals } from "../context/PortalDealsContext";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
 import { AgencyIdentity } from "../components/AgencyIdentity";
 import { PortalPage } from "../shell/PortalPage";
@@ -24,6 +25,7 @@ import {
 export function PortalLeads() {
   const overview = usePortalOverview(true);
   const { deals } = usePortalDeals();
+  const { persona } = usePortalPersona();
   const leads = useMemo(() => overview.data ?? [], [overview.data]);
 
   if (overview.isPending) return <PortalLoading rows={3} />;
@@ -46,9 +48,15 @@ export function PortalLeads() {
             title="Nenhum atendimento ainda"
             description="Quando uma imobiliária iniciar um atendimento com você, ele aparece aqui com o corretor, o imóvel e a etapa."
             action={
-              <Button asChild>
-                <Link to="/portal/buscar">Explorar imóveis</Link>
-              </Button>
+              persona.isOwnerSide ? (
+                <Button asChild>
+                  <Link to="/portal/mensagens">Falar com a imobiliária</Link>
+                </Button>
+              ) : (
+                <Button asChild>
+                  <Link to="/portal/buscar">Explorar imóveis</Link>
+                </Button>
+              )
             }
           />
         ) : (
@@ -122,7 +130,7 @@ export function PortalLeads() {
             );
           })
         )}
-        {leads.length > 0 ? (
+        {leads.length > 0 && !persona.isOwnerSide ? (
           <Button asChild variant="outline" className="w-full">
             <Link to="/portal/buscar">Explorar mais imóveis</Link>
           </Button>

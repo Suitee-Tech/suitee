@@ -68,7 +68,9 @@ export function PortalDashboard() {
   if (error && deals.length === 0) {
     return (
       <PortalPage width="xl" className="px-5 pt-8 overflow-x-hidden">
-        <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
+        <header>
+          <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
+        </header>
         <div className="mt-6">
           <PortalError onRetry={retry} />
         </div>

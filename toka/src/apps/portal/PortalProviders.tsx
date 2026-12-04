@@ -26,6 +26,11 @@ export function PortalProviders({ children }: { children: ReactNode }) {
       getAccessToken={getPortalAccessToken}
       isRefreshActive={isPortalRefreshActive}
       subscribeRefresh={subscribePortalRefresh}
+      onRestoreFailed={() => {
+        try {
+          window.sessionStorage.setItem("portal_auth_restore_failed_at", String(Date.now()));
+        } catch {}
+      }}
     >
       <PortalAuthProvider>
         <PortalDealsProvider>

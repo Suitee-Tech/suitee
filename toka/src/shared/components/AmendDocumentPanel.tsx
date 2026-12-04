@@ -30,13 +30,16 @@ import { useOptionalAuthUser } from "../context/AuthUserContext";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import {
   ensureSuperDocTheme,
+  resetSuperDocScrollToTop,
   SUPERDOC_AMEND_UI_CONFIG,
   SUPERDOC_DISPLAY_FONT,
   SUPERDOC_ZOOM_CONFIG,
 } from "./contract-editor/superdocConfig";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
+import { MoneyInput } from "../ui/money-input";
 import { NativeSelect } from "../ui/native-select";
+import { addMonthsClamped } from "../lib/finance/rentalProration";
 
 /**
  * Painel lateral do aditivo.
@@ -60,6 +63,7 @@ interface AmendDocumentPanelProps {
   onClose: () => void;
   contract: Contract;
   mode?: "create" | "edit";
+  preset?: "amend" | "renew";
   onCompleted?: (amendment: Contract, reviewSignature: boolean) => void;
 }
 
@@ -67,8 +71,27 @@ type Source = "upload" | "template" | null;
 
 const MAX_DOCX_BYTES = 10 * 1024 * 1024;
 
-export function AmendDocumentPanel({ open, onClose, contract, mode = "create", onCompleted }: AmendDocumentPanelProps) {
+function toDateInput(value?: string | null): string {
+  if (!value) return "";
+  const iso = value.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : "";
+}
+
+function defaultRenewalStart(contract: Contract): string {
+  const prevEnd = toDateInput(contract.end_date);
+  if (prevEnd) {
+    const [y, m, d] = prevEnd.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + 1);
+    return dt.toISOString().slice(0, 10);
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function AmendDocumentPanel({ open, onClose, contract, mode = "create", preset = "amend", onCompleted }: AmendDocumentPanelProps) {
   const editing = mode === "edit";
+  const isRental = contract.type === "RENT" || contract.type === "locacao";
+  const isRenewal = !editing && isRental && preset === "renew";
   const navigate = useNavigate();
   const editorRef = useRef<SuperDocRef>(null);
   const authUser = useOptionalAuthUser();
@@ -86,6 +109,11 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
 
   const [source, setSource] = useState<Source>(null);
   const [reason, setReason] = useState("");
+  const [newStartDate, setNewStartDate] = useState("");
+  const [newEndDate, setNewEndDate] = useState("");
+  const [newValue, setNewValue] = useState<number | undefined>(undefined);
+  const [adjustIndex, setAdjustIndex] = useState("");
+  const [securityDeposit, setSecurityDeposit] = useState<number | undefined>(undefined);
 
   // Upload
   const [uploadName, setUploadName] = useState<string | null>(null);
@@ -107,6 +135,11 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
   const reset = useCallback(() => {
     setSource(null);
     setReason("");
+    setNewStartDate("");
+    setNewEndDate("");
+    setNewValue(undefined);
+    setAdjustIndex("");
+    setSecurityDeposit(undefined);
     setUploadName(null);
     setUploadBase64(null);
     setSelectedTemplate(null);
@@ -118,13 +151,33 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
   }, []);
 
   useEffect(() => {
-    if (open && editing) {
+    if (!open) return;
+    if (editing) {
       setSource("upload");
       setUploadName("aditivo.docx");
       setUploadBase64(contract.content);
       setEditorFile(base64ToFile(contract.content, "aditivo.docx"));
+      return;
     }
-  }, [open, editing, contract.id, contract.content]);
+    setAdjustIndex(contract.adjust_index || "");
+    setNewValue(contract.value > 0 ? contract.value : undefined);
+    setSecurityDeposit(contract.security_deposit && contract.security_deposit > 0 ? contract.security_deposit : undefined);
+    if (preset === "renew" && (contract.type === "RENT" || contract.type === "locacao")) {
+      const start = defaultRenewalStart(contract);
+      setReason("Renovação contratual");
+      setNewStartDate(start);
+      setNewEndDate(addMonthsClamped(start, 12));
+    } else {
+      setNewStartDate("");
+      setNewEndDate("");
+    }
+  }, [open, editing, preset, contract]);
+
+  const applyRenewalDuration = (months: number) => {
+    const baseStart = newStartDate || defaultRenewalStart(contract);
+    if (!newStartDate) setNewStartDate(baseStart);
+    setNewEndDate(addMonthsClamped(baseStart, months));
+  };
 
   const loadTemplates = useCallback(async () => {
     setLoadingTemplates(true);
@@ -191,26 +244,25 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
 
   const contentFromEditor = async (): Promise<string | null> => {
     const instance = editorRef.current?.getInstance?.();
-    if (!instance?.exportEditorsToDOCX) return null;
-    const blobs = await instance.exportEditorsToDOCX();
-    if (!blobs?.length) return null;
-    // Preserva o data URL inteiro: o prefixo `data:...` é o que diz ao renderizador
-    // do backend que o conteúdo é um DOCX. Removê-lo fazia o contrato chegar ao
-    // signatário como uma página de base64 cru, em vez do contrato.
-    return await fileToBase64(blobs[0]);
+    if (instance?.exportEditorsToDOCX) {
+      const blobs = await instance.exportEditorsToDOCX();
+      if (blobs?.length) {
+        // Preserva o data URL inteiro: o prefixo `data:...` é o que diz ao renderizador
+        // do backend que o conteúdo é um DOCX.
+        return await fileToBase64(blobs[0]);
+      }
+    }
+    if (!editing && source === "upload" && uploadBase64) {
+      return uploadBase64;
+    }
+    return null;
   };
 
   const temDocumento =
-    (source === "upload" && Boolean(uploadBase64)) || (source === "template" && Boolean(editorFile));
+    (source === "upload" && Boolean(uploadBase64)) ||
+    (source === "template" && Boolean(editorFile)) ||
+    (source === "current" && Boolean(contract.content));
 
-  // Salvar e enviar têm pré-condições DIFERENTES.
-  //
-  // Salvar corrige o documento e vale em qualquer situação em que o contrato
-  // ainda não foi assinado. Enviar exige rascunho sem envio anterior: o backend
-  // recusa com 409 quando já existe `signature_locked_at`. Antes as duas usavam
-  // a mesma condição, e a tela oferecia "Salvar e revisar assinatura" num
-  // contrato que já estava em assinatura — o operador tomava um 409 sem
-  // explicação.
   const podeEditar = editing ? contract.status !== ContractStatus.SIGNED && !contract.termination : true;
   const podeEnviar =
     editing && contract.status === ContractStatus.DRAFT && !contract.signature_locked_at;
@@ -226,7 +278,10 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      const content = await contentFromEditor();
+      const content =
+        source === "current" && !editing
+          ? contract.content
+          : await contentFromEditor();
       if (!content) {
         toast.error("Não foi possível obter o documento do aditivo.");
         return;
@@ -237,8 +292,13 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
         : await contractService.amend(contract.id, {
             reason: reason.trim(),
             content,
+            ...(newStartDate ? { start_date: `${newStartDate}T00:00:00Z` } : {}),
+            ...(newEndDate ? { end_date: `${newEndDate}T00:00:00Z` } : {}),
+            ...(newValue && newValue > 0 ? { value: newValue } : {}),
+            ...(adjustIndex.trim() ? { adjust_index: adjustIndex.trim() } : {}),
+            ...(securityDeposit && securityDeposit > 0 ? { security_deposit: securityDeposit } : {}),
           });
-      toast.success(editing ? "Documento salvo." : "Aditivo criado.");
+      toast.success(editing ? "Documento salvo." : isRenewal ? "Renovação / aditivo criado." : "Aditivo criado.");
       reset();
       onClose();
       if (!editing) navigate(`/contratos/${created.id}`);
@@ -251,10 +311,8 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
     }
   };
 
-
-  const escolheuDocumento = source === "upload" ? Boolean(uploadBase64) : Boolean(selectedTemplate);
-  // Documento aberto no editor: layout de altura cheia e sem scroll externo.
-  const hasDocumentOpen = Boolean(editorFile) && !variableFormOpen;
+  const escolheuDocumento =
+    source === "upload" ? Boolean(uploadBase64) : source === "current" ? Boolean(contract.content) : Boolean(selectedTemplate);
   const steps: { id: string; label: string; done: boolean }[] = [
     { id: "doc", label: "Documento", done: escolheuDocumento },
     { id: "reason", label: "Motivo", done: Boolean(reason.trim()) },
@@ -276,35 +334,21 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
         expandedWidth="sm:max-w-5xl"
         className={clsx("w-full gap-0 overflow-hidden p-0 sm:max-w-2xl", isFullScreen && "sm:max-w-none")}
       >
-        {/*
-          Cabeçalho, conteúdo e rodapé como três faixas do painel. O scroll fica
-          só no conteúdo, então o rodapé não desliza por cima dele. `pr-20` abre
-          espaço para os controles do Sheet (expandir e fechar), que são
-          absolutos e ficariam sobre o título.
-        */}
         <div className="flex items-start gap-3 border-b border-border px-6 py-4 pr-14">
           <div className="min-w-0 flex-1">
             <SheetTitle className="flex items-center gap-2 text-xl font-bold text-foreground">
               <FileSignature className="h-5 w-5 shrink-0 text-primary-600" />
-              {editing ? "Editar documento" : "Criar aditivo"}
+              {editing ? "Editar documento" : isRenewal ? "Renovar contrato / Aditivo" : "Criar aditivo"}
             </SheetTitle>
             <SheetDescription className="mt-1">
               {editing
                 ? "Revise o documento e salve as alterações antes de conferir os signatários e enviar para assinatura."
-                : "Carregue um documento ou escolha um modelo, revise o texto e salve o aditivo para assinatura."}
+                : "Defina o motivo, novos termos (se houver) e o documento do aditivo para assinatura."}
             </SheetDescription>
           </div>
         </div>
 
-        <div
-          className={clsx(
-            "flex min-h-0 flex-1 flex-col gap-4 px-6 py-4",
-            // Com o documento aberto o painel vira coluna flex de altura cheia:
-            // com `overflow-y-auto` aqui o filho com `flex-1` não cresce (o
-            // scroller se dimensiona pelo conteúdo) e o editor ficava preso.
-            hasDocumentOpen ? "overflow-hidden" : "overflow-y-auto",
-          )}
-        >
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
           {!editing && <ol className="flex items-center gap-3 text-xs">
             {steps.map((step, index) => (
               <li key={step.id} className="flex items-center gap-2">
@@ -323,6 +367,132 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
               </li>
             ))}
           </ol>}
+
+          {!editing && (
+            <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-4">
+              <div>
+                <label htmlFor="amend-reason" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
+                  Motivo do aditivo *
+                </label>
+                <textarea
+                  id="amend-reason"
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  rows={2}
+                  placeholder="Ex.: prorrogação de prazo por 12 meses; mudança de fiador"
+                  className="w-full resize-none rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500"
+                />
+              </div>
+
+              {isRental && (
+                <div className="space-y-3 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      Termos de vigência e reajuste <span className="font-normal text-muted-foreground normal-case">(opcional)</span>
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[12, 24, 30, 36].map((months) => (
+                        <button
+                          key={months}
+                          type="button"
+                          onClick={() => applyRenewalDuration(months)}
+                          className="rounded-full border border-border bg-card px-2.5 py-0.5 text-caption font-semibold text-foreground hover:border-primary hover:text-primary"
+                        >
+                          +{months}m
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="amend-start-date" className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Nova data de início
+                      </label>
+                      <input
+                        id="amend-start-date"
+                        type="date"
+                        value={newStartDate}
+                        onChange={(event) => setNewStartDate(event.target.value)}
+                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="amend-end-date" className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Nova data de término
+                      </label>
+                      <input
+                        id="amend-end-date"
+                        type="date"
+                        value={newEndDate}
+                        onChange={(event) => setNewEndDate(event.target.value)}
+                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="amend-value" className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Novo valor mensal
+                      </label>
+                      <MoneyInput
+                        id="amend-value"
+                        withSymbol
+                        fractionDigits={2}
+                        placeholder="R$ 0,00"
+                        value={newValue}
+                        onChange={setNewValue}
+                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="amend-adjust-index" className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Índice de reajuste
+                      </label>
+                      <NativeSelect
+                        id="amend-adjust-index"
+                        value={adjustIndex}
+                        onChange={(event) => setAdjustIndex(event.target.value)}
+                      >
+                        <option value="">Manter atual</option>
+                        <option value="IGPM">IGP-M</option>
+                        <option value="IPCA">IPCA</option>
+                        <option value="INPC">INPC</option>
+                        <option value="SELIC">SELIC</option>
+                        <option value="FIXED">Fixo</option>
+                      </NativeSelect>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="amend-deposit" className="mb-1 block text-xs font-medium text-muted-foreground">
+                        Nova garantia / caução (opcional)
+                      </label>
+                      <MoneyInput
+                        id="amend-deposit"
+                        withSymbol
+                        fractionDigits={2}
+                        placeholder="Manter atual"
+                        value={securityDeposit}
+                        onChange={setSecurityDeposit}
+                        className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500 sm:max-w-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!isRental && (
+                <div>
+                  <label htmlFor="amend-end-date" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
+                    Nova data de término <span className="font-normal text-muted-foreground normal-case">(opcional — renovação)</span>
+                  </label>
+                  <input
+                    id="amend-end-date"
+                    type="date"
+                    value={newEndDate}
+                    onChange={(event) => setNewEndDate(event.target.value)}
+                    className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary-500 sm:max-w-xs"
+                  />
+                </div>
+              )}
+            </section>
+          )}
 
           {!source && (
             <div className="grid gap-3">
@@ -358,6 +528,39 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                     Escolha um modelo, preencha as variáveis e edite o documento.
                   </span>
                 </span>
+              </button>
+              {!editing && Boolean(contract.content) && (
+                <button
+                  type="button"
+                  onClick={() => setSource("current")}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary-300 hover:bg-muted"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50">
+                    <FileText className="h-4 w-4 text-primary-600" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold text-foreground">Usar minuta atual do contrato</span>
+                    <span className="block text-xs leading-relaxed text-muted-foreground">
+                      Mantém o texto vigente aplicando os novos termos de prazo, valor ou reajuste acima.
+                    </span>
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {source === "current" && !editing && (
+            <div className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3 text-sm">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText className="h-4 w-4 shrink-0 text-primary-600" />
+                <span className="truncate font-medium text-foreground">Usando a minuta vigente como base do aditivo</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSource(null)}
+                className="shrink-0 text-xs font-medium text-primary-600 hover:underline"
+              >
+                Trocar forma
               </button>
             </div>
           )}
@@ -473,9 +676,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
             <div
               className={clsx(
                 "flex flex-col overflow-hidden rounded-xl border border-border bg-card",
-                // Sem tela cheia o bloco ocupa a altura que sobra do painel — é o
-                // que dá área útil ao documento. Em tela cheia, a tela inteira.
-                isFullScreen ? "fixed inset-4 z-[60]" : "flex-1",
+                isFullScreen ? "fixed inset-4 z-[60]" : "shrink-0 h-[460px]",
               )}
             >
               <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2">
@@ -502,7 +703,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                   </Button>
                 </div>
               </div>
-              <div className="flex flex-1 min-h-0 overflow-hidden bg-muted">
+              <div data-superdoc-host="amend-panel-editor" className="flex flex-1 min-h-0 overflow-hidden bg-muted">
                 <div className="h-full w-full min-w-0">
                   <SuperDocEditor
                     ref={editorRef}
@@ -516,6 +717,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                     zoom={SUPERDOC_ZOOM_CONFIG}
                     onReady={() => {
                       void ensureSuperDocTheme();
+                      resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="amend-panel-editor"]'));
                     }}
                     className="h-full w-full"
                   />
@@ -523,20 +725,6 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
               </div>
             </div>
           )}
-
-          {!editing && <section>
-            <label htmlFor="amend-reason" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
-              Motivo do aditivo *
-            </label>
-            <textarea
-              id="amend-reason"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              rows={2}
-              placeholder="Ex.: prorrogação de prazo por 12 meses; mudança de fiador"
-              className="w-full resize-none rounded-lg border border-border bg-muted px-3 py-2 text-sm outline-none focus:bg-card focus:ring-2 focus:ring-primary-500"
-            />
-          </section>}
 
           <p className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-caption leading-snug text-muted-foreground">
             Os signatários do contrato atual são copiados para o aditivo e precisam assinar novamente. Ao ser

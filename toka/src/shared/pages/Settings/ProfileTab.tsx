@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/
 import { UserAvatar } from "../../components/UserAvatar";
 import { WeeklyHoursGrid, type BusinessHoursValue } from "../../components/WeeklyHoursGrid";
 import { MultiSelectTagPicker } from "../../components/MultiSelectTagPicker";
-import { DEFAULT_QUAL_FIELDS } from "../../components/QualificationFormBuilder";
+import { DEFAULT_QUAL_FIELDS, extractCapabilityOptions } from "../../components/QualificationFormBuilder";
 import { settingsService } from "../../services/settings.service";
 import { leadService, type QualField, type QualRoutingConfig } from "../../services/lead.service";
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../../services/broker.service";
@@ -147,32 +147,6 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
             : (DEFAULT_QUAL_FIELDS as QualField[]);
         const routing = ((cfg as any)?.qualRouting as QualRoutingConfig | undefined) ?? null;
 
-        const selectableFields = fields.filter((f) => f.active && (f.type === "select" || f.type === "multiselect"));
-        const specialtyFieldIds = Array.isArray((routing as any)?.specialtyFieldIds) ? (routing as any).specialtyFieldIds : [];
-        const specialtySources = specialtyFieldIds.length > 0 ? selectableFields.filter((f) => specialtyFieldIds.includes(f.id)) : selectableFields;
-        const specs = new Set<string>();
-        specialtySources.forEach((f) => {
-          (Array.isArray(f.options) ? f.options : []).forEach((s) => {
-            const v = String(s || "").trim();
-            if (v) specs.add(v);
-          });
-        });
-
-        const regionFieldId = ((routing as any)?.regionFieldId as string | null | undefined) ?? null;
-        const regionSources = regionFieldId
-          ? fields.filter((f) => f.id === regionFieldId)
-          : fields.filter((f) => {
-              const label = String(f.label || "").toLowerCase();
-              return label.includes("regiao") || label.includes("bairro") || label.includes("local");
-            });
-        const regs = new Set<string>();
-        regionSources.forEach((f) => {
-          (Array.isArray(f.options) ? f.options : []).forEach((r) => {
-            const v = String(r || "").trim();
-            if (v) regs.add(v);
-          });
-        });
-
         const next = {
           specialties: Array.isArray(broker?.specialties) ? broker!.specialties : [],
           regions: Array.isArray(broker?.regions) ? broker!.regions : [],
@@ -181,20 +155,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         setBrokerQual(next);
         setBrokerQualSnapshot(snapshotBrokerQual(next));
 
-        const mergedSpecs = new Set<string>(Array.from(specs));
-        (next.specialties ?? []).forEach((s) => {
-          const v = String(s || "").trim();
-          if (v) mergedSpecs.add(v);
-        });
-        const mergedRegs = new Set<string>(Array.from(regs));
-        (next.regions ?? []).forEach((r) => {
-          const v = String(r || "").trim();
-          if (v) mergedRegs.add(v);
-        });
-        setBrokerQualOptions({
-          specialties: Array.from(mergedSpecs).sort((a, b) => a.localeCompare(b)),
-          regions: Array.from(mergedRegs).sort((a, b) => a.localeCompare(b)),
-        });
+        setBrokerQualOptions(extractCapabilityOptions(fields, routing, [next]));
       } catch {
       } finally {
         if (active) setBrokerQualLoading(false);
@@ -382,7 +343,7 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2">
           <div>
             <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Última alteração: há 30 dias</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Gerencie sua senha e revise os acessos da sua conta</p>
           </div>
           <Button variant="outline" onClick={() => setShowPasswordModal(true)} className="w-full sm:w-auto">
             <Key className="w-4 h-4" /> Alterar Senha

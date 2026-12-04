@@ -79,7 +79,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// gated by the partnership permission check inside the service).
 	leadService.WithCrossRepo(repository.NewCrossPostgresRepository(pgDB))
 	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, auditRepo)
-	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, brokerRepo, eventBus, auditRepo)
+	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, brokerRepo, eventBus, auditRepo).WithHistoryRepo(historyRepo)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
 	historyHandler := handlers.NewRouletteHistoryHandler(historyRepo)
 	auditHandler := handlers.NewRouletteAuditHandler(auditRepo)

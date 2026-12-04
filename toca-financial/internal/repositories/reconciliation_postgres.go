@@ -7,8 +7,13 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-financial/internal/domain/report"
 )
+
+func formatCentsBRL(cents int64) string {
+	return money.BRL(float64(cents) / 100.0)
+}
 
 type reconciliationPostgresRepository struct {
 	db *database.PostgresDB
@@ -392,7 +397,7 @@ func (r *reconciliationPostgresRepository) findAllocationGaps(ctx context.Contex
 			EntityType: "Contract",
 			EntityID:   contractID,
 			Reference:  fmt.Sprintf("ledger_cents=%d commission_cents=%d diff_cents=%d", txCents, commCents, diffCents),
-			Message:    fmt.Sprintf("Contract %s: divergência entre ledger (%d centavos) e commissions (%d centavos)", contractID, txCents, commCents),
+			Message:    fmt.Sprintf("Contrato %s: divergência entre lançamentos (%s) e comissões (%s)", contractID, formatCentsBRL(txCents), formatCentsBRL(commCents)),
 		})
 
 		if category == "excess" {

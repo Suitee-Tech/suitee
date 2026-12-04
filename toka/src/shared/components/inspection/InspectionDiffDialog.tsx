@@ -11,11 +11,14 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
+import { ExpandableSidePanel } from "../ExpandableSidePanel";
+import { DocumentViewerDialog } from "../DocumentViewerDialog";
 import { Button } from "../../ui/button";
+import { LAYER } from "../../ui/layers";
 import { inspectionService, type Inspection, type Finding } from "../../services/inspection.service";
 import { MediaImage } from "../MediaImage";
 import { diffInspections, groupByRoom, summarize, type DiffPair, type DiffStatus } from "./inspectionDiff";
+import { inspectionConditionStyle } from "./inspectionTemplates";
 
 interface Props {
   entryId: string;
@@ -63,69 +66,86 @@ export function InspectionDiffDialog({ entryId, exitId, open, onClose }: Props) 
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              Comparação Entrada × Saída
-              {entry && exitInsp && (
-                <span className="text-caption font-mono text-muted-foreground">
-                  {entry.id.slice(0, 6)} → {exitInsp.id.slice(0, 6)}
-                </span>
-              )}
-            </DialogTitle>
-            <p className="text-caption text-muted-foreground">
-              Itens em "Piorou" indicam danos atribuíveis ao locatário. "Sem par" exige revisão do checklist (item esquecido
-              ou novo dano).
-            </p>
-          </DialogHeader>
-
-          <div className="flex-1 overflow-y-auto -mx-6 px-6 py-4 space-y-4">
-            {loading && <div className="text-center py-12 text-sm text-muted-foreground">Carregando vistorias…</div>}
-
-            {error && (
-              <div className="rounded-xl border border-status-critical/30 bg-status-critical-soft p-4 text-sm">
-                <p className="font-bold text-status-critical">Falha ao carregar</p>
-                <p className="text-caption text-status-critical/85 mt-0.5">{error}</p>
+      <ExpandableSidePanel
+        open={open}
+        onClose={onClose}
+        defaultSize="4xl"
+        expandedSize="full"
+        zIndex={LAYER.panel}
+        bgClass="bg-card"
+        ariaLabel="Comparação Entrada × Saída"
+        renderHeader={({ expandButton, closeButton }) => (
+          <div className="border-b border-border bg-card px-4 py-3 sm:px-6 sm:py-4 shrink-0">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-bold text-foreground">Comparação Entrada × Saída</h2>
+                  {entry && exitInsp && (
+                    <span className="text-caption font-mono text-muted-foreground px-2 py-0.5 rounded bg-muted border border-border">
+                      {entry.id.slice(0, 6)} → {exitInsp.id.slice(0, 6)}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs sm:text-caption text-muted-foreground">
+                  Itens em "Piorou" indicam danos atribuíveis ao locatário. "Sem par" exige revisão do checklist (item
+                  esquecido ou novo dano).
+                </p>
               </div>
-            )}
-
-            {!loading && !error && entry && exitInsp && (
-              <>
-                <DiffSummaryCards summary={summary} />
-                {groups.length === 0 ? (
-                  <div className="text-center py-8 text-sm text-muted-foreground">Nenhum item nas vistorias para comparar.</div>
-                ) : (
-                  groups.map((g) => (
-                    <RoomDiffBlock
-                      key={g.room}
-                      room={g.room}
-                      pairs={g.pairs}
-                      collapsed={!!collapsed[g.room]}
-                      onToggle={() => toggleRoom(g.room)}
-                      onOpenPhoto={setLightbox}
-                    />
-                  ))
-                )}
-              </>
-            )}
+              <div className="flex items-center justify-end gap-1.5 shrink-0">
+                {expandButton}
+                {closeButton}
+              </div>
+            </div>
           </div>
+        )}
+      >
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4 bg-muted/20">
+          {loading && <div className="text-center py-12 text-sm text-muted-foreground">Carregando vistorias…</div>}
 
-          <DialogFooter className="pt-3 border-t border-border">
-            <Button variant="outline" onClick={onClose}>
-              Fechar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          {error && (
+            <div className="rounded-xl border border-status-critical/30 bg-status-critical-soft p-4 text-sm">
+              <p className="font-bold text-status-critical">Falha ao carregar</p>
+              <p className="text-caption text-status-critical/85 mt-0.5">{error}</p>
+            </div>
+          )}
 
-      {lightbox && (
-        <Dialog open onOpenChange={(o) => !o && setLightbox(null)}>
-          <DialogContent className="max-w-5xl p-0 overflow-hidden bg-black border-0">
-            <MediaImage src={lightbox.url} alt={lightbox.alt} className="w-full h-auto max-h-[85vh] object-contain bg-black" />
-          </DialogContent>
-        </Dialog>
-      )}
+          {!loading && !error && entry && exitInsp && (
+            <>
+              <DiffSummaryCards summary={summary} />
+              {groups.length === 0 ? (
+                <div className="text-center py-8 text-sm text-muted-foreground">Nenhum item nas vistorias para comparar.</div>
+              ) : (
+                groups.map((g) => (
+                  <RoomDiffBlock
+                    key={g.room}
+                    room={g.room}
+                    pairs={g.pairs}
+                    collapsed={!!collapsed[g.room]}
+                    onToggle={() => toggleRoom(g.room)}
+                    onOpenPhoto={setLightbox}
+                  />
+                ))
+              )}
+            </>
+          )}
+        </div>
+
+        <footer className="border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 shrink-0 flex justify-end">
+          <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">
+            Fechar
+          </Button>
+        </footer>
+
+        <DocumentViewerDialog
+          open={!!lightbox}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setLightbox(null);
+          }}
+          url={lightbox?.url ?? ""}
+          title={lightbox?.alt}
+          zIndex={LAYER.panelAction}
+        />
+      </ExpandableSidePanel>
     </>
   );
 }
@@ -302,7 +322,7 @@ function SidePanel({ label, finding, missing, tone, onOpenPhoto }: SidePanelProp
       <div className="flex items-center justify-between mb-2">
         <span className="text-micro font-bold text-muted-foreground uppercase tracking-wide">{label}</span>
         {!missing && finding?.condition && (
-          <span className={clsx("text-micro font-bold px-1.5 py-0.5 rounded border tabular-nums", conditionStyle(finding.condition))}>
+          <span className={clsx("text-micro font-bold px-1.5 py-0.5 rounded border tabular-nums", inspectionConditionStyle(finding.condition))}>
             {finding.condition}
           </span>
         )}
@@ -317,14 +337,14 @@ function SidePanel({ label, finding, missing, tone, onOpenPhoto }: SidePanelProp
           {finding?.notes && <p className="text-caption text-foreground italic mb-2">"{finding.notes}"</p>}
           {finding && finding.photos && finding.photos.length > 0 ? (
             <div className="flex flex-wrap gap-2">
-              {finding.photos.map((url) => (
+              {finding.photos.map((url, idx) => (
                 <button
-                  key={url}
+                  key={`${url}-${idx}`}
                   type="button"
-                  onClick={() => onOpenPhoto({ url, alt: `${label}: ${finding.description}` })}
-                  className="w-14 h-14 rounded-md overflow-hidden border border-border bg-muted hover:opacity-90"
+                  onClick={() => onOpenPhoto({ url, alt: `${label}: ${finding.description} (Foto ${idx + 1})` })}
+                  className="w-16 h-16 sm:w-14 sm:h-14 rounded-lg overflow-hidden border border-border bg-muted hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <MediaImage src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                  <MediaImage src={url} alt={`${label}: ${finding.description}`} className="w-full h-full object-cover" loading="lazy" />
                 </button>
               ))}
             </div>
@@ -338,21 +358,4 @@ function SidePanel({ label, finding, missing, tone, onOpenPhoto }: SidePanelProp
       <ArrowRight className={clsx("w-0 h-0", tone === "critical" ? "opacity-100" : "opacity-0")} />
     </div>
   );
-}
-
-function conditionStyle(condition: string): string {
-  switch (condition) {
-    case "Ótimo":
-      return "bg-status-ok-soft text-status-ok border-status-ok/30";
-    case "Bom":
-      return "bg-status-info-soft text-status-info border-status-info/30";
-    case "Regular":
-      return "bg-status-warning-soft text-status-warning border-status-warning/30";
-    case "Ruim":
-      return "bg-status-critical-soft text-status-critical border-status-critical/30";
-    case "Danificado":
-      return "bg-status-critical text-white border-status-critical";
-    default:
-      return "bg-muted text-muted-foreground border-border";
-  }
 }

@@ -167,6 +167,12 @@ class DocumentService {
     return response.data;
   }
 
+  /** Lista documentos do negócio incluindo anexos da Análise (Due Diligence) e contratos vinculados. */
+  async getAllByDeal(dealId: string) {
+    const response = await api.get<{ data: DocumentDTO[] }>(`/deals/${dealId}/documents`);
+    return response.data;
+  }
+
   async getById(id: string) {
     const response = await api.get<{ data: DocumentDTO }>(`${this.baseUrl}/${id}`);
     return response.data;

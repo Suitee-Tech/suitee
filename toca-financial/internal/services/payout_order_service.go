@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,6 +49,106 @@ func (s *PayoutOrderService) SetProofPolicy(settings proofPolicySettings) {
 	s.proofPolicy = settings
 }
 
+// CreateForCommission materializes a PayoutOrder for a standalone commission
+// that is not yet linked to one, linking both aggregates atomically.
+func (s *PayoutOrderService) CreateForCommission(ctx context.Context, tenantID, commissionID, actor string) (*payout_order.PayoutOrder, error) {
+	if strings.TrimSpace(commissionID) == "" {
+		return nil, errors.New("commission_id is required")
+	}
+	if s.commissionService == nil {
+		return nil, errors.New("commission service is required")
+	}
+	comm, err := s.commissionService.GetByID(ctx, tenantID, commissionID)
+	if err != nil {
+		return nil, err
+	}
+	if comm == nil {
+		return nil, errors.New("commission not found")
+	}
+	if comm.PayoutOrderID != "" {
+		existing, gerr := s.repo.GetByID(ctx, tenantID, comm.PayoutOrderID)
+		if gerr != nil {
+			return nil, gerr
+		}
+		if existing != nil {
+			return existing, nil
+		}
+	}
+	if comm.Status != commission.StatusPending && comm.Status != commission.StatusApproved {
+		return nil, fmt.Errorf("apenas comissões pendentes ou aprovadas podem gerar ordem de pagamento (status atual: %s)", comm.Status)
+	}
+	net := comm.NetAmount
+	if net <= 0 {
+		net = comm.GrossAmount
+	}
+	if net <= 0 {
+		net = comm.Amount
+	}
+	amountCents := int64(math.Round(net * 100))
+	sourceEventID := "commission:" + comm.ID
+	if existingByEvent, gerr := s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID); gerr == nil && existingByEvent != nil && existingByEvent.Status != payout_order.StatusCancelled {
+		if _, lerr := s.commissionService.LinkPayoutOrder(ctx, tenantID, comm.ID, existingByEvent.ID); lerr != nil {
+			return nil, fmt.Errorf("link commission to existing payout order: %w", lerr)
+		}
+		return existingByEvent, nil
+	}
+
+	recipientID := strings.TrimSpace(comm.BrokerID)
+	if recipientID == "" {
+		recipientID = tenantID
+	}
+	label := "Comissão avulsa"
+	if strings.TrimSpace(comm.Role) != "" {
+		label = "Comissão (" + strings.TrimSpace(comm.Role) + ")"
+	}
+	requester := strings.TrimSpace(comm.RequestedBy)
+	if requester == "" {
+		requester = strings.TrimSpace(actor)
+	}
+	if requester == "" {
+		requester = "system"
+	}
+
+	order, err := payout_order.New(tenantID, payout_order.SourceManual, comm.ID, payout_order.RecipientBroker, recipientID, label, amountCents, requester)
+	if err != nil {
+		return nil, err
+	}
+	order.ContractID = comm.ContractID
+	order.SourceEventID = sourceEventID
+	order.SourceRef = map[string]any{
+		"commission_id": comm.ID,
+		"trigger":       "manual_commission",
+	}
+	if strings.TrimSpace(comm.DealID) != "" {
+		order.SourceRef["deal_id"] = strings.TrimSpace(comm.DealID)
+	}
+	if comm.Status == commission.StatusApproved && strings.TrimSpace(comm.ApprovedBy) != "" {
+		if err := order.Approve(strings.TrimSpace(comm.ApprovedBy)); err != nil {
+			return nil, err
+		}
+	}
+
+	persist := func(txCtx context.Context) error {
+		if err := s.repo.Create(txCtx, order); err != nil {
+			return err
+		}
+		if _, err := s.commissionService.LinkPayoutOrder(txCtx, tenantID, comm.ID, order.ID); err != nil {
+			return fmt.Errorf("link commission payout_order_id: %w", err)
+		}
+		return nil
+	}
+	if runner, ok := s.repo.(payout_order.TransitionTransactionRepository); ok {
+		if err := runner.RunTransitionTransaction(ctx, persist); err != nil {
+			return nil, err
+		}
+		return order, nil
+	}
+	if err := persist(ctx); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
 func (s *PayoutOrderService) Create(ctx context.Context, order *payout_order.PayoutOrder) error {
 	return s.repo.Create(ctx, order)
 }
@@ -74,6 +175,14 @@ func (s *PayoutOrderService) persistTransition(ctx context.Context, order *payou
 	return repo.UpdateIfStatus(ctx, order, expected, expectedUpdatedAt)
 }
 
+func linkedCommissionIDFromOrder(order *payout_order.PayoutOrder) string {
+	if order == nil || order.SourceRef == nil {
+		return ""
+	}
+	cid, _ := order.SourceRef["commission_id"].(string)
+	return strings.TrimSpace(cid)
+}
+
 func (s *PayoutOrderService) needsAtomicCommissionCascade(order *payout_order.PayoutOrder) bool {
 	if order == nil {
 		return false
@@ -85,7 +194,38 @@ func (s *PayoutOrderService) needsAtomicCommissionCascade(order *payout_order.Pa
 		return false
 	}
 	dealID, _ := order.SourceRef["deal_id"].(string)
-	return dealID != ""
+	return strings.TrimSpace(dealID) != "" || linkedCommissionIDFromOrder(order) != ""
+}
+
+func (s *PayoutOrderService) resolveLinkedCommissionForOrder(ctx context.Context, order *payout_order.PayoutOrder) (*commission.Commission, bool, error) {
+	if order == nil || order.RecipientType != payout_order.RecipientBroker {
+		return nil, false, nil
+	}
+	dealID, _ := order.SourceRef["deal_id"].(string)
+	commID := linkedCommissionIDFromOrder(order)
+	if strings.TrimSpace(dealID) == "" && commID == "" {
+		return nil, false, nil
+	}
+	if s.commissionService == nil {
+		return nil, true, fmt.Errorf("commission service is required for broker payout %s", order.ID)
+	}
+	if strings.TrimSpace(dealID) != "" {
+		commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
+		if err != nil {
+			return nil, true, fmt.Errorf("list linked commissions: %w", err)
+		}
+		if comm := s.linkedCommissionForOrder(ctx, order, commissions); comm != nil {
+			return comm, true, nil
+		}
+	}
+	if commID != "" {
+		comm, err := s.commissionService.GetByID(ctx, order.TenantID, commID)
+		if err != nil {
+			return nil, true, fmt.Errorf("get linked commission %s: %w", commID, err)
+		}
+		return comm, true, nil
+	}
+	return nil, true, nil
 }
 
 func isRoyaltyPayoutCandidate(order *payout_order.PayoutOrder) bool {
@@ -253,21 +393,13 @@ func (s *PayoutOrderService) markLinkedCommissionPaid(ctx context.Context, order
 	if handled, err := s.cascadePartnerRoyaltyStatus(ctx, order, payout_order.StatusPaid); handled {
 		return err
 	}
-	if order == nil || order.RecipientType != payout_order.RecipientBroker {
-		return nil
-	}
-	dealID, _ := order.SourceRef["deal_id"].(string)
-	if dealID == "" {
-		return nil
-	}
-	if s.commissionService == nil {
-		return fmt.Errorf("commission service is required for broker payout %s", order.ID)
-	}
-	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
+	comm, applies, err := s.resolveLinkedCommissionForOrder(ctx, order)
 	if err != nil {
-		return fmt.Errorf("list linked commissions: %w", err)
+		return err
 	}
-	comm := s.linkedCommissionForOrder(ctx, order, commissions)
+	if !applies {
+		return nil
+	}
 	if comm == nil {
 		return fmt.Errorf("linked commission not found for broker payout %s", order.ID)
 	}
@@ -295,21 +427,13 @@ func (s *PayoutOrderService) cascadeCommissionStatus(ctx context.Context, order 
 	if handled, err := s.cascadePartnerRoyaltyStatus(ctx, order, royaltyTarget); handled {
 		return err
 	}
-	if order == nil || order.RecipientType != payout_order.RecipientBroker {
-		return nil
-	}
-	dealID, _ := order.SourceRef["deal_id"].(string)
-	if dealID == "" {
-		return nil
-	}
-	if s.commissionService == nil {
-		return fmt.Errorf("commission service is required for broker payout %s", order.ID)
-	}
-	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
+	comm, applies, err := s.resolveLinkedCommissionForOrder(ctx, order)
 	if err != nil {
-		return fmt.Errorf("list linked commissions: %w", err)
+		return err
 	}
-	comm := s.linkedCommissionForOrder(ctx, order, commissions)
+	if !applies {
+		return nil
+	}
 	if comm == nil {
 		return fmt.Errorf("linked commission not found for broker payout %s", order.ID)
 	}
@@ -567,35 +691,23 @@ func (s *PayoutOrderService) reopenLinkedObligation(ctx context.Context, cancell
 	if handled, err := s.reopenPartnerRoyalty(ctx, cancelled, fresh); handled {
 		return err
 	}
-	if cancelled.RecipientType != payout_order.RecipientBroker {
-		return nil
-	}
-	dealID, _ := cancelled.SourceRef["deal_id"].(string)
-	if dealID == "" {
-		return nil
-	}
-	if s.commissionService == nil {
-		return fmt.Errorf("commission service is required for broker payout %s", cancelled.ID)
-	}
-	commissions, err := s.commissionService.ListByDeal(ctx, cancelled.TenantID, dealID)
+	comm, applies, err := s.resolveLinkedCommissionForOrder(ctx, cancelled)
 	if err != nil {
-		return fmt.Errorf("list linked commissions: %w", err)
+		return err
 	}
-	comm := s.linkedCommissionForOrder(ctx, cancelled, commissions)
+	if !applies {
+		return nil
+	}
 	if comm != nil {
 		if _, err := s.commissionService.ReopenFromPayout(ctx, cancelled.TenantID, comm.ID, comm.PayoutOrderID, fresh.ID, actor,
 			"reaberta para relançamento da ordem "+fresh.ID); err != nil {
 			return fmt.Errorf("reopen linked commission %s: %w", comm.ID, err)
 		}
+		return nil
 	}
-	if comm == nil {
-		// Repasse a corretor SEM comissão vinculada: a ordem regerada nasceria
-		// impossível de aprovar (o cascade da aprovação exige a comissão), então
-		// falhamos aqui, com o motivo, em vez de entregar uma ordem quebrada.
-		return fmt.Errorf("%w: nenhuma comissão do negócio %s está vinculada à obrigação %s",
-			ErrLinkedCommissionNotFound, dealID, cancelled.SourceEventID)
-	}
-	return nil
+	dealID, _ := cancelled.SourceRef["deal_id"].(string)
+	return fmt.Errorf("%w: nenhuma comissão do negócio %s está vinculada à obrigação %s",
+		ErrLinkedCommissionNotFound, dealID, cancelled.SourceEventID)
 }
 
 // linkedCommissionForOrder resolve a comissão que representa a obrigação desta
@@ -700,48 +812,35 @@ func (s *PayoutOrderService) CommissionSummaryForOrder(ctx context.Context, orde
 	if s == nil || s.commissionService == nil || order == nil {
 		return nil, nil
 	}
-	if order.RecipientType != payout_order.RecipientBroker {
-		return nil, nil
-	}
-	dealID, _ := order.SourceRef["deal_id"].(string)
-	if dealID == "" {
-		return nil, nil
-	}
-	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
-	if err != nil {
+	c, applies, err := s.resolveLinkedCommissionForOrder(ctx, order)
+	if err != nil || !applies || c == nil {
 		return nil, err
 	}
-	for _, c := range commissions {
-		if c == nil || c.PayoutOrderID != order.ID {
-			continue
-		}
-		gross := c.GrossAmount
-		if gross == 0 {
-			gross = c.Amount
-		}
-		summary := &CommissionSummary{
-			CommissionID: c.ID,
-			BrokerID:     c.BrokerID,
-			Role:         c.Role,
-			GrossCents:   int64(math.Round(gross * 100)),
-			NetCents:     int64(math.Round(c.NetAmount * 100)),
-		}
-		if summary.NetCents == 0 && len(c.Deductions) == 0 {
-			summary.NetCents = summary.GrossCents
-		}
-		for _, d := range c.Deductions {
-			summary.Deductions = append(summary.Deductions, CommissionDeductionSummary{
-				ID:          d.ID,
-				Kind:        string(d.Kind),
-				Description: d.Description,
-				AmountCents: int64(math.Round(d.Amount * 100)),
-				RatePct:     d.RatePct,
-				BaseCents:   d.BaseCents,
-			})
-		}
-		return summary, nil
+	gross := c.GrossAmount
+	if gross == 0 {
+		gross = c.Amount
 	}
-	return nil, nil
+	summary := &CommissionSummary{
+		CommissionID: c.ID,
+		BrokerID:     c.BrokerID,
+		Role:         c.Role,
+		GrossCents:   int64(math.Round(gross * 100)),
+		NetCents:     int64(math.Round(c.NetAmount * 100)),
+	}
+	if summary.NetCents == 0 && len(c.Deductions) == 0 {
+		summary.NetCents = summary.GrossCents
+	}
+	for _, d := range c.Deductions {
+		summary.Deductions = append(summary.Deductions, CommissionDeductionSummary{
+			ID:          d.ID,
+			Kind:        string(d.Kind),
+			Description: d.Description,
+			AmountCents: int64(math.Round(d.Amount * 100)),
+			RatePct:     d.RatePct,
+			BaseCents:   d.BaseCents,
+		})
+	}
+	return summary, nil
 }
 
 func (s *PayoutOrderService) CancelIdempotent(ctx context.Context, tenantID, id, actor, reason string) (*payout_order.PayoutOrder, error) {

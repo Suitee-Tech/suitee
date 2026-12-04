@@ -216,7 +216,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
                 horarioFechamento,
                 diasOperacao,
                 businessHours,
-                logoPreview: settings.logoPreview || prev.logoPreview,
+                logoPreview: settings.logoPreview || undefined,
               };
             });
           })

@@ -150,6 +150,13 @@ export const payoutOrderService = {
     return unwrapApiData<PayoutOrder>(response);
   },
 
+  createFromCommission: async (commissionId: string): Promise<PayoutOrder> => {
+    const response = await api.post<any>(`/payout-orders/from-commission`, {
+      commission_id: commissionId,
+    });
+    return unwrapApiData<PayoutOrder>(response);
+  },
+
   group: async (
     ids: string[],
   ): Promise<{ group_id: string; updated: PayoutOrder[] }> => {

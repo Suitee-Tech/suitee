@@ -47,7 +47,15 @@ export function PropertySiteLink({ propertyId }: { propertyId: string }) {
  * (7/30 dias) e limitados ao tenant do JWT. Sem `sites:read` o card não é
  * renderizado — não há métrica de vitrine para quem não administra a vitrine.
  */
-export function PropertyWebPerformanceCard({ propertyId }: { propertyId: string }) {
+export function PropertyWebPerformanceCard({
+  propertyId,
+  publicationStatus,
+  propertyStatus,
+}: {
+  propertyId: string;
+  publicationStatus?: "draft" | "published";
+  propertyStatus?: string;
+}) {
   const { can } = usePermissionsContext();
   const canReadSite = can("sites:read");
 
@@ -62,7 +70,11 @@ export function PropertyWebPerformanceCard({ propertyId }: { propertyId: string 
   if (!canReadSite) return null;
 
   const published = Boolean(data?.public_url);
-  const statusLabel = published ? "No site" : "Fora do site";
+  const pendingSite =
+    !published &&
+    publicationStatus === "published" &&
+    (!propertyStatus || propertyStatus === "Anunciado");
+  const statusLabel = published ? "No site" : pendingSite ? "Site inativo" : "Fora do site";
   const statusClass = published
     ? "bg-status-ok-soft text-status-ok border-status-ok/30"
     : "bg-status-warning-soft text-status-warning border-status-warning/30";
@@ -79,7 +91,9 @@ export function PropertyWebPerformanceCard({ propertyId }: { propertyId: string 
             <p className="mt-1 text-sm text-white/80">
               {published
                 ? "Este anúncio está no site de imóveis da sua imobiliária."
-                : "Este anúncio ainda não está publicado no site de imóveis."}
+                : pendingSite
+                  ? "Imóvel liberado, mas o site público da imobiliária ainda não está ativo."
+                  : "Este anúncio ainda não está publicado no site de imóveis."}
             </p>
           </div>
           <span className={`rounded-full border px-2.5 py-1 text-caption font-bold uppercase tracking-wider ${statusClass}`}>

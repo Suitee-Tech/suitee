@@ -562,6 +562,26 @@ func drainAndClose(body io.ReadCloser) {
 }
 
 func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID string) (string, error) {
+	return s.getDownloadURL(ctx, id, tenantID, false)
+}
+
+// GetInternalDownloadURL returns a container-reachable signed URL when the
+// configured storage provider exposes a distinct internal endpoint (e.g.
+// Supabase via host.docker.internal), falling back to GetDownloadURL otherwise.
+func (s *DocumentService) GetInternalDownloadURL(ctx context.Context, id, tenantID string) (string, error) {
+	return s.getDownloadURL(ctx, id, tenantID, true)
+}
+
+func (s *DocumentService) getDownloadURL(ctx context.Context, id, tenantID string, internal bool) (string, error) {
+	presign := func(bucket, key string) (string, error) {
+		if internal {
+			if internalSvc, ok := s.storage.(storage.InternalPresignedService); ok {
+				return internalSvc.GetInternalPresignedURL(ctx, bucket, key, presignedURLTTL)
+			}
+		}
+		return s.storage.GetPresignedURL(ctx, bucket, key, presignedURLTTL)
+	}
+
 	doc, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return "", err
@@ -571,6 +591,11 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 	}
 	if s.contractPDFRequiresPersist(ctx, doc) && s.contractLookup != nil {
 		if fresh, refreshErr := s.EnsureSignedPDFURL(ctx, tenantID, doc.ContractID); refreshErr == nil && fresh != "" {
+			if internal && doc.StorageKey != "" && s.storage != nil {
+				if internalURL, ierr := presign(documentBucket, doc.StorageKey); ierr == nil && internalURL != "" {
+					return internalURL, nil
+				}
+			}
 			return fresh, nil
 		}
 	}
@@ -578,7 +603,7 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 		if s.storage == nil {
 			return "", fmt.Errorf("document storage is not configured")
 		}
-		return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, presignedURLTTL)
+		return presign(documentBucket, doc.StorageKey)
 	}
 	if doc.FileURL != "" {
 		return doc.FileURL, nil
@@ -597,7 +622,7 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 			// Clicksign URL to hand back below.
 			if err := s.PersistSignedContractPDF(ctx, tenantID, doc.ContractID, externalURL); err == nil {
 				if fresh, ferr := s.repo.GetByID(ctx, tenantID, id); ferr == nil && fresh != nil && fresh.StorageKey != "" {
-					return s.storage.GetPresignedURL(ctx, documentBucket, fresh.StorageKey, presignedURLTTL)
+					return presign(documentBucket, fresh.StorageKey)
 				}
 			}
 			// Hand back the external URL — but record the fallback so
@@ -1198,37 +1223,39 @@ func (s *DocumentService) ListByDealIncludingContracts(ctx context.Context, tena
 	if err != nil {
 		return nil, err
 	}
-	if s.contractLookup == nil {
-		return dealDocs, nil
-	}
-	contractIDs, err := s.contractLookup.ListContractIDsByDeal(ctx, tenantID, dealID)
-	if err != nil {
-		// Non-fatal: returning what we have is more useful than 500ing
-		// just because the contract index momentarily failed.
-		return dealDocs, nil
-	}
-
 	seen := make(map[string]bool, len(dealDocs))
 	out := make([]*document.Document, 0, len(dealDocs))
-	for _, d := range dealDocs {
-		if d == nil || seen[d.ID] {
-			continue
-		}
-		seen[d.ID] = true
-		out = append(out, d)
-	}
-	for _, cID := range contractIDs {
-		cdocs, err := s.repo.ListByContract(ctx, cID, tenantID)
-		if err != nil {
-			continue // best-effort per contract
-		}
-		for _, d := range cdocs {
+	appendUnique := func(items []*document.Document) {
+		for _, d := range items {
 			if d == nil || seen[d.ID] {
 				continue
 			}
 			seen[d.ID] = true
 			out = append(out, d)
 		}
+	}
+	appendUnique(dealDocs)
+
+	if analysisDocs, aerr := s.repo.ListByEntity(ctx, dealID, document.EntityAnalysis, tenantID); aerr == nil {
+		appendUnique(analysisDocs)
+	}
+
+	if s.contractLookup == nil {
+		return out, nil
+	}
+	contractIDs, err := s.contractLookup.ListContractIDsByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		// Non-fatal: returning what we have is more useful than 500ing
+		// just because the contract index momentarily failed.
+		return out, nil
+	}
+
+	for _, cID := range contractIDs {
+		cdocs, err := s.repo.ListByContract(ctx, cID, tenantID)
+		if err != nil {
+			continue // best-effort per contract
+		}
+		appendUnique(cdocs)
 	}
 	return out, nil
 }

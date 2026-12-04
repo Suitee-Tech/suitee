@@ -112,3 +112,55 @@ func portalChargesResponse(status int, body string) *http.Response {
 		Header:     http.Header{},
 	}
 }
+
+func TestPortalDealChargesIncludesRepresentedPrincipalAndRole(t *testing.T) {
+	d := &deal.Deal{
+		ID:       "deal-pj",
+		TenantID: "11111111-1111-4111-8111-111111111111",
+		Parties: []deal.Party{
+			{
+				ID:        "party-pj",
+				LeadID:    "lead-pj",
+				Role:      deal.PartyRoleOwner,
+				Kind:      deal.PartyKindCompany,
+				IsPrimary: true,
+				Representation: &deal.PartyRepresentation{
+					Type:                  deal.RepresentationTypeLegalRep,
+					RepresentativePartyID: "party-rep",
+				},
+			},
+			{
+				ID:        "party-rep",
+				LeadID:    "lead-rep",
+				AccountID: "account-rep",
+				Email:     "rep@empresa.test",
+				Role:      deal.PartyRoleLegalRep,
+			},
+		},
+	}
+	base := clients.NewBaseClient("http://financial.test")
+	base.InternalAPIKey = "test-key"
+	var gotQuery url.Values
+	base.HTTPClient.Transport = portalVisitTransport(func(r *http.Request) (*http.Response, error) {
+		gotQuery = r.URL.Query()
+		return portalChargesResponse(200, `{"data":[]}`), nil
+	})
+	svc := &DealService{
+		repo:            portalVisitDeals{newInMemoryDealRepo(d), d},
+		financialClient: &clients.FinancialClient{BaseClient: base},
+	}
+
+	_, err := svc.GetMyDealCharges(context.Background(), "account-rep", "rep@empresa.test", d.ID)
+	if err != nil {
+		t.Fatalf("charges: %v", err)
+	}
+	if gotQuery.Get("role") != "owner" {
+		t.Fatalf("role = %q, want owner", gotQuery.Get("role"))
+	}
+	acctIDs := gotQuery.Get("account_id")
+	for _, want := range []string{"account-rep", "party-rep", "lead-rep", "party-pj", "lead-pj"} {
+		if !strings.Contains(acctIDs, want) {
+			t.Fatalf("account_id = %q, missing %s", acctIDs, want)
+		}
+	}
+}

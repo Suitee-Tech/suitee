@@ -38,12 +38,18 @@ import type {
 } from "../services/deal.service";
 import type { DocumentChecklistItem } from "../data";
 import type { AnalysisCriterion, DocumentDTO } from "../services/document.service";
-import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../documents/types";
+import {
+  ANALYSIS_CRITERIA,
+  ANALYSIS_CRITERION_LABELS,
+  criteriaForParty,
+  isCompanyPartyLike,
+} from "../documents/types";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { notifyApiError } from "../services/errorToast";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { MoneyInput } from "../ui/money-input";
 import { Skeleton } from "../ui/skeleton";
 import { Textarea } from "../ui/textarea";
 import { cn } from "../ui/utils";
@@ -140,17 +146,6 @@ export type AnalysisEvidenceByCriterion = Partial<Record<AnalysisCriterion, Docu
 
 const MIN_MONTHLY_INCOME = 1;
 const MAX_MONTHLY_INCOME = 1_000_000;
-
-function formatBRLInput(digits: string): string {
-  if (!digits) return "";
-  const value = Number(digits);
-  if (!Number.isFinite(value)) return "";
-  return value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    maximumFractionDigits: 0,
-  });
-}
 
 function parseBRLInput(digits: string): number | undefined {
   if (!digits) return undefined;
@@ -451,7 +446,10 @@ export function PartyDueDiligenceCard({
     dirtyByCriterion.income ||
     status !== serverStatus;
 
-  const filledCount = ANALYSIS_CRITERIA.filter((criterion) => {
+  const isCompanyParty = isCompanyPartyLike(party);
+  const partyCriteria = criteriaForParty(party);
+
+  const filledCount = partyCriteria.filter((criterion) => {
     const value = values[criterion];
     return value !== undefined && value !== null && String(value).trim() !== "";
   }).length;
@@ -465,13 +463,29 @@ export function PartyDueDiligenceCard({
     return hasValue && (evidenceByCriterion[criterion]?.length ?? 0) > 0;
   };
 
-  const completedCount = ANALYSIS_CRITERIA.filter(isCriterionCompleted).length;
+  const completedCount = partyCriteria.filter(isCriterionCompleted).length;
 
   const handleCancelEdit = () => {
     if (loading) return;
     resetDraftFromServer();
     setEditScope(null);
   };
+
+  useEffect(() => {
+    if (!editScope) return;
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (!loading) {
+        resetDraftFromServer();
+        setEditScope(null);
+      }
+    };
+    window.addEventListener("keydown", onWindowKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onWindowKeyDown, { capture: true });
+  }, [editScope, loading]);
 
   const handleStartFullEdit = () => {
     if (loading) return;
@@ -494,13 +508,13 @@ export function PartyDueDiligenceCard({
   };
 
   const handleSaveAll = () => {
-    if (scoreError || incomeError) return;
+    if (!isCompanyParty && (scoreError || incomeError)) return;
     void run(
       {
-        score_serasa: Number.isFinite(scoreNumeric) ? scoreNumeric : undefined,
+        score_serasa: !isCompanyParty && Number.isFinite(scoreNumeric) ? scoreNumeric : undefined,
         cnd_status: cndStatus.trim() || undefined,
         legal_opinion: legalOpinion.trim() || undefined,
-        monthly_income: incomeValue,
+        monthly_income: isCompanyParty ? undefined : incomeValue,
         status,
       },
       "Análise da parte salva.",
@@ -543,6 +557,7 @@ export function PartyDueDiligenceCard({
   ) => {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       handleCancelEdit();
       return;
     }
@@ -680,19 +695,21 @@ export function PartyDueDiligenceCard({
     ),
     income: (
       <div className="space-y-1.5">
-        <Input
+        <MoneyInput
           ref={incomeInputRef}
-          value={formatBRLInput(monthlyIncome)}
-          onChange={(event) =>
-            setMonthlyIncome(event.target.value.replace(/\D/g, "").slice(0, 9))
+          fractionDigits={0}
+          withSymbol
+          value={monthlyIncome ? Number(monthlyIncome) : undefined}
+          onChange={(val) =>
+            setMonthlyIncome(val != null && val > 0 ? String(Math.round(val)).slice(0, 9) : "")
           }
           onKeyDown={(event) => handleInlineKeyDown("income", event, true)}
           placeholder="R$ 0"
-          inputMode="numeric"
           aria-label="Renda mensal (R$)"
           aria-invalid={Boolean(incomeError)}
           aria-describedby={incomeError ? `due-diligence-income-${party.id}-error` : undefined}
           disabled={loading}
+          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
         />
         {incomeError && (
           <p
@@ -741,9 +758,9 @@ export function PartyDueDiligenceCard({
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Badge variant="neutral" className="rounded-full text-caption font-semibold text-foreground/85">
-              {filledCount}/{ANALYSIS_CRITERIA.length} valores · {completedCount}/{ANALYSIS_CRITERIA.length} completos
+              {filledCount}/{partyCriteria.length} valores · {completedCount}/{partyCriteria.length} completos
             </Badge>
-            {ANALYSIS_CRITERIA.map((criterion) => {
+            {partyCriteria.map((criterion) => {
               const value = values[criterion];
               const hasValue =
                 value !== undefined && value !== null && String(value).trim() !== "";
@@ -860,7 +877,7 @@ export function PartyDueDiligenceCard({
                   onClick={handleSaveAll}
                   loading={loading}
                   loadingText="Salvando…"
-                  disabled={loading || Boolean(scoreError || incomeError)}
+                  disabled={loading || (!isCompanyParty && Boolean(scoreError || incomeError))}
                   className="w-full gap-1.5 sm:w-auto"
                 >
                   <Save className="h-3.5 w-3.5" />
@@ -871,7 +888,7 @@ export function PartyDueDiligenceCard({
           )}
 
           <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:grid-cols-2 sm:p-5">
-            {ANALYSIS_CRITERIA.map((criterion) => {
+            {partyCriteria.map((criterion) => {
               const activeEditor = isCriterionEditing(criterion)
                 ? criterionEditors[criterion]
                 : undefined;
@@ -960,7 +977,7 @@ export function PartyDueDiligenceCard({
             </div>
           )}
 
-          {!editing && completedCount === ANALYSIS_CRITERIA.length && normalizedStatus !== "APPROVED" && (
+          {!editing && completedCount === partyCriteria.length && normalizedStatus !== "APPROVED" && (
             <div className="flex flex-col gap-2 border-t border-border bg-status-ok-soft/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <p className="text-xs font-medium text-status-ok">
                 Todos os critérios desta parte foram comprovados ou dispensados.
@@ -973,10 +990,10 @@ export function PartyDueDiligenceCard({
                 onClick={() =>
                   void run(
                     {
-                      score_serasa: dd?.score_serasa,
+                      score_serasa: isCompanyParty ? undefined : dd?.score_serasa,
                       cnd_status: dd?.cnd_status,
                       legal_opinion: dd?.legal_opinion,
-                      monthly_income: dd?.monthly_income,
+                      monthly_income: isCompanyParty ? undefined : dd?.monthly_income,
                       status: "APPROVED",
                     },
                     "Análise da parte aprovada.",

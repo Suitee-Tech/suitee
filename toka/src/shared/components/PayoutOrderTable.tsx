@@ -16,7 +16,7 @@ import { PageState, PageStateSkeleton } from '../ui/page-state';
 import { PayoutOrderDetailModal } from './PayoutOrderDetailModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useCan } from '../permissions/usePermission';
-import { payoutCoveragePendingLabel, payoutOriginLabel, payoutStatusLabel } from '../lib/payoutOrderContext';
+import { payoutCoveragePendingLabel, payoutOriginLabel, payoutStatusLabel, readInitialPayoutStatus } from '../lib/payoutOrderContext';
 
 const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
   { value: '', label: 'Todos' },
@@ -45,7 +45,7 @@ export function PayoutOrderTable() {
   const can = useCan();
   const canGroup = can('finance:write');
   const canApprove = can('finance:approve_transfer');
-  const [status, setStatus] = useState<PayoutStatus | ''>('PENDING_REVIEW');
+  const [status, setStatus] = useState<PayoutStatus | ''>(() => readInitialPayoutStatus());
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const selectableFor = (order: PayoutOrder) => {
@@ -174,8 +174,13 @@ export function PayoutOrderTable() {
             caption="Ordens de pagamento"
             getRowKey={(order) => order.id}
             empty={(
-              <div className="px-3 py-6 text-center text-sm italic text-muted-foreground">
-                Nenhuma ordem {status ? `em ${(STATUS_LABEL[status] || status).toLowerCase()}` : 'cadastrada'}.
+              <div className="px-3 py-6 text-center text-sm italic text-muted-foreground space-y-2">
+                <p>Nenhuma ordem {status ? `em ${(STATUS_LABEL[status] || status).toLowerCase()}` : 'cadastrada'}.</p>
+                {status !== '' && (
+                  <Button type="button" variant="link" size="sm" onClick={() => setStatus('')}>
+                    Ver todas as ordens
+                  </Button>
+                )}
               </div>
             )}
             columns={[

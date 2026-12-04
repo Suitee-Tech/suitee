@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"encoding/base64"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -163,5 +164,25 @@ func TestResizeKeepAspect_NoOpWhenAlreadySmaller(t *testing.T) {
 	out := resizeKeepAspect(src, 500)
 	if out.Bounds() != src.Bounds() {
 		t.Errorf("expected bounds unchanged, got %v vs %v", out.Bounds(), src.Bounds())
+	}
+}
+
+func TestProcessImage_AcceptsWebP(t *testing.T) {
+	// 4x4 WebP fixture — proves image.Decode accepts image/webp uploads and
+	// re-encodes them to JPEG rather than failing with 422.
+	webpBytes, err := base64.StdEncoding.DecodeString("UklGRhwAAABXRUJQVlA4TA8AAAAvA8AAAAcQ/Y/+ByKi/wEA")
+	if err != nil {
+		t.Fatalf("DecodeString: %v", err)
+	}
+
+	out, w, h, err := ProcessImage(webpBytes, DefaultPhotoOptions)
+	if err != nil {
+		t.Fatalf("ProcessImage(webp): %v", err)
+	}
+	if w != 4 || h != 4 {
+		t.Errorf("expected 4x4, got %dx%d", w, h)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(out)); err != nil {
+		t.Errorf("expected output to be valid JPEG: %v", err)
 	}
 }

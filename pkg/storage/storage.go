@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-const FinancialProofsBucket = "financial-proofs"
+const (
+	FinancialProofsBucket = "financial-proofs"
+	InspectionsBucket     = "toca-inspections"
+)
 
 // SanitizeFilenameBase reduz a base de um nome de arquivo (sem extensão) a um
 // charset seguro para object keys de storage (Supabase/S3). Mantém apenas
@@ -74,4 +77,12 @@ type Service interface {
 // compatible while private viewers opt in explicitly.
 type DownloadService interface {
 	Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error)
+}
+
+// InternalPresignedService is implemented by storage providers whose
+// container-internal endpoint differs from the browser-facing public URL
+// (e.g. Docker Compose reaching Supabase via host.docker.internal while browsers
+// use localhost). Internal workers such as OCR use this URL to fetch files.
+type InternalPresignedService interface {
+	GetInternalPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error)
 }

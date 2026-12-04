@@ -107,7 +107,7 @@ describe('PortalMessages', () => {
   it('offers contact on mobile even when the client has no conversations', () => {
     mocks.emptyChannels = true;
     render(page());
-    expect(within(screen.getByRole('main')).getByRole('button', { name: 'Falar com a imobiliária' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Conversa' })).getByRole('button', { name: 'Falar com a imobiliária' })).toBeInTheDocument();
   });
 
   it('presents the broker-facing conversation and exposes the same message actions as the admin chat', () => {
