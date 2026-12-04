@@ -377,6 +377,34 @@ func (s *CommissionService) ListByBroker(ctx context.Context, tenantID, brokerID
 	return s.repo.ListByBrokerID(ctx, tenantID, brokerID, limit, offset)
 }
 
+type propertyCommissionLister interface {
+	ListByPropertyID(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*commission.Commission, int64, error)
+}
+
+// ListByProperty returns commissions directly stamped with property_id within a tenant.
+func (s *CommissionService) ListByProperty(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*commission.Commission, int64, error) {
+	if lister, ok := s.repo.(propertyCommissionLister); ok {
+		return lister.ListByPropertyID(ctx, tenantID, propertyID, limit, offset)
+	}
+	const pageSize int64 = 200
+	out := make([]*commission.Commission, 0)
+	for curOffset := int64(0); ; curOffset += pageSize {
+		page, _, err := s.repo.List(ctx, tenantID, pageSize, curOffset)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, c := range page {
+			if c != nil && c.PropertyID == propertyID {
+				out = append(out, c)
+			}
+		}
+		if int64(len(page)) < pageSize {
+			break
+		}
+	}
+	return out, int64(len(out)), nil
+}
+
 // RecordRentalFunding appends one collected-rent slice to a funding-gated
 // commission. The status is intentionally unchanged; the same revision CAS
 // used by lifecycle transitions prevents a concurrent deduction/status update

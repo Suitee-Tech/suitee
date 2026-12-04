@@ -37,7 +37,7 @@ const RESOURCE_RULES: Array<{ pattern: RegExp; resources: string[] }> = [
   { pattern: /\b(signatures?|assinaturas?)\b/i, resources: ["signatures", "documents", "contracts", "deals"] },
   { pattern: /\b(documents?|documentos?|files?|arquivos?)\b/i, resources: ["documents", "checklists", "deals"] },
   { pattern: /\b(appointments?|calendar|agenda|eventos?)\b/i, resources: ["calendar"] },
-  { pattern: /\b(maintenance|tickets?|manutencao)\b/i, resources: ["maintenance"] },
+  { pattern: /\b(maintenances?|tickets?|manutencao)\b/i, resources: ["maintenance"] },
   { pattern: /\b(keys?|chaves?)\b/i, resources: ["keys"] },
   { pattern: /\b(inspections?|vistorias?)\b/i, resources: ["inspections"] },
   { pattern: /\b(brokers?|agents?|corretores?)\b/i, resources: ["agents"] },
