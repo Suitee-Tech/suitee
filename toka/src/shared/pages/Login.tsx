@@ -13,7 +13,6 @@ import {
   CheckCircle,
   CheckCircle2,
   Building2,
-  ChevronRight,
   Eye,
   EyeOff,
   AlertCircle
@@ -769,13 +768,13 @@ export function Login() {
  <div>
  <label htmlFor="signup-role" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Cargo / Função</label>
  <div className="relative">
- <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+ <Briefcase className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 w-5 h-5 text-muted-foreground" />
  <NativeSelect
  id="signup-role"
  value={regData.role}
  onChange={(e) => updateRegData('role', e.target.value)}
  className={clsx(
- "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all appearance-none",
+ "w-full pl-10 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
  fieldErrors.role ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
  )}
  >
@@ -784,7 +783,6 @@ export function Login() {
  <option value="Corretor">Corretor / Captador</option>
  <option value="Secretário">Secretário / Administrativo</option>
  </NativeSelect>
- <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground rotate-90" />
  </div>
  {fieldErrors.role && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.role}</p>}
  </div>

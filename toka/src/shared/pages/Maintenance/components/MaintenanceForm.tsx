@@ -88,6 +88,7 @@ export function MaintenanceForm({
             <label className="block text-sm font-bold text-foreground mb-1.5">Tipo *</label>
             <NativeSelect
               name="type" required
+              className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
             >
               <option value="Manutenção">Manutenção</option>
               <option value="Vistoria">Vistoria</option>
@@ -97,6 +98,7 @@ export function MaintenanceForm({
             <label className="block text-sm font-bold text-foreground mb-1.5">Prioridade *</label>
             <NativeSelect
               name="priority" required
+              className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
             >
               <option value="Baixa">Baixa</option>
               <option value="Média">Média</option>
@@ -194,7 +196,7 @@ export function MaintenanceForm({
               name="profile"
               value={requesterProfile}
               onChange={(event) => setRequesterProfile(event.target.value)}
-              className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none"
+              className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
               required
             >
               <option value="Inquilino">Inquilino</option>

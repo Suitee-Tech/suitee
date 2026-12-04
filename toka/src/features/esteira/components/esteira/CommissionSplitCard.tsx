@@ -580,7 +580,7 @@ function CommissionSplitEditor({
                         <PercentInput
                           value={row.percentage}
                           onChange={(v) => updateRowPercentage(i, v ?? 0)}
-                          className="w-full rounded-lg border border-border bg-background px-2 py-1 text-sm tabular-nums text-right focus:outline-none focus:ring-2 focus:ring-primary"
+                          className="h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-xs tabular-nums text-right focus:outline-none focus:ring-2 focus:ring-primary"
                         />
                       </div>
 
