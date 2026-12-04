@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca-core/internal/addressverification"
 	"github.com/oginoino/toca-core/internal/domain/core/address"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	repository "github.com/oginoino/toca-core/internal/repositories"
+	"github.com/oginoino/toca/pkg/audit"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -82,6 +85,8 @@ type PropertyService interface {
 	AddCapturingBroker(ctx context.Context, propertyID string, broker property.CapturingBrokerRef) error
 	AddOwner(ctx context.Context, propertyID string, owner property.OwnerRef) error
 	SetActiveDeal(ctx context.Context, propertyID, dealID string) error
+	GetHistory(ctx context.Context, propertyID string) (*property.PropertyHistoryResponse, error)
+	TransferOwnershipFromDeal(ctx context.Context, tenantID, propertyID string, newOwners []property.OwnerRef, dealID, contractID string, at time.Time) error
 
 	// SetEventBus opts the service into emitting property.updated events
 	// for downstream projections (toca-deal contract titles, toca-portal
@@ -91,6 +96,9 @@ type PropertyService interface {
 	// SetAddressProcessor wires normalization and provider verification before
 	// Create/Update persistence. Nil falls back to deterministic normalization.
 	SetAddressProcessor(processor AddressProcessor)
+
+	// SetHistoryRepo wires persistence for property price and owner histories.
+	SetHistoryRepo(historyRepo repository.PropertyHistoryRepository)
 }
 
 // AddressProcessor keeps PropertyService independent from a concrete postal
@@ -102,6 +110,7 @@ type AddressProcessor interface {
 type propertyService struct {
 	repo             repository.PropertyRepository
 	crossRepo        repository.CrossTenantRepository
+	historyRepo      repository.PropertyHistoryRepository
 	eventBus         events.EventBus
 	addressProcessor AddressProcessor
 }
@@ -133,6 +142,10 @@ func (s *propertyService) SetEventBus(bus events.EventBus) {
 
 func (s *propertyService) SetAddressProcessor(processor AddressProcessor) {
 	s.addressProcessor = processor
+}
+
+func (s *propertyService) SetHistoryRepo(historyRepo repository.PropertyHistoryRepository) {
+	s.historyRepo = historyRepo
 }
 
 func (s *propertyService) processAddress(ctx context.Context, value *address.Address) error {
@@ -222,7 +235,19 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 		}
 	}
 
-	return s.repo.Create(ctx, p)
+	now := time.Now().UTC()
+	normalizeInitialPricingAndOwners(p, now)
+
+	if err := s.repo.Create(ctx, p); err != nil {
+		return err
+	}
+
+	source := "create"
+	if p.Status == property.PropertyStatusProspecting {
+		source = "captacao"
+	}
+	s.recordCreateHistoryAndAudit(ctx, p, source, now)
+	return nil
 }
 
 func (s *propertyService) GetByID(ctx context.Context, id string) (*property.Property, error) {
@@ -274,9 +299,34 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 	}
 	normalizeListingPurpose(p)
 
+	for _, cb := range p.CapturingBrokers {
+		if err := s.validateBrokerInTenant(ctx, tenantID, cb.ID); err != nil {
+			return err
+		}
+	}
+	for _, ow := range p.Owners {
+		if err := s.validateLeadInTenant(ctx, tenantID, ow.ID); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(p.Owner.ID) != "" {
+		if err := s.validateLeadInTenant(ctx, tenantID, p.Owner.ID); err != nil {
+			return err
+		}
+	}
+
+	prev, prevErr := s.repo.GetByID(ctx, p.ID, tenantID)
+	if prevErr != nil {
+		prev = nil
+	}
+	now := time.Now().UTC()
+	preservePricingAndOwnerMetadata(p, prev, now)
+
 	if err := s.repo.Update(ctx, p); err != nil {
 		return err
 	}
+
+	s.recordUpdateHistoryAndAudit(ctx, prev, p, now)
 
 	// Emit property.updated so downstream services that snapshot property
 	// labels (toca-deal Contract.PropertyTitle, toca-portal listings,
@@ -285,6 +335,112 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 	// toca-core is already persisted and consumers can also reconcile via
 	// scheduled jobs.
 	s.emitPropertyUpdated(ctx, p)
+	return nil
+}
+
+func (s *propertyService) GetHistory(ctx context.Context, propertyID string) (*property.PropertyHistoryResponse, error) {
+	tenantID, _ := appCtx.GetTenantID(ctx)
+	if tenantID == "" {
+		tenantID, _ = appCtx.GetAccountID(ctx)
+	}
+	p, err := s.repo.GetByID(ctx, propertyID, tenantID)
+	if err != nil || p == nil {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("property not found")
+	}
+
+	resp := &property.PropertyHistoryResponse{
+		PropertyID:   p.ID,
+		PriceHistory: []*property.PriceHistoryEntry{},
+		OwnerHistory: []*property.OwnerHistoryEntry{},
+	}
+
+	if s.historyRepo != nil {
+		prices, priceErr := s.historyRepo.ListPriceHistory(ctx, tenantID, p.ID)
+		if priceErr != nil {
+			return nil, priceErr
+		}
+		if len(prices) > 0 {
+			resp.PriceHistory = prices
+		}
+		owners, ownerErr := s.historyRepo.ListOwnerHistory(ctx, tenantID, p.ID)
+		if ownerErr != nil {
+			return nil, ownerErr
+		}
+		if len(owners) > 0 {
+			resp.OwnerHistory = owners
+		}
+	}
+
+	resp.PriceHistory = ensurePriceBaselineFallback(p, resp.PriceHistory)
+	resp.OwnerHistory = ensureOwnerBaselineFallback(p, resp.OwnerHistory)
+	return resp, nil
+}
+
+func (s *propertyService) TransferOwnershipFromDeal(
+	ctx context.Context,
+	tenantID, propertyID string,
+	newOwners []property.OwnerRef,
+	dealID, contractID string,
+	at time.Time,
+) error {
+	if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(propertyID) == "" || len(newOwners) == 0 {
+		return nil
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	ctx = appCtx.WithTenantID(ctx, tenantID)
+	existing, err := s.repo.GetByID(ctx, propertyID, tenantID)
+	if err != nil || existing == nil {
+		return err
+	}
+
+	updated := clonePropertyShallow(existing)
+	nextOwners := make([]property.OwnerRef, 0, len(newOwners))
+	for _, ow := range newOwners {
+		if strings.TrimSpace(ow.ID) == "" {
+			continue
+		}
+		if ow.Type == "" {
+			ow.Type = "person"
+		}
+		if ow.Since.IsZero() || ow.Since.Year() < 1900 {
+			ow.Since = at
+		}
+		nextOwners = append(nextOwners, ow)
+	}
+	if len(nextOwners) == 0 {
+		return nil
+	}
+	prevOwners := effectivePropertyOwners(existing)
+	if ownersEqual(prevOwners, nextOwners) {
+		return nil
+	}
+
+	updated.Owners = nextOwners
+	updated.Owner = nextOwners[0]
+
+	if err := s.repo.Update(ctx, updated); err != nil {
+		return err
+	}
+
+	if s.historyRepo != nil {
+		if syncErr := s.historyRepo.SyncOwners(ctx, tenantID, propertyID, nextOwners, "purchase", "sold", dealID, contractID, at); syncErr != nil {
+			log.Printf("WARN: failed to sync sale ownership history for property=%s: %v", propertyID, syncErr)
+		}
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "property.ownership_transferred",
+		EntityType: "Property",
+		EntityID:   propertyID,
+		Before:     map[string]any{"owners": prevOwners},
+		After:      map[string]any{"owners": nextOwners, "deal_id": dealID, "contract_id": contractID},
+	})
+	s.emitPropertyUpdated(ctx, updated)
 	return nil
 }
 
@@ -484,8 +640,9 @@ func (s *propertyService) UpdateStatus(ctx context.Context, id string, status pr
 		return fmt.Errorf("invalid status transition from %s to %s", p.Status, status)
 	}
 
-	p.Status = status
-	return s.Update(ctx, p)
+	next := clonePropertyShallow(p)
+	next.Status = status
+	return s.Update(ctx, next)
 }
 
 // AddInterestedLead adds a lead to the property's interested leads list (idempotent).
@@ -500,12 +657,13 @@ func (s *propertyService) AddInterestedLead(ctx context.Context, propertyID, lea
 			return nil // already registered, idempotent
 		}
 	}
-	p.InterestedLeads = append(p.InterestedLeads, property.InterestedLeadRef{
+	next := clonePropertyShallow(p)
+	next.InterestedLeads = append(append([]property.InterestedLeadRef(nil), p.InterestedLeads...), property.InterestedLeadRef{
 		LeadID:       leadID,
 		InterestedAt: time.Now(),
 		Source:       source,
 	})
-	return s.Update(ctx, p)
+	return s.Update(ctx, next)
 }
 
 // RemoveInterestedLead removes a lead from the property's interested leads list.
@@ -514,14 +672,15 @@ func (s *propertyService) RemoveInterestedLead(ctx context.Context, propertyID, 
 	if err != nil {
 		return err
 	}
-	filtered := p.InterestedLeads[:0]
+	next := clonePropertyShallow(p)
+	filtered := make([]property.InterestedLeadRef, 0, len(p.InterestedLeads))
 	for _, il := range p.InterestedLeads {
 		if il.LeadID != leadID {
 			filtered = append(filtered, il)
 		}
 	}
-	p.InterestedLeads = filtered
-	return s.Update(ctx, p)
+	next.InterestedLeads = filtered
+	return s.Update(ctx, next)
 }
 
 // AddCapturingBroker adds a capturing broker to the property (idempotent by broker ID).
@@ -544,8 +703,9 @@ func (s *propertyService) AddCapturingBroker(ctx context.Context, propertyID str
 	if broker.CapturedAt.IsZero() {
 		broker.CapturedAt = time.Now()
 	}
-	p.CapturingBrokers = append(p.CapturingBrokers, broker)
-	return s.Update(ctx, p)
+	next := clonePropertyShallow(p)
+	next.CapturingBrokers = append(append([]property.CapturingBrokerRef(nil), p.CapturingBrokers...), broker)
+	return s.Update(ctx, next)
 }
 
 // AddOwner adds an owner to the property's owners list (idempotent by owner ID).
@@ -562,11 +722,15 @@ func (s *propertyService) AddOwner(ctx context.Context, propertyID string, owner
 			return nil // already registered, idempotent
 		}
 	}
-	if owner.Since.IsZero() {
+	if owner.Since.IsZero() || owner.Since.Year() < 1900 {
 		owner.Since = time.Now()
 	}
-	p.Owners = append(p.Owners, owner)
-	return s.Update(ctx, p)
+	next := clonePropertyShallow(p)
+	next.Owners = append(append([]property.OwnerRef(nil), p.Owners...), owner)
+	if strings.TrimSpace(next.Owner.ID) == "" {
+		next.Owner = owner
+	}
+	return s.Update(ctx, next)
 }
 
 // SetActiveDeal sets or clears the active deal reference on a property.
@@ -575,8 +739,402 @@ func (s *propertyService) SetActiveDeal(ctx context.Context, propertyID, dealID 
 	if err != nil {
 		return err
 	}
-	p.ActiveDealID = dealID
-	return s.Update(ctx, p)
+	next := clonePropertyShallow(p)
+	next.ActiveDealID = dealID
+	return s.Update(ctx, next)
+}
+
+func clonePropertyShallow(src *property.Property) *property.Property {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	cp.Amenities = append([]string(nil), src.Amenities...)
+	cp.Tags = append([]string(nil), src.Tags...)
+	cp.AvailableFor = append([]property.ListingType(nil), src.AvailableFor...)
+	cp.Owners = append([]property.OwnerRef(nil), src.Owners...)
+	cp.CapturingBrokers = append([]property.CapturingBrokerRef(nil), src.CapturingBrokers...)
+	cp.InterestedLeads = append([]property.InterestedLeadRef(nil), src.InterestedLeads...)
+	if src.Pricing.SalePrice != nil {
+		m := *src.Pricing.SalePrice
+		cp.Pricing.SalePrice = &m
+	}
+	if src.Pricing.RentPrice != nil {
+		m := *src.Pricing.RentPrice
+		cp.Pricing.RentPrice = &m
+	}
+	if src.Pricing.CondominiumFee != nil {
+		m := *src.Pricing.CondominiumFee
+		cp.Pricing.CondominiumFee = &m
+	}
+	if src.Pricing.PropertyTax != nil {
+		m := *src.Pricing.PropertyTax
+		cp.Pricing.PropertyTax = &m
+	}
+	return &cp
+}
+
+func normalizeInitialPricingAndOwners(p *property.Property, now time.Time) {
+	if p == nil {
+		return
+	}
+	if p.Pricing.SalePrice != nil && p.Pricing.SalePrice.CurrentAmount > 0 && p.Pricing.SalePrice.OriginalAmount == 0 {
+		p.Pricing.SalePrice.OriginalAmount = p.Pricing.SalePrice.CurrentAmount
+	}
+	if p.Pricing.RentPrice != nil && p.Pricing.RentPrice.CurrentAmount > 0 && p.Pricing.RentPrice.OriginalAmount == 0 {
+		p.Pricing.RentPrice.OriginalAmount = p.Pricing.RentPrice.CurrentAmount
+	}
+	for i := range p.Owners {
+		if p.Owners[i].Since.IsZero() || p.Owners[i].Since.Year() < 1900 {
+			p.Owners[i].Since = now
+		}
+	}
+	if len(p.Owners) == 0 && strings.TrimSpace(p.Owner.ID) != "" {
+		if p.Owner.Since.IsZero() || p.Owner.Since.Year() < 1900 {
+			p.Owner.Since = now
+		}
+		p.Owners = []property.OwnerRef{p.Owner}
+	} else if len(p.Owners) > 0 && strings.TrimSpace(p.Owner.ID) == "" {
+		p.Owner = p.Owners[0]
+	}
+}
+
+func preservePricingAndOwnerMetadata(next, prev *property.Property, now time.Time) {
+	if next == nil {
+		return
+	}
+	if prev != nil {
+		if next.Pricing.SalePrice != nil && next.Pricing.SalePrice.CurrentAmount > 0 {
+			if prev.Pricing.SalePrice != nil && prev.Pricing.SalePrice.OriginalAmount > 0 {
+				next.Pricing.SalePrice.OriginalAmount = prev.Pricing.SalePrice.OriginalAmount
+			} else if prev.Pricing.SalePrice != nil && prev.Pricing.SalePrice.CurrentAmount > 0 {
+				next.Pricing.SalePrice.OriginalAmount = prev.Pricing.SalePrice.CurrentAmount
+			} else if next.Pricing.SalePrice.OriginalAmount == 0 {
+				next.Pricing.SalePrice.OriginalAmount = next.Pricing.SalePrice.CurrentAmount
+			}
+		}
+		if next.Pricing.RentPrice != nil && next.Pricing.RentPrice.CurrentAmount > 0 {
+			if prev.Pricing.RentPrice != nil && prev.Pricing.RentPrice.OriginalAmount > 0 {
+				next.Pricing.RentPrice.OriginalAmount = prev.Pricing.RentPrice.OriginalAmount
+			} else if prev.Pricing.RentPrice != nil && prev.Pricing.RentPrice.CurrentAmount > 0 {
+				next.Pricing.RentPrice.OriginalAmount = prev.Pricing.RentPrice.CurrentAmount
+			} else if next.Pricing.RentPrice.OriginalAmount == 0 {
+				next.Pricing.RentPrice.OriginalAmount = next.Pricing.RentPrice.CurrentAmount
+			}
+		}
+
+		prevSinceByID := make(map[string]time.Time, len(prev.Owners)+1)
+		for _, ow := range effectivePropertyOwners(prev) {
+			if ow.ID != "" && !ow.Since.IsZero() && ow.Since.Year() >= 1900 {
+				prevSinceByID[ow.ID] = ow.Since
+			}
+		}
+		for i := range next.Owners {
+			if next.Owners[i].Since.IsZero() || next.Owners[i].Since.Year() < 1900 {
+				if since, ok := prevSinceByID[next.Owners[i].ID]; ok {
+					next.Owners[i].Since = since
+				} else {
+					next.Owners[i].Since = now
+				}
+			}
+		}
+		if len(next.Owners) > 0 && strings.TrimSpace(next.Owner.ID) == "" {
+			next.Owner = next.Owners[0]
+		}
+		if next.DisplayID == "" {
+			next.DisplayID = prev.DisplayID
+		}
+		if next.ActiveDealID == "" {
+			next.ActiveDealID = prev.ActiveDealID
+		}
+		if len(next.InterestedLeads) == 0 && len(prev.InterestedLeads) > 0 {
+			next.InterestedLeads = append([]property.InterestedLeadRef(nil), prev.InterestedLeads...)
+		}
+		if next.IntermediationContractID == "" {
+			next.IntermediationContractID = prev.IntermediationContractID
+		}
+		if next.Company.ID == "" {
+			next.Company = prev.Company
+		}
+	} else {
+		normalizeInitialPricingAndOwners(next, now)
+	}
+}
+
+func moneyAmount(m *property.Money) (float64, string) {
+	if m == nil {
+		return 0, "BRL"
+	}
+	curr := strings.TrimSpace(m.Currency)
+	if curr == "" {
+		curr = "BRL"
+	}
+	return m.CurrentAmount, curr
+}
+
+func effectivePropertyOwners(p *property.Property) []property.OwnerRef {
+	if p == nil {
+		return nil
+	}
+	if len(p.Owners) > 0 {
+		return p.Owners
+	}
+	if strings.TrimSpace(p.Owner.ID) != "" {
+		return []property.OwnerRef{p.Owner}
+	}
+	return nil
+}
+
+func ownersEqual(a, b []property.OwnerRef) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	byID := make(map[string]property.OwnerRef, len(a))
+	for _, item := range a {
+		byID[strings.TrimSpace(item.ID)] = item
+	}
+	for _, item := range b {
+		prev, ok := byID[strings.TrimSpace(item.ID)]
+		if !ok {
+			return false
+		}
+		if prev.Percentage != item.Percentage || strings.TrimSpace(prev.Type) != strings.TrimSpace(item.Type) {
+			return false
+		}
+	}
+	return true
+}
+
+func roundTwoDecimals(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+func (s *propertyService) recordCreateHistoryAndAudit(ctx context.Context, p *property.Property, source string, now time.Time) {
+	if p == nil {
+		return
+	}
+	actorID, _ := appCtx.GetAccountID(ctx)
+	if s.historyRepo != nil {
+		if saleAmt, saleCurr := moneyAmount(p.Pricing.SalePrice); saleAmt > 0 {
+			if err := s.historyRepo.RecordPriceChange(ctx, &property.PriceHistoryEntry{
+				TenantID:   p.TenantID,
+				PropertyID: p.ID,
+				PriceKind:  property.PriceKindSale,
+				NewAmount:  saleAmt,
+				Currency:   saleCurr,
+				Source:     source,
+				ChangedBy:  actorID,
+				RecordedAt: now,
+			}); err != nil {
+				log.Printf("WARN: failed to record initial sale price history for property=%s: %v", p.ID, err)
+			}
+		}
+		if rentAmt, rentCurr := moneyAmount(p.Pricing.RentPrice); rentAmt > 0 {
+			if err := s.historyRepo.RecordPriceChange(ctx, &property.PriceHistoryEntry{
+				TenantID:   p.TenantID,
+				PropertyID: p.ID,
+				PriceKind:  property.PriceKindRent,
+				NewAmount:  rentAmt,
+				Currency:   rentCurr,
+				Source:     source,
+				ChangedBy:  actorID,
+				RecordedAt: now,
+			}); err != nil {
+				log.Printf("WARN: failed to record initial rent price history for property=%s: %v", p.ID, err)
+			}
+		}
+		if owners := effectivePropertyOwners(p); len(owners) > 0 {
+			if err := s.historyRepo.SyncOwners(ctx, p.TenantID, p.ID, owners, source, "removed", "", "", now); err != nil {
+				log.Printf("WARN: failed to record initial owner history for property=%s: %v", p.ID, err)
+			}
+		}
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "create",
+		EntityType: "Property",
+		EntityID:   p.ID,
+		After: map[string]any{
+			"title":      p.Title,
+			"status":     p.Status,
+			"sale_price": propertySalePrice(p),
+			"rent_price": propertyRentPrice(p),
+			"owners":     effectivePropertyOwners(p),
+		},
+		Metadata: map[string]any{"source": source},
+	})
+}
+
+func (s *propertyService) recordUpdateHistoryAndAudit(ctx context.Context, prev, next *property.Property, now time.Time) {
+	if prev == nil || next == nil {
+		return
+	}
+	actorID, _ := appCtx.GetAccountID(ctx)
+
+	recordPriceDiff := func(kind property.PriceKind, prevMoney, nextMoney *property.Money) bool {
+		prevAmt, _ := moneyAmount(prevMoney)
+		nextAmt, nextCurr := moneyAmount(nextMoney)
+		if prevAmt == nextAmt || nextAmt <= 0 {
+			return false
+		}
+		delta := roundTwoDecimals(nextAmt - prevAmt)
+		var prevPtr *float64
+		var pctPtr *float64
+		if prevAmt > 0 {
+			pCopy := prevAmt
+			prevPtr = &pCopy
+			pct := roundTwoDecimals((delta / prevAmt) * 100)
+			pctPtr = &pct
+		}
+		if s.historyRepo != nil {
+			if err := s.historyRepo.RecordPriceChange(ctx, &property.PriceHistoryEntry{
+				TenantID:       next.TenantID,
+				PropertyID:     next.ID,
+				PriceKind:      kind,
+				PreviousAmount: prevPtr,
+				NewAmount:      nextAmt,
+				DeltaAmount:    delta,
+				DeltaPct:       pctPtr,
+				Currency:       nextCurr,
+				Source:         "update",
+				ChangedBy:      actorID,
+				RecordedAt:     now,
+			}); err != nil {
+				log.Printf("WARN: failed to record %s price history for property=%s: %v", kind, next.ID, err)
+			}
+		}
+		return true
+	}
+
+	saleChanged := recordPriceDiff(property.PriceKindSale, prev.Pricing.SalePrice, next.Pricing.SalePrice)
+	rentChanged := recordPriceDiff(property.PriceKindRent, prev.Pricing.RentPrice, next.Pricing.RentPrice)
+
+	prevOwners := effectivePropertyOwners(prev)
+	nextOwners := effectivePropertyOwners(next)
+	ownersChanged := !ownersEqual(prevOwners, nextOwners)
+	if ownersChanged && s.historyRepo != nil {
+		if err := s.historyRepo.SyncOwners(ctx, next.TenantID, next.ID, nextOwners, "manual_update", "removed", "", "", now); err != nil {
+			log.Printf("WARN: failed to sync owner history for property=%s: %v", next.ID, err)
+		}
+	}
+
+	if saleChanged || rentChanged || ownersChanged || prev.Status != next.Status {
+		audit.Record(ctx, audit.Entry{
+			Action:     "update",
+			EntityType: "Property",
+			EntityID:   next.ID,
+			Before: map[string]any{
+				"status":     prev.Status,
+				"sale_price": propertySalePrice(prev),
+				"rent_price": propertyRentPrice(prev),
+				"owners":     prevOwners,
+			},
+			After: map[string]any{
+				"status":     next.Status,
+				"sale_price": propertySalePrice(next),
+				"rent_price": propertyRentPrice(next),
+				"owners":     nextOwners,
+			},
+		})
+	}
+}
+
+func ensurePriceBaselineFallback(p *property.Property, existing []*property.PriceHistoryEntry) []*property.PriceHistoryEntry {
+	out := append([]*property.PriceHistoryEntry(nil), existing...)
+	hasKind := map[property.PriceKind]bool{}
+	for _, item := range out {
+		hasKind[item.PriceKind] = true
+	}
+	addFallback := func(kind property.PriceKind, m *property.Money) {
+		if hasKind[kind] || m == nil || m.CurrentAmount <= 0 {
+			return
+		}
+		curr := m.Currency
+		if curr == "" {
+			curr = "BRL"
+		}
+		now := time.Now().UTC()
+		if m.OriginalAmount > 0 && m.OriginalAmount != m.CurrentAmount {
+			orig := m.OriginalAmount
+			delta := roundTwoDecimals(m.CurrentAmount - orig)
+			pct := roundTwoDecimals((delta / orig) * 100)
+			out = append(out,
+				&property.PriceHistoryEntry{
+					ID:             p.ID + "-" + string(kind) + "-change",
+					PropertyID:     p.ID,
+					PriceKind:      kind,
+					PreviousAmount: &orig,
+					NewAmount:      m.CurrentAmount,
+					DeltaAmount:    delta,
+					DeltaPct:       &pct,
+					Currency:       curr,
+					Source:         "update",
+					RecordedAt:     now,
+				},
+				&property.PriceHistoryEntry{
+					ID:         p.ID + "-" + string(kind) + "-initial",
+					PropertyID: p.ID,
+					PriceKind:  kind,
+					NewAmount:  orig,
+					Currency:   curr,
+					Source:     "initial",
+					RecordedAt: now,
+				},
+			)
+			return
+		}
+		out = append(out, &property.PriceHistoryEntry{
+			ID:         p.ID + "-" + string(kind) + "-initial",
+			PropertyID: p.ID,
+			PriceKind:  kind,
+			NewAmount:  m.CurrentAmount,
+			Currency:   curr,
+			Source:     "initial",
+			RecordedAt: now,
+		})
+	}
+	addFallback(property.PriceKindSale, p.Pricing.SalePrice)
+	addFallback(property.PriceKindRent, p.Pricing.RentPrice)
+	return out
+}
+
+func ensureOwnerBaselineFallback(p *property.Property, existing []*property.OwnerHistoryEntry) []*property.OwnerHistoryEntry {
+	if len(existing) > 0 {
+		return existing
+	}
+	owners := effectivePropertyOwners(p)
+	out := make([]*property.OwnerHistoryEntry, 0, len(owners))
+	for _, ow := range owners {
+		if strings.TrimSpace(ow.ID) == "" {
+			continue
+		}
+		startedAt := ow.Since
+		if startedAt.IsZero() || startedAt.Year() < 1900 {
+			startedAt = time.Now().UTC()
+		}
+		var pct *float64
+		if ow.Percentage > 0 {
+			v := ow.Percentage
+			pct = &v
+		}
+		ownerType := ow.Type
+		if ownerType == "" {
+			ownerType = "person"
+		}
+		out = append(out, &property.OwnerHistoryEntry{
+			ID:         p.ID + "-owner-" + ow.ID,
+			TenantID:   p.TenantID,
+			PropertyID: p.ID,
+			LeadID:     ow.ID,
+			OwnerType:  ownerType,
+			Percentage: pct,
+			StartedAt:  startedAt,
+			IsCurrent:  true,
+			Reason:     "initial",
+			CreatedAt:  startedAt,
+		})
+	}
+	return out
 }
 
 func isValidTransition(current, next property.PropertyStatus) bool {

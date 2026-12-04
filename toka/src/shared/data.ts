@@ -124,7 +124,9 @@ export interface Property {
  address: PropertyAddress;
  price: number;
  salePrice?: number;
+ saleOriginalPrice?: number;
  rentPrice?: number;
+ rentOriginalPrice?: number;
  condominiumFee?: number;
  propertyTax?: number;
  type: string;
@@ -139,8 +141,8 @@ export interface Property {
  videos?: { url: string; platform?: 'youtube' | 'vimeo' | 'other' }[];
  amenities?: string[];
  ownerId?: string;
- owners?: { id: string; percentage?: number }[];
- capturingBrokers?: { id: string; role: string; creci?: string; commissionPct?: number }[];
+ owners?: { id: string; percentage?: number; since?: string }[];
+ capturingBrokers?: { id: string; role: string; creci?: string; commissionPct?: number; capturedAt?: string }[];
  intermediationContractId?: string;
  availableFor?: string[];
  interestedLeads?: { id: string; date: string; source?: string }[];

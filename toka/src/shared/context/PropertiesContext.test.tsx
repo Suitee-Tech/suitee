@@ -382,4 +382,42 @@ describe("PropertiesProvider update reconciliation", () => {
     expect(result.current.properties[0]?.salePrice).toBe(1450000);
     expect(result.current.properties[0]?.rentPrice).toBe(9000);
   });
+
+  it("preserves original_amount on subsequent salePrice updates so deltas stay intact", async () => {
+    const dto = propertyDto(500000);
+    mocks.getAll.mockResolvedValueOnce([dto]);
+    mocks.update.mockResolvedValue({
+      data: {
+        data: {
+          ...dto,
+          pricing: {
+            sale_price: { current_amount: 475000, original_amount: 500000, currency: "BRL" },
+          },
+        },
+      },
+    });
+
+    const { result } = renderHook(() => usePropertiesContext(), { wrapper });
+    await waitFor(() => expect(result.current.properties).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.updateProperty("property-1", {
+        availableFor: ["sale"],
+        listingType: "sale",
+        salePrice: 475000,
+        price: 475000,
+      });
+    });
+
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      "property-1",
+      expect.objectContaining({
+        pricing: expect.objectContaining({
+          sale_price: { current_amount: 475000, original_amount: 500000, currency: "BRL" },
+        }),
+      }),
+    );
+    expect(result.current.properties[0]?.saleOriginalPrice).toBe(500000);
+    expect(result.current.properties[0]?.salePrice).toBe(475000);
+  });
 });

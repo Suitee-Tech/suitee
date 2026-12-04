@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -286,6 +287,45 @@ func (r *contractPostgresRepository) List(ctx context.Context, tenantID string, 
 	}
 	query += " ORDER BY created_at DESC"
 
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.Contract, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c contract.Contract
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListByPropertyAndTenant returns tenant-scoped non-deleted contracts linked to propertyID.
+func (r *contractPostgresRepository) ListByPropertyAndTenant(ctx context.Context, tenantID, propertyID string, status *contract.Status, contractType string) ([]*contract.Contract, error) {
+	where := []string{"tenant_id = $1", "deleted_at IS NULL", "(metadata->>'property_id') = $2"}
+	args := []any{tenantID, propertyID}
+	argN := 3
+	if status != nil && *status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, string(*status))
+		argN++
+	}
+	if contractType != "" {
+		where = append(where, fmt.Sprintf("LOWER(COALESCE(metadata->>'type', '')) = LOWER($%d)", argN))
+		args = append(args, contractType)
+	}
+	query := "SELECT metadata FROM deal.contracts WHERE " + strings.Join(where, " AND ") + " ORDER BY created_at DESC LIMIT 500"
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

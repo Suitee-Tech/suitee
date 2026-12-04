@@ -63,6 +63,25 @@ func (r *fakeContractRepo) Delete(_ context.Context, _, _ string) error { return
 func (r *fakeContractRepo) List(_ context.Context, _ string, _ *contract.Status) ([]*contract.Contract, error) {
 	return r.cs, r.err
 }
+func (r *fakeContractRepo) ListByPropertyAndTenant(_ context.Context, tenantID, propertyID string, status *contract.Status, contractType string) ([]*contract.Contract, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	var out []*contract.Contract
+	for _, c := range r.cs {
+		if c == nil || c.TenantID != tenantID || c.PropertyID != propertyID {
+			continue
+		}
+		if status != nil && c.Status != *status {
+			continue
+		}
+		if contractType != "" && string(c.Type) != contractType {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
 func (r *fakeContractRepo) ListAutoAdjustDue(_ context.Context, _ time.Time) ([]*contract.Contract, error) {
 	return nil, nil
 }
@@ -312,6 +331,83 @@ func TestContractHandler_List_SucessoRetorna200(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("esperado 200, obtido %d (body: %s)", w.Code, w.Body.String())
+	}
+}
+
+type fakeDealByIDRepo struct {
+	fakeDealRepo
+	byID map[string]*deal.Deal
+}
+
+func (r *fakeDealByIDRepo) GetByID(_ context.Context, tenantID, id string) (*deal.Deal, error) {
+	if d, ok := r.byID[id]; ok && d.TenantID == tenantID {
+		return d, nil
+	}
+	return r.d, r.err
+}
+
+func (r *fakeDealByIDRepo) GetByIDScoped(_ context.Context, tenantID, id, brokerID string) (*deal.Deal, error) {
+	if d, ok := r.byID[id]; ok && d.TenantID == tenantID && d.BrokerID == brokerID {
+		return d, nil
+	}
+	return nil, nil
+}
+
+func TestContractHandler_List_FiltersByPropertyAndEnforcesBrokerScope(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	cRepo := &fakeContractRepo{
+		cs: []*contract.Contract{
+			{ID: "ct-p1-mine", TenantID: "tenant-a", PropertyID: "prop-1", DealID: "deal-mine", Type: contract.TypeVenda, Status: contract.StatusSigned},
+			{ID: "ct-p1-other", TenantID: "tenant-a", PropertyID: "prop-1", DealID: "deal-other", Type: contract.TypeLocacao, Status: contract.StatusSigned},
+			{ID: "ct-p2-mine", TenantID: "tenant-a", PropertyID: "prop-2", DealID: "deal-mine", Type: contract.TypeVenda, Status: contract.StatusSigned},
+		},
+	}
+	dRepo := &fakeDealByIDRepo{
+		byID: map[string]*deal.Deal{
+			"deal-mine":  {ID: "deal-mine", TenantID: "tenant-a", BrokerID: "broker-1"},
+			"deal-other": {ID: "deal-other", TenantID: "tenant-a", BrokerID: "broker-2"},
+		},
+	}
+	svc := service.NewContractService(cRepo, dRepo, &fakeEventBus{}, nil)
+	h := NewContractHandler(svc)
+
+	// Admin/gestor sees all property-1 contracts, never property-2.
+	wAdmin := httptest.NewRecorder()
+	cAdmin, _ := gin.CreateTestContext(wAdmin)
+	reqAdmin := httptest.NewRequest(http.MethodGet, "/contracts?property_id=prop-1", nil)
+	ctxAdmin := pkgcontext.WithTenantID(reqAdmin.Context(), "tenant-a")
+	ctxAdmin = pkgcontext.WithUserPermission(ctxAdmin, "admin")
+	cAdmin.Request = reqAdmin.WithContext(ctxAdmin)
+	h.List(cAdmin)
+	if wAdmin.Code != http.StatusOK {
+		t.Fatalf("admin esperado 200, obtido %d (body: %s)", wAdmin.Code, wAdmin.Body.String())
+	}
+	bodyAdmin := wAdmin.Body.Bytes()
+	if !bytes.Contains(bodyAdmin, []byte("ct-p1-mine")) || !bytes.Contains(bodyAdmin, []byte("ct-p1-other")) {
+		t.Fatalf("admin deveria ver ambos contratos de prop-1: %s", bodyAdmin)
+	}
+	if bytes.Contains(bodyAdmin, []byte("ct-p2-mine")) {
+		t.Fatalf("admin nao deveria ver contrato de prop-2: %s", bodyAdmin)
+	}
+
+	// Broker only sees deals/contracts in their own scope for prop-1.
+	wBroker := httptest.NewRecorder()
+	cBroker, _ := gin.CreateTestContext(wBroker)
+	reqBroker := httptest.NewRequest(http.MethodGet, "/contracts?property_id=prop-1", nil)
+	ctxBroker := pkgcontext.WithTenantID(reqBroker.Context(), "tenant-a")
+	ctxBroker = pkgcontext.WithAccountID(ctxBroker, "broker-1")
+	ctxBroker = pkgcontext.WithUserPermission(ctxBroker, "member")
+	ctxBroker = pkgcontext.WithFunctionalRole(ctxBroker, "corretor")
+	cBroker.Request = reqBroker.WithContext(ctxBroker)
+	h.List(cBroker)
+	if wBroker.Code != http.StatusOK {
+		t.Fatalf("broker esperado 200, obtido %d (body: %s)", wBroker.Code, wBroker.Body.String())
+	}
+	bodyBroker := wBroker.Body.Bytes()
+	if !bytes.Contains(bodyBroker, []byte("ct-p1-mine")) || bytes.Contains(bodyBroker, []byte("ct-p1-other")) {
+		t.Fatalf("corretor deveria ver apenas ct-p1-mine, obtido: %s", bodyBroker)
 	}
 }
 

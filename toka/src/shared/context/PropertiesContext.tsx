@@ -469,25 +469,33 @@ export function PropertiesProvider({
 
           const owners =
             updates.owners !== undefined
-              ? updates.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
+              ? updates.owners.map((o) => {
+                  const prev = oldProp.owners?.find((p) => p.id === o.id);
+                  return { id: o.id, type: "person", percentage: o.percentage, ...(o.since || prev?.since ? { since: o.since || prev?.since } : {}) };
+                })
               : oldProp.owners !== undefined
-                ? oldProp.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
+                ? oldProp.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage, ...(o.since ? { since: o.since } : {}) }))
                 : undefined;
 
           const capturing_brokers =
             updates.capturingBrokers !== undefined
-              ? updates.capturingBrokers.map((b) => ({
-                  id: b.id,
-                  role: b.role as any,
-                  creci: b.creci,
-                  commission_pct: b.commissionPct,
-                }))
+              ? updates.capturingBrokers.map((b) => {
+                  const prev = oldProp.capturingBrokers?.find((p) => p.id === b.id);
+                  return {
+                    id: b.id,
+                    role: b.role as any,
+                    creci: b.creci,
+                    commission_pct: b.commissionPct,
+                    ...(b.capturedAt || prev?.capturedAt ? { captured_at: b.capturedAt || prev?.capturedAt } : {}),
+                  };
+                })
               : oldProp.capturingBrokers !== undefined
                 ? oldProp.capturingBrokers.map((b) => ({
                     id: b.id,
                     role: b.role as any,
                     creci: b.creci,
                     commission_pct: b.commissionPct,
+                    ...(b.capturedAt ? { captured_at: b.capturedAt } : {}),
                   }))
                 : undefined;
 
@@ -543,7 +551,12 @@ export function PropertiesProvider({
                 ? {
                     sale_price: {
                       current_amount: resolvedPricing.salePrice,
-                      original_amount: resolvedPricing.salePrice,
+                      original_amount:
+                        oldProp.saleOriginalPrice && oldProp.saleOriginalPrice > 0
+                          ? oldProp.saleOriginalPrice
+                          : oldProp.salePrice && oldProp.salePrice > 0
+                            ? oldProp.salePrice
+                            : resolvedPricing.salePrice,
                       currency: "BRL",
                     },
                   }
@@ -552,18 +565,31 @@ export function PropertiesProvider({
                 ? {
                     rent_price: {
                       current_amount: resolvedPricing.rentPrice,
-                      original_amount: resolvedPricing.rentPrice,
+                      original_amount:
+                        oldProp.rentOriginalPrice && oldProp.rentOriginalPrice > 0
+                          ? oldProp.rentOriginalPrice
+                          : oldProp.rentPrice && oldProp.rentPrice > 0
+                            ? oldProp.rentPrice
+                            : resolvedPricing.rentPrice,
                       currency: "BRL",
                     },
                   }
                 : {}),
               condominium_fee:
                 updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined
-                  ? { current_amount: condoPrice, original_amount: condoPrice, currency: "BRL" }
+                  ? {
+                      current_amount: condoPrice,
+                      original_amount: oldProp.condominiumFee && oldProp.condominiumFee > 0 ? oldProp.condominiumFee : condoPrice,
+                      currency: "BRL",
+                    }
                   : undefined,
               property_tax:
                 updates.propertyTax !== undefined || oldProp.propertyTax !== undefined
-                  ? { current_amount: taxPrice, original_amount: taxPrice, currency: "BRL" }
+                  ? {
+                      current_amount: taxPrice,
+                      original_amount: oldProp.propertyTax && oldProp.propertyTax > 0 ? oldProp.propertyTax : taxPrice,
+                      currency: "BRL",
+                    }
                   : undefined,
             },
             areas: {

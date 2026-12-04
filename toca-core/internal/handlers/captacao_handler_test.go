@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
+	repository "github.com/oginoino/toca-core/internal/repositories"
 	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/events"
 )
@@ -60,8 +62,15 @@ func (f *fakeCaptacaoPropertyService) AddOwner(ctx context.Context, pid string, 
 func (f *fakeCaptacaoPropertyService) SetActiveDeal(ctx context.Context, pid, did string) error {
 	return nil
 }
-func (f *fakeCaptacaoPropertyService) SetEventBus(bus events.EventBus)                  {}
-func (f *fakeCaptacaoPropertyService) SetAddressProcessor(p service.AddressProcessor)   {}
+func (f *fakeCaptacaoPropertyService) GetHistory(ctx context.Context, pid string) (*property.PropertyHistoryResponse, error) {
+	return &property.PropertyHistoryResponse{PropertyID: pid}, nil
+}
+func (f *fakeCaptacaoPropertyService) TransferOwnershipFromDeal(ctx context.Context, tenantID, pid string, owners []property.OwnerRef, dealID, contractID string, at time.Time) error {
+	return nil
+}
+func (f *fakeCaptacaoPropertyService) SetEventBus(bus events.EventBus)                    {}
+func (f *fakeCaptacaoPropertyService) SetAddressProcessor(p service.AddressProcessor)     {}
+func (f *fakeCaptacaoPropertyService) SetHistoryRepo(r repository.PropertyHistoryRepository) {}
 
 func newCaptacaoRouter(svc *fakeCaptacaoPropertyService) *gin.Engine {
 	gin.SetMode(gin.TestMode)

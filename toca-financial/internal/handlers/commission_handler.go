@@ -259,7 +259,16 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 // @Router       /commissions [get]
 func (h *CommissionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	if limit <= 0 {
+		limit = 10
+	} else if limit > 200 {
+		limit = 200
+	}
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	if offset < 0 {
+		offset = 0
+	}
+	propertyID := c.Query("property_id")
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -267,7 +276,15 @@ func (h *CommissionHandler) List(c *gin.Context) {
 		return
 	}
 
-	commissions, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset)
+	var (
+		commissions []*commission.Commission
+		total       int64
+	)
+	if propertyID != "" {
+		commissions, total, err = h.service.ListByProperty(c.Request.Context(), tenantID, propertyID, limit, offset)
+	} else {
+		commissions, total, err = h.service.List(c.Request.Context(), tenantID, limit, offset)
+	}
 	if err != nil {
 		respondInternalError(c, err)
 		return

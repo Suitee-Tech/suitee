@@ -72,8 +72,8 @@ export const contractService = {
     return unwrapApiData<Contract[]>(response) || [];
   },
 
-  getAll: async (): Promise<Contract[]> => {
-    const response = await api.get<any>("/contracts");
+  getAll: async (params?: { property_id?: string; deal_id?: string; type?: string; status?: string }): Promise<Contract[]> => {
+    const response = await api.get<any>("/contracts", params ? { params } : undefined);
     return unwrapApiData<Contract[]>(response) || [];
   },
 
