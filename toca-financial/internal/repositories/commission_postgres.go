@@ -528,3 +528,45 @@ func (r *commissionPostgresRepository) Delete(ctx context.Context, id, tenantID 
 		id, tenantID)
 	return err
 }
+
+func (r *commissionPostgresRepository) ListByPropertyID(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*commission.Commission, int64, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total int64
+	if err := r.db.QueryRow(ctx, `
+		SELECT COUNT(1)
+		FROM financial.commissions
+		WHERE tenant_id = $1 AND metadata->>'property_id' = $2 AND deleted_at IS NULL
+	`, tenantID, propertyID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT metadata, updated_at
+		FROM financial.commissions
+		WHERE tenant_id = $1 AND metadata->>'property_id' = $2 AND deleted_at IS NULL
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3 OFFSET $4
+	`, tenantID, propertyID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]*commission.Commission, 0)
+	for rows.Next() {
+		var metadata []byte
+		var persistedUpdatedAt time.Time
+		if err := rows.Scan(&metadata, &persistedUpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		c, err := decodeVersionedCommission(metadata, persistedUpdatedAt)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}

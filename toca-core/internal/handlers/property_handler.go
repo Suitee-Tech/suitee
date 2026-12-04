@@ -640,3 +640,19 @@ func (h *PropertyHandler) SetActiveDeal(c *gin.Context) {
 
 	response.Success(c, "Active deal updated on property", nil)
 }
+
+// GetHistory returns chronological price adjustment and ownership history for a property.
+func (h *PropertyHandler) GetHistory(c *gin.Context) {
+	id := c.Param("id")
+	history, err := h.service.GetHistory(c.Request.Context(), id)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "not found") {
+			response.NotFound(c, "Property not found")
+			return
+		}
+		response.InternalError(c, err)
+		return
+	}
+
+	response.Success(c, "Property history retrieved successfully", history)
+}

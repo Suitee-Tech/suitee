@@ -102,6 +102,45 @@ func (s *MaintenanceService) ListByProperty(ctx context.Context, tenantID, prope
 	return s.repo.ListByProperty(ctx, tenantID, propertyID, limit, offset)
 }
 
+type propertyStatusMaintenanceRepo interface {
+	ListByPropertyFiltered(ctx context.Context, tenantID, propertyID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error)
+}
+
+// ListByPropertyForOperator lists maintenance tickets scoped to a property for
+// the admin UI, preserving optional status filtering and attachment URL signing.
+func (s *MaintenanceService) ListByPropertyForOperator(ctx context.Context, tenantID, propertyID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	var (
+		tickets []*maintenance.MaintenanceTicket
+		total   int64
+		err     error
+	)
+	if filteredRepo, ok := s.repo.(propertyStatusMaintenanceRepo); ok {
+		tickets, total, err = filteredRepo.ListByPropertyFiltered(ctx, tenantID, propertyID, status, limit, offset)
+	} else {
+		tickets, total, err = s.repo.ListByProperty(ctx, tenantID, propertyID, limit, offset)
+		if err == nil && status != "" {
+			filtered := make([]*maintenance.MaintenanceTicket, 0, len(tickets))
+			for _, t := range tickets {
+				if string(t.Status) == status {
+					filtered = append(filtered, t)
+				}
+			}
+			tickets = filtered
+			total = int64(len(filtered))
+		}
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, ticket := range tickets {
+		tickets[i], err = s.withPresignedAttachments(ctx, ticket)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	return tickets, total, nil
+}
+
 func (s *MaintenanceService) List(ctx context.Context, tenantID, status string, requesterLeadID string, rentalID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
 	return s.repo.List(ctx, tenantID, status, requesterLeadID, rentalID, limit, offset)
 }

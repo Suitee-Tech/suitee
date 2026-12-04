@@ -961,6 +961,84 @@ func (s *ContractService) ListContracts(ctx context.Context, tenantID string, st
 	return s.contractRepo.List(ctx, tenantID, status)
 }
 
+// ContractListFilter captures optional query filters for GET /api/v1/contracts.
+type ContractListFilter struct {
+	PropertyID string
+	DealID     string
+	Type       string
+	Status     string
+}
+
+type tenantPropertyContractLister interface {
+	ListByPropertyAndTenant(ctx context.Context, tenantID, propertyID string, status *contract.Status, contractType string) ([]*contract.Contract, error)
+}
+
+// ListContractsFiltered resolves tenant-scoped contracts applying optional
+// property_id, deal_id, type and status filters while enforcing callerBrokerScope.
+func (s *ContractService) ListContractsFiltered(ctx context.Context, tenantID, brokerID string, filter ContractListFilter) ([]*contract.Contract, error) {
+	var statusPtr *contract.Status
+	if st := strings.TrimSpace(filter.Status); st != "" {
+		parsed := contract.Status(st)
+		statusPtr = &parsed
+	}
+
+	propID := strings.TrimSpace(filter.PropertyID)
+	dealID := strings.TrimSpace(filter.DealID)
+	cType := strings.TrimSpace(filter.Type)
+
+	var (
+		items []*contract.Contract
+		err   error
+	)
+	switch {
+	case dealID != "":
+		items, err = s.ListContractsByDeal(ctx, tenantID, dealID, brokerID)
+	case propID != "":
+		if propRepo, ok := s.contractRepo.(tenantPropertyContractLister); ok {
+			items, err = propRepo.ListByPropertyAndTenant(ctx, tenantID, propID, statusPtr, cType)
+		} else {
+			items, err = s.contractRepo.List(ctx, tenantID, statusPtr)
+		}
+	default:
+		items, err = s.contractRepo.List(ctx, tenantID, statusPtr)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	scopeCache := make(map[string]bool)
+	out := make([]*contract.Contract, 0, len(items))
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		if propID != "" && item.PropertyID != propID {
+			continue
+		}
+		if cType != "" && !strings.EqualFold(string(item.Type), cType) {
+			continue
+		}
+		if statusPtr != nil && item.Status != *statusPtr {
+			continue
+		}
+		if strings.TrimSpace(brokerID) != "" {
+			if strings.TrimSpace(item.DealID) == "" {
+				continue
+			}
+			allowed, cached := scopeCache[item.DealID]
+			if !cached {
+				allowed = s.dealInBrokerScope(ctx, tenantID, item.DealID, brokerID) == nil
+				scopeCache[item.DealID] = allowed
+			}
+			if !allowed {
+				continue
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
 func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id string, req *contract.CreateContractRequest) (*contract.Contract, error) {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, id)
 	if err != nil {

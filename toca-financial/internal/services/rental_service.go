@@ -185,6 +185,11 @@ func (s *RentalService) ListForLeadIDs(ctx context.Context, tenantID string, lea
 	return s.repo.ListForLeadIDs(ctx, tenantID, leadIDs)
 }
 
+// ListByPropertyID returns rentals tied to a property within the tenant.
+func (s *RentalService) ListByPropertyID(ctx context.Context, tenantID, propertyID string) ([]*rental.Rental, error) {
+	return s.repo.ListByPropertyID(ctx, tenantID, propertyID)
+}
+
 // (RentalCreatedEvent removed — moved to pkg/events/contracts/rental_events.go
 // in Phase 3 so subscribers in other modules can import the contract without
 // pulling in toca-financial.)
