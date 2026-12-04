@@ -45,7 +45,7 @@ const DEFAULT_SLA_TIERS: SLATier[] = [
       escalateToSupervisor: false,
       markAsUrgent: false,
     },
-    appliesTo: ["Locação", "Medio Padrão"],
+    appliesTo: [],
   },
   {
     id: "sla-priority",

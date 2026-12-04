@@ -30,7 +30,7 @@ export const TERMS_OF_USE_URL = "/legal/termos-de-uso.md";
  * Atualizar junto com a versão sempre que mudar conteúdo material.
  */
 export const TERMS_SUMMARY = [
-  "Suitee Inteligence é um produto oferecido por 61.343.036 Ginaldo Laranjeiras Junior, CNPJ 61.343.036/0001-62.",
+  "Suitee Intelligence é um produto oferecido por 61.343.036 Ginaldo Laranjeiras Junior, CNPJ 61.343.036/0001-62.",
   "Os Termos de Uso explicam o acesso ao produto e as responsabilidades de cada usuário.",
   "A Política de Privacidade explica quando o fornecedor atua como controlador ou operador.",
   "Recursos de inteligência artificial podem enviar mensagens e contexto necessário à API da DeepSeek.",

@@ -849,7 +849,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {/* Notes */}
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">
- Observacoes{" "}
+ Observações{" "}
  <span className="text-muted-foreground font-normal">(opcional)</span>
  </label>
  <textarea
@@ -1200,7 +1200,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {showDocDetail.notes && (
  <div>
  <h4 className="text-sm font-bold text-foreground mb-2">
- Observacoes
+ Observações
  </h4>
  <p className="text-sm text-muted-foreground bg-muted p-4 rounded-xl">
  {showDocDetail.notes}
@@ -1446,7 +1446,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  {showPdfPreview.notes && (
  <div>
- <p className="font-bold text-foreground mb-1">3. OBSERVACOES</p>
+ <p className="font-bold text-foreground mb-1">3. OBSERVAÇÕES</p>
  <div className="bg-status-warning-soft border border-status-warning/20 rounded-lg p-3">
  <p className="text-foreground">{showPdfPreview.notes}</p>
  </div>
@@ -1454,7 +1454,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  )}
 
  <div>
- <p className="font-bold text-foreground mb-1">{showPdfPreview.notes ? "4" : "3"}. CLAUSULAS E CONDICOES</p>
+ <p className="font-bold text-foreground mb-1">{showPdfPreview.notes ? "4" : "3"}. CLÁUSULAS E CONDIÇÕES</p>
  <div className="space-y-2 text-muted-foreground leading-relaxed">
  <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.</p>
  <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>

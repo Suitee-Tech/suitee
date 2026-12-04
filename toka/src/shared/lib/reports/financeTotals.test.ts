@@ -77,6 +77,18 @@ describe("financeTotals · fronteira econômica da imobiliária", () => {
     expect(chargeAgencyCents(saleCharge("PAID"))).toBe(2712000);
     expect(chargeAgencyCents(rentCharge("PAID"))).toBe(10000);
 
+    // Cobrança composta só com repasse de terceiro (ex.: reembolso de manutenção)
+    // não entra como receita própria da imobiliária.
+    const ownerOnlyMaintenance = {
+      id: "maint-1",
+      status: "PAID",
+      type: "MAINTENANCE",
+      amount: 450,
+      total_amount: 450,
+      line_items: [{ description: "Reembolso ao proprietário", amount_cents: 45000, allocation_type: "owner_payable" }],
+    } as Charge;
+    expect(chargeAgencyCents(ownerOnlyMaintenance)).toBe(0);
+
     const totals = computeFinanceTotals(charges, [], [], window2026);
     expect(totals.revenue).toBe(27120 + 100);
     // O valor arrecadado (que pertence a terceiros) fica separado.

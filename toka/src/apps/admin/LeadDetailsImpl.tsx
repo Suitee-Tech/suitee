@@ -50,6 +50,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
 import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO } from "../../shared/services/lead.service";
+import { mapApiLeadToLead } from "../../shared/lib/leads/mappers";
 import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay, type Appointment } from "../../shared/data";
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
@@ -83,7 +84,7 @@ import { MatchedPropertiesCard } from "../../shared/components/MatchedProperties
 import { MediaImage } from "../../shared/components/MediaImage";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessContext";
-import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
+import { formatPhoneBR, parsePhoneBR, formatCpfCnpj, parseCpfCnpj } from "../../shared/utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../shared/utils/format";
 import { getAvatarThumbUrl } from "../../shared/media";
 import { useQuery } from "@tanstack/react-query";
@@ -228,6 +229,7 @@ export function LeadDetails() {
     try {
       const data = await leadService.getById(id);
       setApiLead(data);
+      setLead((prev) => prev ?? mapApiLeadToLead(data));
       if (data.property_interest) setEditInterest(data.property_interest);
 
       if (data.history) {
@@ -447,6 +449,9 @@ export function LeadDetails() {
         name: lead.name,
         email: lead.email,
         phone: parsePhoneBR(lead.phone),
+        document: lead.document?.trim() ?? "",
+        company_name: lead.companyName?.trim() ?? "",
+        address: lead.address?.trim() ?? "",
         source: lead.source ? ((sourceMap[lead.source] || "MANUAL") as any) : undefined,
         assigned_broker_id: lead.agentId ?? "",
         property_interest: editInterest,
@@ -462,6 +467,9 @@ export function LeadDetails() {
         name: lead.name,
         email: lead.email,
         phone: parsePhoneBR(lead.phone),
+        document: lead.document?.trim() ?? "",
+        companyName: lead.companyName?.trim() ?? "",
+        address: lead.address?.trim() ?? "",
         agentId: lead.agentId,
         source: lead.source,
         leadType: lead.leadType,
@@ -556,6 +564,14 @@ export function LeadDetails() {
     }
   };
 
+  if (isLoading && !lead) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-muted p-8">
+        <div className="w-8 h-8 border-4 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+
   if (!lead) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
@@ -571,14 +587,6 @@ export function LeadDetails() {
   const leadTypeConf = LEAD_TYPE_CONFIG[lead.leadType || "compra_venda"];
   const isClient = lead.isClient || lead.status === "Convertido";
   const budgetLabel = lead.leadType === "locacao" ? "Orçamento Mensal" : "Orçamento";
-
-  if (isLoading) {
-    return (
-      <div className="flex-1 flex items-center justify-center bg-muted p-8">
-        <div className="w-8 h-8 border-4 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-x-hidden overflow-y-auto">
@@ -693,6 +701,14 @@ export function LeadDetails() {
                     >
                       <CalendarPlus className="w-4 h-4" /> Agendar
                     </Button>
+                    {lead.leadType === "captacao" && !apiLead?.captacao_property_id && (
+                      <Button
+                        variant="outline"
+                        onClick={() => setIsCaptacaoWizardOpen(true)}
+                      >
+                        <Building2 className="w-4 h-4" /> Converter em Imóvel
+                      </Button>
+                    )}
                     <Button
                       variant="success"
                       onClick={() => setIsCreatingDeal(true)}
@@ -719,7 +735,7 @@ export function LeadDetails() {
                             className="w-full justify-start"
                           >
                             <CheckCircle2 className="w-4 h-4 text-status-ok" />
-                            <span>Marcar como cliente</span>
+                            <span>{lead.leadType === "captacao" ? "Converter em Imóvel" : "Marcar como cliente"}</span>
                           </Button>
                           {can("leads:write") && String(lead.status) !== "DISQUALIFIED" && (
                             <Button
@@ -950,9 +966,12 @@ export function LeadDetails() {
                         )}
                       </div>
                       <div>
-                        <Label>Fonte / Origem</Label>
+                        <label htmlFor="lead-source-select" className="block text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                          Fonte / Origem
+                        </label>
                         {isEditing ? (
                           <NativeSelect
+                            id="lead-source-select"
                             value={lead.source || ""}
                             onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500"
@@ -966,6 +985,48 @@ export function LeadDetails() {
                           </NativeSelect>
                         ) : (
                           <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ""] || "Não informado"}</p>
+                        )}
+                      </div>
+                      <div>
+                        <Label>CPF / CNPJ</Label>
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={formatCpfCnpj(lead.document || "")}
+                            onChange={(e) => setLead({ ...lead, document: parseCpfCnpj(e.target.value) })}
+                            placeholder="000.000.000-00"
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500"
+                          />
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{lead.document ? formatCpfCnpj(lead.document) : "Não informado"}</p>
+                        )}
+                      </div>
+                      <div>
+                        <Label>Empresa</Label>
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={lead.companyName || ""}
+                            onChange={(e) => setLead({ ...lead, companyName: e.target.value })}
+                            placeholder="Nome da empresa (opcional)"
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500"
+                          />
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{lead.companyName || "Não informado"}</p>
+                        )}
+                      </div>
+                      <div>
+                        <Label>Endereço</Label>
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={lead.address || ""}
+                            onChange={(e) => setLead({ ...lead, address: e.target.value })}
+                            placeholder="Rua, número, bairro, cidade (opcional)"
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500"
+                          />
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{lead.address || "Não informado"}</p>
                         )}
                       </div>
                     </div>

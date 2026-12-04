@@ -21,12 +21,14 @@ export function SectionCard({
   children,
   delay = 0,
   actions,
+  bodyClassName,
 }: {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
   delay?: number;
   actions?: React.ReactNode;
+  bodyClassName?: string;
 }) {
   return (
     <motion.div
@@ -42,7 +44,7 @@ export function SectionCard({
         </div>
         {actions}
       </div>
-      <div className="p-6">{children}</div>
+      <div className={bodyClassName ?? "p-6"}>{children}</div>
     </motion.div>
   );
 }

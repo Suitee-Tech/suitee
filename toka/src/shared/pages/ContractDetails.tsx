@@ -23,6 +23,7 @@ import {
   Building2,
   FileSignature,
   Crown,
+  RefreshCw,
 } from "lucide-react";
 import { useMemo, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -47,6 +48,7 @@ import { SuperDocEditor } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
   ensureSuperDocTheme,
+  resetSuperDocScrollToTop,
   SUPERDOC_DISPLAY_FONT,
   SUPERDOC_VIEWING_UI_CONFIG,
   SUPERDOC_ZOOM_CONFIG,
@@ -76,6 +78,16 @@ import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ResponsiveTable } from "../ui/responsive-table";
+
+function canHaveSignedFile(contract: Pick<Contract, "status" | "signed_document_url">): boolean {
+  return (
+    contract.status === ContractStatus.SIGNED ||
+    contract.status === ContractStatus.ACTIVE ||
+    contract.status === ContractStatus.EXPIRED ||
+    contract.status === ContractStatus.TERMINATED ||
+    Boolean(contract.signed_document_url)
+  );
+}
 
 export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
@@ -113,10 +125,29 @@ export function ContractDetails() {
   const [showSendModal, setShowSendModal] = useState(false);
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
   const [signedFileUrl, setSignedFileUrl] = useState<string | null>(null);
+  const [signedFileLoading, setSignedFileLoading] = useState(false);
   const [showTerminate, setShowTerminate] = useState(false);
   const [showReadjust, setShowReadjust] = useState(false);
   const [showEditDocument, setShowEditDocument] = useState(false);
   const [showAmend, setShowAmend] = useState(false);
+  const [defaultAmendPreset, setDefaultAmendPreset] = useState<"amend" | "renew">("amend");
+
+  useEffect(() => {
+    if (
+      contract &&
+      searchParams.get("aditivo") === "1" &&
+      (contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) &&
+      !contract.amends_contract_id
+    ) {
+      setDefaultAmendPreset(searchParams.get("renovar") === "1" ? "renew" : "amend");
+      setShowAmend(true);
+    }
+  }, [contract, searchParams]);
+
+  const contractPreviewFile = useMemo(
+    () => (contract?.content ? base64ToFile(contract.content, "contrato.docx") : null),
+    [contract?.content],
+  );
 
   const openSignatureFlow = () => {
     if (canUseSignature) setShowSendModal(true);
@@ -136,11 +167,12 @@ export function ContractDetails() {
 
   useEffect(() => {
     // A assinatura em andamento inclui o estado PARCIAL: o contrato vira
-    // PARTIALLY_SIGNED no primeiro signatário e continua assim até o último. A
-    // condição antiga (só PENDING_SIGNATURE) parava o polling exatamente aí — a
-    // tela congelava em "1 de 2" e nunca via a assinatura concluir.
+    // PARTIALLY_SIGNED no primeiro signatário e continua assim até o último.
     if (!contract || !isSignatureInFlight(contract.status)) return;
     let cancelled = false;
+    let timer: number | undefined;
+    let rapidAttempts = 0;
+
     const tick = async () => {
       try {
         const env = await signatureService.getByContract(contract.id);
@@ -148,29 +180,47 @@ export function ContractDetails() {
         setEnvelope(env);
         if (isEnvelopeTerminal(env?.status)) {
           loadContract(contract.id);
+          return;
+        }
+        if (!env && contract.status !== ContractStatus.DRAFT && rapidAttempts < 10) {
+          rapidAttempts += 1;
+          timer = window.setTimeout(() => void tick(), 1500);
         }
       } catch (err) {
         console.warn("envelope poll failed", err);
       }
     };
-    tick();
-    const interval = window.setInterval(tick, 15000);
+    void tick();
+    const interval = window.setInterval(() => void tick(), 15000);
     return () => {
       cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
       window.clearInterval(interval);
     };
   }, [contract?.id, contract?.status]);
 
   const loadContract = async (contractId: string) => {
     try {
-      setLoading(true);
+      if (!contract || contract.id !== contractId) setLoading(true);
       const data = await contractService.getById(contractId);
       setContract(data);
 
-      contractService
-        .getSignedFileUrl(contractId)
-        .then((res) => setSignedFileUrl(res?.url ?? null))
-        .catch(() => setSignedFileUrl(null));
+      if (canHaveSignedFile(data)) {
+        // Resolve the signed PDF before revealing the contract viewer so
+        // SuperDocEditor never mounts and unmounts mid-initialization.
+        setSignedFileLoading(true);
+        try {
+          const res = await contractService.getSignedFileUrl(contractId);
+          setSignedFileUrl(res?.url ?? null);
+        } catch {
+          setSignedFileUrl(null);
+        } finally {
+          setSignedFileLoading(false);
+        }
+      } else {
+        setSignedFileUrl(null);
+        setSignedFileLoading(false);
+      }
 
       if (data.deal_id) {
         import("../services/deal.service").then(({ dealService }) => {
@@ -309,11 +359,14 @@ export function ContractDetails() {
     }
     try {
       await contractService.sendForSignature(contract.id, req as any);
+      const activeProvider = (envelope?.provider || contract.signature_provider || "").toLowerCase();
       const providerLabel =
-        (contract.signature_provider ?? import.meta.env.VITE_SIGNATURE_PROVIDER ?? "clicksign") === "documenso"
+        activeProvider === "documenso"
           ? "Documenso"
-          : "Clicksign";
-      toast.success(`Contrato enviado para ${providerLabel} — aguardando assinaturas.`);
+          : activeProvider === "clicksign"
+            ? "Clicksign"
+            : "assinatura eletrônica";
+      toast.success(`Envio solicitado para ${providerLabel}. Acompanhe o status do envelope abaixo.`);
       loadContract(contract.id);
     } catch (err: unknown) {
       // O envio é recusado com 409 quando o contrato já foi enviado
@@ -375,8 +428,8 @@ export function ContractDetails() {
     return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val);
   };
 
-  const contractValue = deal?.value || 0;
-  const commissionPct = deal?.commission_pct || 0;
+  const contractValue = deal?.value || contract.value || 0;
+  const commissionPct = deal?.commission ?? deal?.commission_pct ?? contract.commission_pct ?? 0;
   const commissionValue = (contractValue * commissionPct) / 100;
   const clientName =
     contract.signatories.find((s) =>
@@ -384,6 +437,10 @@ export function ContractDetails() {
     )?.name || "Cliente";
 
   const handleExportPdf = async () => {
+    if (!canHaveSignedFile(contract)) {
+      toast.error("O PDF assinado fica disponível após a conclusão da assinatura.");
+      return;
+    }
     try {
       const signed = await contractService.getSignedFileUrl(contract.id);
       if (!signed?.url) {
@@ -397,11 +454,12 @@ export function ContractDetails() {
   };
 
   const StatusBadge = ({ status }: { status: string }) => {
-    const isAtivo = status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED;
+    const isSendError =
+      envelope?.status === "ERROR" &&
+      (status === ContractStatus.PENDING_SIGNATURE || status === ContractStatus.PARTIALLY_SIGNED);
+    const isAtivo = !isSendError && (status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED);
     const isEncerrado = status === ContractStatus.TERMINATED || status === ContractStatus.EXPIRED;
-    // O parcial é meio caminho: já houve assinatura, falta o resto. Ficava com o
-    // tom de alerta do "aguardando" e sem rótulo (a tela mostrava o enum cru).
-    const isParcial = status === ContractStatus.PARTIALLY_SIGNED;
+    const isParcial = !isSendError && status === ContractStatus.PARTIALLY_SIGNED;
 
     let colorClass = "bg-status-warning-soft text-status-warning border-status-warning/30";
     let dotClass = "bg-status-warning";
@@ -414,9 +472,13 @@ export function ContractDetails() {
       ACTIVE: "Vigente",
       EXPIRED: "Expirado",
       TERMINATED: "Encerrado",
+      ERROR: "Erro no envio",
     };
 
-    if (isAtivo) {
+    if (isSendError) {
+      colorClass = "bg-status-critical-soft text-status-critical border-status-critical/30";
+      dotClass = "bg-status-critical";
+    } else if (isAtivo) {
       colorClass = "bg-status-ok-soft text-status-ok border-status-ok/30";
       dotClass = "bg-status-ok";
     } else if (isParcial) {
@@ -427,6 +489,8 @@ export function ContractDetails() {
       dotClass = "bg-muted-foreground/30";
     }
 
+    const displayStatus = isSendError ? "ERROR" : status;
+
     return (
       <span
         className={clsx(
@@ -435,7 +499,7 @@ export function ContractDetails() {
         )}
       >
         <span className={clsx("w-1.5 h-1.5 rounded-full", dotClass)}></span>
-        {STATUS_LABELS[status] ?? status}
+        {STATUS_LABELS[displayStatus] ?? displayStatus}
       </span>
     );
   };
@@ -500,7 +564,13 @@ export function ContractDetails() {
                 {canUseSignature ? "Enviar para Assinatura" : "Assinatura digital Pro"}
               </Button>
             )}
-            {isSignatureInFlight(contract.status) && contract.status !== ContractStatus.DRAFT && (
+            {envelope?.status === "ERROR" && isSignatureInFlight(contract.status) && contract.status !== ContractStatus.DRAFT && (
+              <Button onClick={openSignatureFlow} variant="outline" className="border-status-critical/40 text-status-critical hover:bg-status-critical-soft">
+                <RefreshCw className="w-4 h-4" />
+                Reenviar para Assinatura
+              </Button>
+            )}
+            {envelope?.status !== "ERROR" && isSignatureInFlight(contract.status) && contract.status !== ContractStatus.DRAFT && (
               <span className="px-4 py-2 bg-status-warning-soft text-status-warning border border-status-warning/30 rounded-lg font-medium flex items-center gap-2">
                 <Clock className="w-4 h-4" />
                 Aguardando assinaturas
@@ -516,14 +586,32 @@ export function ContractDetails() {
                   </Button>
                 )}
                 {!contract.amends_contract_id && (
-                  <Button
-                    variant="outline"
-                    onClick={() => setShowAmend(true)}
-                    title="Criar aditivo (novo contrato com termos atualizados)"
-                  >
-                    <FileSignature className="w-4 h-4 text-primary-600" />
-                    Aditivo
-                  </Button>
+                  <>
+                    {isRentalContract && (
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setDefaultAmendPreset("renew");
+                          setShowAmend(true);
+                        }}
+                        title="Renovar contrato de locação (novo prazo e reajuste via aditivo)"
+                      >
+                        <RefreshCw className="w-4 h-4 text-primary-600" />
+                        Renovar
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setDefaultAmendPreset("amend");
+                        setShowAmend(true);
+                      }}
+                      title="Criar aditivo (novo contrato com termos atualizados)"
+                    >
+                      <FileSignature className="w-4 h-4 text-primary-600" />
+                      Aditivo
+                    </Button>
+                  </>
                 )}
                 <Button
                   variant="outline"
@@ -640,12 +728,16 @@ export function ContractDetails() {
                       <PenTool className="w-4 h-4" /> Editar documento
                     </Button>
                   )}
-                  <div className="border border-border rounded-lg overflow-hidden h-[520px]">
-                    {signedFileUrl ? (
+                  <div data-superdoc-host="contract-detail-viewer" className="border border-border rounded-lg overflow-hidden h-[520px]">
+                    {signedFileLoading ? (
+                      <p className="p-4 text-sm text-muted-foreground">Carregando documento assinado...</p>
+                    ) : signedFileUrl ? (
                       <iframe src={signedFileUrl} title="Contrato assinado" className="w-full h-full" />
-                    ) : contract.content ? (
+                    ) : contractPreviewFile ? (
                       <SuperDocEditor
-                        document={base64ToFile(contract.content, "contrato.docx")}
+                        key={`${contract.id}-${contractPreviewFile.size}`}
+                        id={`contract-detail-superdoc-${contract.id}`}
+                        document={contractPreviewFile}
                         user={{ name: "Operador", email: "operador@suitee.com" }}
                         isInternal
                         hideToolbar
@@ -657,6 +749,7 @@ export function ContractDetails() {
                         zoom={SUPERDOC_ZOOM_CONFIG}
                         onReady={() => {
                           void ensureSuperDocTheme();
+                          resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="contract-detail-viewer"]'));
                         }}
                         className="h-full w-full"
                       />
@@ -672,14 +765,27 @@ export function ContractDetails() {
                     Partes Envolvidas (Signatários)
                   </h3>
                   {envelope && (
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-100 bg-primary-50 p-3 text-sm">
+                    <div
+                      className={clsx(
+                        "mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm",
+                        envelope.status === "ERROR"
+                          ? "border-status-critical/30 bg-status-critical-soft text-status-critical"
+                          : "border-primary-100 bg-primary-50",
+                      )}
+                    >
                       <div>
-                        <span className="font-medium text-primary-900">
-                          {envelope.provider === "documenso" ? "Documenso" : "Clicksign"}
+                        <span className={clsx("font-medium", envelope.status === "ERROR" ? "text-status-critical" : "text-primary-900")}>
+                          {(envelope.provider || contract.signature_provider) === "documenso"
+                            ? "Documenso"
+                            : (envelope.provider || contract.signature_provider) === "clicksign"
+                              ? "Clicksign"
+                              : "Assinatura Eletrônica"}
                           {envelope.environment ? ` · ${envelope.environment}` : ""}
                         </span>
-                        <span className="ml-2 text-primary-800">Status do envelope: {envelope.status}</span>
-                        {envelope.last_error && <span className="ml-2 text-red-700">· {envelope.last_error}</span>}
+                        <span className={clsx("ml-2", envelope.status === "ERROR" ? "text-status-critical" : "text-primary-800")}>
+                          Status do envelope: {envelope.status}
+                        </span>
+                        {envelope.last_error && <span className="ml-2 text-status-critical">· {envelope.last_error}</span>}
                       </div>
                       {/*
                         Só oferece o PDF assinado quando a assinatura terminou. O
@@ -725,6 +831,11 @@ export function ContractDetails() {
                               <p className="text-xs text-status-critical flex items-center gap-1 font-medium">
                                 <X className="w-3 h-3" />
                                 Recusou assinar
+                              </p>
+                            ) : envelope?.status === "ERROR" ? (
+                              <p className="text-xs text-status-critical flex items-center gap-1 font-medium">
+                                <AlertCircle className="w-3 h-3" />
+                                Falha no envio para assinatura
                               </p>
                             ) : (
                               <p className="text-xs text-status-warning flex items-center gap-1 font-medium">
@@ -971,8 +1082,9 @@ export function ContractDetails() {
       )}
       {contract && (
         <AmendDocumentPanel
-          key={`${contract.id}-${showEditDocument ? "edit" : "create"}`}
+          key={`${contract.id}-${showEditDocument ? "edit" : defaultAmendPreset}`}
           mode={showEditDocument ? "edit" : "create"}
+          preset={defaultAmendPreset}
           open={showAmend || showEditDocument}
           onClose={() => { setShowAmend(false); setShowEditDocument(false); }}
           contract={contract}

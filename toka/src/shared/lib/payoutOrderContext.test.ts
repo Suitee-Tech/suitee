@@ -7,6 +7,7 @@ import {
   payoutOriginKind,
   payoutOriginLabel,
   payoutStatusLabel,
+  readInitialPayoutStatus,
 } from "./payoutOrderContext";
 
 const order = (overrides: Partial<PayoutOrder> = {}): PayoutOrder => ({
@@ -61,5 +62,12 @@ describe("contexto da ordem de pagamento", () => {
     expect(payoutCoveragePendingLabel(order({ source_ref: { deal_id: "deal-1" } }), 0)).toBe(
       "Ordem encerrada ou indisponível para ação em lote",
     );
+  });
+
+  it("interpreta o filtro inicial de status pela query string", () => {
+    expect(readInitialPayoutStatus("")).toBe("PENDING_REVIEW");
+    expect(readInitialPayoutStatus("?status=all")).toBe("");
+    expect(readInitialPayoutStatus("?status=approved")).toBe("APPROVED");
+    expect(readInitialPayoutStatus("?status=INVALID")).toBe("PENDING_REVIEW");
   });
 });

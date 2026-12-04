@@ -29,7 +29,6 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
     }
     return null;
   }
-  const hidePii = dealStatus === "PROPOSAL" || dealStatus === "NEGOTIATION";
   return (
     <PortalSection title="Partes envolvidas" subtitle="Quem está envolvido nesta transação">
       <ul className="space-y-3">
@@ -42,7 +41,7 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
           const associatedSigner = normalizedPartyEmail
             ? signers?.find((s) => s.email?.trim().toLowerCase() === normalizedPartyEmail)
             : undefined;
-          const doc = maskDocument(party.document);
+          const doc = isMe ? maskDocument(party.document) : null;
           return (
             <li key={party.id} className={clsx("rounded-xl border p-3 flex flex-col gap-2", isMe ? "border-status-ok/30 bg-status-ok-soft/50" : "border-border bg-card")}>
               <div className="flex items-start gap-3">
@@ -57,10 +56,10 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
                   <p className="text-xs text-muted-foreground">{portalRoleLabel(party.role)}</p>
                   {doc && <p className="text-caption text-muted-foreground/80 mt-0.5">{doc}</p>}
                   <div className="flex items-center gap-3 mt-1 text-caption text-muted-foreground flex-wrap">
-                    {party.email && (!hidePii || isMe) && (
+                    {party.email && isMe && (
                       <span className="inline-flex items-center gap-1"><Mail className="w-3 h-3" aria-hidden="true" /><span className="truncate max-w-[180px]">{party.email}</span></span>
                     )}
-                    {party.phone && (!hidePii || isMe) && (
+                    {party.phone && isMe && (
                       <span className="inline-flex items-center gap-1"><Phone className="w-3 h-3" aria-hidden="true" />{party.phone}</span>
                     )}
                   </div>

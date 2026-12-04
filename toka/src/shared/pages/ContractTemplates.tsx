@@ -33,10 +33,12 @@ import {
 import {
   createTemplateEditorUiConfig,
   ensureSuperDocTheme,
+  resetSuperDocScrollToTop,
   SUPERDOC_DISPLAY_FONT,
   SUPERDOC_ZOOM_CONFIG,
 } from "../components/contract-editor/superdocConfig";
 import { getVariableByKey, isSystemVariable } from "../contracts/contractVariables";
+import { classifyContractTemplate, sortTemplatesByPriority } from "../utils/contractTemplateMeta";
 import {
   base64ToFile,
   type DocxVariableMarker,
@@ -589,8 +591,8 @@ export function ContractTemplates({
   const handleInsertVariable = useCallback(
     async (key: string) => {
       const token = `{{${key}}}`;
-      const superdoc = editorRef.current?.getInstance();
-      const editor = superdoc?.activeEditor;
+      const superdoc = editorRef.current?.getInstance() as any;
+      const editor = superdoc?.activeEditor as any;
 
       try {
         if (editor?.doc) {
@@ -640,6 +642,20 @@ export function ContractTemplates({
               return;
             }
           }
+        }
+        // Fallback direto no ProseMirror/Tiptap quando SuperDoc.doc.insert não captura seleção.
+        const pmInserted =
+          editor?.commands?.insertContent?.(token) ??
+          editor?.chain?.()?.focus?.()?.insertContent?.(token)?.run?.();
+        if (pmInserted) {
+          setHasUnsavedChanges(true);
+          void copyToClipboard(token);
+          toast.success(`Inserido no documento: ${token}`);
+          setTimeout(() => detection.triggerScan(), 350);
+          if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches) {
+            setMobilePanelOpen(false);
+          }
+          return;
         }
       } catch (err) {
         console.debug("Falha na inserção direta no cursor, usando clipboard", err);
@@ -1510,6 +1526,7 @@ export function ContractTemplates({
                 onReady={({ superdoc }) => {
                   editorReadyRef.current = true;
                   void ensureSuperDocTheme();
+                  resetSuperDocScrollToTop(editorCanvasRef.current);
                   attachSuperDocObservers(superdoc);
                 }}
                 onEditorCreate={() => {
@@ -1601,14 +1618,16 @@ export function ContractTemplates({
           </div>
           {(() => {
             const q = templateSearch.trim().toLowerCase();
-            const filteredTemplates = q
-              ? templates.filter(
-                  (tpl) =>
-                    tpl.name.toLowerCase().includes(q) ||
-                    (tpl.description || "").toLowerCase().includes(q) ||
-                    (tpl.variables || []).some((v) => v.toLowerCase().includes(q)),
-                )
-              : templates;
+            const filteredTemplates = sortTemplatesByPriority(
+              q
+                ? templates.filter(
+                    (tpl) =>
+                      tpl.name.toLowerCase().includes(q) ||
+                      (tpl.description || "").toLowerCase().includes(q) ||
+                      (tpl.variables || []).some((v) => v.toLowerCase().includes(q)),
+                  )
+                : templates,
+            );
             if (filteredTemplates.length === 0) {
               return (
                 <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
@@ -1618,14 +1637,30 @@ export function ContractTemplates({
             }
             return (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredTemplates.map((tpl) => (
+                {filteredTemplates.map((tpl) => {
+                  const templateMeta = classifyContractTemplate(tpl);
+                  return (
                   <div
                     key={tpl.id}
                     className="bg-card rounded-2xl border border-border shadow-sm p-6 flex flex-col hover:shadow-md transition-shadow"
                   >
                     <div className="flex items-start justify-between mb-4">
-                      <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
-                        <FileText className="w-6 h-6" />
+                      <div className="flex items-center gap-2.5">
+                        <div className="p-3 bg-primary-50 text-primary-600 rounded-xl">
+                          <FileText className="w-6 h-6" />
+                        </div>
+                        {templateMeta.label && (
+                          <span
+                            className={cn(
+                              "px-2.5 py-0.5 rounded-full text-xs font-semibold border",
+                              templateMeta.category === "SALE"
+                                ? "bg-primary-50 text-primary-700 border-primary-200"
+                                : "bg-status-ok-soft text-status-ok border-status-ok/30",
+                            )}
+                          >
+                            {templateMeta.label}
+                          </span>
+                        )}
                       </div>
                       <div className="flex gap-1">
                         <Button
@@ -1686,7 +1721,8 @@ export function ContractTemplates({
                       </Button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             );
           })()}

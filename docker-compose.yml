@@ -584,6 +584,7 @@ services:
       - DOCUMENSO_PUBLIC_URL=${DOCUMENSO_PUBLIC_URL:-http://localhost:${DOCUMENSO_PORT:-3010}}
       - DOCUMENSO_API_KEY=${DOCUMENSO_API_KEY:-}
       - DOCUMENSO_WEBHOOK_SECRET=${DOCUMENSO_WEBHOOK_SECRET:-}
+      - DOCUMENSO_BOOTSTRAP_WEBHOOK_URL=${DOCUMENSO_BOOTSTRAP_WEBHOOK_URL:-http://toca-signature:8093/webhooks/documenso}
       # Banco do Documenso: lido para download do PDF assinado e geração do certificado de assinatura.
       - DOCUMENSO_DATABASE_URL=${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       # URL base para link de verificação na página de certificação do PDF assinado.
@@ -1259,10 +1260,15 @@ services:
       # Usar armazenamento local por padrão; configurar S3 para produção.
       NEXT_PRIVATE_UPLOAD_TRANSPORT: local
       NEXT_PRIVATE_UPLOAD_LOCAL_PATH: /data/documents
-      # ── Encryption ───────────────────────────────────────────────────────
+      # Encryption
       # Chave de criptografia para tokens de assinatura (32+ chars hex).
       NEXT_PRIVATE_ENCRYPTION_KEY: ${DOCUMENSO_ENCRYPTION_KEY:-12345678901234567890123456789012}
       NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: ${DOCUMENSO_ENCRYPTION_SECONDARY_KEY:-12345678901234567890123456789012}
+      # Provisionamento idempotente local de ApiToken/Webhook quando DB está vazio
+      DOCUMENSO_ENV: ${APP_ENV:-development}
+      DOCUMENSO_BOOTSTRAP_API_KEY: ${DOCUMENSO_API_KEY:-}
+      DOCUMENSO_BOOTSTRAP_WEBHOOK_SECRET: ${DOCUMENSO_WEBHOOK_SECRET:-}
+      DOCUMENSO_BOOTSTRAP_WEBHOOK_URL: http://toca-signature:8093/webhooks/documenso
     volumes:
       - documenso_data:/data
     command: ["sh", "/docker-patches/start-wrapper.sh"]

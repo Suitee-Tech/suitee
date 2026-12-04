@@ -9,6 +9,25 @@ export const SUPERDOC_DISPLAY_FONT =
   '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
 /**
+ * Resets scrollable containers inside a contained SuperDoc mount to top=0 after
+ * SuperDoc completes its initial layout/auto-focus pass so compact embedded
+ * previews never open mid-document.
+ */
+export function resetSuperDocScrollToTop(containerEl?: HTMLElement | null): void {
+  if (typeof window === "undefined" || !containerEl) return;
+  const reset = () => {
+    const selectors = ".superdoc__sub-document, .superdoc-editor-container, .superdoc-wrapper";
+    containerEl.querySelectorAll<HTMLElement>(selectors).forEach((el) => {
+      if (el.scrollTop > 0) el.scrollTop = 0;
+    });
+    if (containerEl.scrollTop > 0) containerEl.scrollTop = 0;
+  };
+  reset();
+  window.requestAnimationFrame(reset);
+  window.setTimeout(reset, 120);
+}
+
+/**
  * Shared zoom defaults for embedded SuperDoc viewers/editors so pages fit
  * cleanly inside both sidebars and full-screen canvases without clipping the
  * toolbar or producing unwanted horizontal scrollbars at initial load.

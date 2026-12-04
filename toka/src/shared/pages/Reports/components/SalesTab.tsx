@@ -57,7 +57,7 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
               <ReportKPICard
                 label="Contratos de Venda"
                 value={String(analytics.salesContracts)}
-                change={10}
+                change={compChange(analytics.salesContracts, prevAnalytics.salesContracts)}
                 icon={FileText}
                 iconBg="bg-status-warning-soft"
                 iconColor="text-status-warning"
@@ -66,7 +66,7 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
               <ReportKPICard
                 label="Contratos de Locação"
                 value={String(analytics.rentalContracts)}
-                change={20}
+                change={compChange(analytics.rentalContracts, prevAnalytics.rentalContracts)}
                 icon={FileText}
                 iconBg="bg-sky-50"
                 iconColor="text-status-info"
@@ -115,14 +115,14 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
           </RC>
         </ChartCard>
 
-        <ChartCard title="Imóveis por Status" subtitle="Distribuição do portfolio" delay={0.15}>
+        <ChartCard title="Imóveis por Status" subtitle="Distribuição do portfólio" delay={0.15}>
           <div className="flex h-75 items-center justify-center">
             <Donut data={propertyStatusData} colors={PIE_COLORS} />
           </div>
         </ChartCard>
       </div>
 
-      <ChartCard title="Valor por Tipo de Transacao" subtitle="Vendas vs locacoes - volume financeiro" delay={0.2}>
+      <ChartCard title="Valor por Tipo de Transação" subtitle="Vendas vs locações - volume financeiro" delay={0.2}>
         <RC height={280}>
           <BarChart data={monthlySalesData}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />

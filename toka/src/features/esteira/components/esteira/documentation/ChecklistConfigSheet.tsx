@@ -397,7 +397,7 @@ export function ChecklistConfigSheet({
                   placeholder="Nome do documento"
                   className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 />
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <NativeSelect
                     value={newItemCategory}
                     onChange={(e) => onNewItemCategoryChange(e.target.value as ChecklistItemCategory)}
@@ -462,7 +462,7 @@ export function ChecklistConfigSheet({
             <p className="mb-2 text-caption text-muted-foreground">
               Adicionar em <b className="text-foreground">{activeScope.title}</b>
             </p>
-            <div className="flex justify-between gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
               <Button variant="outline" size="sm" className="gap-1.5" onClick={onOpenPicker}>
                 <Paperclip className="h-3.5 w-3.5" /> Selecionar da biblioteca
               </Button>

@@ -1,12 +1,12 @@
-# Termos de Uso — Suitee Inteligence
+# Termos de Uso — Suitee Intelligence
 
 **Versão 1.0** · Vigente a partir de 6 de outubro de 2026.
 
-Estes Termos regulam o acesso e o uso do produto **Suitee Inteligence**. Leia-os antes de criar conta ou continuar usando o serviço. A [Política de Privacidade](/privacy) explica como dados pessoais são tratados; seu aceite contratual não substitui consentimentos específicos previstos naquela Política.
+Estes Termos regulam o acesso e o uso do produto **Suitee Intelligence**. Leia-os antes de criar conta ou continuar usando o serviço. A [Política de Privacidade](/privacy) explica como dados pessoais são tratados; seu aceite contratual não substitui consentimentos específicos previstos naquela Política.
 
 ## 1. Fornecedor e identificação do produto
 
-**Suitee Inteligence** é o nome do produto e serviço digital. Não é uma pessoa jurídica distinta nem a razão social do fornecedor. O produto é oferecido por **61.343.036 Ginaldo Laranjeiras Junior**, empresário individual, CNPJ **61.343.036/0001-62**.
+**Suitee Intelligence** é o nome do produto e serviço digital. Não é uma pessoa jurídica distinta nem a razão social do fornecedor. O produto é oferecido por **61.343.036 Ginaldo Laranjeiras Junior**, empresário individual, CNPJ **61.343.036/0001-62**.
 
 - **Endereço cadastral:** Rua Emílio de Sousa Docca, nº 834, Vila Santa Catarina, São Paulo/SP, CEP 04379-028.
 - **Contato:** ginaldolaranjeiras@gmail.com · (11) 2089-7534.
@@ -43,11 +43,11 @@ Você declara ter autorização para inserir o conteúdo e instruir seu tratamen
 
 Quando você usar recursos de inteligência artificial, mensagens, contexto necessário e informações de ferramentas podem ser processados pelo fornecedor e transmitidos à API da DeepSeek, conforme descrito na Política de Privacidade. Respostas automáticas podem conter erros; revise-as antes de tomar decisões, orientar terceiros ou gerar documentos. Você é responsável por verificar se pode enviar os dados usados no pedido.
 
-Integrações de assinatura, comunicação, pagamento ou outros serviços externos seguem também os termos desses fornecedores. O uso de uma integração pode exigir o envio dos dados necessários à função solicitada. Serviços externos têm disponibilidade e políticas próprias; isso não elimina responsabilidades que a lei atribui ao fornecedor do Suitee Inteligence.
+Integrações de assinatura, comunicação, pagamento ou outros serviços externos seguem também os termos desses fornecedores. O uso de uma integração pode exigir o envio dos dados necessários à função solicitada. Serviços externos têm disponibilidade e políticas próprias; isso não elimina responsabilidades que a lei atribui ao fornecedor do Suitee Intelligence.
 
 ## 7. Limites do papel do produto
 
-Salvo contrato separado que diga expressamente o contrário, o Suitee Inteligence é ferramenta de software. O fornecedor não se torna imobiliária, corretor, locador, locatário, parte de uma negociação, titular de valores ou representante dos usuários apenas por fornecer o produto. O fornecedor não decide o conteúdo de anúncios, ofertas, contratos, cobranças, repasses ou comunicações inseridos pelo cliente.
+Salvo contrato separado que diga expressamente o contrário, o Suitee Intelligence é ferramenta de software. O fornecedor não se torna imobiliária, corretor, locador, locatário, parte de uma negociação, titular de valores ou representante dos usuários apenas por fornecer o produto. O fornecedor não decide o conteúdo de anúncios, ofertas, contratos, cobranças, repasses ou comunicações inseridos pelo cliente.
 
 O produto não substitui aconselhamento jurídico, contábil, fiscal, financeiro ou imobiliário. Cada parte deve revisar documentos, valores, autorizações e obrigações antes de concluir um negócio. A validade e os efeitos de documentos e assinaturas dependem das circunstâncias e da legislação aplicável.
 
@@ -69,7 +69,7 @@ Você responde pelo uso que faz do produto, pela legitimidade do conteúdo que e
 
 ## 11. Privacidade
 
-O tratamento de dados pessoais segue a [Política de Privacidade do Suitee Inteligence](/privacy) e a legislação aplicável. Para dados inseridos por um cliente contratante, esse cliente normalmente define finalidades e bases legais; o fornecedor atua conforme seu papel em cada operação. A aceitação destes Termos não é consentimento para marketing nem para qualquer tratamento que dependa de autorização específica.
+O tratamento de dados pessoais segue a [Política de Privacidade do Suitee Intelligence](/privacy) e a legislação aplicável. Para dados inseridos por um cliente contratante, esse cliente normalmente define finalidades e bases legais; o fornecedor atua conforme seu papel em cada operação. A aceitação destes Termos não é consentimento para marketing nem para qualquer tratamento que dependa de autorização específica.
 
 ## 12. Alterações dos Termos
 

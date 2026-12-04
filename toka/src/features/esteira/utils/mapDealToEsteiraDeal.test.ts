@@ -11,4 +11,31 @@ describe("typed deal presentation mapping", () => {
   it("tolerates missing linked records without inventing client identity", () => {
     expect(mapDealToEsteiraDeal(deal, [], [])).toMatchObject({ client: "Cliente Desconhecido", client_doc: "", property: "Imóvel Desconhecido" });
   });
+  it("falls back to primary customer party when lead lookup has not settled", () => {
+    const withParty: DealDTO = {
+      ...deal,
+      parties: [
+        { id: "party-1", role: "buyer", kind: "person", is_primary: true, name: "Fernanda Ribeiro", email: "f@example.invalid", phone: "11999990000", document: "39053344705", created_at: deal.created_at, updated_at: deal.updated_at },
+      ],
+    };
+    expect(mapDealToEsteiraDeal(withParty, [], [])).toMatchObject({ client: "Fernanda Ribeiro", client_doc: "39053344705", clientId: "customer", propertyId: "property" });
+  });
+  it("flags allSignersSigned only when all required signers have signed", () => {
+    const signedDeal: DealDTO = {
+      ...deal,
+      signers: [
+        { id: "s1", name: "Parte 1", email: "p1@example.invalid", role: "buyer", status: "SIGNED" },
+        { id: "s2", name: "Testemunha", email: "t1@example.invalid", role: "witness", status: "PENDING", is_required: false },
+      ],
+    };
+    const pendingDeal: DealDTO = {
+      ...deal,
+      signers: [
+        { id: "s1", name: "Parte 1", email: "p1@example.invalid", role: "buyer", status: "SIGNED" },
+        { id: "s2", name: "Parte 2", email: "p2@example.invalid", role: "owner", status: "PENDING" },
+      ],
+    };
+    expect(mapDealToEsteiraDeal(signedDeal, [], [])).toMatchObject({ allSignersSigned: true });
+    expect(mapDealToEsteiraDeal(pendingDeal, [], [])).toMatchObject({ allSignersSigned: false });
+  });
 });

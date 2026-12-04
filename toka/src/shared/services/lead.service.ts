@@ -66,6 +66,8 @@ export interface ApiLead {
  email: string;
  phone: string;
  document?: string;
+ company_name?: string;
+ address?: string;
  source: LeadSource;
  status: LeadStatus;
  created_at: string;
@@ -75,6 +77,8 @@ export interface ApiLead {
  property_interest?: LeadPropertyInterest;
  property_ids?: string[];
  assigned_broker_id?: string;
+ assigned_at?: string;
+ expires_at?: string;
  history?: LeadHistory[];
  avatar?: string;
 
@@ -99,6 +103,9 @@ export interface CreateLeadDTO {
  name: string;
  email: string;
  phone: string;
+ document?: string;
+ company_name?: string;
+ address?: string;
  source?: LeadSource;
  status?: LeadStatus;
  avatar?: string;
@@ -115,6 +122,9 @@ export interface UpdateLeadDTO {
  name?: string;
  email?: string;
  phone?: string;
+ document?: string;
+ company_name?: string;
+ address?: string;
  source?: LeadSource;
  status?: LeadStatus;
  property_interest?: LeadPropertyInterest;

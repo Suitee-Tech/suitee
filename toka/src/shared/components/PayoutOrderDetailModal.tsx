@@ -510,6 +510,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
                   control={form.control as Control<any>}
                   setValue={form.setValue as UseFormSetValue<any>}
                   upload={proof}
+                  required={proofRequired}
                 />
                 {proofRequired && (
                   <FinancialActionNotice>

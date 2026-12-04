@@ -23,6 +23,7 @@ import { clsx } from "clsx";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { maskAuditValue } from "../utils/pii-mask";
+import { auditActionLabel, auditFieldLabel, auditValueLabel } from "../utils/auditLabels";
 import { auditService, type AuditTrailEntry } from "../services/audit.service";
 import { PageHeader } from "../ui/page-header";
 
@@ -60,8 +61,18 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   auth: "Autenticação",
   company_member: "Membro da empresa",
   User: "Usuário",
-  ticket: "Ticket",
+  UserPreferences: "Preferências do usuário",
+  Appointment: "Compromisso",
+  ticket: "Chamado",
+  Ticket: "Chamado",
   Collection: "Cobrança",
+  charge: "Cobrança",
+  commission: "Comissão",
+  AuditTrail: "Trilha de auditoria",
+  audit_trail: "Trilha de auditoria",
+  OwnerTransfer: "Repasse ao proprietário",
+  TenantFinancialSettings: "Configurações financeiras",
+  clicksign_credentials: "Credenciais de assinatura",
   ChecklistItem: "Checklist",
   company_invitation: "Convite",
   company_group: "Grupo",
@@ -73,19 +84,27 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   TenantSettings: "Configurações",
   roulette_config: "Roleta",
   role_permissions: "Matriz de permissões",
-  PayoutOrder: "ordem de pagamento",
+  PayoutOrder: "Ordem de pagamento",
   Party: "Parte",
   maintenance: "Manutenção",
   Inspection: "Vistoria",
   FinancialProof: "Comprovante",
   Document: "Documento",
   company: "Empresa",
-  Tenant: "empresa",
+  Tenant: "Organização",
   Transfer: "Repasse",
 };
 
+const ENTITY_TYPE_LABELS_LOWER = Object.fromEntries(
+  Object.entries(ENTITY_TYPE_LABELS).map(([k, v]) => [k.toLowerCase(), v]),
+);
+
 function entityLabel(entityType: string): string {
-  return ENTITY_TYPE_LABELS[entityType] || entityType;
+  return (
+    ENTITY_TYPE_LABELS[entityType] ||
+    ENTITY_TYPE_LABELS_LOWER[entityType.trim().toLowerCase()] ||
+    entityType
+  );
 }
 
 // ── Formatação ───────────────────────────────────────────────────────────────
@@ -301,7 +320,7 @@ export function AuditTrail() {
 
             <div className="relative">
               <Button variant="outline" size="sm" onClick={() => { setActionFilterOpen(!actionFilterOpen); setEntityFilterOpen(false); }} className="font-medium">
-                {actionFilter || "Todas as ações"}
+                {actionFilter ? auditActionLabel(actionFilter) : "Todas as ações"}
                 <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
               </Button>
               {actionFilterOpen && (
@@ -311,18 +330,33 @@ export function AuditTrail() {
                   </Button>
                   {actions.map((a) => (
                     <Button key={a} variant="ghost" size="sm" onClick={() => { setActionFilter(a); setActionFilterOpen(false); }} className={clsx("w-full justify-start font-normal", actionFilter === a && "font-bold text-primary-600 bg-primary-50")}>
-                      <span className="font-mono text-xs">{a}</span>
+                      <span className="text-xs">{auditActionLabel(a)}</span>
                     </Button>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <CalendarRange className="w-4 h-4 text-muted-foreground" />
-              <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card" title="Data inicial" />
-              <span className="text-xs text-muted-foreground">até</span>
-              <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card" title="Data final" />
+            <div className="flex items-center gap-1.5" role="group" aria-label="Filtrar por período">
+              <CalendarRange className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+              <span className="text-xs font-medium text-muted-foreground">Período</span>
+              <input
+                type="date"
+                aria-label="Data inicial"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card"
+                title="Data inicial"
+              />
+              <span className="text-xs text-muted-foreground">Até</span>
+              <input
+                type="date"
+                aria-label="Data final"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="px-2 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card"
+                title="Data final"
+              />
             </div>
 
             {hasActiveFilters && (
@@ -382,13 +416,14 @@ export function AuditTrail() {
                       </div>
 
                       <button
+                        type="button"
                         onClick={() => setExpandedEntry(isExpanded ? null : entry.id)}
                         className={clsx("w-full text-left p-3 rounded-xl border transition-all", isExpanded ? "bg-card border-border shadow-sm" : "bg-transparent border-transparent hover:bg-muted hover:border-border")}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 flex-wrap min-w-0">
-                            <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-micro font-bold rounded-md border font-mono", style.bg, style.color, style.border)}>
-                              <Icon className="w-3 h-3" /> {entry.action}
+                            <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 text-micro font-bold rounded-md border", style.bg, style.color, style.border)}>
+                              <Icon className="w-3 h-3" /> {auditActionLabel(entry.action)}
                             </span>
                             <span className="text-micro font-bold px-1.5 py-0.5 rounded border bg-muted text-muted-foreground border-border">
                               {entityLabel(entry.entity_type)}
@@ -402,7 +437,7 @@ export function AuditTrail() {
                         </div>
 
                         <p className="text-xs text-muted-foreground mt-1.5">
-                          {fields.length === 1 ? `Campo "${fields[0].field}" alterado` : fields.length > 0 ? `${fields.length} campos alterados` : "Sem diff (consulte os detalhes)"}
+                          {fields.length === 1 ? `Campo "${auditFieldLabel(fields[0].field)}" alterado` : fields.length > 0 ? `${fields.length} campos alterados` : "Sem diff (consulte os detalhes)"}
                         </p>
 
                         <AnimatePresence>
@@ -433,21 +468,21 @@ export function AuditTrail() {
                                 )}
                                 {fields.map((ch, ci) => (
                                   <div key={ci} className="bg-muted rounded-lg p-2.5 border border-border">
-                                    <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1.5 break-all">{ch.field}</p>
+                                    <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-1.5 break-all">{auditFieldLabel(ch.field)}</p>
                                     <div className="flex items-center gap-2 text-xs flex-wrap">
                                       {ch.oldValue ? (
                                         <>
                                           <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through break-all">
-                                            {maskAuditValue(ch.field, ch.oldValue)}
+                                            {maskAuditValue(ch.field, auditValueLabel(ch.field, ch.oldValue))}
                                           </span>
                                           <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
                                           <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium break-all">
-                                            {maskAuditValue(ch.field, ch.newValue)}
+                                            {maskAuditValue(ch.field, auditValueLabel(ch.field, ch.newValue))}
                                           </span>
                                         </>
                                       ) : (
                                         <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium break-all">
-                                          {maskAuditValue(ch.field, ch.newValue)}
+                                          {maskAuditValue(ch.field, auditValueLabel(ch.field, ch.newValue))}
                                         </span>
                                       )}
                                     </div>

@@ -64,6 +64,9 @@ type Lead struct {
 	Name            string     `bson:"name" validate:"required" pii:"name"`
 	Email           string     `bson:"email" validate:"required,email" pii:"email"`
 	Phone           string     `bson:"phone" validate:"required" pii:"phone"`
+	Document        string     `bson:"document,omitempty" pii:"document"`
+	CompanyName     string     `bson:"company_name,omitempty"`
+	Address         string     `bson:"address,omitempty" pii:"address"`
 	Avatar          string     `bson:"avatar,omitempty"`
 	Source          LeadSource `bson:"source" validate:"required"`
 	Status          LeadStatus `bson:"status" validate:"required"`

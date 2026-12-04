@@ -94,6 +94,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 		maintenanceGroup.PUT("/:id", requireRentalsInspect, maintenanceHandler.Update)
 		maintenanceGroup.DELETE("/:id", requireRentalsInspect, maintenanceHandler.Delete)
 		maintenanceGroup.PATCH("/:id/status", requireRentalsInspect, maintenanceHandler.ChangeStatus)
+		maintenanceGroup.POST("/:id/comments", requireRentalsInspect, maintenanceHandler.AddComment)
 	}
 
 	keysGroup := secured.Group("/keys")

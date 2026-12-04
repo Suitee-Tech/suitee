@@ -1068,16 +1068,24 @@ func (r *messagePostgresRepository) GetMessages(ctx context.Context, channelID, 
 
 func (r *messagePostgresRepository) GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error) {
 	var totalMessages int64
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&totalMessages)
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&totalMessages); err != nil {
+		return nil, err
+	}
 
 	var totalChannels int64
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.channels WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&totalChannels)
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.channels WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&totalChannels); err != nil {
+		return nil, err
+	}
 
 	var activeUsers int64
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT (metadata->>'sender_id')) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&activeUsers)
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT (metadata->>'sender_id')) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&activeUsers); err != nil {
+		return nil, err
+	}
 
 	var flagged int64
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL AND COALESCE(metadata->>'is_flagged','false') = 'true'`, tenantID).Scan(&flagged)
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM comm.messages WHERE tenant_id = $1 AND deleted_at IS NULL AND COALESCE(metadata->>'is_flagged','false') = 'true'`, tenantID).Scan(&flagged); err != nil {
+		return nil, err
+	}
 
 	return &message.Metrics{
 		TotalMessages:      totalMessages,

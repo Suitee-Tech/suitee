@@ -244,7 +244,8 @@ export function usePortalChamados() {
     if (!dealId) return;
     setIsSubmitting(true);
     try {
-      if (tab === "maintenance") {
+      const isMaintenance = tab === "maintenance" || (tab === "all" && form.type === "maintenance");
+      if (isMaintenance) {
         if (!maintenanceForm.description.trim()) {
           toast.error("Descreva o problema para solicitar manutenção.");
           return;

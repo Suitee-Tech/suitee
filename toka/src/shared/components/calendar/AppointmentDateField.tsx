@@ -126,8 +126,8 @@ export function AppointmentDateField({
               <CalendarDays className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
               <span
                 className={clsx(
-                  "truncate capitalize",
-                  readableValue ? "text-foreground font-medium" : "text-muted-foreground",
+                  "truncate",
+                  readableValue ? "text-foreground font-medium capitalize" : "text-muted-foreground",
                 )}
               >
                 {readableValue || "Selecione a data"}

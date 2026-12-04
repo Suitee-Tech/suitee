@@ -306,8 +306,18 @@ export const settingsService = {
     await api.put(`/companies/${companyId}`, data);
   },
 
-  createInvitation: async (companyId: string, email: string, role: string): Promise<void> => {
-    await api.post(`/companies/${companyId}/invite`, { email, role });
+  createInvitation: async (
+    companyId: string,
+    email: string,
+    role: string,
+    name?: string,
+  ): Promise<{ id: string; email: string; name?: string; role: string; token?: string }> => {
+    const response = await api.post(`/companies/${companyId}/invite`, {
+      email,
+      role,
+      ...(name?.trim() ? { name: name.trim() } : {}),
+    });
+    return unwrapApiData(response);
   },
 
   listInvitations: async (companyId: string): Promise<any[]> => {

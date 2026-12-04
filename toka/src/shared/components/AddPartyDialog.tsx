@@ -322,12 +322,14 @@ export function AddPartyDialog({
           <Button
             disabled={!canSubmit}
             onClick={() => {
+              const cleanDocDigits = (docValue || "").replace(/\D/g, "");
               onAdd({
                 lead_id: selectedLeadId || undefined,
                 name: name.trim() || undefined,
                 email: email.trim() || undefined,
                 phone: phone.trim() || undefined,
                 document: docValue || undefined,
+                kind: cleanDocDigits.length === 14 ? "company" : "person",
                 role,
                 spouse_of_party_id: spouseOfPartyId,
                 is_primary: isPrimary,

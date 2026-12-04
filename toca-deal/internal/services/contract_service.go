@@ -281,7 +281,7 @@ func (s *ContractService) saveContractRevisionWithEvents(ctx context.Context, c 
 			continue
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
-			log.Printf("WARN: failed to enqueue %s event for contract=%s: %v", evt.Name(), c.ID, err)
+			return fmt.Errorf("publish %s event for contract=%s: %w", evt.Name(), c.ID, err)
 		}
 	}
 	return nil
@@ -1100,9 +1100,18 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		return nil, errors.New("contract has no signatories")
 	}
 	// If the contract has already been sent and the envelope is in flight,
-	// don't republish. Operator must cancel first via signature service.
+	// don't republish. Allow retry only when the signature service reports that
+	// the latest envelope failed with ERROR (e.g. invalid token/config since fixed).
 	if c.SignatureLockedAt != nil || c.Status != contract.StatusDraft {
-		return nil, ErrContractLockedForSignature
+		canRetryFailed := false
+		if c.Status == contract.StatusPending && s.signature != nil {
+			if env, eerr := s.signature.GetByContract(ctx, tenantID, c.ID); eerr == nil && env != nil && strings.EqualFold(env.Status, "ERROR") {
+				canRetryFailed = true
+			}
+		}
+		if !canRetryFailed {
+			return nil, ErrContractLockedForSignature
+		}
 	}
 
 	// O contrato nasce com uma cópia dos signatários do deal. Uma correção de

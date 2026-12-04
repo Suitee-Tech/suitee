@@ -28,6 +28,8 @@ export interface SharedFrom {
 
 export interface Lead {
  document?: string;
+ companyName?: string;
+ address?: string;
  id: string;
  displayId?: string;
  name: string;

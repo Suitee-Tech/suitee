@@ -142,4 +142,26 @@ describe("ReconciliationReportSection · FIN-03", () => {
     renderSection();
     await waitFor(() => expect(screen.getByText(/Nenhuma inconsistência encontrada/i)).toBeInTheDocument());
   });
+
+  it("formata referências em centavos em reais e mantém referências literais intactas", async () => {
+    vi.mocked(financialReportService.reconciliation).mockResolvedValue(
+      report([
+        duplicateFinding,
+        {
+          severity: "ERROR",
+          category: "excess",
+          entity_type: "Contract",
+          entity_id: "ctr-1",
+          reference: "ledger_cents=120000 commission_cents=60000 diff_cents=60000",
+          message: "Contrato ctr-1: divergência entre lançamentos (R$ 1.200,00) e comissões (R$ 600,00)",
+        },
+      ]),
+    );
+    renderSection();
+
+    expect(await screen.findByText("2 occurrences")).toBeInTheDocument();
+    expect(await screen.findByText(/Lançamentos: R\$\s*1\.200,00/)).toBeInTheDocument();
+    expect(screen.getByText(/Comissões: R\$\s*600,00/)).toBeInTheDocument();
+    expect(screen.getByText(/Diferença: R\$\s*600,00/)).toBeInTheDocument();
+  });
 });

@@ -888,10 +888,11 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
 
               {hasSalePurpose && hasRentPurpose && (
                 <div>
-                  <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
+                  <label htmlFor="property-listing-type" className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                     Anúncio principal
                   </label>
                   <NativeSelect
+                    id="property-listing-type"
                     {...register("listingType")}
                     className="bg-muted text-foreground rounded-xl font-medium"
                   >
@@ -902,10 +903,11 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
               )}
 
               <div>
-                <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
+                <label htmlFor="property-type" className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   <Building2 className="w-4 h-4 text-muted-foreground" /> Tipo
                 </label>
                 <NativeSelect
+                  id="property-type"
                   {...register("type")}
                   className="bg-muted text-foreground rounded-xl font-medium"
                 >
@@ -918,10 +920,11 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
               </div>
 
               <div>
-                <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
+                <label htmlFor="property-status" className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   Status
                 </label>
                 <NativeSelect
+                  id="property-status"
                   {...register("status")}
                   className="bg-muted text-foreground rounded-xl font-medium"
                 >
@@ -1270,7 +1273,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                             </button>
                           </PopoverTrigger>
                           <PopoverContent
-                            className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50"
+                            className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg"
                             align="start"
                           >
                             <Command>
@@ -1337,7 +1340,18 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                   );
                 })}
                 {ownerFields.length === 0 && (
-                  <p className="text-xs text-muted-foreground italic">Nenhum proprietário vinculado.</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2.5">
+                    <p className="text-xs text-muted-foreground">
+                      Vincule um proprietário para liberar negócios deste imóvel na Esteira Digital.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => appendOwner({ id: "", percentage: 100 })}
+                      className="text-xs font-bold text-primary-600 hover:underline underline-offset-2"
+                    >
+                      + Vincular proprietário
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1390,7 +1404,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                             </button>
                           </PopoverTrigger>
                           <PopoverContent
-                            className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50"
+                            className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg"
                             align="start"
                           >
                             <Command>
@@ -1443,6 +1457,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                       </div>
                       <div className="w-32">
                         <NativeSelect
+                          aria-label="Papel na captação"
                           {...register(`capturingBrokers.${index}.role` as const)}
                           className="bg-muted text-foreground rounded-xl"
                         >

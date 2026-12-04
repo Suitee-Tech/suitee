@@ -309,7 +309,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                     onClick={handleClearDateRange}
                     className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary-600 transition-colors px-2 py-1 rounded-lg hover:bg-primary-50"
                   >
-                    <RotateCcw className="w-3 h-3" /> Limpar periodo
+                    <RotateCcw className="w-3 h-3" /> Limpar período
                   </button>
                 )}
               </div>
@@ -324,7 +324,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                     className="w-full px-3 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-card"
                   />
                 </div>
-                <div className="flex items-end pb-2 text-muted-foreground text-xs font-medium">ate</div>
+                <div className="flex items-end pb-2 text-muted-foreground text-xs font-medium">até</div>
                 <div className="flex-1">
                   <label className="block text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1">Data final</label>
                   <input
@@ -340,9 +340,9 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
                 <div className="mt-2 flex items-center gap-2">
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 text-caption font-bold bg-primary-50 text-primary-700 border border-primary-200 rounded-lg">
                     <CalendarRange className="w-3 h-3" />
-                    {effectiveData.length} de {config.data.length} registros no periodo
+                    {effectiveData.length} de {config.data.length} registros no período
                   </span>
-                  {effectiveData.length === 0 && <span className="text-caption text-status-critical font-medium">Nenhum registro encontrado neste periodo</span>}
+                  {effectiveData.length === 0 && <span className="text-caption text-status-critical font-medium">Nenhum registro encontrado neste período</span>}
                 </div>
               )}
             </div>

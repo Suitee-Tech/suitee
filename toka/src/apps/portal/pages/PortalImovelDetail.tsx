@@ -7,6 +7,7 @@ import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { PortalSiteListingLink } from "../components/PortalSiteListingLink";
 import { usePortalImovelDetail } from "../hooks/usePortalImovelDetail";
+import { formatPortalLocation } from "../lib/portalRelationship";
 import { amenityLabel, formatBRDate, propertyMatchLabel } from "./portalPropertyPresentation";
 import { visitStatusLabel } from "./portalVisitPresentation";
 
@@ -72,7 +73,7 @@ export function PortalImovelDetail() {
           <div>
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <MapPin className="h-4 w-4 text-primary-600" aria-hidden="true" />
-              {[property?.neighborhood, property?.city, property?.state].filter(Boolean).join(", ") || "Localização sob consulta"}
+              {formatPortalLocation(property) || "Localização sob consulta"}
             </p>
             {property?.address ? (
               <p className="mt-1 text-xs text-muted-foreground">{property.address}</p>

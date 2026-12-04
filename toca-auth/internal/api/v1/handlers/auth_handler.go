@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -15,8 +16,10 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/user"
+	supabase "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca-auth/internal/service"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -157,6 +160,7 @@ func (h *AuthHandler) ListCompanyMembersInternal(c *gin.Context) {
 // SECURITY (achado C2): ver comentário em ListInvitations.
 type InvitationResponse struct {
 	ID        string    `json:"id"`
+	Name      string    `json:"name,omitempty"`
 	Email     string    `json:"email"`
 	CompanyID string    `json:"company_id"`
 	Role      string    `json:"role"`
@@ -173,6 +177,7 @@ func mapInvitationToDTO(inv *invitation.Invitation) *InvitationResponse {
 	}
 	return &InvitationResponse{
 		ID:        inv.ID,
+		Name:      inv.Name,
 		Email:     inv.Email,
 		CompanyID: inv.CompanyID,
 		Role:      inv.Role,
@@ -432,6 +437,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
 			return
 		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
 		response.Unauthorized(c, "Credenciais inválidas")
 		return
 	}
@@ -454,6 +463,10 @@ func (h *AuthHandler) OAuthLogin(c *gin.Context) {
 		logger.FromContext(c.Request.Context()).Warn("oauth login failed", "error", err)
 		if errors.Is(err, service.ErrAccountInactive) {
 			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
+			return
+		}
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
 			return
 		}
 		response.Unauthorized(c, "Falha ao autenticar")
@@ -486,6 +499,10 @@ func (h *AuthHandler) RefreshToken(c *gin.Context) {
 
 	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, false)
 	if err != nil {
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
 		h.clearRefreshTokenCookie(c, false)
 		response.Unauthorized(c, err.Error())
 		return
@@ -507,6 +524,10 @@ func (h *AuthHandler) PortalRefreshToken(c *gin.Context) {
 
 	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, true)
 	if err != nil {
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
+			return
+		}
 		h.clearRefreshTokenCookie(c, true)
 		response.Unauthorized(c, err.Error())
 		return
@@ -881,6 +902,17 @@ func (h *AuthHandler) ListCompanies(c *gin.Context) {
 	response.Success(c, "Companies retrieved successfully", dto.MapAccountsToDTO(companies))
 }
 
+func isAuthUpstreamUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, service.ErrAuthUpstreamUnavailable) || supabase.IsUpstreamUnavailable(err) || database.IsTimeout(err) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
 // SwitchContext godoc
 // @Summary      Switch company context
 // @Description  Switch the active company context and get new tokens
@@ -924,6 +956,12 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 		// "suspenso" de "erro".
 		if errors.Is(err, service.ErrMembershipInactive) {
 			response.Error(c, http.StatusForbidden, "Vínculo suspenso nesta empresa")
+			return
+		}
+		// Upstream timeouts (e.g. GoTrue admin PUT deadline exceeded) must not
+		// masquerade as 401 and log out a valid active browser session.
+		if isAuthUpstreamUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
 			return
 		}
 		response.Unauthorized(c, err.Error())
@@ -1426,6 +1464,21 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 	}
 
 	response.Success(c, "Logged out successfully", nil)
+}
+
+// PortalLogout clears only the client portal refresh cookie so logging out of
+// /portal (or opening an invite link) never affects an operator's CRM session
+// or emits 401/400 noise when no portal session is active.
+func (h *AuthHandler) PortalLogout(c *gin.Context) {
+	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+	if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+		tokenStr := strings.TrimSpace(authHeader[7:])
+		if tokenStr != "" && h.authService != nil {
+			_ = h.authService.Logout(c.Request.Context(), tokenStr)
+		}
+	}
+	h.clearRefreshTokenCookie(c, true)
+	response.Success(c, "Portal logged out successfully", nil)
 }
 
 // LogoutAll godoc

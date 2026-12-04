@@ -732,6 +732,9 @@ export function LeadsProvider({
         name: lead.name,
         email: lead.email,
         phone: parsePhoneBR(lead.phone),
+        document: lead.document?.trim() || undefined,
+        company_name: lead.companyName?.trim() || undefined,
+        address: lead.address?.trim() || undefined,
         avatar: lead.avatar,
         status: leadStatusToApiLeadStatus[lead.status] as any,
         source: lead.source ? (leadSourceToApiLeadSource[lead.source] as any) : ("MANUAL" as any),
@@ -784,6 +787,9 @@ export function LeadsProvider({
             if (updates.name) dto.name = updates.name;
             if (updates.email) dto.email = updates.email;
             if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
+            if (updates.document !== undefined) dto.document = updates.document;
+            if (updates.companyName !== undefined) dto.company_name = updates.companyName;
+            if (updates.address !== undefined) dto.address = updates.address;
             if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
             if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
             if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;

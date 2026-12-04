@@ -65,6 +65,39 @@ export const ANALYSIS_CRITERION_LABELS: Record<AnalysisCriterion, string> = {
   income: "Renda",
 };
 
+export function isCompanyPartyLike(party?: { kind?: string; document?: string } | null): boolean {
+  if (!party) return false;
+  if (party.kind === "company") return true;
+  return String(party.document ?? "").replace(/\D/g, "").length === 14;
+}
+
+export function criteriaForParty(party?: { kind?: string; document?: string } | null): readonly AnalysisCriterion[] {
+  return isCompanyPartyLike(party) ? (["cnd", "legal_opinion"] as const) : ANALYSIS_CRITERIA;
+}
+
+export function countFilledCriteriaForParty(party: {
+  kind?: string;
+  document?: string;
+  due_diligence?: {
+    score_serasa?: unknown;
+    cnd_status?: unknown;
+    legal_opinion?: unknown;
+    monthly_income?: unknown;
+  } | null;
+}): number {
+  const dd = party.due_diligence;
+  if (!dd) return 0;
+  const hasValue = (value: unknown) =>
+    value !== undefined && value !== null && String(value).trim() !== "";
+  return criteriaForParty(party).filter((criterion) => {
+    if (criterion === "score") return hasValue(dd.score_serasa);
+    if (criterion === "cnd") return hasValue(dd.cnd_status);
+    if (criterion === "legal_opinion") return hasValue(dd.legal_opinion);
+    if (criterion === "income") return hasValue(dd.monthly_income);
+    return false;
+  }).length;
+}
+
 export const DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
   "contrato",
   "aditivo",

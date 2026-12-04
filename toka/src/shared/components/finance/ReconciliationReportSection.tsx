@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert } from "lucide-react";
 
 import { Button } from "../../ui/button";
+import { formatMoneyBR } from "../../utils/format";
 import {
   financialReportService,
   type ReconciliationCategory,
@@ -45,6 +46,50 @@ function formatDateTime(iso: string): string {
   }
 }
 
+const CENTS_KEY_LABEL: Record<string, string> = {
+  ledger_cents: "Lançamentos",
+  commission_cents: "Comissões",
+  diff_cents: "Diferença",
+  total_cents: "Total",
+  paid_cents: "Pago",
+  paid_amount_cents: "Valor pago",
+  payments_sum_cents: "Soma dos pagamentos",
+  value_cents: "Valor",
+  reversal_cents: "Estorno",
+  original_cents: "Original",
+};
+
+const REFERENCE_TOKEN_LABEL: Record<string, string> = {
+  status: "Status",
+  type: "Tipo",
+  original_id: "Lançamento original",
+  original_status: "Status original",
+  payout: "Repasse",
+  commission: "Comissão",
+};
+
+export function formatFindingReference(reference: string): string {
+  if (!/\b[a-z_]+_cents=-?\d+\b/.test(reference)) {
+    return reference;
+  }
+  return reference
+    .trim()
+    .split(/\s+/)
+    .map((token) => {
+      const eq = token.indexOf("=");
+      if (eq <= 0) return token;
+      const key = token.slice(0, eq);
+      const raw = token.slice(eq + 1);
+      if (key.endsWith("_cents") && /^-?\d+$/.test(raw)) {
+        const label = CENTS_KEY_LABEL[key] ?? key.replace(/_cents$/, "");
+        return `${label}: ${formatMoneyBR(Number(raw) / 100, { withSymbol: true })}`;
+      }
+      const label = REFERENCE_TOKEN_LABEL[key] ?? key;
+      return `${label}: ${raw}`;
+    })
+    .join(" · ");
+}
+
 function FindingRow({ finding }: { finding: ReconciliationFinding }) {
   const isError = finding.severity === "ERROR";
   return (
@@ -69,7 +114,7 @@ function FindingRow({ finding }: { finding: ReconciliationFinding }) {
                 duplicatas ele é o source_event_id compartilhado, não o id da
                 linha, então não há destino único para onde navegar. */}
             {finding.entity_id && <span className="font-mono break-all">{finding.entity_id}</span>}
-            {finding.reference && <span className="break-all">{finding.reference}</span>}
+            {finding.reference && <span className="break-all">{formatFindingReference(finding.reference)}</span>}
           </p>
         </div>
       </div>

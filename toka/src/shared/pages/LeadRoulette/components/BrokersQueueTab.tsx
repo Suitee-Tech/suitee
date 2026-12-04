@@ -44,6 +44,7 @@ interface BrokersQueueTabProps {
   pctRedirecionados: number;
   onToggleBrokerStatus: (brokerId: string, currentStatus: string) => void;
   onOpenCapabilities: (brokerId: string) => void;
+  onAddBrokerToRoulette: () => void;
 }
 
 export function BrokersQueueTab({
@@ -70,6 +71,7 @@ export function BrokersQueueTab({
   pctRedirecionados,
   onToggleBrokerStatus,
   onOpenCapabilities,
+  onAddBrokerToRoulette,
 }: BrokersQueueTabProps) {
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-6">
@@ -126,7 +128,7 @@ export function BrokersQueueTab({
           <h3 className="text-base font-bold text-foreground flex items-center gap-2">
             <Users className="w-5 h-5 text-primary-600" /> Fila e Balanceamento de Carga
           </h3>
-          <Button variant="link" size="sm" className="h-auto p-0">
+          <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={onAddBrokerToRoulette}>
             Adicionar Corretor à Roleta
           </Button>
         </div>
@@ -143,6 +145,7 @@ export function BrokersQueueTab({
             </div>
             <div className="flex gap-2">
               <NativeSelect
+                aria-label="Filtrar corretores por status"
                 value={brokersStatusFilter}
                 onChange={(e) => setBrokersStatusFilter(e.target.value as "all" | "online" | "paused" | "slaPaused")}
                 className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
@@ -153,6 +156,7 @@ export function BrokersQueueTab({
                 <option value="slaPaused">Pausado (SLA)</option>
               </NativeSelect>
               <NativeSelect
+                aria-label="Filtrar corretores por papel"
                 value={brokersRoleFilter}
                 onChange={(e) => setBrokersRoleFilter(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
@@ -165,6 +169,7 @@ export function BrokersQueueTab({
                 ))}
               </NativeSelect>
               <NativeSelect
+                aria-label="Ordenar fila de corretores"
                 value={brokersSort}
                 onChange={(e) => setBrokersSort(e.target.value as "queue" | "name" | "load" | "last")}
                 className="px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"

@@ -22,6 +22,7 @@ import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
 type PropertiesContextValue = {
   properties: Property[];
+  propertiesLoading: boolean;
   setProperties: React.Dispatch<React.SetStateAction<Property[]>>;
   fetchProperties: () => Promise<void>;
   addProperty: (property: Omit<Property, "id">) => Promise<Property | null>;
@@ -121,6 +122,7 @@ export function PropertiesProvider({
   const queryClient = useQueryClient();
 
   const [properties, setProperties] = useState<Property[]>([]);
+  const [propertiesLoading, setPropertiesLoading] = useState<boolean>(Boolean(isAuthenticated && companyId && shouldFetch));
   const propertyMutationGenerationRef = useRef(new Map<string, number>());
   const propertyMutationRef = useRef<Promise<unknown> | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
@@ -133,27 +135,32 @@ export function PropertiesProvider({
     }
 
     const isCurrent = beginScopedRequest();
-    const dtos = await queryClient.fetchQuery({
-      queryKey: propertiesListQueryKey({ limit: 1000, offset: 0 }, companyId),
-      queryFn: () => fetchPropertiesList({ limit: 1000, offset: 0 }),
-      staleTime: 0,
-    });
-    const mapped = Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : [];
+    setPropertiesLoading(true);
+    try {
+      const dtos = await queryClient.fetchQuery({
+        queryKey: propertiesListQueryKey({ limit: 1000, offset: 0 }, companyId),
+        queryFn: () => fetchPropertiesList({ limit: 1000, offset: 0 }),
+        staleTime: 0,
+      });
+      const mapped = Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : [];
 
-    if (canReadSharedContent) {
-      try {
-        const shared = await partnershipService.getAllSharedProperties();
-        const sharedMapped = await mapSharedPropertiesToProperties(shared, resolveSharedCompanyName);
-        if (!isCurrent()) return;
-        setProperties(mergeOwnedAndShared(mapped, sharedMapped));
-        return;
-      } catch (e) {
-        if (!isCurrent()) return;
-        notifyApiError(e, { context: "Carregar imóveis compartilhados", silent: true });
+      if (canReadSharedContent) {
+        try {
+          const shared = await partnershipService.getAllSharedProperties();
+          const sharedMapped = await mapSharedPropertiesToProperties(shared, resolveSharedCompanyName);
+          if (!isCurrent()) return;
+          setProperties(mergeOwnedAndShared(mapped, sharedMapped));
+          return;
+        } catch (e) {
+          if (!isCurrent()) return;
+          notifyApiError(e, { context: "Carregar imóveis compartilhados", silent: true });
+        }
       }
+      if (!isCurrent()) return;
+      setProperties(mapped);
+    } finally {
+      if (isCurrent()) setPropertiesLoading(false);
     }
-    if (!isCurrent()) return;
-    setProperties(mapped);
   }, [beginScopedRequest, canReadSharedContent, companyId, queryClient, resolveSharedCompanyName]);
 
   useDataChangeRefresh(["properties", "partnerships"], fetchProperties, {
@@ -174,6 +181,7 @@ export function PropertiesProvider({
   useEffect(() => {
     if (isAuthenticated) return;
     setProperties([]);
+    setPropertiesLoading(false);
     queryClient.removeQueries({ queryKey: ["properties"] });
     queryClient.removeQueries({ queryKey: ["property"] });
   }, [isAuthenticated, queryClient]);
@@ -182,6 +190,8 @@ export function PropertiesProvider({
     if (!isAuthenticated || !companyId || permissionsLoading) return;
     if (shouldFetch) {
       fetchProperties().catch((e) => notifyApiError(e, { context: "Carregar imóveis" }));
+    } else {
+      setPropertiesLoading(false);
     }
   }, [companyId, fetchProperties, isAuthenticated, permissionsLoading, shouldFetch]);
 
@@ -655,8 +665,8 @@ export function PropertiesProvider({
   );
 
   const value = useMemo<PropertiesContextValue>(
-    () => ({ properties, setProperties, fetchProperties, addProperty, updateProperty, updatePropertyStatus }),
-    [addProperty, fetchProperties, properties, updateProperty, updatePropertyStatus],
+    () => ({ properties, propertiesLoading, setProperties, fetchProperties, addProperty, updateProperty, updatePropertyStatus }),
+    [addProperty, fetchProperties, properties, propertiesLoading, updateProperty, updatePropertyStatus],
   );
 
   return <PropertiesContext.Provider value={value}>{children}</PropertiesContext.Provider>;

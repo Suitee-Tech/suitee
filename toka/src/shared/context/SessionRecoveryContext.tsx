@@ -73,6 +73,8 @@ export type SessionRecoveryProviderOptions = {
   isRefreshActive?: () => boolean;
   /** Observador do sinal acima. Default: hub do app admin. */
   subscribeRefresh?: (listener: (active: boolean) => void) => () => void;
+  /** Hook para marcar falha de restauração no contexto correto (CRM vs Portal). */
+  onRestoreFailed?: () => void;
 };
 
 export function SessionRecoveryProvider({
@@ -82,6 +84,7 @@ export function SessionRecoveryProvider({
   getAccessToken: readToken = getAccessToken,
   isRefreshActive = isSessionRefreshActive,
   subscribeRefresh = subscribeSessionRefresh,
+  onRestoreFailed = markAuthRestoreFailed,
 }: SessionRecoveryProviderOptions & { children: ReactNode }) {
   const [isRecovering, setIsRecovering] = useState(false);
   const [lastRecoveredAt, setLastRecoveredAt] = useState(0);
@@ -147,7 +150,7 @@ export function SessionRecoveryProvider({
               // Refresh recusado de verdade (cookie expirado/revogado): o
               // usuário precisa logar de novo. `onRefreshFailure` do httpClient
               // cuida do redirecionamento quando a falha vem de uma requisição.
-              markAuthRestoreFailed();
+              onRestoreFailed();
               return false;
             }
             await new Promise((resolve) => setTimeout(resolve, recoveryRetryDelay(attempt)));
@@ -165,7 +168,7 @@ export function SessionRecoveryProvider({
     } finally {
       inFlight.current = null;
     }
-  }, [refreshAccessToken, checkHint, readToken]);
+  }, [refreshAccessToken, checkHint, readToken, onRestoreFailed]);
 
   // Volta do foco/reconexão depois de tempo parado: renova antes de a página
   // disparar a primeira consulta.

@@ -270,15 +270,20 @@ export function PartiesPanel({
           if (!repFor) return;
           await updateParty(deal.id, repFor.id, { representation });
           if (representation) {
-            const exists = (deal.checklist ?? []).some((i) => i.party_id === repFor.id && i.name.toLowerCase().includes("procuração"));
+            const repPartyId = representation.representative_party_id;
+            const exists = (deal.checklist ?? []).some(
+              (i) =>
+                (i.party_id === repPartyId || i.party_id === repFor.id) &&
+                i.name.toLowerCase().includes("procuração"),
+            );
             if (!exists) {
               await addChecklistItem(deal.id, {
                 name: "Procuração",
                 category: "juridico",
                 required: true,
                 description: "Documento de procuração para representação legal.",
-                partyId: repFor.id,
-              } as any);
+                party_id: repPartyId || repFor.id,
+              });
             }
           }
           await onRefresh();
@@ -427,7 +432,9 @@ export function PartiesPanel({
                         (deal.type === "SALE" && p.role === "buyer" && p.is_primary) ||
                         (deal.type !== "SALE" && p.role === "tenant" && p.is_primary);
                       const isOwnerPrimary = p.role === "owner" && p.is_primary;
-                      const needsSpouse = isCustomerPrimary || isOwnerPrimary;
+                      const isCompany =
+                        p.kind === "company" || String(p.document || "").replace(/\D/g, "").length === 14;
+                      const needsSpouse = (isCustomerPrimary || isOwnerPrimary) && !isCompany;
                       const isRepresented = !!p.representation?.representative_party_id;
                       const representedBy = isRepresented ? partyNameById[p.representation!.representative_party_id] : null;
                       const represents = principalsByRepresentativeId[p.id] ?? [];
@@ -511,16 +518,21 @@ export function PartiesPanel({
                                     className="shrink-0"
                                   />
                                 </div>
-                                <div className="flex items-center gap-1.5">
-                                  <p className="text-caption text-muted-foreground">
-                                    Nascimento:{" "}
-                                    {p.birth_date ? formatDateBR(p.birth_date) : "Não informado"}
-                                  </p>
-                                  <FieldProvenanceIndicator
-                                    provenance={p.field_provenance?.birth_date}
-                                    className="shrink-0"
-                                  />
-                                </div>
+                                {!isCompany && (
+                                  <div className="flex items-center gap-1.5">
+                                    <p className="text-caption text-muted-foreground">
+                                      Nascimento:{" "}
+                                      {p.birth_date ? formatDateBR(p.birth_date) : "Não informado"}
+                                    </p>
+                                    <FieldProvenanceIndicator
+                                      provenance={p.field_provenance?.birth_date}
+                                      className="shrink-0"
+                                    />
+                                  </div>
+                                )}
+                                {isCompany && (
+                                  <StatusPill tone="neutral">Pessoa Jurídica</StatusPill>
+                                )}
                               </div>
 
                               {/* Relational pills (spouse / representation) — only when relevant */}
@@ -682,6 +694,7 @@ export function PartiesPanel({
                               <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Papel</dt>
                               <dd className="font-semibold text-foreground">
                                 <NativeSelect
+                                  aria-label={`Papel de ${p.label}`}
                                   value={p.role}
                                   onChange={async (e) => {
                                     await updatePartyRole(deal.id, p.id, e.target.value as any);

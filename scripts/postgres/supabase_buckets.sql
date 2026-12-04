@@ -4,7 +4,9 @@ VALUES
   ('toca-logos', 'toca-logos', true),
   ('toca-property-images', 'toca-property-images', true),
   ('toca-documents', 'toca-documents', false),
-  ('toca-message-attachments', 'toca-message-attachments', false)
+  ('toca-message-attachments', 'toca-message-attachments', false),
+  ('toca-inspections', 'toca-inspections', false),
+  ('financial-proofs', 'financial-proofs', false)
 ON CONFLICT (id) DO NOTHING;
 
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;

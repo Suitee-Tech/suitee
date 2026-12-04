@@ -16,6 +16,7 @@ import { leadService } from "../../services/lead.service";
 import { brokerService } from "../../services/broker.service";
 import { settingsService, type CompanyMember } from "../../services/settings.service";
 import { useAuth } from "../../context/AuthContext";
+import { useOptionalDealsContext } from "../../context/DealsContext";
 import { useLeadsContext } from "../../context/LeadsContext";
 import { useAgentsContext } from "../../context/AgentsContext";
 import { toast } from "sonner";
@@ -27,6 +28,7 @@ import { useConfirmAction } from "../../hooks/useConfirmAction";
 export function useMessages() {
   const { confirmAction, confirmationDialog } = useConfirmAction();
   const { user } = useAuth();
+  const dealsCtx = useOptionalDealsContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
   const userId = user?.id || "";
@@ -275,6 +277,12 @@ export function useMessages() {
       isMounted = false;
     };
   }, [fetchChannels, fetchMetrics]);
+
+  useEffect(() => {
+    if (showMetrics) {
+      void fetchMetrics();
+    }
+  }, [showMetrics, fetchMetrics]);
 
   // ─── Canal via URL ────────────────────────────────────────────────────────
   const location = useLocation();
@@ -629,6 +637,33 @@ export function useMessages() {
 
   useWsSubscription("*", handleWsEvent);
 
+  const resolveChannelName = useCallback(
+    (channel: Channel): string => {
+      if (!channel) return "Conversa";
+      if (channel.type === "direct") {
+        const other = getOtherChannelParticipant(channel, userId);
+        if (other) return resolveParticipantName(other.id, other.name);
+        return channel.name || "Conversa";
+      }
+      const rawName = (channel.name || "").trim();
+      const dealMatch = /^Negociação\s+([0-9a-f-]{8,})$/i.exec(rawName);
+      const dealId = channel.entity_id || dealMatch?.[1] || "";
+      if ((channel.type === "deal" || dealMatch) && dealId) {
+        const uiDeal = dealsCtx?.deals?.find((d) => d.id === dealId);
+        const dtoDeal = dealsCtx?.dealDTOs?.find((d) => d.id === dealId);
+        const label =
+          uiDeal?.propertyTitle ||
+          dtoDeal?.property_title ||
+          uiDeal?.client ||
+          dtoDeal?.display_id;
+        if (label) return `Negociação · ${label}`;
+        if (dealMatch) return `Negociação #${dealId.slice(0, 8)}`;
+      }
+      return rawName || "Conversa";
+    },
+    [userId, resolveParticipantName, dealsCtx?.deals, dealsCtx?.dealDTOs],
+  );
+
   // ─── Canais filtrados ─────────────────────────────────────────────────────
   const filteredChannels = useMemo(() => {
     let list = channels;
@@ -646,6 +681,7 @@ export function useMessages() {
       list = list.filter(
         (c) =>
           c.name.toLowerCase().includes(q) ||
+          resolveChannelName(c).toLowerCase().includes(q) ||
           c.participants.some((p) =>
             resolveParticipantName(
               typeof p === "string" ? p : p.id,
@@ -662,7 +698,7 @@ export function useMessages() {
       if (!a.is_pinned && b.is_pinned) return 1;
       return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
     });
-  }, [channels, channelFilter, channelSearch, resolveParticipantName]);
+  }, [channels, channelFilter, channelSearch, resolveChannelName, resolveParticipantName]);
 
   // ─── Dados derivados do canal ativo ──────────────────────────────────────
   const activeChannelParticipant = activeChannel
@@ -675,11 +711,8 @@ export function useMessages() {
 
   const channelDisplayName = useMemo(() => {
     if (!activeChannel) return "";
-    if (activeChannel.type !== "direct") return activeChannel.name || "Conversa";
-    const other = getOtherChannelParticipant(activeChannel, userId);
-    if (other) return resolveParticipantName(other.id, other.name);
-    return activeChannel.name || "Conversa";
-  }, [activeChannel, userId, resolveParticipantName]);
+    return resolveChannelName(activeChannel);
+  }, [activeChannel, resolveChannelName]);
 
   const channelTypeCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -1047,6 +1080,7 @@ export function useMessages() {
     // participantes
     resolveParticipantName,
     resolveParticipantAvatar,
+    resolveChannelName,
     channelDisplayName,
     activeChannelAvatar,
     typingUsers,

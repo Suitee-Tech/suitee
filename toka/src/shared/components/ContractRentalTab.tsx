@@ -1,6 +1,7 @@
 import { useConfirmAction } from "../hooks/useConfirmAction";
 import { usePermissionsContext } from "../context/PermissionsContext";
-import { useQuery } from "@tanstack/react-query";
+import { useOptionalInspectionsContext } from "../context/InspectionsContext";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { InspectionScheduleForm } from "./inspection/InspectionScheduleForm";
 import { useState, useEffect, useId, useMemo, useCallback } from "react";
@@ -130,6 +131,7 @@ export function upcomingChargeRows(charges: Charge[], limite = 6): Array<Charge 
 
 export function ContractRentalTab({ contract }: ContractRentalTabProps) {
   const [searchParams] = useSearchParams();
+  const inspectionsCtx = useOptionalInspectionsContext();
   const [section, setSection] = useState<Section>(() => searchParams.get("secao") === "vistorias" ? "vistorias" : "previsibilidade");
   const [charges, setCharges] = useState<Charge[]>([]);
   const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
@@ -160,6 +162,10 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
           : [],
       );
       const anyFailed = [chargesRes, utils, insps, maints].some((r) => r.status === "rejected");
+      if (insps.status === "fulfilled") {
+        const latest = ((insps.value as any)?.data || []) as Inspection[];
+        for (const item of latest) inspectionsCtx?.upsertInspection(item);
+      }
       setLoadError(
         anyFailed
           ? "Não foi possível carregar todos os dados da locação. Algumas informações podem estar ausentes."
@@ -704,14 +710,29 @@ function VistoriasSection({
   const [selectedInspection, setSelectedInspection] = useState<Inspection | null>(null);
   const [diffOpen, setDiffOpen] = useState<{ entryId: string; exitId: string } | null>(null);
   const hasEntry = inspections.some((i) => i.type === "ENTRY" && i.status === "Concluída");
-  const hasExit = inspections.some((i) => i.type === "EXIT" && i.status === "Concluída");
+  const hasExitReport = inspections.some((i) => i.type === "EXIT" && i.status === "Concluída" && Boolean(i.report_url));
+  const hasExitWithoutReport = !hasExitReport && inspections.some((i) => i.type === "EXIT" && i.status === "Concluída");
 
   return (
     <div className="space-y-4">
       {confirmationDialog}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <ChecklistItem done={hasEntry} label="Vistoria de entrada concluída" hint="Registra o estado do imóvel quando o locatário recebe as chaves." />
-        <ChecklistItem done={hasExit} label="Vistoria de saída concluída" hint="Pré-requisito para encerrar o contrato (quando exigido)." />
+        <ChecklistItem
+          done={hasEntry}
+          label={hasEntry ? "Vistoria de entrada concluída" : "Vistoria de entrada pendente"}
+          hint="Registra o estado do imóvel quando o locatário recebe as chaves."
+        />
+        <ChecklistItem
+          done={hasExitReport}
+          label={
+            hasExitReport
+              ? "Vistoria de saída concluída"
+              : hasExitWithoutReport
+                ? "Vistoria de saída aguardando laudo"
+                : "Vistoria de saída pendente"
+          }
+          hint="Pré-requisito para encerrar o contrato (requer vistoria concluída com laudo emitido)."
+        />
       </div>
 
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
@@ -720,7 +741,13 @@ function VistoriasSection({
             <ClipboardList className="w-5 h-5 text-primary-600" />
             Vistorias agendadas e concluídas
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={`/manutencao?tab=vistorias&contrato=${encodeURIComponent(contract.id)}`}
+              className="text-xs text-primary-600 hover:text-primary-700 font-medium inline-flex items-center gap-1 mr-1"
+            >
+              Central de Manutenção <ChevronRight className="w-3.5 h-3.5" />
+            </Link>
             {(() => {
               const latestEntry = [...inspections].reverse().find((i) => i.type === "ENTRY");
               const latestExit = [...inspections].reverse().find((i) => i.type === "EXIT");
@@ -784,7 +811,7 @@ function VistoriasSection({
                     <p className="font-medium text-foreground">{INSPECTION_TYPE_LABELS[i.type] || i.type}</p>
                     <p className="text-xs text-muted-foreground">
                       {new Date(i.scheduled_date).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · {i.inspector_name} · {i.status}
-                      {itemCount > 0 && ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`}
+                      {itemCount > 0 && ` · ${itemCount} ${itemCount === 1 ? "item" : "itens"}`}
                       {photoCount > 0 && ` · ${photoCount} foto${photoCount === 1 ? "" : "s"}`}
                     </p>
                   </div>
@@ -892,10 +919,23 @@ function ManutencaoSection({ tickets, loading, contractId }: { tickets: Maintena
 /** Mesmo fluxo de vistoria nas duas apresentações de gestão do aluguel. */
 export function RentalInspectionsPanel({ contract }: { contract: Contract }) {
   const { can } = usePermissionsContext();
+  const inspectionsCtx = useOptionalInspectionsContext();
+  const queryClient = useQueryClient();
   const allowed = can("rentals:inspect");
   const query = useQuery({ enabled: allowed, queryKey: ["rental-inspections", contract.id], queryFn: async () =>
     (await inspectionService.getAll({ contract_id: contract.id, limit: 100 })).data });
   if (!allowed) return null;
   if (query.isError) return <div role="alert" className="p-4"><p>Não foi possível carregar as vistorias.</p><Button onClick={() => void query.refetch()}>Tentar novamente</Button></div>;
-  return <VistoriasSection contract={contract} inspections={query.data ?? []} loading={query.isLoading} onChange={() => void query.refetch()} />;
+  return (
+    <VistoriasSection
+      contract={contract}
+      inspections={query.data ?? []}
+      loading={query.isLoading}
+      onChange={() => {
+        void query.refetch();
+        void queryClient.invalidateQueries({ queryKey: ["rental-inspections"] });
+        void inspectionsCtx?.reloadInspections();
+      }}
+    />
+  );
 }
