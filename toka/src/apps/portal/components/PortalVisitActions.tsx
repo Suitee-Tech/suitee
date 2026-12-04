@@ -31,8 +31,12 @@ export function PortalVisitActions({ lead, dealId, loadCalendar, cancelLoading, 
   const appointmentId = visit.appointment_id;
   const confirmed = ["Confirmado", "Reagendado", "Em Andamento"].includes(visit.status);
   const schedule = `${visitDate(visit.date)} · ${visit.time || "Horário não informado"}${visit.end_time ? `–${visit.end_time}` : ""}`;
+  const matchedPropertyTitle = visit.property_id
+    ? lead.matched_properties?.find((m) => m.property?.id === visit.property_id)?.property?.title
+    : undefined;
   const property = visit.property_id && visit.property_id !== lead.recommended_property_id
-    ? `Imóvel ${visit.property_id}` : lead.recommended_property?.title || "Imóvel da visita";
+    ? matchedPropertyTitle || "Imóvel da visita"
+    : lead.recommended_property?.title || matchedPropertyTitle || "Imóvel da visita";
   return <div className="w-full flex flex-col gap-2">
     {/* Badge de status da visita — full-width, centralizado */}
     <span className={clsx("w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold", visitStatusClass(visit))}>

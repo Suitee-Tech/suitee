@@ -4,6 +4,7 @@
 import { Link } from "react-router";
 import { Heart } from "lucide-react";
 import type { PortalOverviewLead } from "../../services/portal.service";
+import { formatPortalLocation } from "../../lib/portalRelationship";
 import { describeListingPrice, isRentListing } from "../../../../shared/utils/listingPrice";
 
 export interface LeadMatchedPropertiesListProps {
@@ -38,7 +39,7 @@ export function LeadMatchedPropertiesList({ lead }: LeadMatchedPropertiesListPro
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-foreground truncate">{p.title}</p>
                 <p className="text-xs text-muted-foreground truncate">
-                  {[p.neighborhood, p.city, p.state].filter(Boolean).join(", ")}
+                  {formatPortalLocation(p)}
                 </p>
               </div>
               <div className="text-right shrink-0">

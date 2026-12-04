@@ -45,7 +45,7 @@ export function isEnvelopeTerminal(status: string | null | undefined): boolean {
  * pendente, mas NÃO foi notificado — a Clicksign só convida o grupo da vez. Sem
  * essa distinção ele aparecia igual a quem já recebeu o pedido e não assinou.
  */
-export type SignerTurn = "SIGNED" | "REFUSED" | "SIGNING" | "WAITING_TURN" | "PENDING";
+export type SignerTurn = "SIGNED" | "REFUSED" | "SIGNING" | "WAITING_TURN" | "PENDING" | "ERROR";
 
 export interface SignatureProgress {
   total: number;
@@ -126,6 +126,7 @@ export function signerTurnState(
   const status = normalize(signer.status);
   if (status === "SIGNED") return "SIGNED";
   if (status === "REFUSED") return "REFUSED";
+  if (normalize(envelope?.status) === "ERROR") return "ERROR";
 
   const progress = signatureProgress(envelope);
   const group = signer.group != null && signer.group > 0 ? signer.group : 0;

@@ -91,6 +91,7 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // com publicar imóvel — isso continua em /imoveis/:id (properties:write).
   { path: "site", Component: SitePage, permissions: ["module:portfolio", "sites:read"] },
   { path: "contratos", Component: ContractsPage, permissions: ["module:portfolio", "contracts:read"] },
+  { path: "contratos/modelos", Component: () => <Navigate to="/modelos-contrato" replace />, permissions: ["module:portfolio", "templates:read"] },
   { path: "contratos/:id", Component: ContractDetailsPage, permissions: ["module:portfolio", "contracts:read"] },
   { path: "modelos-contrato", Component: ContractTemplatesPage, permissions: ["module:portfolio", "templates:read"] },
   { path: "documentos", Component: DocumentsPage, permissions: ["module:portfolio", "documents:read"] },
@@ -115,7 +116,7 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // BUG 1 (P0-E2E-1): `/financeiro/inadimplencia` caia no wildcard abaixo e
   // causava ReferenceError porque `FinancePage` não reconhece o módulo. A rota
   // canônica é `/inadimplencia`; este redirect intercepta o deep-link antigo.
-  { path: "financeiro/inadimplencia", Component: () => <Navigate to="/inadimplencia" replace /> },
+  { path: "financeiro/inadimplencia", Component: () => <Navigate to="/inadimplencia" replace />, permissions: ["module:finance", "charges:read"] },
   { path: "financeiro/:module", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
   { path: "configuracoes/financeiro", Component: FinancialSettingsPage, permissions: ["module:finance", "finance:write"] },
   { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", "charges:read"] },
@@ -137,6 +138,7 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "locacao", Component: RentalsPage, permissions: ["module:rentals", "rentals:read"] },
   { path: "locacao/:id", Component: RentalDetailsPage, permissions: ["module:rentals", "rentals:read"] },
   { path: "manutencao", Component: MaintenancePage, permissions: ["module:rentals", "rentals:inspect"] },
+  { path: "vistorias", Component: () => <Navigate to="/manutencao?tab=vistorias" replace />, permissions: ["module:rentals", "rentals:inspect"] },
   { path: "chamados", Component: ChamadosPage, permissions: ["module:rentals", "tickets:read"] },
   { path: "assinatura", Component: SubscriptionPage, permissions: ["module:admin"] },
   { path: "audit-trail", Component: AuditTrailPage, permissions: ["system:view_audit_trail"] },
@@ -149,7 +151,7 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // BUG 2 (P0-E2E-4): `/negocios` não existe como rota — a tela real é
   // `/esteira` ("Esteira Digital"). Redirect garante que links antigos não
   // retornem "Página não encontrada".
-  { path: "negocios", Component: () => <Navigate to="/esteira" replace /> },
+  { path: "negocios", Component: () => <Navigate to="/esteira" replace />, permissions: ["module:portfolio", "deals:read"] },
 ];
 
 export function getAdminLayoutRoutes(): RouteObject[] {

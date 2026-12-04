@@ -52,7 +52,7 @@ export function reportClientError(error: unknown, kind: ErrorDiagnostic["kind"] 
   sentAt = sentAt.filter((at) => now - at < 60_000);
   if (sentAt.length >= 20) return code;
   sentAt.push(now);
-  console.error("[ClientError]", diagnostic);
+  console.error("[ClientError]", JSON.stringify(diagnostic));
   try {
     const base = getEnv("VITE_API_URL") || "/api/v1";
     void fetch(`${base.replace(/\/$/, "")}/client-errors`, {

@@ -25,6 +25,7 @@ import type { AuditLogEntry } from "../types/auditLog";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
 import { maskAuditValue } from "../utils/pii-mask";
+import { auditFieldLabel, auditValueLabel } from "../utils/auditLabels";
 import { dealAuditLogQueryKey, fetchDealAuditLog } from "../deals/queries";
 import type { DealAuditLogEntry } from "../services/deal.service";
 import { useAuth } from "../context/AuthContext";
@@ -39,7 +40,7 @@ export interface AuditTrailPanelProps {
 
 const ACTION_CONFIG: Record<AuditLogEntry["action"], { label: string; icon: typeof Clock; color: string; bg: string; border: string }> = {
   criacao: {
-    label: "Criacao",
+    label: "Criação",
     icon: Plus,
     color: "text-status-ok",
     bg: "bg-status-ok-soft",
@@ -69,12 +70,12 @@ const ACTION_CONFIG: Record<AuditLogEntry["action"], { label: string; icon: type
 };
 
 const ENTITY_TYPE_LABELS: Record<AuditLogEntry["entityType"], { label: string; color: string; bg: string }> = {
-  transaction: { label: "Transacao", color: "text-status-info", bg: "bg-status-info-soft" },
+  transaction: { label: "Transação", color: "text-status-info", bg: "bg-status-info-soft" },
   contract: { label: "Contrato", color: "text-violet-700", bg: "bg-violet-50" },
   document: { label: "Documento", color: "text-cyan-700", bg: "bg-cyan-50" },
-  ticket: { label: "Ticket", color: "text-orange-700", bg: "bg-orange-50" },
+  ticket: { label: "Chamado", color: "text-orange-700", bg: "bg-orange-50" },
   property: { label: "Imóvel", color: "text-green-700", bg: "bg-green-50" },
-  deal: { label: "Negociacao", color: "text-pink-700", bg: "bg-pink-50" },
+  deal: { label: "Negociação", color: "text-pink-700", bg: "bg-pink-50" },
   lead: { label: "Lead", color: "text-amber-700", bg: "bg-amber-50" },
   roulette_config: { label: "Config Roleta", color: "text-yellow-700", bg: "bg-yellow-50" },
   auth: { label: "Autenticação", color: "text-slate-700", bg: "bg-slate-50" },
@@ -166,9 +167,9 @@ function formatTimestamp(ts: string): { date: string; time: string; relative: st
 
   let relative = "";
   if (diffMins < 1) relative = "Agora mesmo";
-  else if (diffMins < 60) relative = `Ha ${diffMins} min`;
-  else if (diffHours < 24) relative = `Ha ${diffHours}h`;
-  else if (diffDays < 7) relative = `Ha ${diffDays} dia${diffDays > 1 ? "s" : ""}`;
+  else if (diffMins < 60) relative = `Há ${diffMins} min`;
+  else if (diffHours < 24) relative = `Há ${diffHours}h`;
+  else if (diffDays < 7) relative = `Há ${diffDays} dia${diffDays > 1 ? "s" : ""}`;
   else relative = date;
 
   return { date, time, relative };
@@ -457,12 +458,12 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
               )}
             >
               <CalendarRange className="w-3.5 h-3.5" />
-              {dateFrom || dateTo ? "Periodo" : "Periodo"}
+              Período
               {(dateFrom || dateTo) && <span className="w-1.5 h-1.5 bg-primary-500 rounded-full" />}
             </button>
             {showDateFilter && (
               <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 p-3 min-w-[260px]">
-                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-2">Filtrar por periodo</p>
+                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-2">Filtrar por período</p>
                 <div className="space-y-2">
                   <div>
                     <label className="text-xs text-muted-foreground mb-0.5 block">De</label>
@@ -474,7 +475,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-muted-foreground mb-0.5 block">Ate</label>
+                    <label className="text-xs text-muted-foreground mb-0.5 block">Até</label>
                     <input
                       type="date"
                       value={dateTo}
@@ -584,6 +585,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                     </div>
 
                     <button
+                      type="button"
                       onClick={() => toggleExpand(entry.id)}
                       className={clsx(
                         "w-full text-left p-3 rounded-xl border transition-all",
@@ -624,7 +626,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                       </div>
 
                       <p className="text-xs text-muted-foreground mt-1.5">
-                        {entry.changes.length === 1 ? `Campo "${entry.changes[0].field}" alterado` : `${entry.changes.length} campos alterados`}
+                        {entry.changes.length === 1 ? `Campo "${auditFieldLabel(entry.changes[0].field)}" alterado` : `${entry.changes.length} campos alterados`}
                       </p>
 
                       {isExpanded && (
@@ -638,7 +640,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                             <div className="flex items-center gap-1.5">
                               <Clock className="w-3.5 h-3.5 text-muted-foreground" />
                               <span>
-                                {ts.date} as {ts.time}
+                                {ts.date} às {ts.time}
                               </span>
                             </div>
                           </div>
@@ -646,21 +648,21 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
                           <div className="space-y-2">
                             {entry.changes.map((ch, ci) => (
                               <div key={ci} className="bg-muted rounded-lg p-2.5 border border-border">
-                                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{ch.field}</p>
+                                <p className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-1.5">{auditFieldLabel(ch.field)}</p>
                                 <div className="flex items-center gap-2 text-xs">
                                   {ch.oldValue ? (
                                     <>
                                       <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">
-                                        {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.oldValue))}
+                                        {maskAuditValue(ch.field, auditValueLabel(ch.field, formatAuditValue(ch.field, ch.oldValue)))}
                                       </span>
                                       <ArrowRight className="w-3 h-3 text-muted-foreground flex-shrink-0" />
                                       <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
-                                        {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
+                                        {maskAuditValue(ch.field, auditValueLabel(ch.field, formatAuditValue(ch.field, ch.newValue)))}
                                       </span>
                                     </>
                                   ) : (
                                     <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
-                                      {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
+                                      {maskAuditValue(ch.field, auditValueLabel(ch.field, formatAuditValue(ch.field, ch.newValue)))}
                                     </span>
                                   )}
                                 </div>

@@ -170,6 +170,7 @@ export function ProcessRepasseModal({ transferId, transfer, onClose, onProcess }
               control={form.control as Control<any>}
               setValue={form.setValue as UseFormSetValue<any>}
               upload={proof}
+              required={proofRequired}
             />
           </PanelSection>
 

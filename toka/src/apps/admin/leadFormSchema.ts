@@ -14,6 +14,9 @@ export type LeadFormData = {
   name: string;
   email: string;
   phone: string;
+  document?: string;
+  companyName?: string;
+  address?: string;
   property?: string;
   budget?: number;
   status: "Novo" | "Em Atendimento" | "Qualificado";
@@ -44,6 +47,9 @@ export const leadSchema: z.ZodType<LeadFormData> = z.object({
       if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
     }),
   ),
+  document: z.string().optional(),
+  companyName: z.string().optional(),
+  address: z.string().optional(),
   property: z.string().optional(),
   budget: z.preprocess(
     (value) => {

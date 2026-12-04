@@ -28,6 +28,8 @@ export interface ProofAttachmentFieldsProps {
    * e as props abaixo ficam sem uso.
    */
   upload?: ProofUploadState;
+  /** Quando true, exibe "(obrigatório)" nos campos de arquivo e URL do comprovante. */
+  required?: boolean;
   /** Estado local — apenas fluxos ainda não migrados para `useProofUpload`. */
   state?: ProofAttachmentState;
   setFile?: (file: File | null) => void;
@@ -51,6 +53,7 @@ export function ProofAttachmentFields({
   setFile,
   setUploadedProof,
   upload,
+  required = false,
   setSubmitError,
 }: ProofAttachmentFieldsProps) {
   const file = upload?.file ?? state?.file ?? null;
@@ -84,7 +87,7 @@ export function ProofAttachmentFields({
       {/* Comprovante: upload de arquivo OU link */}
       <div>
         <p className="mb-1.5 flex items-center gap-1 text-sm font-bold text-foreground">
-          <Upload className="h-3.5 w-3.5 text-muted-foreground" /> Arquivo do comprovante (opcional)
+          <Upload className="h-3.5 w-3.5 text-muted-foreground" /> Arquivo do comprovante {required ? "(obrigatório)" : "(opcional)"}
         </p>
         <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-4 text-center transition-colors hover:border-primary-500 hover:bg-muted/50">
           <Paperclip className="mb-2 h-5 w-5 text-primary-600" />
@@ -112,7 +115,7 @@ export function ProofAttachmentFields({
         type="url"
         label={
           <span className="flex items-center gap-1">
-            <Link2 className="w-3.5 h-3.5 text-muted-foreground" /> URL do comprovante (opcional)
+            <Link2 className="w-3.5 h-3.5 text-muted-foreground" /> URL do comprovante {required ? "(obrigatório)" : "(opcional)"}
           </span>
         }
         placeholder="https://drive.google.com/… ou https://s3…/recibo.pdf"

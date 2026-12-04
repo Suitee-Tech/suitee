@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { portalService, type PortalUser } from "../services/portal.service";
-import { setPortalAccessToken } from "../services/portal-api";
+import { getPortalAccessToken, hasPortalSessionHint, refreshPortalAccessToken, setPortalAccessToken } from "../services/portal-api";
 import { notifyApiError } from "../../../shared/services/errorToast";
 
 export type { PortalUser };
@@ -46,7 +46,10 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           typeof window !== "undefined" &&
           window.location.pathname === "/portal/login"
         ) {
-          if (new URLSearchParams(window.location.search).has("email")) {
+          if (
+            new URLSearchParams(window.location.search).has("email") &&
+            (hasPortalSessionHint() || Boolean(getPortalAccessToken()))
+          ) {
             try {
               await portalService.logout();
             } catch {}
@@ -59,10 +62,14 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return;
         }
 
-        // P2/M18: o access token não é mais persistido, mas a restauração NÃO
-        // pode depender do hint: o cookie HttpOnly é a fonte de verdade. Sem
-        // cookie, o /auth/me devolve 401 e o interceptor tenta o refresh uma vez
-        // (silencioso nesta chamada), terminando no estado não autenticado.
+        // P2/M18: o access token não é mais persistido; quando já há pista de
+        // sessão ativa, renova via cookie antes de chamar /auth/me para evitar
+        // um 401 previsível em cada recarregamento do portal. Sem hint, o
+        // fallback via interceptor em /auth/me continua garantindo a restauração
+        // se o cookie HttpOnly existir.
+        if (!getPortalAccessToken() && hasPortalSessionHint()) {
+          await refreshPortalAccessToken().catch(() => {});
+        }
         await fetchUserData({ silent: true });
       } catch (e) {
         notifyApiError(e, { context: "Carregar usuário do portal", silent: true });

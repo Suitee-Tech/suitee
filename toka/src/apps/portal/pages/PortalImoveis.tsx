@@ -11,8 +11,10 @@ import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { AgencyIdentity } from "../components/AgencyIdentity";
 import { leadStatusLabel } from "../lib/portalRelationship";
 import { usePortalImoveis } from "../hooks/usePortalImoveis";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 
 export function PortalImoveis() {
+  const { persona } = usePortalPersona();
   const {
     copy,
     items,
@@ -20,6 +22,7 @@ export function PortalImoveis() {
     error,
     rentalsLoading,
     rentalsError,
+    overviewProps,
     hasSuggestedProperties,
     relationGroups,
     reload,
@@ -52,9 +55,15 @@ export function PortalImoveis() {
             title={copy.propertiesEmptyTitle}
             description={copy.propertiesEmptyBody}
             action={
-              <Button asChild>
-                <Link to="/portal/buscar">Explorar imóveis</Link>
-              </Button>
+              persona.isOwnerSide ? (
+                <Button asChild>
+                  <Link to="/portal/mensagens">Falar com a imobiliária</Link>
+                </Button>
+              ) : (
+                <Button asChild>
+                  <Link to="/portal/buscar">Explorar imóveis</Link>
+                </Button>
+              )
             }
           />
         )}
@@ -165,7 +174,9 @@ export function PortalImoveis() {
                 <Building2 className="w-6 h-6 text-primary-600" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-base font-bold text-foreground truncate">Imóvel #{r.property_id.slice(0, 8)}</p>
+                <p className="text-base font-bold text-foreground truncate">
+                  {overviewProps.find((entry) => entry.property.id === r.property_id)?.property.title || "Imóvel locado"}
+                </p>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Locação ativa desde {r.start_date ? new Date(r.start_date).toLocaleDateString("pt-BR") : "—"}
                 </p>

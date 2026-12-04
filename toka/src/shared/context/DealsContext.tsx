@@ -464,3 +464,7 @@ export function useDealsContext() {
   }
   return ctx;
 }
+
+export function useOptionalDealsContext() {
+  return useContext(DealsContext);
+}

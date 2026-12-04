@@ -247,7 +247,7 @@ export function Rentals() {
    setSelectedContract(contract);
    setView('detail');
    const requestedTab = searchParams.get('tab');
-   if (requestedTab && ['geral', 'financeiro', 'contas', 'cobrancas', 'repasses', 'documentos'].includes(requestedTab)) {
+   if (requestedTab && ['geral', 'financeiro', 'contas', 'cobrancas', 'repasses', 'documentos', 'vistorias'].includes(requestedTab)) {
      setDetailTab(requestedTab as DetailTab);
    } else {
      setDetailTab('financeiro');

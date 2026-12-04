@@ -852,6 +852,7 @@ const [step, setStep] = useState<Step>(1);
           </button>
           {step < TOTAL_STEPS ? (
             <button
+              key="next-step"
               type="button"
               onClick={goNext}
               disabled={submitting}
@@ -861,6 +862,7 @@ const [step, setStep] = useState<Step>(1);
             </button>
           ) : (
             <button
+              key="submit-captacao"
               type="submit"
               disabled={submitting}
               className="flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50"

@@ -29,6 +29,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
 import { propertyService, type PropertyDTO } from "../services/property.service";
+import { siteService } from "../services/site.service";
 import { documentService, type DocumentDTO } from "../services/document.service";
 import { PROPERTY_DOCUMENT_CATEGORIES } from "../documents/upload";
 import { EntityDocumentsSection } from "../components/documents/EntityDocumentsSection";
@@ -440,6 +441,11 @@ export function PropertyDetails() {
                           try {
                             const updated = await updatePropertyStatus(property.id, s);
                             if (!updated) return;
+                            if (s === "Anunciado") {
+                              await siteService.resync(property.id).catch(() => {});
+                              await queryClient.invalidateQueries({ queryKey: ["site", "listing-stats", property.id] });
+                              await queryClient.invalidateQueries({ queryKey: ["site", "listing-url", property.id] });
+                            }
                             setStatusOpen(false);
                             toast.success(
                               s === "Anunciado"
@@ -477,7 +483,10 @@ export function PropertyDetails() {
                         </p>
                       </div>
                       <Switch
-                        checked={property.publicationStatus === "published"}
+                        checked={
+                          property.status === "Anunciado" &&
+                          property.publicationStatus === "published"
+                        }
                         disabled={
                           !canWrite ||
                           property.status !== "Anunciado" ||
@@ -491,6 +500,7 @@ export function PropertyDetails() {
                               publicationStatus: checked ? "published" : "draft",
                             });
                             if (!updated) return;
+                            await siteService.resync(property.id).catch(() => {});
                             // Invalida o cache do site para que o card "Performance Web"
                             // reflita imediatamente o novo status de publicação (P1-E2E-1)
                             queryClient.invalidateQueries({ queryKey: ["site", "listing-stats", property.id] });
@@ -686,7 +696,7 @@ export function PropertyDetails() {
             </div>
           </div>
 
-          <PropertyWebPerformanceCard propertyId={property.id} />
+          <PropertyWebPerformanceCard propertyId={property.id} publicationStatus={property.publicationStatus} propertyStatus={property.status} />
 
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="grid grid-cols-2 lg:grid-cols-4 w-full">

@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { auditActionLabel, auditFieldLabel, auditValueLabel } from "./auditLabels";
+
+describe("auditActionLabel", () => {
+  it("traduz ações financeiras, de vistoria, assinatura e trilha para PT-BR", () => {
+    expect(auditActionLabel("charge.paid")).toBe("Cobrança paga");
+    expect(auditActionLabel("charge.reconciled")).toBe("Cobrança conciliada");
+    expect(auditActionLabel("commission.distribution_loaded")).toBe("Distribuição de comissão carregada");
+    expect(auditActionLabel("audit.trail_queried")).toBe("Consulta à trilha de auditoria");
+    expect(auditActionLabel("inspection.photos.uploaded")).toBe("Fotos da vistoria enviadas");
+    expect(auditActionLabel("signature.envelope_created")).toBe("Envelope de assinatura criado");
+    expect(auditActionLabel("add_deduction")).toBe("Dedução adicionada");
+    expect(auditActionLabel("appointment.created")).toBe("Compromisso criado");
+    expect(auditActionLabel("appointment.status_changed")).toBe("Status do compromisso alterado");
+    expect(auditActionLabel("company.invitation_created")).toBe("Convite de equipe criado");
+    expect(auditActionLabel("company.invitation_resent")).toBe("Convite de equipe reenviado");
+    expect(auditActionLabel("company.invitation_canceled")).toBe("Convite de equipe cancelado");
+    expect(auditActionLabel("company.updated")).toBe("Empresa atualizada");
+    expect(auditActionLabel("lead.assigned")).toBe("Lead atribuído");
+    expect(auditActionLabel("lead.assignment_accepted")).toBe("Atribuição do lead aceita");
+    expect(auditActionLabel("lead.assignment_rejected")).toBe("Atribuição do lead recusada");
+    expect(auditActionLabel("lead.created")).toBe("Lead criado");
+    expect(auditFieldLabel("broker_participations")).toBe("Divisão de comissão");
+    expect(auditFieldLabel("terms_version")).toBe("Versão dos termos");
+    expect(auditFieldLabel("commissions_count")).toBe("Quantidade de comissões");
+    expect(auditFieldLabel("total_commission_cents")).toBe("Comissão total (centavos)");
+    expect(auditFieldLabel("payment_method")).toBe("Forma de pagamento");
+    expect(auditFieldLabel("GlobalBusinessHours")).toBe("Horário comercial global");
+    expect(auditFieldLabel("expires_at")).toBe("Expira em");
+    expect(auditValueLabel("status", "PENDING_ACCEPTANCE")).toBe("Aguardando aceite");
+    expect(auditValueLabel("status", "PAID")).toBe("Pago");
+    expect(auditValueLabel("deal_type", "RENT")).toBe("Locação");
+    expect(auditValueLabel("payment_method", "pix")).toBe("PIX");
+    expect(auditValueLabel("functional_role", "admin")).toBe("Administrador");
+    expect(auditValueLabel("role", "corretor")).toBe("Corretor");
+    expect(auditValueLabel("permission", "owner")).toBe("Proprietário");
+    expect(auditActionLabel("lead.status_changed")).toBe("Status do lead alterado");
+    expect(auditActionLabel("lead.updated")).toBe("Lead atualizado");
+    expect(auditActionLabel("roulette_config.updated")).toBe("Configuração da roleta atualizada");
+    expect(auditActionLabel("user.consent_changed")).toBe("Consentimento LGPD atualizado");
+    expect(auditActionLabel("user.profile_updated")).toBe("Perfil do usuário atualizado");
+  });
+});

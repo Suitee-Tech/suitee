@@ -19,6 +19,7 @@ import {
  DollarSign,
  Droplet,
  Download,
+ FileSignature,
  FileText,
  History,
  Home,
@@ -1137,6 +1138,20 @@ export function RentalDetailView({
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
  </div>
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+ <Button asChild variant="outline" className="flex-1 sm:flex-none">
+ <Link to={`/contratos/${encodeURIComponent(selectedContract.id)}`}>
+ <FileText className="w-4 h-4" /> <span className="hidden sm:inline">Ver Contrato</span>
+ </Link>
+ </Button>
+ {perms.contractsWrite &&
+ (selectedContract.status === ContractStatus.SIGNED || selectedContract.status === ContractStatus.ACTIVE) &&
+ !selectedContract.amends_contract_id && (
+ <Button asChild variant="outline" className="flex-1 sm:flex-none">
+ <Link to={`/contratos/${encodeURIComponent(selectedContract.id)}?aditivo=1&renovar=1`}>
+ <FileSignature className="w-4 h-4 text-primary-600" /> <span className="hidden sm:inline">Aditivo / Renovar</span>
+ </Link>
+ </Button>
+ )}
  <Button
  variant="outline"
  onClick={() => { setAuditContractId(selectedContract.id); setAuditLabel(`${selectedContract.id} - ${selectedContract.client}`); }}

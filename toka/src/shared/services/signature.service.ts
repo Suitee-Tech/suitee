@@ -1,7 +1,21 @@
 import api, { unwrapApiData } from "./api";
 import type { SignatureEnvelope } from "../contracts/types";
 
+export interface SignatureConfigDTO {
+  provider?: string;
+  webhook_url: string;
+  environment: string;
+  base_url: string;
+  has_token: boolean;
+  has_secret: boolean;
+}
+
 export const signatureService = {
+  getConfig: async (): Promise<SignatureConfigDTO> => {
+    const response = await api.get<any>("/signature/config");
+    return unwrapApiData<SignatureConfigDTO>(response);
+  },
+
   getByContract: async (contractId: string): Promise<SignatureEnvelope | null> => {
     try {
       const response = await api.get<any>(`/signature/envelopes/by-contract/${contractId}`);

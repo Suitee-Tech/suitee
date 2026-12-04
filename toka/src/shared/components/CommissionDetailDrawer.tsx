@@ -26,6 +26,7 @@ import { FinancialPartyTimeline } from "./finance/FinancialPartyTimeline";
 import { commissionToLancamento } from "../lib/lancamentos/mappers";
 import { computeDivergence } from "../lib/lancamentos/divergence";
 import type { Commission, CommissionStatus } from "../services/commission.service";
+import { payoutOrderService } from "../services/payoutOrder.service";
 
 export type CommissionDrawerAction = "approve" | "pay" | "attach-proof" | "cancel" | "reverse";
 
@@ -86,13 +87,16 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
  * disso o líquido já está comprometido, e o caminho é cancelar/regerar a ordem,
  * não "furar" o valor por trás.
  */
-const deductionBlockedReason = (status?: CommissionStatus): string | undefined => {
+const deductionBlockedReason = (status?: CommissionStatus, managedByPayout?: boolean): string | undefined => {
   switch (status) {
     case undefined:
     case "PENDING":
       return undefined;
     case "APPROVED":
-      return "A comissão já foi aprovada e o valor da ordem de pagamento está comprometido. Para lançar um desconto, cancele ou regenere a ordem e lance antes de aprovar de novo.";
+      if (managedByPayout) {
+        return "A comissão já foi aprovada e o valor da ordem de pagamento está comprometido. Para lançar um desconto, cancele ou regenere a ordem e lance antes de aprovar de novo.";
+      }
+      return "A comissão já foi aprovada e o valor líquido está consolidado. Para lançar um desconto, cancele ou estorne antes de pagar.";
     case "PAID":
       return "A comissão já foi paga: o líquido saiu e não pode ser recalculado por aqui. Um desconto lançado a mais exige estorno da comissão.";
     case "REVERSED":
@@ -132,6 +136,23 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
     navigator.clipboard.writeText(commission.id).then(() => toast.success("ID copiado"));
   };
 
+  const [creatingPayout, setCreatingPayout] = useState(false);
+
+  const handleCreatePayoutOrder = async () => {
+    if (!commission) return;
+    setCreatingPayout(true);
+    try {
+      const order = await payoutOrderService.createFromCommission(commission.id);
+      onCommissionChange?.({ ...commission, payout_order_id: order.id });
+      toast.success("Ordem de pagamento gerada com sucesso.");
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível gerar a ordem de pagamento.");
+    } finally {
+      setCreatingPayout(false);
+    }
+  };
+
   return (
     // Primitiva compartilhada (Radix Dialog via Sheet): entrega papel de
     // diálogo, aria-modal, título associado, portal, contenção de foco, Escape
@@ -146,7 +167,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
       >
         {commission && (
           <>
-            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3 pr-14">
+            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3 pr-14 shrink-0">
               <div className="min-w-0">
                 <SheetTitle className="text-xl font-bold text-foreground flex items-center gap-2">
                   <Briefcase className="w-5 h-5 text-primary-600" />
@@ -167,7 +188,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-6">
               <div className="flex justify-end">
                 {statusMeta && (
                   <span className={clsx("inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border", statusMeta.cls)}>
@@ -242,10 +263,10 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 commission={commission}
                 onChange={(updated) => onCommissionChange?.(updated)}
                 readOnly={status !== "PENDING"}
-                readOnlyReason={deductionBlockedReason(status)}
+                readOnlyReason={deductionBlockedReason(status, managedByPayout)}
               />
 
-              {managedByPayout && (
+              {managedByPayout ? (
                 <div className={clsx(
                   "rounded-xl border p-4 space-y-3",
                   fundingBlocked
@@ -260,8 +281,25 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                       ? `A ordem já foi provisionada, mas só será liberada para revisão após os aluguéis cobrirem os ${formatCurrencyFromCents(fundingOutstandingCents)} restantes.`
                       : "Aprovação, pagamento e cancelamento devem ser feitos na ordem de pagamento vinculada para manter os dois registros sincronizados."}
                   </p>
-                  <Button variant="outline" size="sm" onClick={() => { onClose(); navigate("/financeiro/payouts"); }}>
+                  <Button variant="outline" size="sm" onClick={() => { onClose(); navigate("/financeiro/payouts?status=all"); }}>
                     <DollarSign className="w-4 h-4" /> Abrir ordem de pagamento
+                  </Button>
+                </div>
+              ) : (status === "PENDING" || status === "APPROVED") && (
+                <div className="rounded-xl border border-border bg-muted/30 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold text-foreground">Sem ordem de pagamento vinculada</p>
+                    <p className="text-xs text-muted-foreground">
+                      Gere uma ordem de pagamento para centralizar o repasse ao corretor na fila de pagamentos.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={creatingPayout}
+                    onClick={handleCreatePayoutOrder}
+                  >
+                    <DollarSign className="w-4 h-4" /> {creatingPayout ? "Gerando…" : "Gerar Ordem de Pagamento"}
                   </Button>
                 </div>
               )}

@@ -3,7 +3,7 @@ import axios from 'axios';
 import { getEnv } from '../../../lib/runtime-env';
 import { publishApiMutation } from '../../../shared/lib/dataSync';
 import { createHttpClient, unwrapData } from '../../../shared/services/httpClient';
-import { createSessionRefreshHub } from '../../../shared/services/sessionRefresh';
+import { createSessionRefreshHub, isTransientRefreshError } from '../../../shared/services/sessionRefresh';
 
 /**
  * Isolated axios instance for the client portal.
@@ -104,6 +104,8 @@ export const shouldRefreshPortalRequest = ({
   if (originalRequest._retry) return false;
   if (String(originalRequest.url ?? '').includes('/auth/otp/')) return false;
   if (String(originalRequest.url ?? '').includes('/auth/portal/refresh')) return false;
+  if (String(originalRequest.url ?? '').includes('/auth/portal/logout')) return false;
+  if (String(originalRequest.url ?? '').includes('/auth/logout')) return false;
   return true;
 };
 
@@ -116,7 +118,10 @@ const portalApi = createHttpClient({
   refreshAccessToken: async () => {
     return refreshPortalAccessToken();
   },
-  onRefreshFailure: ({ originalRequest }) => {
+  onRefreshFailure: ({ error, originalRequest }) => {
+    if (isTransientRefreshError(error)) {
+      return;
+    }
     setPortalAccessToken(null);
     if (!originalRequest._silent && !isOnPortalLogin()) {
       window.location.href = '/portal/login';
@@ -131,10 +136,11 @@ portalApi.interceptors.response.use((response) => {
   // 400 no /auth/portal/refresh é esperado quando não há cookie — não é erro real do cliente
   const status = error.response?.status;
   const url = error.config?.url ?? "";
+  const isSilent = Boolean((error.config as { _silent?: boolean } | undefined)?._silent);
   const isExpectedAuthError =
     status === 401 ||
     (status === 400 && url.includes("/auth/portal/refresh"));
-  if (status >= 400 && !isExpectedAuthError) reportClientError(error);
+  if (status >= 400 && !isExpectedAuthError && !isSilent) reportClientError(error);
   return Promise.reject(error);
 });
 

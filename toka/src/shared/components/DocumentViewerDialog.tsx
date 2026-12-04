@@ -283,6 +283,8 @@ export interface DocumentViewerDialogProps {
   superDocUser?: SuperDocUser;
   /** Cliente autenticado do conteúdo (padrão: painel do operador). */
   fetchContent?: DocumentContentFetcher;
+  /** Camada z-index opcional quando aberto sobre outro ExpandableSidePanel. */
+  zIndex?: number;
 }
 
 export function DocumentViewerDialog({
@@ -293,6 +295,7 @@ export function DocumentViewerDialog({
   contentType,
   superDocUser,
   fetchContent = fetchPrivateContent,
+  zIndex,
 }: DocumentViewerDialogProps) {
   const effectiveUrl = useMemo(() => toGatewayUrl(url), [url]);
   const privateContent = usePrivateContent(effectiveUrl, open, fetchContent);
@@ -668,14 +671,16 @@ export function DocumentViewerDialog({
       onClose={() => onOpenChange(false)}
       defaultSize="3xl"
       expandedSize="full"
+      zIndex={zIndex}
+      ariaLabel={title ? `Visualizador: ${title}` : "Visualizador de documento"}
       renderHeader={({ expandButton, closeButton }) => (
-        <div className="px-6 pt-5 pb-4 border-b border-border bg-card">
+        <div className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4 border-b border-border bg-card">
           <div className="flex items-center gap-3">
             <div className="flex-1 min-w-0">
               <p className="text-base font-bold text-foreground truncate">{title || "Documento"}</p>
               <p className="text-xs text-muted-foreground truncate">{resolvedContentType || "—"}</p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               {expandButton}
               {closeButton}
             </div>

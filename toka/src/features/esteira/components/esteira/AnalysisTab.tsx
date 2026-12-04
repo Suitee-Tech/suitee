@@ -12,6 +12,7 @@ import type { AnalysisCriterion } from "../../../../shared/documents/types";
 import { Badge } from "../../../../shared/ui/badge";
 import { Button } from "../../../../shared/ui/button";
 import { Input } from "../../../../shared/ui/input";
+import { MoneyInput } from "../../../../shared/ui/money-input";
 import { Textarea } from "../../../../shared/ui/textarea";
 import { StatusDot, StatusPill } from "./PanelPrimitives";
 import { MultiPartyAnalysis } from "./MultiPartyAnalysis";
@@ -64,6 +65,24 @@ export function AnalysisTab({
     setMonthlyIncome(dd?.monthly_income != null ? String(dd.monthly_income) : "");
     setStatus((dd?.status ?? "PENDING").toUpperCase());
   }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.monthly_income, dd?.status, editing, saving]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || saving) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      setScoreSerasa(dd?.score_serasa != null ? String(dd.score_serasa) : "");
+      setCndStatus(dd?.cnd_status ?? "");
+      setLegalOpinion(dd?.legal_opinion ?? "");
+      setMonthlyIncome(dd?.monthly_income != null ? String(dd.monthly_income) : "");
+      setStatus((dd?.status ?? "PENDING").toUpperCase());
+      setEditing(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [dd?.cnd_status, dd?.legal_opinion, dd?.monthly_income, dd?.score_serasa, dd?.status, editing, saving]);
 
   const handleSaveAggregate = async () => {
     if (!dealDetails || saveRequestPending.current) return;
@@ -204,8 +223,11 @@ export function AnalysisTab({
             <div className="space-y-3 mt-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <div className="text-xs font-semibold text-foreground/80">Status</div>
+                  <label htmlFor="analysis-dd-status" className="block text-xs font-semibold text-foreground/80">
+                    Status
+                  </label>
                   <NativeSelect
+                    id="analysis-dd-status"
                     value={status}
                     disabled={saving}
                     onChange={(e) => setStatus(e.target.value)}
@@ -236,11 +258,12 @@ export function AnalysisTab({
               </div>
               <div className="space-y-1">
                 <div className="text-xs font-semibold text-foreground/80">Renda mensal (R$)</div>
-                <Input
-                  value={monthlyIncome}
-                  onChange={(e) => setMonthlyIncome(e.target.value.replace(/\D/g, ""))}
+                <MoneyInput
+                  value={monthlyIncome.trim() ? Number(monthlyIncome.trim()) : undefined}
+                  onChange={(v) => setMonthlyIncome(v != null ? String(v) : "")}
+                  fractionDigits={0}
+                  withSymbol
                   placeholder="Ex: 5000"
-                  inputMode="numeric"
                   disabled={saving}
                 />
               </div>

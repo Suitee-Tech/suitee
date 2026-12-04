@@ -34,6 +34,7 @@ import { PortalConfigModal } from "./PortalConfigModal";
 import { notifyApiError } from "../../services/errorToast";
 import { WhatsAppSessionCard } from "./WhatsAppSessionCard";
 import { paymentGatewayService, type GatewayStatus } from "../../services/paymentGateway.service";
+import { signatureService, type SignatureConfigDTO } from "../../services/signature.service";
 
 // ── Card do Gateway de Pagamento ───────────────────────────────────────────
 
@@ -127,6 +128,90 @@ function PaymentGatewayCard() {
           {isConfigured ? "Gerenciar" : "Configurar"}
           <ArrowRight className="size-4 ml-1" />
         </Button>
+      </div>
+    </SectionCard>
+  );
+}
+
+function ElectronicSignatureCard() {
+  const [config, setConfig] = useState<SignatureConfigDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    signatureService
+      .getConfig()
+      .then(setConfig)
+      .catch(() => setConfig(null))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const provider = (config?.provider || "clicksign").toLowerCase();
+  const providerLabel = provider === "documenso" ? "Documenso" : "Clicksign";
+  const ready = Boolean(config?.has_token);
+
+  const handleCopyWebhook = () => {
+    if (!config?.webhook_url) return;
+    navigator.clipboard.writeText(config.webhook_url);
+    toast.success("URL do webhook de assinatura copiada!");
+  };
+
+  return (
+    <SectionCard
+      title="Assinatura Eletrônica"
+      subtitle="Provedor ativo para envio de contratos, aditivos e coleta de assinaturas"
+    >
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div className="flex items-start gap-3">
+          <div className={clsx(
+            "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+            ready ? "bg-primary-50 text-primary-600" : "bg-status-warning-soft text-status-warning",
+          )}>
+            <KeyRound className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            {loading ? (
+              <p className="text-sm text-muted-foreground">Carregando configuração...</p>
+            ) : !config ? (
+              <p className="text-sm text-muted-foreground">Não foi possível consultar o serviço de assinatura.</p>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary">
+                    {providerLabel}
+                  </span>
+                  {config.environment && (
+                    <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-xs font-medium uppercase">
+                      {config.environment}
+                    </span>
+                  )}
+                  <Badge
+                    text={ready ? "Token configurado" : "Token pendente"}
+                    variant={ready ? "success" : "warning"}
+                  />
+                  <Badge
+                    text={config.has_secret ? "Webhook autenticado" : "Webhook sem segredo"}
+                    variant={config.has_secret ? "info" : "neutral"}
+                  />
+                </div>
+                {config.base_url && (
+                  <p className="text-xs text-muted-foreground">Endpoint: {config.base_url}</p>
+                )}
+                {config.webhook_url && (
+                  <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                    <span>Webhook: <code className="font-mono text-foreground">{config.webhook_url}</code></span>
+                    <button
+                      type="button"
+                      onClick={handleCopyWebhook}
+                      className="text-primary font-semibold hover:underline"
+                    >
+                      Copiar
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </SectionCard>
   );
@@ -484,6 +569,9 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
 
       {/* ── Gateway de Pagamento ───────────────────────────────── */}
       <PaymentGatewayCard />
+
+      {/* ── Assinatura Eletrônica ───────────────────────────────── */}
+      <ElectronicSignatureCard />
 
       <SectionCard
         title="Webhooks Personalizados"
