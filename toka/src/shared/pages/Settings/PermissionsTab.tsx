@@ -203,7 +203,11 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
             : "Carregando a matriz de permissões do servidor..."}
         </div>
       )}
-      <SectionCard title="Controle de Acessos" subtitle="Defina as permissões por perfil de usuário">
+      <SectionCard
+        title="Controle de Acessos"
+        subtitle="Defina as permissões por perfil de usuário"
+        bodyClassName="p-4 sm:p-5"
+      >
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
             <div>
@@ -295,16 +299,16 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
                             </div>
                           </div>
                         ) : (
-                          <table className="w-full text-sm min-w-[800px]">
+                          <table className="w-full text-sm">
                             <thead>
                               <tr className="border-b border-border bg-card">
-                                <th className="text-left px-4 py-2.5 text-caption font-bold text-muted-foreground uppercase tracking-wider sticky left-0 bg-card z-10">
+                                <th className="text-left px-2.5 py-2 text-[10px] font-bold text-muted-foreground uppercase tracking-tight sticky left-0 bg-card z-10 border-r border-border/60 w-[180px] min-w-[150px]">
                                   Permissão
                                 </th>
                                 {FUNCTIONAL_ROLES.map((role) => (
                                   <th
                                     key={role}
-                                    className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider min-w-[100px]"
+                                    className="px-1 py-2 text-center text-[10px] font-bold text-muted-foreground uppercase tracking-tight whitespace-nowrap"
                                   >
                                     {ROLE_LABELS[role]}
                                   </th>
@@ -313,12 +317,12 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
                             </thead>
                             <tbody className="divide-y divide-border">
                               {modulePerms.map((perm) => (
-                                <tr key={perm.id} className="hover:bg-muted/50 transition-colors">
-                                  <td className="px-4 py-3 text-foreground text-sm sticky left-0 bg-card/90 backdrop-blur-sm z-10">
+                                <tr key={perm.id} className="group hover:bg-muted/50 transition-colors">
+                                  <td className="px-2.5 py-2 text-foreground text-xs sm:text-sm leading-snug sticky left-0 bg-card group-hover:bg-muted transition-colors z-10 border-r border-border/60">
                                     {perm.label}
                                   </td>
                                   {FUNCTIONAL_ROLES.map((role) => (
-                                    <td key={role} className="px-3 py-3 text-center">
+                                    <td key={role} className="px-1 py-2 text-center">
                                       <button
                                         onClick={() => togglePermission(perm.id, role)}
                                         className="mx-auto flex justify-center group/perm"

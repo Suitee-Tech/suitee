@@ -1,6 +1,6 @@
 import { useConfirmAction } from "../../../hooks/useConfirmAction";
 import { useEffect, useState } from "react";
-import { Trash2, RefreshCw, Send, Settings2, User, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Trash2, RefreshCw, Send, Settings2, User, UserCheck, UserPlus, UserX, Copy, Check } from "lucide-react";
 import { toast } from "sonner";
 import { useAgentsContext } from "../../../context/AgentsContext";
 import { FUNCTIONAL_ROLES, ROLE_LABELS } from "../../../../lib/permissions/catalog";
@@ -49,8 +49,11 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
   const { confirmAction, confirmationDialog } = useConfirmAction();
   const { refreshBrokers } = useAgentsContext();
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("corretor");
+  const [createdInviteUrl, setCreatedInviteUrl] = useState<string | null>(null);
+  const [copiedInviteUrl, setCopiedInviteUrl] = useState(false);
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [movingMemberId, setMovingMemberId] = useState<string | null>(null);
   const [targetGroupId, setTargetGroupId] = useState("");
@@ -72,6 +75,15 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       .catch(console.error);
   }, []);
 
+  const closeInviteModal = () => {
+    setShowInviteModal(false);
+    setInviteName("");
+    setInviteEmail("");
+    setInviteRole("corretor");
+    setCreatedInviteUrl(null);
+    setCopiedInviteUrl(false);
+  };
+
   const handleInviteUser = async () => {
     if (!inviteEmail) return;
     if (!companyId) {
@@ -79,15 +91,30 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       return;
     }
     try {
-      await settingsService.createInvitation(companyId, inviteEmail, inviteRole);
+      const created = await settingsService.createInvitation(companyId, inviteEmail, inviteRole, inviteName);
       toast.success(`Convite enviado para ${inviteEmail}`);
-      setShowInviteModal(false);
-      setInviteEmail("");
-      setInviteRole("corretor");
+      const inviteUrl = created?.token ? `${window.location.origin}/invite?token=${created.token}` : null;
       await onReload();
       refreshBrokers().catch(() => {});
+      if (inviteUrl) {
+        setCreatedInviteUrl(inviteUrl);
+        setCopiedInviteUrl(false);
+      } else {
+        closeInviteModal();
+      }
     } catch (error: any) {
       notifyApiError(error, { context: "Enviar convite" });
+    }
+  };
+
+  const handleCopyInviteUrl = async () => {
+    if (!createdInviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(createdInviteUrl);
+      setCopiedInviteUrl(true);
+      toast.success("Link de convite copiado!");
+    } catch {
+      toast.error("Não foi possível copiar o link.");
     }
   };
 
@@ -315,10 +342,10 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-full bg-status-warning-soft text-status-warning flex items-center justify-center font-bold text-xs">
-                            {inv.email.charAt(0).toUpperCase()}
+                            {(inv.name || inv.email).charAt(0).toUpperCase()}
                           </div>
                           <div>
-                            <p className="font-bold text-foreground">Convidado</p>
+                            <p className="font-bold text-foreground">{inv.name || "Convidado"}</p>
                             <p className="text-xs text-muted-foreground">{inv.email}</p>
                           </div>
                         </div>
@@ -376,39 +403,88 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
         <Dialog
           open={showInviteModal}
           onOpenChange={(next) => {
-            if (!next) setShowInviteModal(false);
+            if (!next) closeInviteModal();
           }}
         >
           <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
             <div className="px-6 py-4 border-b border-border pr-12">
-              <DialogTitle className="font-bold text-foreground">Convidar novo membro</DialogTitle>
+              <DialogTitle className="font-bold text-foreground">
+                {createdInviteUrl ? "Convite gerado" : "Convidar novo membro"}
+              </DialogTitle>
               <DialogDescription className="sr-only">Convide um novo membro para esta empresa</DialogDescription>
             </div>
-            <div className="p-6 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase">E-mail do usuário</label>
-                <SettingsInput value={inviteEmail} onChange={setInviteEmail} placeholder="exemplo@imobiliaria.com" type="email" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-muted-foreground uppercase">Perfil de Acesso</label>
-                <SettingsSelect
-                  value={inviteRole}
-                  onChange={setInviteRole}
-                  options={[
-                    ...FUNCTIONAL_ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] })),
-                    ...profiles.map((profile) => ({ value: profile.id, label: `${profile.name} (personalizado)` })),
-                  ]}
-                />
-              </div>
-            </div>
-            <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
-              <Button variant="ghost" onClick={() => setShowInviteModal(false)}>
-                Cancelar
-              </Button>
-              <Button onClick={handleInviteUser} disabled={!inviteEmail}>
-                <Send className="w-4 h-4" /> Enviar Convite
-              </Button>
-            </div>
+            {createdInviteUrl ? (
+              <>
+                <div className="p-6 space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Convite enviado por e-mail para <strong className="text-foreground">{inviteEmail}</strong>. Você também pode copiar o link direto abaixo:
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      aria-label="Link do convite"
+                      value={createdInviteUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-muted border border-border rounded-lg text-foreground"
+                    />
+                    <Button type="button" variant="outline" size="sm" onClick={() => void handleCopyInviteUrl()} className="gap-1.5 shrink-0">
+                      {copiedInviteUrl ? <Check className="w-4 h-4 text-status-ok" /> : <Copy className="w-4 h-4" />}
+                      {copiedInviteUrl ? "Copiado" : "Copiar link"}
+                    </Button>
+                  </div>
+                </div>
+                <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setCreatedInviteUrl(null);
+                      setInviteName("");
+                      setInviteEmail("");
+                      setCopiedInviteUrl(false);
+                    }}
+                  >
+                    Convidar outro
+                  </Button>
+                  <Button type="button" onClick={closeInviteModal}>
+                    Concluir
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="p-6 space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-muted-foreground uppercase">Nome completo</label>
+                    <SettingsInput value={inviteName} onChange={setInviteName} placeholder="Ex.: Mariana Souza" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-muted-foreground uppercase">E-mail do usuário</label>
+                    <SettingsInput value={inviteEmail} onChange={setInviteEmail} placeholder="exemplo@imobiliaria.com" type="email" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-muted-foreground uppercase">Perfil de Acesso</label>
+                    <SettingsSelect
+                      value={inviteRole}
+                      onChange={setInviteRole}
+                      options={[
+                        ...FUNCTIONAL_ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] })),
+                        ...profiles.map((profile) => ({ value: profile.id, label: `${profile.name} (personalizado)` })),
+                      ]}
+                    />
+                  </div>
+                </div>
+                <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
+                  <Button variant="ghost" onClick={closeInviteModal}>
+                    Cancelar
+                  </Button>
+                  <Button onClick={handleInviteUser} disabled={!inviteEmail}>
+                    <Send className="w-4 h-4" /> Enviar Convite
+                  </Button>
+                </div>
+              </>
+            )}
           </DialogContent>
         </Dialog>
       </SectionCard>

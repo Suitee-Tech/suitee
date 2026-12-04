@@ -18,6 +18,7 @@ import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
 import { PropertyJourneyCard } from "../components/deal-detail/PropertyJourneyCard";
 import { DealNextActionSidebar } from "../components/deal-detail/DealNextActionSidebar";
 import { DealStageTimeline } from "../components/deal-detail/DealStageTimeline";
+import { formatPortalLocation } from "../lib/portalRelationship";
 import { RejectProposalDialog } from "../components/deal-detail/RejectProposalDialog";
 import { TONE_STYLES } from "../components/deal-detail/dealDetailStyles";
 import { usePortalDealDetail } from "../hooks/usePortalDealDetail";
@@ -124,9 +125,7 @@ export function PortalDealDetail() {
   }
 
   const displayTitle = property?.address || property?.title || "Minha transação";
-  const cityLine = property
-    ? [property.neighborhood, property.city, property.state].filter(Boolean).join(", ")
-    : "";
+  const cityLine = formatPortalLocation(property);
   const dealStatus = getPortalDealStatus(deal.status);
   const persona = resolvePortalPersona({ role: deal.my_role, dealType: deal.type });
   const copy = portalCopy(persona);
@@ -161,7 +160,7 @@ export function PortalDealDetail() {
     ? [
         property.title,
         property.address,
-        [property.neighborhood, property.city, property.state].filter(Boolean).join(", "),
+        formatPortalLocation(property),
       ]
         .filter(Boolean)
         .join(" · ")

@@ -134,6 +134,7 @@ export interface SignatureEnvelopeSigner {
   request_signature_key?: string;
   group?: number;
   /** URL de assinatura individual (Documenso: /sign/{token}) */
+  signing_url?: string;
   signature_url?: string;
 }
 

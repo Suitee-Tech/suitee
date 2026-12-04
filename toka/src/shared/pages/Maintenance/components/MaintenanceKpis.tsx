@@ -2,17 +2,25 @@ import React from "react";
 import { FileText, Clock, AlertCircle, CheckCircle2 } from "lucide-react";
 import { motion } from "motion/react";
 import type { MaintenanceTicket } from "../../../services/maintenance.service";
+import type { Inspection } from "../../../services/inspection.service";
 
 interface MaintenanceKpisProps {
   tickets: MaintenanceTicket[];
+  inspections?: Inspection[];
 }
 
-export function MaintenanceKpis({ tickets }: MaintenanceKpisProps) {
+export function MaintenanceKpis({ tickets, inspections = [] }: MaintenanceKpisProps) {
   const kpis = {
     total: tickets.length,
     emAnalise: tickets.filter(t => t.status === 'Em Análise').length,
     emAndamento: tickets.filter(t => t.status === 'Em Andamento').length,
     concluidas: tickets.filter(t => t.status === 'Concluído').length,
+  };
+  const inspectionCounts = {
+    total: inspections.length,
+    abertas: inspections.filter(i => i.status !== 'Concluída' && i.status !== 'Cancelada').length,
+    emAndamento: inspections.filter(i => i.status === 'Em andamento').length,
+    concluidas: inspections.filter(i => i.status === 'Concluída').length,
   };
 
   return (
@@ -30,7 +38,14 @@ export function MaintenanceKpis({ tickets }: MaintenanceKpisProps) {
             </div>
             <span className="text-sm font-medium text-muted-foreground">Total de Solicitações</span>
           </div>
-          <h2 className="text-3xl font-bold text-foreground">{kpis.total}</h2>
+          <div>
+            <h2 className="text-3xl font-bold text-foreground">{kpis.total}</h2>
+            {inspectionCounts.total > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">
+                + {inspectionCounts.total} vistoria{inspectionCounts.total === 1 ? "" : "s"} de contrato
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
@@ -40,7 +55,14 @@ export function MaintenanceKpis({ tickets }: MaintenanceKpisProps) {
             </div>
             <span className="text-sm font-medium text-muted-foreground">Em Análise</span>
           </div>
-          <h2 className="text-3xl font-bold text-foreground">{kpis.emAnalise}</h2>
+          <div>
+            <h2 className="text-3xl font-bold text-foreground">{kpis.emAnalise}</h2>
+            {inspectionCounts.abertas > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">
+                + {inspectionCounts.abertas} vistoria{inspectionCounts.abertas === 1 ? "" : "s"} em aberto
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
@@ -50,7 +72,14 @@ export function MaintenanceKpis({ tickets }: MaintenanceKpisProps) {
             </div>
             <span className="text-sm font-medium text-muted-foreground">Em Andamento</span>
           </div>
-          <h2 className="text-3xl font-bold text-foreground">{kpis.emAndamento}</h2>
+          <div>
+            <h2 className="text-3xl font-bold text-foreground">{kpis.emAndamento}</h2>
+            {inspectionCounts.emAndamento > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">
+                + {inspectionCounts.emAndamento} vistoria{inspectionCounts.emAndamento === 1 ? "" : "s"} em campo
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
@@ -60,7 +89,14 @@ export function MaintenanceKpis({ tickets }: MaintenanceKpisProps) {
             </div>
             <span className="text-sm font-medium text-muted-foreground">Concluídas</span>
           </div>
-          <h2 className="text-3xl font-bold text-foreground">{kpis.concluidas}</h2>
+          <div>
+            <h2 className="text-3xl font-bold text-foreground">{kpis.concluidas}</h2>
+            {inspectionCounts.concluidas > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">
+                + {inspectionCounts.concluidas} vistoria{inspectionCounts.concluidas === 1 ? "" : "s"} concluída{inspectionCounts.concluidas === 1 ? "" : "s"}
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </motion.div>

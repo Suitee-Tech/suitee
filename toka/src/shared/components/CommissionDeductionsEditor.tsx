@@ -25,6 +25,11 @@ interface CommissionDeductionsEditorProps {
   readOnlyReason?: string;
 }
 
+function deductionErrorMessage(err: unknown, fallback: string): string {
+  const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+  return typeof msg === "string" && msg.trim().length > 0 ? msg : fallback;
+}
+
 const KIND_OPTIONS: { value: DeductionKind; label: string }[] = [
   { value: "IRRF", label: "IRRF (Imposto de Renda)" },
   { value: "INSS", label: "INSS" },
@@ -245,7 +250,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
       toast.success("Dedução adicionada");
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível adicionar a dedução.");
+      toast.error(deductionErrorMessage(err, "Não foi possível adicionar a dedução."));
     } finally {
       setLoading(false);
     }
@@ -263,7 +268,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
       toast.success("Dedução removida");
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível remover a dedução.");
+      toast.error(deductionErrorMessage(err, "Não foi possível remover a dedução."));
     } finally {
       setLoading(false);
     }
@@ -383,11 +388,13 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
               })}
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <NativeSelect
               aria-label="Tipo de desconto"
               value={kind}
               onChange={(e) => handleKindChange(e.target.value as DeductionKind)}
+              wrapperClassName="w-full min-w-0"
+              className="w-full min-w-0"
             >
               {KIND_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -401,7 +408,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
               placeholder="Descrição (opcional)"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="px-3 py-2 bg-card border border-border rounded-xl text-sm"
+              className="w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
             />
             {mode === "amount" ? (
               <MoneyInput
@@ -409,7 +416,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
                 placeholder="0,00"
                 value={amount === "" ? undefined : (parsedAmount ?? undefined)}
                 onChange={(v) => setAmount(v === undefined ? "" : String(v))}
-                className="px-3 py-2 bg-card border border-border rounded-xl text-sm"
+                className="w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
               />
             ) : (
               <PercentInput
@@ -422,10 +429,10 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
                 }}
                 onBlur={() => setTouched(true)}
                 aria-invalid={displayedError ? true : undefined}
-                className="px-3 py-2 bg-card border border-border rounded-xl text-sm"
+                className="w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
               />
             )}
-            <Button onClick={handleAdd} disabled={loading}>
+            <Button onClick={handleAdd} disabled={loading} className="w-full">
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               <span className="ml-2">Adicionar</span>
             </Button>

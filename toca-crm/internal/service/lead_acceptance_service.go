@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -93,6 +94,19 @@ func (s *LeadService) AcceptAssignment(ctx context.Context, leadID, brokerID str
 	l.ExpiresAt = time.Time{}
 	if err := s.repo.Update(ctx, l); err != nil {
 		return nil, err
+	}
+
+	if s.historyRepo != nil {
+		_ = s.historyRepo.Create(ctx, &lead.RouletteHistory{
+			ID:         uuid.New().String(),
+			TenantID:   l.TenantID,
+			LeadID:     l.ID,
+			ToBrokerID: brokerID,
+			Stage:      string(l.Status),
+			Method:     "sla",
+			Reason:     "accepted",
+			CreatedAt:  time.Now(),
+		})
 	}
 
 	// Audit (#425) — registra quem aceitou, quando, e a transição.
@@ -182,6 +196,19 @@ func (s *LeadService) RejectAssignment(ctx context.Context, leadID, brokerID, re
 	// não zeramos para evitar perder métrica de tempo da primeira atribuição.
 	if err := s.repo.Update(ctx, l); err != nil {
 		return nil, err
+	}
+
+	if s.historyRepo != nil {
+		_ = s.historyRepo.Create(ctx, &lead.RouletteHistory{
+			ID:           uuid.New().String(),
+			TenantID:     l.TenantID,
+			LeadID:       l.ID,
+			FromBrokerID: previousBroker,
+			Stage:        string(oldStatus),
+			Method:       "sla",
+			Reason:       "rejected",
+			CreatedAt:    time.Now(),
+		})
 	}
 
 	// Audit (#426) — registra rejeição com reason para forense.

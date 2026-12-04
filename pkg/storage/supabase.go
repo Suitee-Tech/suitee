@@ -239,6 +239,16 @@ func (s *SupabaseStorage) GetURL(bucket, filename string) string {
 }
 
 func (s *SupabaseStorage) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+	return s.signObject(ctx, bucket, filename, expiry, s.publicBaseURL)
+}
+
+// GetInternalPresignedURL returns a signed URL pointing to the internal Supabase
+// base URL (container/service-to-service reachable, e.g. host.docker.internal).
+func (s *SupabaseStorage) GetInternalPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+	return s.signObject(ctx, bucket, filename, expiry, s.baseURL)
+}
+
+func (s *SupabaseStorage) signObject(ctx context.Context, bucket, filename string, expiry time.Duration, destinationBaseURL string) (string, error) {
 	endpoint := fmt.Sprintf("/object/sign/%s/%s", bucket, escapeObjectName(filename))
 
 	payload := map[string]interface{}{
@@ -270,9 +280,7 @@ func (s *SupabaseStorage) GetPresignedURL(ctx context.Context, bucket, filename 
 		return "", err
 	}
 
-	// Supabase normally returns a path relative to /storage/v1, but some
-	// versions return an absolute URL. In both cases expose the public origin.
-	return s.signedURLForBase(result.SignedURL, s.publicBaseURL)
+	return s.signedURLForBase(result.SignedURL, destinationBaseURL)
 }
 
 func (s *SupabaseStorage) Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
@@ -334,7 +342,7 @@ func (s *SupabaseStorage) GetPresignedPutURL(ctx context.Context, bucket, filena
 func (s *SupabaseStorage) IsPrivate(bucket string) bool {
 	// According to the specification in docs/supabase/migration.md
 	switch bucket {
-	case "toca-message-attachments", "toca-documents", FinancialProofsBucket:
+	case "toca-message-attachments", "toca-documents", InspectionsBucket, FinancialProofsBucket:
 		return true
 	default:
 		// toca-avatars, toca-logos, toca-property-images

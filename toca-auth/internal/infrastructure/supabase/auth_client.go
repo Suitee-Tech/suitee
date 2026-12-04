@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -15,6 +16,39 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
 )
+
+// UpstreamStatusError preserves the HTTP status returned by Supabase GoTrue so
+// callers can distinguish 5xx upstream outages/timeouts from 4xx credential rejections.
+type UpstreamStatusError struct {
+	Operation  string
+	StatusCode int
+	Body       string
+}
+
+func (e *UpstreamStatusError) Error() string {
+	op := e.Operation
+	if op == "" {
+		op = "request"
+	}
+	return fmt.Sprintf("supabase %s failed: status %d: %s", op, e.StatusCode, e.Body)
+}
+
+// IsUpstreamUnavailable reports whether err represents a transient GoTrue or
+// transport availability failure (context deadline, network timeout, or HTTP 5xx).
+func IsUpstreamUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var upErr *UpstreamStatusError
+	if errors.As(err, &upErr) && upErr.StatusCode >= http.StatusInternalServerError {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
 
 type AuthClient struct {
 	baseURL        string
@@ -215,7 +249,7 @@ func (c *AuthClient) Logout(ctx context.Context, accessToken string) error {
 	}
 
 	body, _ := io.ReadAll(res.Body)
-	return fmt.Errorf("supabase logout failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+	return &UpstreamStatusError{Operation: "logout", StatusCode: res.StatusCode, Body: strings.TrimSpace(string(body))}
 }
 
 func (c *AuthClient) LogoutAll(ctx context.Context, accessToken string) error {
@@ -238,7 +272,7 @@ func (c *AuthClient) LogoutAll(ctx context.Context, accessToken string) error {
 	}
 
 	body, _ := io.ReadAll(res.Body)
-	return fmt.Errorf("supabase logout-all failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+	return &UpstreamStatusError{Operation: "logout-all", StatusCode: res.StatusCode, Body: strings.TrimSpace(string(body))}
 }
 
 func (c *AuthClient) GenerateEmailOTP(ctx context.Context, email string) (string, error) {
@@ -477,7 +511,7 @@ func (c *AuthClient) DeleteUser(ctx context.Context, userID string) error {
 	}
 
 	body, _ := io.ReadAll(res.Body)
-	return fmt.Errorf("supabase delete user failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
+	return &UpstreamStatusError{Operation: "delete user", StatusCode: res.StatusCode, Body: strings.TrimSpace(string(body))}
 }
 
 type authResponse struct {
@@ -554,7 +588,7 @@ func (c *AuthClient) doJSON(ctx context.Context, method, path string, payload in
 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		b, _ := io.ReadAll(res.Body)
-		return fmt.Errorf("supabase request failed: status %d: %s", res.StatusCode, strings.TrimSpace(string(b)))
+		return &UpstreamStatusError{Operation: "request", StatusCode: res.StatusCode, Body: strings.TrimSpace(string(b))}
 	}
 
 	if out == nil {

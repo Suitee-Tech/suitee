@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Save } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
-import { useBlocker } from "react-router";
+import { useBlocker, useSearchParams } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { Button } from "../ui/button";
@@ -22,10 +22,26 @@ import { GeneralTab } from "./Settings/GeneralTab";
 
 export { type TabRef } from "./Settings/_shared";
 
+function resolveSettingsTabFromQuery(raw: string | null): SettingsTab | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "team" || normalized === "equipe") return "company";
+  const match = TABS.find((t) => t.id === normalized);
+  return match ? match.id : null;
+}
+
 export function Settings() {
   const { refreshUserData, user } = useAuth();
   const { can } = usePermissionsContext();
-  const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    return resolveSettingsTabFromQuery(searchParams.get("section") ?? searchParams.get("tab")) ?? "profile";
+  });
+
+  useEffect(() => {
+    const fromQuery = resolveSettingsTabFromQuery(searchParams.get("section") ?? searchParams.get("tab"));
+    if (fromQuery) setActiveTab(fromQuery);
+  }, [searchParams]);
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [pendingTab, setPendingTab] = useState<SettingsTab | null>(null);
@@ -134,8 +150,8 @@ export function Settings() {
 
   return (
     <div className="h-full flex flex-col bg-muted ">
-      <div className="flex-1 overflow-auto p-6 lg:p-8">
-        <div className="max-w-6xl mx-auto space-y-6">
+      <div className="flex-1 overflow-auto p-4 sm:p-6">
+        <div className="max-w-7xl mx-auto space-y-6">
           <PageHeader
             title="Configurações"
             description="Gerencie as parametrizações e preferências do seu sistema suitee."
@@ -163,8 +179,8 @@ export function Settings() {
             </div>
           </PageHeader>
 
-          <div className="flex flex-col md:flex-row gap-6 items-start">
-            <nav aria-label="Seções de configurações" className="flex flex-row md:flex-col gap-1 w-full md:w-60 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
+          <div className="flex flex-col md:flex-row gap-5 items-start">
+            <nav aria-label="Seções de configurações" className="flex flex-row md:flex-col gap-1 w-full md:w-52 shrink-0 overflow-x-auto md:overflow-visible pb-2 md:pb-0 border-b md:border-b-0 border-border">
               {filteredTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = activeTab === tab.id;

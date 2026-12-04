@@ -14,6 +14,19 @@ import (
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
 
+func formatReminderChannelName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	for _, prefix := range []string{"Negociação ", "Suporte Contrato "} {
+		if strings.HasPrefix(trimmed, prefix) {
+			suffix := strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+			if len(suffix) >= 32 && strings.Contains(suffix, "-") {
+				return strings.TrimSpace(prefix) + " #" + suffix[:8]
+			}
+		}
+	}
+	return trimmed
+}
+
 // ChatReminderEngine é o motor de lembretes de mensagens não lidas
 // (beta F3 — docs/features/comunicacao/notificacoes-email-beta.md §8).
 //
@@ -186,7 +199,7 @@ func (e *ChatReminderEngine) sendReminder(ctx context.Context, cand repository.C
 	if sender == "" {
 		sender = "Alguém"
 	}
-	channelName := cand.ChannelName
+	channelName := formatReminderChannelName(cand.ChannelName)
 	if channelName == "" {
 		channelName = "uma conversa"
 	}

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
@@ -104,7 +105,45 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 	return ch, nil
 }
 
+func formatDealChannelName(dealID, title string) string {
+	trimmedTitle := strings.TrimSpace(title)
+	if trimmedTitle != "" {
+		return "Negociação · " + trimmedTitle
+	}
+	trimmedID := strings.TrimSpace(dealID)
+	if len(trimmedID) > 8 {
+		return "Negociação #" + trimmedID[:8]
+	}
+	return "Negociação " + trimmedID
+}
+
+func extractDealTitleFromInfo(info *message.ChannelInfo) string {
+	if info == nil {
+		return ""
+	}
+	for _, sec := range info.Sections {
+		if sec.Label != "Negociação" {
+			continue
+		}
+		for _, item := range sec.Items {
+			if item.Label != "ID" && item.Label != "Título" {
+				continue
+			}
+			val := strings.TrimSpace(item.Value)
+			if val == "" || (len(val) == 36 && strings.Count(val, "-") == 4) {
+				continue
+			}
+			return val
+		}
+	}
+	return ""
+}
+
 func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dealID string, participants []string) (*message.Channel, error) {
+	return s.ensureChannelForDeal(ctx, tenantID, dealID, "", participants)
+}
+
+func (s *MessageService) ensureChannelForDeal(ctx context.Context, tenantID, dealID, dealTitle string, participants []string) (*message.Channel, error) {
 	if tenantID == "" || dealID == "" {
 		return nil, errors.New("tenant and deal IDs are required")
 	}
@@ -145,7 +184,7 @@ func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dea
 	}
 
 	// Create new channel
-	name := "Negociação " + dealID
+	name := formatDealChannelName(dealID, dealTitle)
 	ch := message.NewChannel(tenantID, name, message.ChannelTypeDeal, "system", participants)
 	ch.EntityID = dealID
 	ch.EntityType = "deal"
@@ -164,7 +203,8 @@ func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dea
 // EnsureChannelForDealWithInfo is like EnsureChannelForDeal but also sets
 // initial info sections on a newly-created channel (no-op on existing ones).
 func (s *MessageService) EnsureChannelForDealWithInfo(ctx context.Context, tenantID, dealID string, participants []string, info *message.ChannelInfo) (*message.Channel, error) {
-	ch, err := s.EnsureChannelForDeal(ctx, tenantID, dealID, participants)
+	dealTitle := extractDealTitleFromInfo(info)
+	ch, err := s.ensureChannelForDeal(ctx, tenantID, dealID, dealTitle, participants)
 	if err != nil {
 		return nil, err
 	}

@@ -49,17 +49,16 @@ export function DealContractMutationsProvider({
       const newApiContract = await contractService.create(contractData);
       addContract(newApiContract);
 
-      // These are post-create projections. A failure here must not make the UI
-      // report that contract creation failed (or encourage a duplicate retry).
+      // Avança para "Contrato" se o negócio ainda estava antes dessa etapa.
+      // Nunca tenta mover para "Concluído" nem marcar o imóvel como Vendido/Alugado
+      // na geração da minuta — isso só pode acontecer após a conclusão da assinatura.
       try {
-        await moveDeal(dealId, "Concluído" as any);
-
-        if (deal.property_id) {
-          await updatePropertyStatus(deal.property_id, deal.type === "SALE" ? "Vendido" : "Alugado");
+        if (deal.status !== "CONVERTED" && deal.status !== "CONTRACT") {
+          await moveDeal(dealId, "Contrato" as any);
         }
       } catch (error) {
-        console.error("Contrato criado, mas houve falha ao atualizar a esteira ou o imóvel:", error);
-        toast.warning("Contrato criado, mas a etapa ou o imóvel não foi atualizado automaticamente.");
+        console.error("Contrato criado, mas houve falha ao atualizar a esteira:", error);
+        toast.warning("Contrato criado, mas a etapa na esteira não foi atualizada automaticamente.");
       }
 
       return newApiContract;

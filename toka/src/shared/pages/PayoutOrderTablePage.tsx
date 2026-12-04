@@ -1,4 +1,5 @@
 import { BadgeDollarSign } from "lucide-react";
+import { useLocation } from "react-router";
 
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
@@ -11,6 +12,7 @@ import { PayoutViewSwitcher } from "../components/payouts/PayoutViewSwitcher";
  * botão, sem virar item de menu separado.
  */
 export default function PayoutOrderTablePage() {
+  const { search } = useLocation();
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <FinanceAreaNav />
@@ -27,7 +29,7 @@ export default function PayoutOrderTablePage() {
         <PayoutViewSwitcher />
       </div>
 
-      <PayoutOrderTable />
+      <PayoutOrderTable key={search} />
     </div>
   );
 }

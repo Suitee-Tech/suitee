@@ -316,14 +316,20 @@ export function Calendar() {
     }
   };
 
-  const handleVisitStatus = async (appointment: Appointment, status: "Confirmado" | "Cancelado") => {
+  const handleVisitStatus = async (appointment: Appointment, status: "Confirmado" | "Concluido" | "Cancelado") => {
     if (saving) return;
     setSaving(true);
     try {
       const saved = await updateAppointment(appointment.id, { status });
       if (saved) {
         setDetailApt(saved);
-        toast.success(status === "Confirmado" ? "Visita confirmada. O cliente acompanhará pelo portal." : "Visita cancelada. O cliente acompanhará pelo portal.");
+        const msg =
+          status === "Confirmado"
+            ? "Compromisso confirmado."
+            : status === "Concluido"
+              ? "Compromisso concluído."
+              : "Compromisso cancelado.";
+        toast.success(appointment.requestedByClient ? `${msg} O cliente acompanhará pelo portal.` : msg);
       }
     } finally { setSaving(false); }
   };
@@ -596,6 +602,7 @@ export function Calendar() {
             onDelete={() => handleDelete(detailApt.id)}
             saving={saving}
             onConfirm={() => void handleVisitStatus(detailApt, "Confirmado")}
+            onComplete={() => void handleVisitStatus(detailApt, "Concluido")}
             onCancel={() => void handleVisitStatus(detailApt, "Cancelado")}
           />
         ) : null}
@@ -981,6 +988,7 @@ function EventDetail({
   onEdit,
   onDelete,
   onConfirm,
+  onComplete,
   onCancel,
   saving,
 }: {
@@ -992,6 +1000,7 @@ function EventDetail({
   onEdit: () => void;
   onDelete: () => void;
   onConfirm: () => void;
+  onComplete: () => void;
   onCancel: () => void;
   saving: boolean;
 }) {
@@ -1098,13 +1107,25 @@ function EventDetail({
         ) : null}
       </div>
 
-      {apt.requestedByClient && apt.type === "Visita" && !["Cancelado", "Concluido"].includes(apt.status) && (
-        <div className="px-6 py-4 border-t border-border space-y-2">
-          <p className="text-xs text-muted-foreground">Solicitada pelo cliente no portal. Mudanças de horário e status aparecem na conta do cliente.</p>
+      {!apt.inspectionId && !["Cancelado", "Concluido"].includes(apt.status) && (
+        <div className="px-6 py-4 border-t border-border space-y-2 bg-muted/20">
+          {apt.requestedByClient && apt.type === "Visita" && (
+            <p className="text-xs text-muted-foreground">
+              Solicitada pelo cliente no portal. Mudanças de horário e status aparecem na conta do cliente.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
-            {apt.status !== "Confirmado" && <Button onClick={onConfirm} disabled={saving}><CheckCircle2 className="w-4 h-4" /> Confirmar visita</Button>}
-            <Button variant="outline" onClick={onEdit} disabled={saving}>Ajustar horário</Button>
-            <Button variant="outline" onClick={onCancel} disabled={saving}>Cancelar visita</Button>
+            {apt.status !== "Confirmado" && (
+              <Button size="sm" onClick={onConfirm} disabled={saving}>
+                <CheckCircle2 className="w-4 h-4" /> {apt.type === "Visita" ? "Confirmar visita" : "Confirmar"}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={onComplete} disabled={saving}>
+              Concluir
+            </Button>
+            <Button size="sm" variant="outline" onClick={onCancel} disabled={saving}>
+              Cancelar
+            </Button>
           </div>
         </div>
       )}

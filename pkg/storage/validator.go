@@ -58,6 +58,15 @@ var limits = map[string]BucketLimit{
 			"image/webp",
 		},
 	},
+	InspectionsBucket: {
+		MaxSize: 25 * 1024 * 1024, // 25MB
+		AllowedMIME: []string{
+			"image/jpeg",
+			"image/png",
+			"image/webp",
+			"application/pdf",
+		},
+	},
 }
 
 func Validate(bucket string, filename string, size int64, headBytes []byte) (string, error) {

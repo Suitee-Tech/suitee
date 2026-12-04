@@ -1730,7 +1730,15 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "lead_escalated", payload)
 			}
 		case "redirect_team":
-			return nil
+			recipients := c.resolveRecipients(ctx, payload.TenantID, "gestor")
+			for _, userID := range recipients {
+				data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID, "action": payload.Action, "level": payload.Level}
+				dedupID := events.DeriveNotificationID(evt.EventID(), userID, "lead_escalated", payload.LeadID, payload.Action)
+				_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "SLA Violado — Lead aguardando equipe", payload.StepLabel, fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			}
+			if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "lead_escalated", payload)
+			}
 		case "notify_whatsapp":
 			// Synthetic recipient for tenant-wide SLA alerts (no specific
 			// broker assigned) — uses tenant_id so the dedup key is stable

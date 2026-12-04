@@ -2,6 +2,7 @@ import { listAllPayouts } from "../services/financialLists";
 import { useFinancialRead } from "../hooks/useFinancialRead";
 import { FinanceLoadError } from "../components/finance/FinanceLoadError";
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router';
 import { Loader2, CheckCircle2, Wallet, Filter } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '../ui/card';
@@ -16,6 +17,7 @@ import {
 } from '../services/payoutOrder.service';
 import { FinanceAreaNav } from '../components/finance/FinanceAreaNav';
 import { PayoutViewSwitcher } from '../components/payouts/PayoutViewSwitcher';
+import { readInitialPayoutStatus } from '../lib/payoutOrderContext';
 import { Can } from '../../lib/permissions/Can';
 
 const STATUS_LABEL: Record<PayoutStatus | string, string> = {
@@ -47,7 +49,12 @@ const FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
 const centsToReais = (v: number) => (typeof v === 'number' ? v / 100 : 0);
 
 export default function Payouts() {
-  const [statusFilter, setStatusFilter] = useState<PayoutStatus | ''>('PENDING_REVIEW');
+  const { search } = useLocation();
+  const [statusFilter, setStatusFilter] = useState<PayoutStatus | ''>(() => readInitialPayoutStatus(search));
+
+  useEffect(() => {
+    setStatusFilter(readInitialPayoutStatus(search));
+  }, [search]);
   const [markPaidOpen, setMarkPaidOpen] = useState(false);
   const [selected, setSelected] = useState<PayoutOrder | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -167,6 +174,11 @@ export default function Payouts() {
         <Card className="p-12 text-center">
           <Wallet className="w-12 h-12 mx-auto text-muted-foreground mb-3" />
           <p className="text-sm text-muted-foreground">Nenhuma ordem de pagamento encontrada neste filtro.</p>
+          {statusFilter !== '' && (
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => setStatusFilter('')}>
+              Ver todas as ordens
+            </Button>
+          )}
         </Card>
       ) : (
         <div className="space-y-2">

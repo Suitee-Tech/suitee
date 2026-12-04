@@ -123,6 +123,83 @@ export const DEFAULT_QUAL_FIELDS: QualField[] = [
 let fieldCounter = 6;
 const genId = () => `qf-${fieldCounter++}`;
 
+export function deriveQualRoutingDefaults(nextFields: QualField[]): QualRoutingConfig {
+  const active = nextFields.filter((f) => f.active);
+  const selectable = active.filter((f) => f.type === "select" || f.type === "multiselect");
+  const specialtyFieldIds = selectable
+    .filter((f) => {
+      const label = String(f.label || "").toLowerCase();
+      const help = String(f.helpText || "").toLowerCase();
+      return help.includes("especialidade") || label.includes("tipo") || label.includes("categoria");
+    })
+    .map((f) => f.id);
+  const chosenSpecialty = specialtyFieldIds.length > 0 ? specialtyFieldIds : selectable.slice(0, 1).map((f) => f.id);
+  const regionField =
+    active.find((f) => String(f.label || "").toLowerCase().includes("regiao")) ??
+    active.find((f) => String(f.label || "").toLowerCase().includes("bairro")) ??
+    active.find((f) => String(f.label || "").toLowerCase().includes("local"));
+  return { specialtyFieldIds: chosenSpecialty, regionFieldId: regionField?.id ?? null };
+}
+
+/**
+ * Extrai opções únicas de especialidades e regiões de atuação para corretores,
+ * respeitando o roteamento configurado ou os campos padrão de especialidade
+ * (sem misturar campos de urgência/prazo).
+ */
+export function extractCapabilityOptions(
+  fields: QualField[],
+  routing?: QualRoutingConfig | null,
+  extraItems: Array<{ specialties?: string[]; regions?: string[] }> = [],
+): { specialties: string[]; regions: string[] } {
+  const defaults = deriveQualRoutingDefaults(fields);
+  const selectable = fields.filter((f) => f.active && (f.type === "select" || f.type === "multiselect"));
+  const configuredSpecialtyIds =
+    Array.isArray(routing?.specialtyFieldIds) && routing!.specialtyFieldIds.length > 0
+      ? routing!.specialtyFieldIds
+      : defaults.specialtyFieldIds;
+  const specialtySources = selectable.filter((f) => configuredSpecialtyIds.includes(f.id));
+
+  const specs = new Set<string>();
+  specialtySources.forEach((f) => {
+    (Array.isArray(f.options) ? f.options : []).forEach((s) => {
+      const v = String(s || "").trim();
+      if (v) specs.add(v);
+    });
+  });
+
+  const regionFieldId = routing?.regionFieldId ?? defaults.regionFieldId ?? null;
+  const regionSources = regionFieldId
+    ? fields.filter((f) => f.id === regionFieldId)
+    : fields.filter((f) => {
+        const label = String(f.label || "").toLowerCase();
+        return label.includes("regiao") || label.includes("bairro") || label.includes("local");
+      });
+
+  const regs = new Set<string>();
+  regionSources.forEach((f) => {
+    (Array.isArray(f.options) ? f.options : []).forEach((r) => {
+      const v = String(r || "").trim();
+      if (v) regs.add(v);
+    });
+  });
+
+  for (const extra of extraItems) {
+    (Array.isArray(extra?.specialties) ? extra.specialties : []).forEach((s) => {
+      const v = String(s || "").trim();
+      if (v) specs.add(v);
+    });
+    (Array.isArray(extra?.regions) ? extra.regions : []).forEach((r) => {
+      const v = String(r || "").trim();
+      if (v) regs.add(v);
+    });
+  }
+
+  return {
+    specialties: Array.from(specs).sort((a, b) => a.localeCompare(b)),
+    regions: Array.from(regs).sort((a, b) => a.localeCompare(b)),
+  };
+}
+
 export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig) => void } = {}) {
   const [fields, setFields] = useState<QualField[]>(DEFAULT_QUAL_FIELDS);
   const [qualRouting, setQualRouting] = useState<QualRoutingConfig>({
@@ -140,23 +217,7 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
     loadConfig();
   }, []);
 
-  const deriveRoutingDefaults = useCallback((nextFields: QualField[]): QualRoutingConfig => {
-    const active = nextFields.filter((f) => f.active);
-    const selectable = active.filter((f) => f.type === "select" || f.type === "multiselect");
-    const specialtyFieldIds = selectable
-      .filter((f) => {
-        const label = String(f.label || "").toLowerCase();
-        const help = String(f.helpText || "").toLowerCase();
-        return help.includes("especialidade") || label.includes("tipo") || label.includes("categoria");
-      })
-      .map((f) => f.id);
-    const chosenSpecialty = specialtyFieldIds.length > 0 ? specialtyFieldIds : selectable.slice(0, 1).map((f) => f.id);
-    const regionField =
-      active.find((f) => String(f.label || "").toLowerCase().includes("regiao")) ??
-      active.find((f) => String(f.label || "").toLowerCase().includes("bairro")) ??
-      active.find((f) => String(f.label || "").toLowerCase().includes("local"));
-    return { specialtyFieldIds: chosenSpecialty, regionFieldId: regionField?.id ?? null };
-  }, []);
+  const deriveRoutingDefaults = useCallback((nextFields: QualField[]): QualRoutingConfig => deriveQualRoutingDefaults(nextFields), []);
 
   const loadConfig = async () => {
     try {

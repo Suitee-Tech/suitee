@@ -1,42 +1,55 @@
 import { useConfirmAction } from "../../hooks/useConfirmAction";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Camera,
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CloudUpload,
+  ImageIcon,
   Loader2,
   Plus,
   Trash2,
   X,
-  AlertTriangle,
-  ImageIcon,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
+import { ExpandableSidePanel } from "../ExpandableSidePanel";
+import { DocumentViewerDialog } from "../DocumentViewerDialog";
 import { Button } from "../../ui/button";
-import { inspectionService, type Inspection, type Finding } from "../../services/inspection.service";
+import { NativeSelect } from "../../ui/native-select";
+import { LAYER } from "../../ui/layers";
+import { inspectionService, type Finding, type Inspection } from "../../services/inspection.service";
 import { compressImageFile } from "../../utils/imageCompression";
 import { formatISODateBR } from "../../utils/format";
 import { MediaImage } from "../MediaImage";
 import {
   CONDITION_VALUES,
   DEFAULT_RESIDENTIAL_TEMPLATE,
+  SUGGESTED_INSPECTION_ROOMS,
   buildFindingsFromTemplate,
+  inspectionConditionStyle,
   loadInspectionTemplate,
   makeFindingId,
   type ConditionValue,
   type RoomTemplate,
 } from "./inspectionTemplates";
-import { NativeSelect } from "../../ui/native-select";
 
 type FindingState = Required<Pick<Finding, "id" | "room" | "description" | "condition">> & {
   notes: string;
   photos: string[];
   thumbnails: string[];
 };
+
+type ViewerPhoto = {
+  url: string;
+  title: string;
+};
+
+type FilterMode = "all" | "pending";
 
 interface InspectionChecklistDialogProps {
   inspection: Inspection;
@@ -45,21 +58,40 @@ interface InspectionChecklistDialogProps {
   onSaved?: (updated: Inspection) => void;
 }
 
+const INSPECTION_TYPE_LABELS: Record<Inspection["type"], string> = {
+  ENTRY: "Vistoria de Entrada",
+  EXIT: "Vistoria de Saída",
+  PERIODIC: "Vistoria Periódica",
+};
+
+/**
+ * Painel responsivo de preenchimento do checklist de vistoria.
+ * Renderiza via ExpandableSidePanel (tela cheia em celular, painel lateral
+ * expansível no desktop) e abre fotos no DocumentViewerDialog padrão do projeto.
+ */
 export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }: InspectionChecklistDialogProps) {
   const { confirmAction, confirmationDialog } = useConfirmAction();
+  const notesFieldId = useId();
+  const newRoomInputId = useId();
+
   const [findings, setFindings] = useState<FindingState[]>([]);
   const [notes, setNotes] = useState(inspection.notes || "");
   const [saving, setSaving] = useState(false);
   const [completing, setCompleting] = useState(false);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [viewerPhoto, setViewerPhoto] = useState<ViewerPhoto | null>(null);
   const [collapsedRooms, setCollapsedRooms] = useState<Record<string, boolean>>({});
-  const [template, setTemplate] = useState<RoomTemplate[]>(DEFAULT_RESIDENTIAL_TEMPLATE);
+  const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [addingRoom, setAddingRoom] = useState(false);
+  const [newRoomName, setNewRoomName] = useState("");
+  const [roomError, setRoomError] = useState<string | null>(null);
+  const [, setTemplate] = useState<RoomTemplate[]>(DEFAULT_RESIDENTIAL_TEMPLATE);
 
   const [dirty, setDirty] = useState(false);
   const [autosaving, setAutosaving] = useState(false);
   const [autoSavedAt, setAutoSavedAt] = useState<Date | null>(null);
   const [autosaveError, setAutosaveError] = useState<string | null>(null);
   const suppressDirtyRef = useRef(true);
+  const newRoomInputRef = useRef<HTMLInputElement | null>(null);
 
   const isReadOnly = inspection.status === "Concluída" || inspection.status === "Cancelada";
 
@@ -93,19 +125,26 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
         };
       });
       setFindings(normalized);
+    } else if (isReadOnly) {
+      setFindings([]);
     }
     setNotes(inspection.notes || "");
     setCollapsedRooms({});
+    setFilterMode("all");
+    setAddingRoom(false);
+    setNewRoomName("");
+    setRoomError(null);
+    setViewerPhoto(null);
     setDirty(false);
     setAutosaveError(null);
     setAutoSavedAt(null);
 
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       suppressDirtyRef.current = false;
     }, 0);
     return () => {
       cancelled = true;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [open, inspection.id, inspection.findings, inspection.notes, isReadOnly]);
 
@@ -113,6 +152,13 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
     if (suppressDirtyRef.current) return;
     setDirty(true);
   }, [findings, notes]);
+
+  useEffect(() => {
+    if (addingRoom) {
+      const frame = requestAnimationFrame(() => newRoomInputRef.current?.focus());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [addingRoom]);
 
   const groupedByRoom = useMemo(() => {
     const groups: Array<{ room: string; items: FindingState[] }> = [];
@@ -127,6 +173,33 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
     return groups;
   }, [findings]);
 
+  const visibleGroups = useMemo(() => {
+    if (filterMode === "all") return groupedByRoom;
+    return groupedByRoom
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => item.condition === ""),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [groupedByRoom, filterMode]);
+
+  const stats = useMemo(() => {
+    const total = findings.length;
+    const assessed = findings.filter((f) => f.condition !== "").length;
+    const pending = total - assessed;
+    const photos = findings.reduce((acc, f) => acc + f.photos.length, 0);
+    const pct = total > 0 ? Math.round((assessed / total) * 100) : 0;
+    return { total, assessed, pending, photos, pct };
+  }, [findings]);
+
+  const availableSuggestions = useMemo(() => {
+    const existing = new Set(groupedByRoom.map((g) => g.room.trim().toLowerCase()));
+    return SUGGESTED_INSPECTION_ROOMS.filter((room) => !existing.has(room.toLowerCase()));
+  }, [groupedByRoom]);
+
+  const allRoomsCollapsed =
+    groupedByRoom.length > 0 && groupedByRoom.every((g) => !!collapsedRooms[g.room]);
+
   const updateFinding = (id: string, patch: Partial<FindingState>) => {
     setFindings((curr) => curr.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   };
@@ -136,20 +209,28 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   };
 
   const addItem = (room: string) => {
+    setCollapsedRooms((curr) => ({ ...curr, [room]: false }));
     setFindings((curr) => [
       ...curr,
       { id: makeFindingId(), room, description: "", condition: "", notes: "", photos: [], thumbnails: [] },
     ]);
   };
 
-  const addRoom = () => {
-    const name = window.prompt("Nome do novo cômodo:")?.trim();
-    if (!name) return;
-    if (findings.some((f) => f.room.toLowerCase() === name.toLowerCase())) {
-      toast.error("Já existe um cômodo com esse nome.");
+  const submitNewRoom = (rawName: string) => {
+    const name = rawName.trim();
+    if (!name) {
+      setRoomError("Informe o nome do cômodo.");
+      return;
+    }
+    if (findings.some((f) => f.room.trim().toLowerCase() === name.toLowerCase())) {
+      setRoomError("Já existe um cômodo com esse nome.");
       return;
     }
     addItem(name);
+    setNewRoomName("");
+    setRoomError(null);
+    setAddingRoom(false);
+    setFilterMode("all");
   };
 
   const removePhoto = (findingId: string, photoUrl: string) => {
@@ -169,6 +250,15 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
 
   const toggleRoom = (room: string) => {
     setCollapsedRooms((curr) => ({ ...curr, [room]: !curr[room] }));
+  };
+
+  const toggleAllRooms = () => {
+    const nextValue = !allRoomsCollapsed;
+    const next: Record<string, boolean> = {};
+    for (const g of groupedByRoom) {
+      next[g.room] = nextValue;
+    }
+    setCollapsedRooms(next);
   };
 
   const persist = async (overrides?: { status?: string; completedDate?: string }): Promise<Inspection | null> => {
@@ -191,8 +281,9 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
         ...(overrides?.completedDate ? { completed_date: overrides.completedDate } : {}),
       });
       return res?.data || null;
-    } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || "Erro ao salvar.";
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { message?: string } }; message?: string };
+      const msg = apiErr?.response?.data?.message || apiErr?.message || "Erro ao salvar.";
       toast.error(msg);
       return null;
     }
@@ -210,7 +301,7 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   };
 
   useEffect(() => {
-    if (isReadOnly || !dirty || saving || completing || autosaving) return;
+    if (!open || isReadOnly || !dirty || saving || completing || autosaving) return;
     const handle = setTimeout(async () => {
       setAutosaving(true);
       setAutosaveError(null);
@@ -224,7 +315,7 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
       }
     }, 3000);
     return () => clearTimeout(handle);
-  }, [dirty, saving, completing, autosaving, isReadOnly, findings, notes]);
+  }, [open, dirty, saving, completing, autosaving, isReadOnly, findings, notes]);
 
   const handleComplete = async () => {
     const complete = async () => {
@@ -235,12 +326,21 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
         toast.success("Vistoria concluída.");
         onSaved?.(updated);
         onClose();
-      } finally { setCompleting(false); }
+      } finally {
+        setCompleting(false);
+      }
     };
-    const missing = findings.filter(f => f.room && f.description && !f.condition).length;
+    const missing = findings.filter((f) => f.room && f.description && !f.condition).length;
     if (missing > 0) {
-      confirmAction(`${missing} item(ns) sem condição preenchida. Concluir mesmo assim?`, complete, { title: "Concluir vistoria", confirmLabel: "Concluir" });
-    } else { await complete().catch(() => {}); }
+      confirmAction(`${missing} item(ns) sem condição preenchida. Concluir mesmo assim?`, complete, {
+        title: "Concluir vistoria",
+        confirmLabel: "Concluir",
+      });
+    } else {
+      await complete().catch((err) => {
+        toast.error(err instanceof Error ? err.message : "Erro ao concluir vistoria.");
+      });
+    }
   };
 
   const handleUpload = async (findingId: string, files: FileList | null) => {
@@ -255,8 +355,9 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
       compressed = await Promise.all(
         Array.from(files).map((f) => compressImageFile(f, { maxDimensionPx: 2000, quality: 0.85 })),
       );
-    } catch (err: any) {
-      toast.error("Falha ao processar imagem: " + (err?.message || "erro desconhecido"));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "erro desconhecido";
+      toast.error("Falha ao processar imagem: " + msg);
       return;
     }
 
@@ -269,13 +370,22 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
         toast.error("Nenhuma foto foi processada com sucesso.");
         return;
       }
-      updateFinding(findingId, {
-        photos: [...(findings.find((f) => f.id === findingId)?.photos || []), ...urls],
-      });
+      setFindings((curr) =>
+        curr.map((f) =>
+          f.id === findingId
+            ? {
+                ...f,
+                photos: [...f.photos, ...urls],
+                thumbnails: [...f.thumbnails, ...urls],
+              }
+            : f,
+        ),
+      );
       toast.success(`${urls.length} foto${urls.length === 1 ? "" : "s"} enviada${urls.length === 1 ? "" : "s"} com sucesso.`);
-    } catch (err: any) {
-      const status = err?.response?.status;
-      const msg = err?.response?.data?.message || err?.message || "Erro no upload.";
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { status?: number; data?: { message?: string } }; message?: string };
+      const status = apiErr?.response?.status;
+      const msg = apiErr?.response?.data?.message || apiErr?.message || "Erro no upload.";
       if (status === 404) {
         toast.error("Item ou vistoria não encontrada.");
       } else if (status === 422) {
@@ -286,125 +396,354 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
     }
   };
 
+  const inspectionTypeLabel = INSPECTION_TYPE_LABELS[inspection.type] || inspection.type;
+
   return (
     <>
       {confirmationDialog}
-      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              Checklist da Vistoria
-              <span className="text-caption font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">
-                {inspection.id.slice(0, 8)}
-              </span>
-              <span
-                className={clsx(
-                  "text-caption font-bold uppercase tracking-wide px-2 py-0.5 rounded",
-                  inspection.status === "Concluída"
-                    ? "bg-status-ok-soft text-status-ok"
-                    : inspection.status === "Cancelada"
-                      ? "bg-muted text-muted-foreground"
-                      : "bg-status-warning-soft text-status-warning",
-                )}
-              >
-                {inspection.status}
-              </span>
-            </DialogTitle>
-            <p className="text-caption text-muted-foreground flex items-center flex-wrap gap-x-2">
-              <span>
-                {inspection.type === "ENTRY"
-                  ? "Vistoria de Entrada"
-                  : inspection.type === "EXIT"
-                    ? "Vistoria de Saída"
-                    : "Vistoria Periódica"}
-                {" · "}
-                {inspection.inspector_name}
-                {" · "}
-                {formatISODateBR(inspection.scheduled_date)}
-              </span>
-              {!isReadOnly && (
-                <AutosaveIndicator autosaving={autosaving} dirty={dirty} autoSavedAt={autoSavedAt} error={autosaveError} />
-              )}
-            </p>
-          </DialogHeader>
+      <ExpandableSidePanel
+        open={open}
+        onClose={onClose}
+        defaultSize="3xl"
+        expandedSize="full"
+        zIndex={LAYER.panel}
+        bgClass="bg-card"
+        ariaLabel="Checklist da Vistoria"
+        renderHeader={({ expandButton, closeButton }) => (
+          <div className="border-b border-border bg-card px-4 py-3 sm:px-6 sm:py-4 shrink-0 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-bold text-foreground truncate">Checklist da Vistoria</h2>
+                  <span className="text-caption font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">
+                    {inspection.id.slice(0, 8)}
+                  </span>
+                  <span
+                    className={clsx(
+                      "text-caption font-bold uppercase tracking-wide px-2 py-0.5 rounded",
+                      inspection.status === "Concluída"
+                        ? "bg-status-ok-soft text-status-ok"
+                        : inspection.status === "Cancelada"
+                          ? "bg-muted text-muted-foreground"
+                          : "bg-status-warning-soft text-status-warning",
+                    )}
+                  >
+                    {inspection.status}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs sm:text-caption text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span>
+                    {inspectionTypeLabel} · {inspection.inspector_name} · {formatISODateBR(inspection.scheduled_date)}
+                  </span>
+                  {!isReadOnly && (
+                    <AutosaveIndicator autosaving={autosaving} dirty={dirty} autoSavedAt={autoSavedAt} error={autosaveError} />
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-1.5 shrink-0">
+                {expandButton}
+                {closeButton}
+              </div>
+            </div>
 
-          <div className="flex-1 overflow-y-auto pr-1 -mr-1 space-y-4 py-2">
-            {groupedByRoom.length === 0 ? (
-              <div className="text-center py-8 text-sm text-muted-foreground">
-                Nenhum item no checklist ainda.{" "}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-20 sm:w-28 h-1.5 rounded-full bg-muted overflow-hidden shrink-0" aria-hidden="true">
+                  <div
+                    className={clsx(
+                      "h-full transition-all duration-300",
+                      stats.total > 0 && stats.assessed === stats.total ? "bg-status-ok" : "bg-primary",
+                    )}
+                    style={{ width: `${stats.pct}%` }}
+                  />
+                </div>
+                <span className="text-xs text-muted-foreground font-medium tabular-nums truncate">
+                  {stats.assessed}/{stats.total} avaliados · {stats.photos} foto{stats.photos === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {stats.total > 0 && (
+                  <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5" role="group" aria-label="Filtrar itens">
+                    <button
+                      type="button"
+                      onClick={() => setFilterMode("all")}
+                      aria-pressed={filterMode === "all"}
+                      className={clsx(
+                        "px-2.5 py-1 text-xs font-medium rounded-md transition-colors",
+                        filterMode === "all" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      Todos ({stats.total})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFilterMode("pending")}
+                      aria-pressed={filterMode === "pending"}
+                      className={clsx(
+                        "px-2.5 py-1 text-xs font-medium rounded-md transition-colors",
+                        filterMode === "pending" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      Pendentes ({stats.pending})
+                    </button>
+                  </div>
+                )}
+
+                {groupedByRoom.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={toggleAllRooms}
+                    className="h-8 gap-1 px-2.5 text-xs"
+                  >
+                    {allRoomsCollapsed ? <ChevronsUpDown className="w-3.5 h-3.5" /> : <ChevronsDownUp className="w-3.5 h-3.5" />}
+                    <span className="hidden sm:inline">{allRoomsCollapsed ? "Expandir tudo" : "Recolher tudo"}</span>
+                  </Button>
+                )}
+
                 {!isReadOnly && (
-                  <button onClick={addRoom} className="text-primary underline-offset-2 hover:underline font-bold">
-                    Adicionar primeiro cômodo
-                  </button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setRoomError(null);
+                      setAddingRoom((prev) => !prev);
+                    }}
+                    className="h-8 gap-1 px-2.5 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Cômodo
+                  </Button>
                 )}
               </div>
-            ) : (
-              groupedByRoom.map(({ room, items }) => (
-                <RoomBlock
-                  key={room}
-                  room={room}
-                  items={items}
-                  collapsed={!!collapsedRooms[room]}
-                  readOnly={isReadOnly}
-                  onToggle={() => toggleRoom(room)}
-                  onAddItem={() => addItem(room)}
-                  onChangeItem={updateFinding}
-                  onRemoveItem={removeFinding}
-                  onUploadPhotos={handleUpload}
-                  onRemovePhoto={removePhoto}
-                  onOpenLightbox={setLightboxUrl}
-                />
-              ))
-            )}
-          </div>
-
-          <DialogFooter className="gap-2 flex-col sm:flex-row pt-3 border-t border-border">
-            <div className="flex-1 min-w-0 mr-auto">
-              <label className="block text-micro font-bold text-muted-foreground uppercase tracking-wide mb-1">
-                Observações gerais
-              </label>
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                disabled={isReadOnly}
-                placeholder="Observações que aplicam ao laudo todo…"
-                className="w-full px-3 py-1.5 text-sm bg-card border border-border rounded-lg disabled:opacity-50"
-              />
             </div>
-            <div className="flex items-center gap-2">
+          </div>
+        )}
+      >
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4 bg-muted/20">
+          {addingRoom && !isReadOnly && (
+            <NewRoomComposer
+              inputId={newRoomInputId}
+              inputRef={newRoomInputRef}
+              value={newRoomName}
+              error={roomError}
+              suggestions={availableSuggestions}
+              onChange={(val) => {
+                setNewRoomName(val);
+                if (roomError) setRoomError(null);
+              }}
+              onSubmit={() => submitNewRoom(newRoomName)}
+              onPickSuggestion={(room) => submitNewRoom(room)}
+              onCancel={() => {
+                setAddingRoom(false);
+                setRoomError(null);
+              }}
+            />
+          )}
+
+          {groupedByRoom.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-card text-center py-10 px-4 text-sm text-muted-foreground space-y-3">
+              <p>Nenhum item no checklist ainda.</p>
               {!isReadOnly && (
-                <Button variant="outline" onClick={addRoom} className="gap-1.5">
+                <Button type="button" variant="outline" onClick={() => setAddingRoom(true)} className="gap-1.5">
                   <Plus className="w-4 h-4" />
-                  Cômodo
+                  Adicionar primeiro cômodo
                 </Button>
               )}
-              <Button variant="outline" onClick={onClose}>
+            </div>
+          ) : visibleGroups.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card text-center py-10 px-4 space-y-3">
+              <p className="text-sm font-medium text-foreground">Todos os itens já foram avaliados.</p>
+              <Button type="button" variant="outline" size="sm" onClick={() => setFilterMode("all")}>
+                Mostrar todos os cômodos
+              </Button>
+            </div>
+          ) : (
+            visibleGroups.map(({ room, items }) => (
+              <RoomBlock
+                key={room}
+                room={room}
+                items={items}
+                collapsed={!!collapsedRooms[room]}
+                readOnly={isReadOnly}
+                onToggle={() => toggleRoom(room)}
+                onAddItem={() => addItem(room)}
+                onChangeItem={updateFinding}
+                onRemoveItem={removeFinding}
+                onUploadPhotos={handleUpload}
+                onRemovePhoto={removePhoto}
+                onOpenPhoto={(photo) => setViewerPhoto(photo)}
+              />
+            ))
+          )}
+
+          <div className="rounded-xl border border-border bg-card p-3 sm:p-4">
+            <label htmlFor={notesFieldId} className="block text-micro font-bold text-muted-foreground uppercase tracking-wide mb-1.5">
+              Observações gerais
+            </label>
+            <textarea
+              id={notesFieldId}
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              disabled={isReadOnly}
+              placeholder="Observações que se aplicam ao laudo completo…"
+              className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50 resize-y"
+            />
+          </div>
+        </div>
+
+        <footer className="border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 shrink-0">
+          {isReadOnly ? (
+            <div className="flex justify-end">
+              <Button type="button" variant="outline" onClick={onClose} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">
                 Fechar
               </Button>
-              {!isReadOnly && (
-                <>
-                  <Button variant="outline" onClick={handleSave} disabled={saving || completing}>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="hidden sm:block text-xs text-muted-foreground">
+                Alterações em rascunho são salvas automaticamente enquanto você preenche.
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center w-full sm:w-auto">
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                  <Button type="button" variant="outline" onClick={onClose} className="min-h-[44px] sm:min-h-0">
+                    Fechar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleSave}
+                    disabled={saving || completing}
+                    className="min-h-[44px] sm:min-h-0"
+                  >
                     {saving && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
                     Salvar Rascunho
                   </Button>
-                  <Button
-                    onClick={handleComplete}
-                    disabled={saving || completing}
-                    className="bg-status-ok hover:bg-status-ok/90 text-white"
-                  >
-                    {completing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Check className="w-4 h-4 mr-2" />}
-                    Concluir Vistoria
-                  </Button>
-                </>
-              )}
+                </div>
+                <Button
+                  type="button"
+                  onClick={handleComplete}
+                  disabled={saving || completing}
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0 bg-status-ok hover:bg-status-ok/90 text-white"
+                >
+                  {completing ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Check className="w-4 h-4 mr-2" />}
+                  Concluir Vistoria
+                </Button>
+              </div>
             </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {lightboxUrl && <Lightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />}
+          )}
+        </footer>
+        <DocumentViewerDialog
+          open={!!viewerPhoto}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setViewerPhoto(null);
+          }}
+          url={viewerPhoto?.url ?? ""}
+          title={viewerPhoto?.title}
+          zIndex={LAYER.panelAction}
+        />
+      </ExpandableSidePanel>
     </>
+  );
+}
+
+interface NewRoomComposerProps {
+  inputId: string;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  value: string;
+  error: string | null;
+  suggestions: readonly string[];
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  onPickSuggestion: (room: string) => void;
+  onCancel: () => void;
+}
+
+function NewRoomComposer({
+  inputId,
+  inputRef,
+  value,
+  error,
+  suggestions,
+  onChange,
+  onSubmit,
+  onPickSuggestion,
+  onCancel,
+}: NewRoomComposerProps) {
+  return (
+    <div className="rounded-xl border border-primary/30 bg-card p-3 sm:p-4 space-y-3 shadow-xs">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={inputId} className="text-sm font-bold text-foreground">
+          Novo cômodo
+        </label>
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Fechar novo cômodo"
+          className="p-1 text-muted-foreground hover:text-foreground rounded-md"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input
+          id={inputId}
+          ref={inputRef}
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onSubmit();
+            } else if (e.key === "Escape") {
+              e.stopPropagation();
+              onCancel();
+            }
+          }}
+          placeholder="Ex.: Varanda gourmet, Escritório, Lavabo…"
+          className="flex-1 min-w-0 min-h-[42px] sm:min-h-[36px] px-3 py-1.5 text-sm bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+        />
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <Button type="button" variant="outline" size="sm" onClick={onCancel} className="min-h-[40px] sm:min-h-[36px]">
+            Cancelar
+          </Button>
+          <Button type="button" size="sm" onClick={onSubmit} className="min-h-[40px] sm:min-h-[36px]">
+            Adicionar
+          </Button>
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="text-xs font-medium text-status-critical">
+          {error}
+        </p>
+      )}
+
+      {suggestions.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">Sugestões rápidas</p>
+          <div className="flex flex-wrap gap-1.5">
+            {suggestions.map((room) => (
+              <button
+                key={room}
+                type="button"
+                onClick={() => onPickSuggestion(room)}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 hover:bg-primary/10 hover:border-primary/40 px-2.5 py-1 text-xs font-medium text-foreground transition-colors"
+              >
+                <Plus className="w-3 h-3" />
+                {room}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -419,7 +758,7 @@ interface RoomBlockProps {
   onRemoveItem: (id: string) => void;
   onUploadPhotos: (findingId: string, files: FileList | null) => void | Promise<void>;
   onRemovePhoto: (findingId: string, url: string) => void;
-  onOpenLightbox: (url: string) => void;
+  onOpenPhoto: (photo: ViewerPhoto) => void;
 }
 
 function RoomBlock({
@@ -433,25 +772,30 @@ function RoomBlock({
   onRemoveItem,
   onUploadPhotos,
   onRemovePhoto,
-  onOpenLightbox,
+  onOpenPhoto,
 }: RoomBlockProps) {
   const completed = items.filter((i) => i.condition !== "").length;
   const total = items.length;
   const ok = total > 0 && completed === total;
 
   return (
-    <section className="rounded-xl border border-border overflow-hidden">
-      <header className="flex items-center justify-between px-4 py-2.5 bg-muted/40 border-b border-border">
-        <button onClick={onToggle} className="flex items-center gap-2 flex-1 text-left">
+    <section className="rounded-xl border border-border overflow-hidden bg-card">
+      <header className="flex items-center justify-between gap-2 px-3 py-2 sm:px-4 sm:py-2.5 bg-muted/40 border-b border-border">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          className="flex items-center gap-2 flex-1 min-w-0 min-h-[38px] text-left"
+        >
           {collapsed ? (
-            <ChevronRight className="w-4 h-4 text-muted-foreground" />
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-muted-foreground" />
+            <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
           )}
-          <h4 className="text-sm font-bold text-foreground">{room || "(sem nome)"}</h4>
+          <h4 className="text-sm font-bold text-foreground truncate">{room || "(sem nome)"}</h4>
           <span
             className={clsx(
-              "text-micro font-bold px-1.5 py-0.5 rounded-full tabular-nums",
+              "text-micro font-bold px-2 py-0.5 rounded-full tabular-nums shrink-0",
               ok ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground",
             )}
           >
@@ -460,8 +804,9 @@ function RoomBlock({
         </button>
         {!readOnly && (
           <button
+            type="button"
             onClick={onAddItem}
-            className="text-caption font-bold text-primary hover:underline underline-offset-2 inline-flex items-center gap-1"
+            className="min-h-[36px] px-2.5 rounded-lg text-caption font-bold text-primary hover:bg-primary/10 inline-flex items-center gap-1 shrink-0"
           >
             <Plus className="w-3.5 h-3.5" /> Item
           </button>
@@ -479,7 +824,7 @@ function RoomBlock({
               onRemove={() => onRemoveItem(item.id)}
               onUploadPhotos={(files) => onUploadPhotos(item.id, files)}
               onRemovePhoto={(url) => onRemovePhoto(item.id, url)}
-              onOpenLightbox={onOpenLightbox}
+              onOpenPhoto={onOpenPhoto}
             />
           ))}
         </div>
@@ -495,10 +840,10 @@ interface ItemRowProps {
   onRemove: () => void;
   onUploadPhotos: (files: FileList | null) => void | Promise<void>;
   onRemovePhoto: (url: string) => void;
-  onOpenLightbox: (url: string) => void;
+  onOpenPhoto: (photo: ViewerPhoto) => void;
 }
 
-function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemovePhoto, onOpenLightbox }: ItemRowProps) {
+function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemovePhoto, onOpenPhoto }: ItemRowProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -514,41 +859,51 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
   };
 
   return (
-    <div className="px-4 py-3 flex flex-col gap-2">
-      <div className="flex items-start gap-3">
+    <div className="p-3 sm:px-4 sm:py-3 flex flex-col gap-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
         <input
           type="text"
           value={item.description}
           onChange={(e) => onChange({ description: e.target.value })}
           disabled={readOnly}
           placeholder="Descrição do item"
-          className="flex-1 px-2 py-1 text-sm font-medium bg-transparent border-0 border-b border-transparent focus:border-primary focus:outline-none disabled:opacity-70"
+          aria-label="Descrição do item"
+          className="w-full sm:flex-1 min-w-0 min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 text-sm font-medium bg-muted/20 sm:bg-transparent border border-border/60 sm:border-transparent focus:border-primary focus:bg-background rounded-lg focus:outline-none disabled:opacity-70"
         />
 
-        <NativeSelect
-          compact
-          value={item.condition}
-          onChange={(e) => onChange({ condition: e.target.value as ConditionValue })}
-          disabled={readOnly}
-          className={clsx("font-bold tabular-nums shrink-0", conditionStyle(item.condition))}
-        >
-          <option value="">— Condição —</option>
-          {CONDITION_VALUES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </NativeSelect>
-
-        {!readOnly && (
-          <button
-            onClick={onRemove}
-            title="Remover item"
-            className="p-1 text-muted-foreground hover:text-status-critical shrink-0"
+        <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0">
+          <NativeSelect
+            compact
+            value={item.condition}
+            onChange={(e) => onChange({ condition: e.target.value as ConditionValue })}
+            disabled={readOnly}
+            aria-label="Condição do item"
+            wrapperClassName="flex-1 sm:flex-none sm:w-auto"
+            className={clsx(
+              "w-full sm:w-auto sm:min-w-[146px] min-h-[42px] sm:min-h-0 text-sm sm:text-xs font-bold tabular-nums",
+              inspectionConditionStyle(item.condition),
+            )}
           >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        )}
+            <option value="">— Condição —</option>
+            {CONDITION_VALUES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </NativeSelect>
+
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onRemove}
+              title="Remover item"
+              aria-label={`Remover item ${item.description || ""}`.trim()}
+              className="min-w-[42px] min-h-[42px] sm:min-w-[32px] sm:min-h-[32px] inline-flex items-center justify-center rounded-lg border border-border/60 sm:border-transparent text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft/50 shrink-0"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       <input
@@ -557,10 +912,11 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
         onChange={(e) => onChange({ notes: e.target.value })}
         disabled={readOnly}
         placeholder="Observação (opcional)…"
-        className="w-full px-2 py-1 text-caption bg-muted/30 border border-border rounded disabled:opacity-70"
+        aria-label="Observação do item"
+        className="w-full min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-sm sm:text-caption bg-muted/30 border border-border rounded-lg disabled:opacity-70"
       />
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-2">
         {item.photos.length === 0 && readOnly && (
           <span className="text-caption text-muted-foreground inline-flex items-center gap-1">
             <ImageIcon className="w-3.5 h-3.5" /> Sem fotos
@@ -569,12 +925,14 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
         {item.photos.map((url, idx) => {
           const thumbUrl = item.thumbnails?.[idx];
           const displayUrl = thumbUrl && thumbUrl !== "" ? thumbUrl : url;
+          const label = `${item.room || "Vistoria"} — ${item.description || "Item"} (Foto ${idx + 1})`;
           return (
             <PhotoThumb
-              key={url}
+              key={`${url}-${idx}`}
               url={displayUrl}
+              label={label}
               readOnly={readOnly}
-              onOpen={() => onOpenLightbox(url)}
+              onOpen={() => onOpenPhoto({ url, title: label })}
               onRemove={() => onRemovePhoto(url)}
             />
           );
@@ -585,9 +943,9 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-dashed border-border hover:border-primary hover:bg-primary/5 text-caption font-bold text-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg border border-dashed border-border hover:border-primary hover:bg-primary/5 text-caption font-bold text-foreground disabled:opacity-50"
             >
-              {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+              {uploading ? <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" /> : <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
               {uploading ? "Enviando…" : "+ Foto"}
             </button>
             <input
@@ -607,11 +965,13 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
 
 function PhotoThumb({
   url,
+  label,
   readOnly,
   onOpen,
   onRemove,
 }: {
   url: string;
+  label: string;
   readOnly: boolean;
   onOpen: () => void;
   onRemove: () => void;
@@ -621,31 +981,23 @@ function PhotoThumb({
       <button
         type="button"
         onClick={onOpen}
-        className="w-14 h-14 rounded-md overflow-hidden border border-border bg-muted block hover:opacity-90"
+        aria-label={`Visualizar ${label}`}
+        className="w-16 h-16 sm:w-14 sm:h-14 rounded-lg overflow-hidden border border-border bg-muted block hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <MediaImage src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
+        <MediaImage src={url} alt={label} className="w-full h-full object-cover" loading="lazy" />
       </button>
       {!readOnly && (
         <button
           type="button"
           onClick={onRemove}
           title="Remover foto"
-          className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-status-critical text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+          aria-label={`Remover ${label}`}
+          className="absolute -top-1.5 -right-1.5 w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-status-critical text-white opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity flex items-center justify-center shadow-xs"
         >
-          <X className="w-3 h-3" />
+          <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
         </button>
       )}
     </div>
-  );
-}
-
-function Lightbox({ url, onClose }: { url: string; onClose: () => void }) {
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-5xl p-0 overflow-hidden bg-black border-0">
-        <MediaImage src={url} alt="" className="w-full h-auto max-h-[85vh] object-contain bg-black" />
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -691,23 +1043,3 @@ function AutosaveIndicator({
   }
   return null;
 }
-
-function conditionStyle(condition: string): string {
-  switch (condition) {
-    case "Ótimo":
-      return "bg-status-ok-soft text-status-ok border-status-ok/30";
-    case "Bom":
-      return "bg-status-info-soft text-status-info border-status-info/30";
-    case "Regular":
-      return "bg-status-warning-soft text-status-warning border-status-warning/30";
-    case "Ruim":
-      return "bg-status-critical-soft text-status-critical border-status-critical/30";
-    case "Danificado":
-      return "bg-status-critical text-white border-status-critical";
-    default:
-      return "bg-muted text-muted-foreground border-border";
-  }
-}
-
-const _unused = AlertTriangle;
-void _unused;

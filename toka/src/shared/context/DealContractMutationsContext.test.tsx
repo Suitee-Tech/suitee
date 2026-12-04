@@ -22,7 +22,7 @@ vi.mock("sonner", () => ({
 const deal: DealDTO = {
   id: "deal-1",
   type: "SALE",
-  status: "CONTRACT",
+  status: "ANALYSIS",
   property_id: "property-1",
   owner_id: "owner-1",
   customer_id: "customer-1",
@@ -120,7 +120,7 @@ describe("DealContractMutationsProvider", () => {
 
     expect(addContract).toHaveBeenCalledWith(created);
     expect(mocks.warning).toHaveBeenCalledWith(
-      "Contrato criado, mas a etapa ou o imóvel não foi atualizado automaticamente.",
+      "Contrato criado, mas a etapa na esteira não foi atualizada automaticamente.",
     );
   });
 });

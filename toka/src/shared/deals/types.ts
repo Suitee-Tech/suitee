@@ -37,6 +37,7 @@ export interface EsteiraDeal {
   alerts?: string[];
   avatarUrl: string;
   brokerId?: string;
+  allSignersSigned?: boolean;
   hasCounterOffer?: boolean;
   latestCounterValue?: number;
   latestCounterProposalId?: string;

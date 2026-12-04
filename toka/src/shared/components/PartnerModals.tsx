@@ -356,7 +356,7 @@ export function NovoParceiroModal({
                 <label className="block text-sm font-bold text-foreground mb-2">
                   Regra Financeira
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                   <LabeledInput
                     label="Royalty (%)"
                     type="percent"
@@ -388,7 +388,7 @@ export function NovoParceiroModal({
                     }
                   />
                   <LabeledInput
-                    label="Taxa por Transação"
+                    label="Taxa por transação (R$)"
                     type="money"
                     value={form.transactionFee}
                     onChange={(v) =>
@@ -774,32 +774,36 @@ export function GerenciarAcordoModal({
                 </Button>
               ))}
             </div>
-            <div className="block text-label">
-              Regiões (cidade ou bairro)
-              <Input
-                aria-label="Nova região"
-                value={region}
-                disabled={!editable}
-                onChange={(e) => setRegion(e.target.value)}
-              />
+            <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+              <label className="block flex-1 text-label">
+                Regiões (cidade ou bairro)
+                <Input
+                  aria-label="Nova região"
+                  value={region}
+                  disabled={!editable}
+                  onChange={(e) => setRegion(e.target.value)}
+                  className="mt-1"
+                />
+              </label>
+              <Button
+                variant="outline"
+                className="shrink-0"
+                disabled={!editable || !region.trim()}
+                onClick={() => {
+                  changeSharing({
+                    shared_regions: [
+                      ...new Set([
+                        ...(grant.sharing_config.shared_regions ?? []),
+                        region.trim(),
+                      ]),
+                    ],
+                  });
+                  setRegion("");
+                }}
+              >
+                Adicionar região
+              </Button>
             </div>
-            <Button
-              variant="outline"
-              disabled={!editable || !region.trim()}
-              onClick={() => {
-                changeSharing({
-                  shared_regions: [
-                    ...new Set([
-                      ...(grant.sharing_config.shared_regions ?? []),
-                      region.trim(),
-                    ]),
-                  ],
-                });
-                setRegion("");
-              }}
-            >
-              Adicionar região
-            </Button>
             <p className="text-caption text-muted-foreground">
               Sem regiões, todos os locais são permitidos.
             </p>
@@ -827,7 +831,7 @@ export function GerenciarAcordoModal({
           </section>
           <section className="space-y-3 rounded-xl border border-border p-4">
             <h3 className="text-label font-bold">
-              Condições financeiras {invited ? "do convite" : "aceitas"}
+              Condições financeiras {p.status === "pending" ? (invited ? "do convite" : "propostas no convite") : "aceitas"}
             </h3>
             <FinancialSummary config={p.financial_config} />
             {p.status === "active" && canEdit && !p.pending_financial && (
@@ -876,7 +880,7 @@ export function GerenciarAcordoModal({
                       }))
                     }
                   />
-                  <label className="text-label">
+                  <label className="block text-label">
                     Base dos royalties
                     <NativeSelect
                       aria-label="Base dos royalties"
@@ -887,6 +891,7 @@ export function GerenciarAcordoModal({
                           royalty_base: e.target.value as RoyaltyBase,
                         }))
                       }
+                      className="mt-1 w-full"
                     >
                       {ROYALTY_BASE_OPTIONS.map((o) => (
                         <option key={o.value} value={o.value}>
@@ -1056,7 +1061,8 @@ export function GerenciarAcordoModal({
               </Button>
             </p>
           )}
-          <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-background px-6 py-4 flex-shrink-0">
             <Button variant="outline" disabled={saving} onClick={onClose}>
               Fechar
             </Button>
@@ -1072,7 +1078,6 @@ export function GerenciarAcordoModal({
                 {invited ? "Aceitar condições e parceria" : "Salvar acordo"}
               </Button>
             )}
-          </div>
           </div>
         </SheetContent>
       </Sheet>

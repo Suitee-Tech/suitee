@@ -1,8 +1,8 @@
 import { fetchPortalContent } from '../services/portal-content';
 import { DocumentViewerDialog } from '../../../shared/components/DocumentViewerDialog';
 import { PortalError } from '../components/PortalState';
-import { PortalPage } from '../shell/PortalPage';
-import { PortalPageHeader } from '../shell/PortalPageHeader';
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { PortalChannelList } from '../components/messages/PortalChannelList';
 import { PortalChatView } from '../components/messages/PortalChatView';
 import { PortalEmptyChat } from '../components/messages/PortalEmptyChat';
@@ -126,7 +126,7 @@ export function PortalMessages() {
         )}
 
         {/* Área principal */}
-        <main className="flex min-w-0 flex-1 flex-col bg-background">
+        <section aria-label="Conversa" className="flex min-w-0 flex-1 flex-col bg-background">
           {activeChannel ? (
             <PortalChatView
               channel={activeChannel}
@@ -185,7 +185,7 @@ export function PortalMessages() {
               onOpenContact={() => setSearchParams({ contact: '1' }, { replace: true })}
             />
           )}
-        </main>
+        </section>
 
         {channelMenuOpen && (
           <button

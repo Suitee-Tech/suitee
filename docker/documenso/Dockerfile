@@ -4,3 +4,4 @@ FROM documenso/documenso@sha256:f9976d2142d34ee89506e161b0a5ec859a0c327f3fe0a398
 
 COPY --chmod=0755 patch-ptbr.sh /docker-patches/patch-ptbr.sh
 COPY --chmod=0755 start-wrapper.sh /docker-patches/start-wrapper.sh
+COPY --chmod=0644 bootstrap-local.mjs /docker-patches/bootstrap-local.mjs

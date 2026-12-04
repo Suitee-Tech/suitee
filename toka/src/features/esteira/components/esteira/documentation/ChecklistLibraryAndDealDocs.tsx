@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Clock, FileText, XCircle } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -153,32 +154,20 @@ export function ChecklistLibraryPickerPanel({
   );
 }
 
-/** Lista os anexos espelhados e contratos vinculados ao negócio na Central de Documentos. */
+/** Lista os anexos espelhados, documentos da análise e contratos vinculados ao negócio na Central de Documentos. */
 export function DealDocumentsSection({ dealId }: { dealId: string }) {
-  const [docs, setDocs] = useState<DocumentDTO[] | null>(null);
-  const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [viewer, setViewer] = useState<{ url: string; title: string; mime?: string } | null>(null);
 
-  useEffect(() => {
-    if (!dealId || !open || docs !== null) return;
-    let cancelled = false;
-    setLoading(true);
-    documentService
-      .getByEntity(dealId, "deal")
-      .then((res) => {
-        if (!cancelled) setDocs(res?.data ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setDocs([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dealId, open, docs]);
+  const { data: docs = null, isFetching: loading } = useQuery<DocumentDTO[] | null>({
+    queryKey: ["deal-all-documents", dealId],
+    queryFn: async () => {
+      const res = await documentService.getAllByDeal(dealId);
+      return res?.data ?? [];
+    },
+    enabled: Boolean(dealId && open),
+    staleTime: 10_000,
+  });
 
   const count = docs?.length ?? 0;
 

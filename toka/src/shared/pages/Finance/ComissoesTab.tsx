@@ -249,7 +249,7 @@ export function ComissoesTab() {
       <p className="text-xs text-muted-foreground">
         Totais da seleção atual. O período filtra a data de criação da comissão. O desconto de IRRF/INSS/ISS é lançado
         em <span className="font-bold">Descontos</span> e só é aceito enquanto a comissão está Pendente — depois da
-        aprovação da ordem de pagamento o líquido já está comprometido. Cada desconto vira um tributo retido a recolher
+        aprovação o valor líquido fica consolidado. Cada desconto vira um tributo retido a recolher
         em Financeiro → Impostos retidos.
       </p>
       {/* KPIs */}
@@ -259,21 +259,21 @@ export function ComissoesTab() {
           label="Pendentes (bruto)"
           value={formatBRL(kpis.pendingGross)}
           tone="warning"
-          sub={`${kpis.byStatus["PENDING"] || 0} comissões`}
+          sub={`${kpis.byStatus["PENDING"] || 0} ${(kpis.byStatus["PENDING"] || 0) === 1 ? "comissão" : "comissões"}`}
         />
         <KpiCard
           icon={Briefcase}
           label="Aprovadas a pagar (líquido)"
           value={formatBRL(kpis.approvedNet)}
           tone="info"
-          sub={`${kpis.byStatus["APPROVED"] || 0} comissões`}
+          sub={`${kpis.byStatus["APPROVED"] || 0} ${(kpis.byStatus["APPROVED"] || 0) === 1 ? "comissão" : "comissões"}`}
         />
         <KpiCard
           icon={CheckCircle2}
           label="Pagas (líquido)"
           value={formatBRL(kpis.paidNet)}
           tone="ok"
-          sub={`${kpis.byStatus["PAID"] || 0} comissões`}
+          sub={`${kpis.byStatus["PAID"] || 0} ${(kpis.byStatus["PAID"] || 0) === 1 ? "comissão" : "comissões"}`}
         />
       </div>
 
@@ -294,8 +294,9 @@ export function ComissoesTab() {
             </div>
           </div>
           <div>
-            <label className="block text-xs font-bold text-muted-foreground mb-1">Status</label>
+            <label htmlFor="commissions-status-filter" className="block text-xs font-bold text-muted-foreground mb-1">Status</label>
             <NativeSelect
+              id="commissions-status-filter"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
               className="px-3 py-2 rounded-lg border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 outline-none text-sm"
@@ -308,8 +309,9 @@ export function ComissoesTab() {
             </NativeSelect>
           </div>
           <div>
-            <label className="block text-xs font-bold text-muted-foreground mb-1">Corretor</label>
+            <label htmlFor="commissions-broker-filter" className="block text-xs font-bold text-muted-foreground mb-1">Corretor</label>
             <NativeSelect
+              id="commissions-broker-filter"
               value={brokerFilter}
               onChange={(e) => setBrokerFilter(e.target.value)}
               className="px-3 py-2 rounded-lg border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 outline-none text-sm max-w-[200px]"
@@ -342,7 +344,7 @@ export function ComissoesTab() {
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Mostrando {filtered.length} de {items.length} comissões
+          Mostrando {filtered.length} de {items.length} {items.length === 1 ? "comissão" : "comissões"}
         </p>
       </div>
 

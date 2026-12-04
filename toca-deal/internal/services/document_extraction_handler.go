@@ -60,7 +60,7 @@ func NewDocumentExtractionHandler(docs *DocumentService, deals *DealService, ai 
 
 		_ = docs.SetExtractionStatus(ctx, documentID, document.ExtractionProcessing, "")
 
-		url, err := docs.GetDownloadURL(ctx, documentID, tenantID)
+		url, err := docs.GetInternalDownloadURL(ctx, documentID, tenantID)
 		if err != nil || strings.TrimSpace(url) == "" {
 			msg := "presigned url indisponível"
 			if err != nil {
@@ -122,7 +122,7 @@ func NewDocumentExtractionHandler(docs *DocumentService, deals *DealService, ai 
 // loadDealParties carrega o deal e suas parties em escopo de sistema. Retorna
 // dealID vazio quando o documento não está ligado a um deal.
 func loadDealParties(ctx context.Context, deals *DealService, tenantID, entityType, entityID string) (string, []deal.Party) {
-	if deals == nil || entityType != string(document.EntityDeal) || entityID == "" {
+	if deals == nil || (entityType != string(document.EntityDeal) && entityType != string(document.EntityAnalysis)) || entityID == "" {
 		return "", nil
 	}
 	d, err := deals.GetByID(ctx, tenantID, entityID, "")

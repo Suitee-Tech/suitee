@@ -112,13 +112,26 @@ export function leadPropertyLabel(lead: PortalOverviewLead): string {
   if (property?.title?.trim()) return property.title.trim();
   const interest = lead.interest as { preferred_location?: string } | undefined;
   if (interest?.preferred_location?.trim()) return interest.preferred_location.trim();
+  if (lead.role === "owner") return "Captação do seu imóvel";
   return "Atendimento imobiliário";
 }
 
+export interface PortalLocationFields {
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+}
+
+export function formatPortalLocation(
+  location: PortalLocationFields | null | undefined,
+  separator = ", ",
+): string {
+  if (!location) return "";
+  return [location.neighborhood, location.city, location.state].filter(Boolean).join(separator);
+}
+
 export function leadLocationLabel(lead: PortalOverviewLead): string {
-  const property = lead.recommended_property;
-  if (!property) return "";
-  return [property.neighborhood, property.city, property.state].filter(Boolean).join(", ");
+  return formatPortalLocation(lead.recommended_property);
 }
 
 export function leadRelationDate(lead: PortalOverviewLead): string | undefined {

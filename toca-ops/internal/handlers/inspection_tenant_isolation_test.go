@@ -130,6 +130,9 @@ func (stubStorage) GetPresignedPutURL(context.Context, string, string, time.Dura
 	return "", nil
 }
 func (stubStorage) IsPrivate(string) bool { return true }
+func (stubStorage) Exists(context.Context, string, string) (bool, error) {
+	return false, nil
+}
 
 // newInspectionRouter monta SÓ as rotas de vistoria, com um middleware que
 // injeta o tenant do chamador no request context — o mesmo valor que

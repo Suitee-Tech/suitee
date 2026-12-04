@@ -128,8 +128,25 @@ describe("CommissionDetailDrawer · descontos", () => {
     expect(within(dialog).getByText("R$ 3.200,00")).toBeInTheDocument();
   });
 
-  it("explica por que a comissão aprovada não aceita mais desconto", async () => {
+  it("explica por que a comissão aprovada sem ordem não aceita mais desconto", async () => {
     renderDrawer();
+    const dialog = await screen.findByRole("dialog");
+
+    expect(await within(dialog).findByText("Lançamento de desconto indisponível")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/já foi aprovada e o valor líquido está consolidado/i),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Gerar Ordem de Pagamento/i })).toBeInTheDocument();
+    expect(within(dialog).queryByText("Adicionar desconto")).not.toBeInTheDocument();
+  });
+
+  it("explica por que a comissão aprovada vinculada à ordem não aceita mais desconto", async () => {
+    renderDrawer({
+      commission: {
+        ...commission,
+        payout_order_id: "payout-1",
+      } as Commission,
+    });
     const dialog = await screen.findByRole("dialog");
 
     expect(await within(dialog).findByText("Lançamento de desconto indisponível")).toBeInTheDocument();

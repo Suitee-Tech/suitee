@@ -144,7 +144,7 @@ describe("ComissoesTab · bloqueio do desconto explicado", () => {
     const drawer = await screen.findByRole("dialog");
     // O formulário não aparece, mas o motivo (e o caminho) sim.
     expect(await within(drawer).findByText(/Lançamento de desconto indisponível/i)).toBeInTheDocument();
-    expect(within(drawer).getByText(/já foi aprovada e o valor da ordem de pagamento está comprometido/i)).toBeInTheDocument();
+    expect(within(drawer).getByText(/já foi aprovada e o valor líquido está consolidado/i)).toBeInTheDocument();
     expect(within(drawer).queryByText(/^Adicionar desconto$/i)).not.toBeInTheDocument();
   });
 

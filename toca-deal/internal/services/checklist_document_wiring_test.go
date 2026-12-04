@@ -19,8 +19,8 @@ func TestChecklistUploadPathsMirrorIntoDocumentsPanel(t *testing.T) {
 
 	// Os dois caminhos que recebem ARQUIVO (upload direto e PUT presigned).
 	for _, marker := range []string{
-		`"Checklist item uploaded via client portal"`,
-		`"Checklist item uploaded via client portal (presigned)"`,
+		`"Documento enviado pelo portal do cliente"`,
+		`"Documento enviado pelo portal do cliente (upload direto)"`,
 	} {
 		idx := strings.Index(content, marker)
 		if idx < 0 {
