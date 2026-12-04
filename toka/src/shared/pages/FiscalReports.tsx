@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Trash2,
   Users,
-  ChevronDown,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -335,21 +334,19 @@ export function FiscalReports() {
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             <span className="hidden sm:inline">Ano-calendário</span>
-            <div className="relative">
-              <NativeSelect
-                aria-label="Ano-calendário"
-                value={year}
-                onChange={(event) => setYear(Number(event.target.value))}
-                className="appearance-none rounded-lg border border-border bg-card py-2 pl-3 pr-8 text-sm font-medium text-foreground"
-              >
-                {YEAR_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </NativeSelect>
-              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            </div>
+            <NativeSelect
+              aria-label="Ano-calendário"
+              value={year}
+              onChange={(event) => setYear(Number(event.target.value))}
+              className="h-10 rounded-lg border border-border bg-card pl-3 text-sm font-medium text-foreground"
+              wrapperClassName="w-auto"
+            >
+              {YEAR_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </NativeSelect>
           </label>
           <Button variant="outline" onClick={() => void fetchData(year, historyType)} disabled={loading}>
             <RefreshCw className={clsx("w-4 h-4", loading && "animate-spin")} />
@@ -650,21 +647,20 @@ export function FiscalReports() {
                   </div>
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="sr-only">Filtrar por tipo</span>
-                    <div className="relative">
-                      <NativeSelect
-                        aria-label="Filtrar por tipo"
-                        value={historyType}
-                        onChange={(event) => setHistoryType(event.target.value)}
-                        className="appearance-none rounded-lg border border-border bg-card py-1.5 pl-2.5 pr-7 text-xs font-medium text-foreground"
-                      >
-                        {HISTORY_TYPE_FILTERS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                      <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                    </div>
+                    <NativeSelect
+                      aria-label="Filtrar por tipo"
+                      value={historyType}
+                      onChange={(event) => setHistoryType(event.target.value)}
+                      compact
+                      wrapperClassName="w-auto"
+                      className="rounded-lg border border-border bg-card pl-2.5 text-xs font-medium text-foreground"
+                    >
+                      {HISTORY_TYPE_FILTERS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </NativeSelect>
                   </label>
                 </div>
 
