@@ -72,6 +72,7 @@ export function Messages() {
     handleReaction,
     resolveParticipantName,
     resolveParticipantAvatar,
+    resolveChannelName,
     channelDisplayName,
     activeChannelAvatar,
     typingUsers,
@@ -409,6 +410,7 @@ export function Messages() {
         handleSelectChannel={handleSelectChannel}
         resolveParticipantAvatar={resolveParticipantAvatar}
         resolveParticipantName={resolveParticipantName}
+        resolveChannelName={resolveChannelName}
         userId={userId}
       />
       {showMetrics ? (

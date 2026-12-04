@@ -78,6 +78,21 @@ func findMyParty(d *deal.Deal, accountID, email string) *deal.Party {
 	return nil
 }
 
+func accessiblePartyIDs(d *deal.Deal, my *deal.Party) map[string]bool {
+	allowed := map[string]bool{}
+	if d == nil || my == nil || my.ID == "" {
+		return allowed
+	}
+	allowed[my.ID] = true
+	for i := range d.Parties {
+		p := &d.Parties[i]
+		if p.ID != "" && p.Representation != nil && p.Representation.RepresentativePartyID == my.ID {
+			allowed[p.ID] = true
+		}
+	}
+	return allowed
+}
+
 func dealForPortal(d *deal.Deal, my *deal.Party) *deal.Deal {
 	if d == nil {
 		return nil
@@ -111,12 +126,38 @@ func dealForPortal(d *deal.Deal, my *deal.Party) *deal.Deal {
 
 	switch my.Role {
 	case deal.PartyRoleOwner:
-		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
+		cust := copyDeal.PrimaryByRole(customerRole)
+		addIfNotExists(cust)
+		if cust != nil && cust.Representation != nil && cust.Representation.RepresentativePartyID != "" {
+			for i := range d.Parties {
+				if d.Parties[i].ID == cust.Representation.RepresentativePartyID {
+					addIfNotExists(&d.Parties[i])
+					break
+				}
+			}
+		}
 	case deal.PartyRoleTenant, deal.PartyRoleBuyer:
-		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
+		own := copyDeal.PrimaryByRole(deal.PartyRoleOwner)
+		addIfNotExists(own)
+		if own != nil && own.Representation != nil && own.Representation.RepresentativePartyID != "" {
+			for i := range d.Parties {
+				if d.Parties[i].ID == own.Representation.RepresentativePartyID {
+					addIfNotExists(&d.Parties[i])
+					break
+				}
+			}
+		}
 	default:
 		addIfNotExists(copyDeal.PrimaryByRole(customerRole))
 		addIfNotExists(copyDeal.PrimaryByRole(deal.PartyRoleOwner))
+	}
+
+	// Inclui qualquer parte representada por este usuário (ex.: PJ cujo representante
+	// legal autenticado atua também como titular, comprador ou proprietário).
+	for i := range d.Parties {
+		if d.Parties[i].Representation != nil && d.Parties[i].Representation.RepresentativePartyID == my.ID {
+			addIfNotExists(&d.Parties[i])
+		}
 	}
 
 	copyDeal.Parties = parties

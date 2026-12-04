@@ -157,7 +157,7 @@ export const VariableChip = memo(function VariableChip({
               type="button"
               onMouseDown={(event) => {
                 // Evita roubar o foco do editor antes de inserir no cursor.
-                if (status === "system") event.preventDefault();
+                event.preventDefault();
               }}
               onClick={handleClick}
               onKeyDown={(event) => {

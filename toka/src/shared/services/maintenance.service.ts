@@ -18,6 +18,15 @@ export type BillingTarget = "next_charge" | "next_transfer" | "standalone";
  */
 export type AdvancedBy = "imobiliaria" | "proprietario" | "inquilino";
 
+export interface MaintenanceComment {
+  id: string;
+  author_id?: string;
+  author_name: string;
+  author_role?: string;
+  body: string;
+  created_at: string;
+}
+
 export interface MaintenanceTicket {
   id: string;
   tenant_id: string;
@@ -35,6 +44,7 @@ export interface MaintenanceTicket {
   priority: string;
   description?: string;
   attachments?: string[];
+  comments?: MaintenanceComment[];
   assigned_to?: string;
   /** Referência ao profissional/fornecedor cadastrado (reutilizável). */
   supplier_id?: string;
@@ -107,6 +117,11 @@ class MaintenanceService {
 
   async changeStatus(id: string, status: string) {
     const response = await api.patch<{ data: MaintenanceTicket }>(`${this.baseUrl}/${id}/status`, { status });
+    return response.data;
+  }
+
+  async addComment(id: string, data: { body: string; author_name?: string; author_role?: string }) {
+    const response = await api.post<{ data: MaintenanceTicket }>(`${this.baseUrl}/${id}/comments`, data);
     return response.data;
   }
 }

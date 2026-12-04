@@ -245,8 +245,13 @@ export function Reports() {
         acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, {});
-      const portfolioValue = props.reduce((s, p) => s + p.price, 0);
-      const avgPropertyPrice = totalProperties > 0 ? portfolioValue / totalProperties : 0;
+      const saleProps = props.filter((p) => p.listingType !== "rent");
+      const rentProps = props.filter((p) => p.listingType === "rent");
+      const salePortfolioValue = saleProps.reduce((s, p) => s + (p.salePrice ?? p.price), 0);
+      const rentalPortfolioMonthly = rentProps.reduce((s, p) => s + (p.rentPrice ?? p.price), 0);
+      const portfolioValue = salePortfolioValue > 0 ? salePortfolioValue : rentalPortfolioMonthly;
+      const avgCount = salePortfolioValue > 0 ? saleProps.length : rentProps.length;
+      const avgPropertyPrice = avgCount > 0 ? portfolioValue / avgCount : 0;
 
       const activeContracts = contr.filter((c) => c.status === ContractStatus.ACTIVE);
       const salesContracts = contr.filter((c) => c.type === "venda");
@@ -316,6 +321,8 @@ export function Reports() {
         propertiesByStatus,
         propertiesByType,
         portfolioValue,
+        salePortfolioValue,
+        rentalPortfolioMonthly,
         avgPropertyPrice,
         activeContracts: activeContracts.length,
         salesContracts: salesContracts.length,
@@ -397,7 +404,12 @@ export function Reports() {
 
     const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals, commissions, financePrevious);
     return {
+      activeContracts: prev.activeContracts,
+      salesContracts: prev.salesContracts,
+      rentalContracts: prev.rentalContracts,
       portfolioValue: prev.portfolioValue,
+      salePortfolioValue: prev.salePortfolioValue,
+      rentalPortfolioMonthly: prev.rentalPortfolioMonthly,
       totalRevenue: prev.totalRevenue,
       totalExpenses: prev.totalExpenses,
       totalLeads: prev.totalLeads,
@@ -716,7 +728,7 @@ export function Reports() {
               className={clsx(
                 showComparison && "bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-50 hover:text-violet-700",
               )}
-              title="Comparativo entre periodos"
+              title="Comparativo entre períodos"
             >
               <GitCompareArrows className="w-4 h-4" />
               <span className="hidden sm:inline">Comparar</span>

@@ -5,19 +5,17 @@ import { usePropertiesContext } from "../../../shared/context/PropertiesContext"
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { mapDealToEsteiraDeal } from "../utils/mapDealToEsteiraDeal";
 
-function useEsteiraDealsData(): EsteiraDeal[] {
-  const { dealDTOs } = useDealsContext();
-  const { leads } = useLeadsContext();
-  const { properties } = usePropertiesContext();
-
-  return useMemo<EsteiraDeal[]>(
+export function useEsteiraDeals() {
+  const { dealDTOs, dealsLoading, dealsError, refreshDeals } = useDealsContext();
+  const { leads, leadsLoading } = useLeadsContext();
+  const { properties, propertiesLoading = false } = usePropertiesContext();
+  const deals = useMemo<EsteiraDeal[]>(
     () => (dealDTOs || []).map((d) => mapDealToEsteiraDeal(d, properties, leads)),
     [dealDTOs, leads, properties],
   );
-}
-
-export function useEsteiraDeals() {
-  const deals = useEsteiraDealsData();
-  const { dealsLoading, dealsError, refreshDeals } = useDealsContext();
-  return useMemo(() => ({ deals, dealsLoading, dealsError, refreshDeals }), [deals, dealsLoading, dealsError, refreshDeals]);
+  const lookupsPending =
+    dealDTOs.length > 0 &&
+    ((leads.length === 0 && leadsLoading) || (properties.length === 0 && propertiesLoading));
+  const loading = dealsLoading || lookupsPending;
+  return useMemo(() => ({ deals, dealsLoading: loading, dealsError, refreshDeals }), [deals, loading, dealsError, refreshDeals]);
 }

@@ -3,6 +3,7 @@ import type {
   PortalOverviewLead,
   PortalPropertySummary,
 } from "../services/portal.service";
+import { formatPortalLocation } from "../lib/portalRelationship";
 
 export type PortalPropertyView = {
   id: string;
@@ -139,7 +140,7 @@ export function filterLeadProperties(entries: LeadPropertyEntry[], query: string
 }
 
 export function propertyLocation(property: PortalPropertyView): string {
-  return [property.neighborhood, property.city, property.state].filter(Boolean).join(" · ");
+  return formatPortalLocation(property, " · ");
 }
 
 export function propertyAddress(property: PortalPropertyView): string {

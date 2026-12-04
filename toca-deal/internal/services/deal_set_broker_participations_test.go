@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
@@ -267,5 +268,38 @@ func TestIsBrokerSplitLocked_PerStatus(t *testing.T) {
 	var nilDeal *deal.Deal
 	if !nilDeal.IsBrokerSplitLocked() {
 		t.Error("nil deal should be locked")
+	}
+}
+
+func TestSetBrokerParticipations_AuditSnapshotHasNoError(t *testing.T) {
+	ctx := context.Background()
+	d := dealWithSplit(nil)
+	svc := testService(d)
+
+	var recorded []audit.Entry
+	cleanup := audit.SetTestSink(func(e audit.Entry) {
+		recorded = append(recorded, e)
+	})
+	defer cleanup()
+
+	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "Admin User", nil, []deal.BrokerParticipation{
+		{BrokerID: "broker-fec", Role: deal.BrokerRoleFechamento, Percentage: 100},
+	})
+	if err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	if len(recorded) != 1 {
+		t.Fatalf("expected 1 audit entry, got %d", len(recorded))
+	}
+	entry := recorded[0]
+	if _, hasErr := entry.Before["_snapshot_error"]; hasErr {
+		t.Fatalf("unexpected _snapshot_error in Before: %#v", entry.Before)
+	}
+	if _, hasErr := entry.After["_snapshot_error"]; hasErr {
+		t.Fatalf("unexpected _snapshot_error in After: %#v", entry.After)
+	}
+	afterList, ok := entry.After["broker_participations"].([]any)
+	if !ok || len(afterList) != 1 {
+		t.Fatalf("expected 1 participation in After[broker_participations], got %#v", entry.After)
 	}
 }

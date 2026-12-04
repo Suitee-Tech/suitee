@@ -164,6 +164,7 @@ export function useContractVariableData(contract: Contract | null) {
         // inválido evita a data inventada; o rótulo do dia fica vazio.
         defaultDueDay: defaultDueDay ?? Number.NaN,
         contract,
+        defaultCommissionPct: contract?.commission_pct || undefined,
       }),
     [deal, property, buyerLead, sellerLead, brokersById, ownerLeadsById, contract, defaultDueDay],
   );

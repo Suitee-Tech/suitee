@@ -32,10 +32,9 @@ export const chargeTotalCents = (charge: Charge): number => {
 export const chargeAgencyCents = (charge: Charge): number => {
   const items = charge.line_items;
   if (Array.isArray(items) && items.length > 0) {
-    const revenue = items
+    return items
       .filter((item) => item.allocation_type === "revenue")
       .reduce((sum, item) => sum + (item.amount_cents || 0), 0);
-    if (revenue > 0) return revenue;
   }
   // Sem composição econômica, trata a cobrança inteira como da agência —
   // coerente com o comportamento do backend para fluxos legados.

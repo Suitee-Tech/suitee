@@ -9,6 +9,9 @@ import { inspectionService, type CreateInspectionDTO, type Inspection, type Upda
 
 type InspectionsContextValue = {
   inspections: Inspection[];
+  loading: boolean;
+  reloadInspections: () => Promise<void>;
+  upsertInspection: (updated: Inspection) => void;
   addInspection: (data: CreateInspectionDTO) => Promise<void>;
   updateInspection: (id: string, data: UpdateInspectionDTO) => Promise<void>;
   deleteInspection: (id: string) => Promise<void>;
@@ -21,12 +24,21 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
   const [inspections, setInspections] = useState<Inspection[]>([]);
+  const [loading, setLoading] = useState(false);
   const companyId = user?.current_company_id || user?.companies?.[0]?.id;
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
   const inspectionsMutationRef = useRef<Promise<unknown> | null>(null);
   const inspectionsVersionRef = useRef(0);
   const inspectionsCooldownUntilRef = useRef<number>(0);
+
+  const upsertInspection = useCallback((updated: Inspection) => {
+    setInspections((prev) => {
+      const exists = prev.some((item) => item.id === updated.id);
+      if (exists) return prev.map((item) => (item.id === updated.id ? updated : item));
+      return [updated, ...prev];
+    });
+  }, []);
 
   const fetchInspections = useCallback(async () => {
     const pendingMutation = inspectionsMutationRef.current;
@@ -35,8 +47,9 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
     }
     const isCurrent = beginScopedRequest();
     const fetchVersion = inspectionsVersionRef.current;
+    setLoading(true);
     try {
-      const response = await inspectionService.getAll();
+      const response = await inspectionService.getAll({ limit: 200 });
       const data = unwrapApiData<Inspection[]>(response);
       if (!isCurrent()) return;
       if (inspectionsVersionRef.current !== fetchVersion) return;
@@ -45,6 +58,8 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Erro ao buscar vistorias:", error);
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
   }, [beginScopedRequest]);
 
@@ -168,11 +183,14 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<InspectionsContextValue>(
     () => ({
       inspections,
+      loading,
+      reloadInspections: fetchInspections,
+      upsertInspection,
       addInspection,
       updateInspection,
       deleteInspection,
     }),
-    [addInspection, deleteInspection, inspections, updateInspection],
+    [addInspection, deleteInspection, fetchInspections, inspections, loading, updateInspection, upsertInspection],
   );
 
   return <InspectionsContext.Provider value={value}>{children}</InspectionsContext.Provider>;
@@ -182,4 +200,8 @@ export function useInspectionsContext() {
   const ctx = useContext(InspectionsContext);
   if (!ctx) throw new Error("useInspectionsContext must be used within InspectionsProvider");
   return ctx;
+}
+
+export function useOptionalInspectionsContext() {
+  return useContext(InspectionsContext);
 }

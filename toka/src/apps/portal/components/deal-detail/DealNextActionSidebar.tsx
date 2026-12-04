@@ -112,7 +112,7 @@ export function DealNextActionSidebar({
             <CalendarDays className="h-4 w-4" aria-hidden="true" />
             Ver agendamentos{appointments.length > 0 ? " (" + appointments.length + ")" : ""}
           </Button>
-          {deal.status !== "CANCELLED" && deal.status !== "CONVERTED" && (
+          {deal.my_role !== "owner" && deal.status !== "CANCELLED" && deal.status !== "CONVERTED" && (
             <Button
               variant="outline"
               onClick={onOpenSchedule}

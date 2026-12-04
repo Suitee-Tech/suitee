@@ -277,6 +277,31 @@ type GroupRequest struct {
 	IDs []string `json:"ids" binding:"required,min=1"`
 }
 
+type CreateFromCommissionRequest struct {
+	CommissionID string `json:"commission_id" binding:"required"`
+}
+
+// CreateFromCommission creates (or returns existing) a PayoutOrder linked to a standalone commission.
+func (h *PayoutOrderHandler) CreateFromCommission(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req CreateFromCommissionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	actor, _ := context.GetAccountID(ctx)
+	order, err := h.service.CreateForCommission(ctx, tenantID, req.CommissionID, actor)
+	if err != nil {
+		respondPayoutOrderLifecycleError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"data": order})
+}
+
 // Group is the "agrupar selecionadas em uma ordem consolidada" verb. The
 // server generates the group_id and stamps it on every order that's in an
 // assignable status (PENDING_REVIEW or APPROVED). Orders in other statuses

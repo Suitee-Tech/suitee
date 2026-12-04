@@ -296,21 +296,31 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		return nil, errors.New("contract has no signatories")
 	}
 
-	// 3. Resolve credentials so we know which environment (sandbox vs prod)
-	// to record on the envelope. Failures here surface before we touch
-	// Clicksign so we can fail fast with a clear message.
-	creds, err := s.credsProv.Get(ctx, tenantID)
-	if err != nil {
-		return nil, fmt.Errorf("load clicksign credentials: %w", err)
+	// 3. Resolve provider & credentials so we record the real provider/env
+	// BEFORE any fail-fast error envelope is persisted (avoiding "Clicksign · production"
+	// labels when SIGNATURE_PROVIDER=documenso errors during envelope creation).
+	providerName := signatureProviderName(ctx)
+	envLabel := "production"
+	if providerName == "documenso" {
+		envLabel = documensoEnvironmentLabel()
+	} else {
+		creds, err := s.credsProv.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load clicksign credentials: %w", err)
+		}
+		if creds != nil && creds.Environment != "" {
+			envLabel = creds.Environment
+		}
 	}
 
 	// 4. Build the local envelope shell so we can persist it as soon as we
-	// have a Clicksign envelope id.
+	// have an envelope id (or persist an attributed ERROR row on failure).
 	signers := signersFromContract(contract.Signatories, opts.SignerAuth, opts.SignerGroups)
-	env, err := envelope.New(tenantID, contractID, contract.DealID, creds.Environment, signers)
+	env, err := envelope.New(tenantID, contractID, contract.DealID, envLabel, signers)
 	if err != nil {
 		return nil, err
 	}
+	env.Provider = providerName
 
 	// 5. Render PDF before any network call to Clicksign — if rendering
 	// fails we'd rather fail before creating an empty envelope on their
@@ -331,7 +341,8 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	log.Info("clicksign pipeline starting",
 		"signers", len(env.Signers),
 		"attachments", len(opts.AttachmentDocIDs)+len(opts.InlineAttachments),
-		"environment", creds.Environment,
+		"provider", providerName,
+		"environment", envLabel,
 	)
 
 	// 5b. Resolve attachment bytes (deal-stored docs + inline uploads) before
@@ -363,6 +374,7 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	}
 	env.ExternalEnvelopeID = csEnv.ID
 	env.Status = envelope.StatusDraft
+	env.Provider = providerName
 	env.Provider = signatureProviderName(ctx)
 	log.Info("create envelope ok", "external_id", csEnv.ID)
 	if err := s.repo.Create(ctx, env); err != nil {
@@ -507,7 +519,8 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	log.Info("envelope running — pipeline complete", "signers_notified", len(env.Signers))
 	recordEnvelopeAudit(ctx, "signature.envelope_created", env, map[string]any{
 		"signers":     len(env.Signers),
-		"environment": creds.Environment,
+		"provider":    providerName,
+		"environment": envLabel,
 	})
 
 	// Publicar evento de ativação para que toca-comm envie WhatsApp via OpenWA.
@@ -612,6 +625,17 @@ func signatureProviderName(_ context.Context) string {
 	}
 }
 
+func documensoEnvironmentLabel() string {
+	url := strings.ToLower(strings.TrimSpace(os.Getenv("DOCUMENSO_PUBLIC_URL")))
+	if url == "" {
+		url = strings.ToLower(strings.TrimSpace(os.Getenv("DOCUMENSO_BASE_URL")))
+	}
+	if url == "" || strings.Contains(url, "localhost") || strings.Contains(url, "127.0.0.1") || strings.Contains(url, "documenso:") {
+		return "local"
+	}
+	return "self-hosted"
+}
+
 // CreateForDistrato cria o envelope de assinatura do DISTRATO de um
 // contrato rescindido (#436): um SEGUNDO envelope do mesmo contrato, com
 // o documento (distrato gerado em toca-deal) e os signatários vindos do
@@ -641,17 +665,27 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		return existing, nil
 	}
 
-	// 2. Credenciais (ambiente sandbox vs prod).
-	creds, err := s.credsProv.Get(ctx, tenantID)
-	if err != nil {
-		return nil, fmt.Errorf("load clicksign credentials: %w", err)
+	// 2. Provedor e ambiente reais antes de persistir qualquer falha.
+	providerName := signatureProviderName(ctx)
+	envLabel := "production"
+	if providerName == "documenso" {
+		envLabel = documensoEnvironmentLabel()
+	} else {
+		creds, err := s.credsProv.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load clicksign credentials: %w", err)
+		}
+		if creds != nil && creds.Environment != "" {
+			envLabel = creds.Environment
+		}
 	}
 
 	// 3. Envelope local com kind=distrato.
-	env, err := envelope.NewWithKind(tenantID, contractID, dealID, creds.Environment, envelope.EnvelopeKindDistrato, signers)
+	env, err := envelope.NewWithKind(tenantID, contractID, dealID, envLabel, envelope.EnvelopeKindDistrato, signers)
 	if err != nil {
 		return nil, err
 	}
+	env.Provider = providerName
 
 	log := logger.With(
 		"component", "envelope_service",
@@ -669,7 +703,7 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		_ = s.repo.Create(ctx, env)
 		return env, err
 	}
-	log.Info("clicksign distrato pipeline starting", "signers", len(env.Signers), "environment", creds.Environment)
+	log.Info("clicksign distrato pipeline starting", "signers", len(env.Signers), "provider", providerName, "environment", envLabel)
 
 	// 5. Cria o envelope na Clicksign e persiste a linha local.
 	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, fmt.Sprintf("Distrato %s", contractID), false)
@@ -681,6 +715,7 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 	}
 	env.ExternalEnvelopeID = csEnv.ID
 	env.Status = envelope.StatusDraft
+	env.Provider = providerName
 	if err := s.repo.Create(ctx, env); err != nil {
 		log.Error("persist distrato envelope failed (clicksign envelope leaked)", "external_id", csEnv.ID, "error", err)
 		return nil, fmt.Errorf("persist envelope: %w", err)
@@ -758,7 +793,8 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 	log.Info("distrato envelope running — pipeline complete", "signers_notified", len(env.Signers))
 	recordEnvelopeAudit(ctx, "signature.envelope_created", env, map[string]any{
 		"signers":     len(env.Signers),
-		"environment": creds.Environment,
+		"provider":    providerName,
+		"environment": envLabel,
 	})
 
 	// Publicar evento de ativação (igual ao CreateForContract).
@@ -1549,10 +1585,18 @@ func signersFromContract(sigs []clients.ContractSignatoryDTO, authByID map[strin
 }
 
 func envelopeName(c *clients.ContractDTO) string {
-	if c.DisplayID != "" {
-		return "Contrato " + c.DisplayID
+	title := strings.TrimSpace(c.PropertyTitle)
+	display := strings.TrimSpace(c.DisplayID)
+	switch {
+	case title != "" && display != "":
+		return "Contrato " + display + " - " + title
+	case title != "":
+		return "Contrato - " + title
+	case display != "":
+		return "Contrato " + display
+	default:
+		return "Contrato " + c.ID
 	}
-	return "Contrato " + c.ID
 }
 
 // DocumentRequest builds the Clicksign /documents payload for the contract's

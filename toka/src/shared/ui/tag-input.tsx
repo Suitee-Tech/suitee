@@ -143,9 +143,10 @@ export function TagInput({
             setDraft(raw);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              // Enter aqui não pode enviar o formulário: ele confirma o item.
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              // Enter aqui não pode enviar nem propagar para o formulário: confirma o item.
               event.preventDefault();
+              event.stopPropagation();
               commit(draft);
               return;
             }

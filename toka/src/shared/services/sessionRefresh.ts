@@ -103,3 +103,22 @@ export function runSessionRefresh<T>(work: () => Promise<T>): Promise<T> {
 export function resetSessionRefreshForTests() {
   adminHub.resetForTests();
 }
+
+/**
+ * Diferencia falha transitória de rede/5xx de uma rejeição real da sessão (400/401/403
+ * ou payload sem token) para que instabilidade temporária no refresh não limpe
+ * cookies/tokens válidos nem force redirecionamento imediato para /login.
+ */
+export function isTransientRefreshError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    response?: { status?: number };
+    isAxiosError?: boolean;
+    config?: unknown;
+  };
+  const status = candidate.response?.status;
+  if (typeof status === "number") {
+    return status >= 500;
+  }
+  return Boolean(candidate.isAxiosError || candidate.config);
+}

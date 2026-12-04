@@ -71,15 +71,20 @@ export function getPortalRouteObjects(): RouteObject[] {
                 { path: "/portal/perfil", Component: PortalProfilePage },
                 { path: "/portal/leads", Component: PortalLeadsPage },
                 { path: "/portal/locacao", Component: PortalRentalsPage },
+                { path: "/portal/locacoes", element: <Navigate to="/portal/locacao" replace /> },
                 { path: "/portal/locacao/:id", Component: PortalRentalDetailsPage },
                 { path: "/portal/imoveis", Component: PortalImoveisPage },
                 { path: "/portal/imoveis/:id", Component: PortalImovelDetailPage },
                 { path: "/portal/notificacoes", Component: PortalNotificationsPage },
                 { path: "/portal/suporte", Component: PortalSupportPage },
+                // Keep any unmatched /portal/* path inside PortalRoot so it
+                // never falls through to CRM AdminRoot and consumes admin tokens.
+                { path: "/portal/*", element: <Navigate to="/portal" replace /> },
               ],
             },
           ],
         },
+        { path: "/portal/*", element: <Navigate to="/portal/login" replace /> },
       ],
     },
   ];

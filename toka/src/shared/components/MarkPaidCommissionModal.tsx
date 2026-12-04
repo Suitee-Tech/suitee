@@ -212,6 +212,7 @@ export function MarkPaidCommissionModal({
               control={form.control as Control<any>}
               setValue={form.setValue as UseFormSetValue<any>}
               upload={proof}
+              required={requiringProof}
             />
             {/* O rótulo compartilhado diz "(opcional)" nos dois campos; aqui a
                 exigência real do fluxo (modo de correção ou política do tenant)

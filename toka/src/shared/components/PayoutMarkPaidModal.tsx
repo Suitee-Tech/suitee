@@ -208,6 +208,7 @@ export function PayoutMarkPaidModal({
               control={form.control as Control<any>}
               setValue={form.setValue as UseFormSetValue<any>}
               upload={proof}
+              required={proofRequired}
             />
           </PanelSection>
 

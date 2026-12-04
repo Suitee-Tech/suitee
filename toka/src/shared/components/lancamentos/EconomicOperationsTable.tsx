@@ -79,7 +79,7 @@ export function EconomicOperationsTable({
       {showSummary && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
           <span>{operations.length} {operations.length === 1 ? "operação econômica" : "operações econômicas"}</span>
-          <span>{itemCount} linhas auditáveis · valores vinculados não devem ser somados entre si</span>
+          <span>{itemCount} {itemCount === 1 ? "linha auditável" : "linhas auditáveis"} · valores vinculados não devem ser somados entre si</span>
         </div>
       )}
       {operations.map((operation) => {

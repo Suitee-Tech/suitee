@@ -37,12 +37,14 @@ import {
   fileToBase64,
   fillDocxTemplate,
 } from "../../../../shared/utils/docx";
+import { classifyContractTemplate, sortTemplatesByPriority } from "../../../../shared/utils/contractTemplateMeta";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
 import { formatISODateBR } from "../../../../shared/utils/format";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
   ensureSuperDocTheme,
+  resetSuperDocScrollToTop,
   SUPERDOC_DISPLAY_FONT,
   SUPERDOC_UI_CONFIG,
   SUPERDOC_VIEWING_UI_CONFIG,
@@ -471,8 +473,12 @@ export function ContractTab({
   // não afrouxar negócios antigos, em que o campo ausente significa parte primária.
   const acceptanceNotRequired = requiredPartyIDs.length === 0
     && parties.some((party) => party.signature_required !== undefined);
-  const canProceedContract = !flags.multiPartyUI || !latestProposal || latestProposal.status === "ACCEPTED"
-    || requiredAccepted || acceptanceNotRequired;
+  const proposalRejected = latestProposal?.status === "REJECTED";
+  const hasAcceptedOrSatisfiedProposal = Boolean(
+    latestProposal && (latestProposal.status === "ACCEPTED" || requiredAccepted),
+  );
+  const canProceedContract =
+    !flags.multiPartyUI || (!proposalRejected && (hasAcceptedOrSatisfiedProposal || acceptanceNotRequired));
   const saleDraftCurrent =
     Boolean(billingDraft) && billingDraft!.total_amount_cents === Math.round((dealDetails?.value || 0) * 100);
   const rentalPreContractPlan = {
@@ -524,9 +530,19 @@ export function ContractTab({
   const financialReady = dealDetails?.type === "SALE" ? saleDraftCurrent : rentalFinancialReady;
 
   const isMultiParty = !!(flags.multiPartyUI && parties.length > 0);
-  const checklist = dealDetails?.id ? (dealChecklists[dealDetails.id] ?? []) : [];
-  const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
+  const storedChecklist = dealDetails?.id ? dealChecklists[dealDetails.id] : undefined;
+  const checklist = storedChecklist && storedChecklist.length > 0 ? storedChecklist : (dealDetails?.checklist ?? []);
+  const pendingDocs = checklist.filter((i) => {
+    const s = (i.status || "").toLowerCase();
+    return s === "pending" || s === "rejected" || s === "uploaded";
+  }).length;
   const missingPrimaries = isMultiParty && (!primaryCustomer || !primaryOwner);
+
+  // Ordena modelos colocando o tipo da negociação (Venda / Locação) primeiro.
+  const orderedTemplates = useMemo(
+    () => sortTemplatesByPriority(templates, dealDetails?.type),
+    [dealDetails?.type, templates],
+  );
 
   // A lista é relida também DEPOIS da montagem: o cadastro do modelo pode
   // acontecer no painel embutido desta mesma tela (abaixo), e sem isso o
@@ -538,14 +554,19 @@ export function ContractTab({
       setTemplates(list);
       setSelectedTemplateId((current) => {
         if (current && list.some((t) => t.id === current)) return current;
-        return list[0]?.id ?? "";
+        const matched = list.find((t) =>
+          dealDetails?.type === "SALE"
+            ? /venda/i.test(`${t.name || ""} ${t.description || ""}`)
+            : /loca/i.test(`${t.name || ""} ${t.description || ""}`),
+        );
+        return (matched ?? list[0])?.id ?? "";
       });
       return list;
     } catch (err) {
       console.error("Error loading templates", err);
       return [];
     }
-  }, []);
+  }, [dealDetails?.type]);
 
   // Trocar de modelo invalida a minuta já pré-visualizada (o preview carrega o
   // template escolhido no momento em que foi gerado).
@@ -662,6 +683,10 @@ export function ContractTab({
       contract,
       preferContractDates: !!contract && !regenerating,
       company: currentCompany,
+      defaultCommissionPct:
+        dealDetails?.type === "RENT"
+          ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
+          : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6),
     });
 
   const fingerprintVariableData = (data: Record<string, any>): string => {
@@ -1049,18 +1074,44 @@ export function ContractTab({
           />
           <RequirementCard
             eyebrow="Documentos"
-            status={pendingDocs > 0 ? `${pendingDocs} pendente(s)` : "Sem pendências"}
-            hint="Solicite os itens pendentes por parte."
+            status={
+              checklist.length === 0
+                ? "Sem checklist"
+                : pendingDocs > 0
+                  ? `${pendingDocs} pendente(s)`
+                  : "Sem pendências"
+            }
+            hint={
+              checklist.length === 0
+                ? "Nenhum item de documento adicionado ao checklist."
+                : "Solicite os itens pendentes por parte."
+            }
             blocking={pendingDocs > 0}
             ctaLabel="Ver"
             onCta={() => onGoToTab("documentacao")}
           />
           <RequirementCard
             eyebrow="Proposta"
-            status={!canProceedContract ? "Aceite pendente" : acceptanceNotRequired ? "Aceite não exigido" : "Aceite OK"}
-            hint={acceptanceNotRequired
-              ? "Nenhuma parte precisa aceitar: os parâmetros da proposta marcaram o aceite como opcional."
-              : "É necessário o aceite das partes obrigatórias."}
+            status={
+              proposalRejected
+                ? "Proposta reprovada"
+                : !latestProposal && !acceptanceNotRequired
+                  ? "Proposta pendente"
+                  : !canProceedContract
+                    ? "Aceite pendente"
+                    : acceptanceNotRequired
+                      ? "Aceite não exigido"
+                      : "Aceite OK"
+            }
+            hint={
+              proposalRejected
+                ? "A última proposta foi recusada. Envie e aprove uma nova proposta."
+                : !latestProposal && !acceptanceNotRequired
+                  ? "Crie e aprove uma proposta na aba Proposta."
+                  : acceptanceNotRequired
+                    ? "Nenhuma parte precisa aceitar: os parâmetros da proposta marcaram o aceite como opcional."
+                    : "É necessário o aceite das partes obrigatórias."
+            }
             blocking={!canProceedContract}
             ctaLabel="Ver"
             onCta={() => onGoToTab("proposta")}
@@ -1168,9 +1219,10 @@ export function ContractTab({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {templates.map((t) => {
+                {orderedTemplates.map((t) => {
                   const selected = selectedTemplateId === t.id;
                   const varCount = t.variables?.length ?? 0;
+                  const templateKind = classifyContractTemplate(t).label;
                   return (
                     <button
                       key={t.id}
@@ -1191,13 +1243,20 @@ export function ContractTab({
                           <FileText className="w-4 h-4 shrink-0" />
                           <span className="truncate">{t.name}</span>
                         </span>
-                        <span
-                          className={clsx(
-                            "text-caption font-medium px-1.5 py-0.5 rounded shrink-0",
-                            selected ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
+                        <span className="inline-flex items-center gap-1 shrink-0">
+                          {templateKind && (
+                            <span className="text-micro font-semibold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                              {templateKind}
+                            </span>
                           )}
-                        >
-                          {varCount} var.
+                          <span
+                            className={clsx(
+                              "text-caption font-medium px-1.5 py-0.5 rounded",
+                              selected ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
+                            )}
+                          >
+                            {varCount} var.
+                          </span>
                         </span>
                       </div>
                       {t.description && (
@@ -1221,11 +1280,27 @@ export function ContractTab({
               </div>
               <div>
                 <span className="text-muted-foreground text-xs">Valor</span>
-                <p className="font-medium text-foreground">{(dealDetails?.value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
+                <p className="font-medium text-foreground">
+                  {(
+                    (latestProposal?.status === "ACCEPTED"
+                      ? latestProposal.counter_value && latestProposal.counter_value > 0
+                        ? latestProposal.counter_value
+                        : latestProposal.value
+                      : 0) ||
+                    dealDetails?.value ||
+                    0
+                  ).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                </p>
               </div>
               <div>
                 <span className="text-muted-foreground text-xs">Comissão</span>
-                <p className="font-medium text-foreground">{dealDetails?.commission || 0}%</p>
+                <p className="font-medium text-foreground">
+                  {dealDetails?.commission && dealDetails.commission > 0
+                    ? dealDetails.commission
+                    : dealDetails?.type === "RENT"
+                      ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
+                      : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6)}%
+                </p>
               </div>
               <div>
                 <span className="text-muted-foreground text-xs">Signatários</span>
@@ -1341,7 +1416,7 @@ export function ContractTab({
                   </Button>
                 </div>
               )}
-              <div className="flex-1 min-h-0 overflow-hidden bg-muted">
+              <div data-superdoc-host="contract-tab-preview" className="flex-1 min-h-0 overflow-hidden bg-muted">
                 <SuperDocEditor
                   ref={editorRef}
                   document={previewFile}
@@ -1354,6 +1429,7 @@ export function ContractTab({
                   zoom={SUPERDOC_ZOOM_CONFIG}
                   onReady={() => {
                     void ensureSuperDocTheme();
+                    resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="contract-tab-preview"]'));
                   }}
                   className="h-full w-full"
                 />
@@ -1587,7 +1663,7 @@ export function ContractTab({
                   </div>
                 </div>
 
-                <div className={clsx("overflow-hidden bg-muted", isFullScreen ? "flex-1 min-h-0" : "h-[540px]")}>
+                <div data-superdoc-host="contract-tab-viewing" className={clsx("overflow-hidden bg-muted", isFullScreen ? "flex-1 min-h-0" : "h-[540px]")}>
                   <SuperDocEditor
                     document={generatedContractFile}
                     user={editorUser}
@@ -1601,6 +1677,7 @@ export function ContractTab({
                     zoom={SUPERDOC_ZOOM_CONFIG}
                     onReady={() => {
                       void ensureSuperDocTheme();
+                      resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="contract-tab-viewing"]'));
                     }}
                     className="h-full w-full"
                   />

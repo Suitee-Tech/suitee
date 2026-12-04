@@ -229,6 +229,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave
               control={form.control as Control<any>}
               setValue={form.setValue as UseFormSetValue<any>}
               upload={proof}
+              required={proofRequired}
             />
           </PanelSection>
 

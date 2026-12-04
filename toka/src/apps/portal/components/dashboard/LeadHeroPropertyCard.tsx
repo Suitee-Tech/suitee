@@ -16,6 +16,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { portalService, type PortalOverviewLead } from "../../services/portal.service";
+import { formatPortalLocation } from "../../lib/portalRelationship";
 import { PropertyMediaCarousel } from "../PropertyMediaCarousel";
 import { PortalVisitActions } from "../PortalVisitActions";
 import { describeListingPrice, isRentListing } from "../../../../shared/utils/listingPrice";
@@ -95,7 +96,7 @@ export function LeadHeroPropertyCard(props: LeadHeroPropertyCardProps) {
             {/* Título e localização */}
             <h2 className="text-lg font-bold text-foreground leading-snug truncate">{rec.title}</h2>
             <p className="mt-0.5 text-sm text-muted-foreground truncate">
-              {[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}
+              {formatPortalLocation(rec)}
             </p>
 
             {/* Preço e match */}

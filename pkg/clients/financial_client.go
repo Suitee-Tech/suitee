@@ -68,10 +68,18 @@ func NewFinancialClient() *FinancialClient {
 // `findMyDeal`), não um valor vindo do navegador: o serviço de destino o valida
 // contra a credencial e recusa qualquer outro.
 func (c *FinancialClient) ListChargesByCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*Charge, error) {
+	return c.ListChargesByCustomerWithContract(ctx, tenantID, dealID, "", accountID, role)
+}
+
+// ListChargesByCustomerWithContract lists charges matching dealID (and optional contractID) for a customer.
+func (c *FinancialClient) ListChargesByCustomerWithContract(ctx context.Context, tenantID, dealID, contractID, accountID, role string) ([]*Charge, error) {
 	if strings.TrimSpace(tenantID) == "" {
 		return nil, ErrFinancialTenantRequired
 	}
 	query := url.Values{"tenant_id": {tenantID}}
+	if strings.TrimSpace(contractID) != "" {
+		query.Set("contract_id", contractID)
+	}
 	if accountID != "" {
 		query.Set("account_id", accountID)
 	}

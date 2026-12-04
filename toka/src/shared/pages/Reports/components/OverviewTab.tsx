@@ -55,7 +55,13 @@ export function OverviewTab({
                 label="Valor do Portfólio"
                 value={currency(analytics.portfolioValue)}
                 change={compChange(analytics.portfolioValue, prevAnalytics.portfolioValue)}
-                changeLabel="vs. periodo anterior"
+                changeLabel={
+                  analytics.rentalPortfolioMonthly > 0
+                    ? analytics.salePortfolioValue > 0
+                      ? `+ ${currency(analytics.rentalPortfolioMonthly)}/mês em locação`
+                      : "carteira mensal de locação"
+                    : "vs. período anterior"
+                }
                 icon={Building2}
                 iconBg="bg-primary-50"
                 iconColor="text-primary-600"
@@ -66,7 +72,7 @@ export function OverviewTab({
                 label="Receita Total"
                 value={currency(revenueTotal)}
                 change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
-                changeLabel="vs. periodo anterior"
+                changeLabel="vs. período anterior"
                 icon={DollarSign}
                 iconBg="bg-status-ok-soft"
                 iconColor="text-status-ok"
@@ -77,7 +83,7 @@ export function OverviewTab({
                 label="Taxa de Conversão"
                 value={`${analytics.conversionRate != null ? analytics.conversionRate.toFixed(1) : "N/D"}%`}
                 change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)}
-                changeLabel="vs. periodo anterior"
+                changeLabel="vs. período anterior"
                 icon={Target}
                 iconBg="bg-status-warning-soft"
                 iconColor="text-status-warning"
@@ -115,7 +121,7 @@ export function OverviewTab({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <ChartCard title="Receita Mensal" subtitle="Receitas vs despesas -- clique para detalhes" className="lg:col-span-2" delay={0.1}>
+        <ChartCard title="Receita Mensal" subtitle="Receitas vs despesas — clique para detalhes" className="lg:col-span-2" delay={0.1}>
           <RC height={280}>
             <BarChart data={monthlyRevenueData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />

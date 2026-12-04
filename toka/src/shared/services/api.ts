@@ -4,7 +4,7 @@ import { publishApiMutation } from '../lib/dataSync';
 import { normalizeStorageUrl } from '../media';
 import { isAbortedError } from '../lib/retry';
 import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
-import { runSessionRefresh } from './sessionRefresh';
+import { isTransientRefreshError, runSessionRefresh } from './sessionRefresh';
 
 export { normalizeStorageUrl } from '../media';
 
@@ -280,7 +280,10 @@ const api = createHttpClient({
       }
       return newToken as string;
     }),
-  onRefreshFailure: () => {
+  onRefreshFailure: ({ error }) => {
+    if (isTransientRefreshError(error)) {
+      return;
+    }
     setAccessToken(null);
     markAuthRestoreFailed();
     try {

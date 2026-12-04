@@ -19,6 +19,7 @@ import (
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
@@ -233,6 +234,9 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 
 	session, err := s.supabaseAuth.SignInWithPassword(ctx, req.Email, req.Password)
 	if err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		// Audit login_failed (#468) — pré-requisito da variação de
 		// brute-force lockout do J10 BDD. Não grava a senha (óbvio); o
 		// email é o identificador necessário para detectar pattern de
@@ -251,6 +255,9 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 
 	acc, err := s.accountServiceRepo.GetByIDService(ctx, session.UserID)
 	if err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 	if acc == nil {
@@ -295,11 +302,17 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 	}
 
 	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 
 	refreshed, err := s.supabaseAuth.RefreshToken(ctx, session.RefreshToken)
 	if err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 
@@ -329,11 +342,17 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 
 	session, err := s.supabaseAuth.RefreshToken(ctx, req.RefreshToken)
 	if err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 
 	acc, err := s.accountServiceRepo.GetByIDService(ctx, session.UserID)
 	if err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 	if acc == nil {
@@ -367,11 +386,17 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 		"type":       string(acc.Type),
 	}
 	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 
 	refreshed, err := s.supabaseAuth.RefreshToken(ctx, session.RefreshToken)
 	if err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 
@@ -386,9 +411,17 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 // P2/M7 — sentinelas de vínculo/conta inativos. O handler mapeia para 403 (e não
 // 500/400) para que a UI distinga "bloqueado" de "erro interno".
 var (
-	ErrAccountInactive    = errors.New("account deactivated")
-	ErrMembershipInactive = errors.New("membership suspended")
+	ErrAccountInactive         = errors.New("account deactivated")
+	ErrMembershipInactive      = errors.New("membership suspended")
+	ErrAuthUpstreamUnavailable = errors.New("auth upstream unavailable")
 )
+
+func wrapAuthUpstreamErr(err error) error {
+	if supabaseauth.IsUpstreamUnavailable(err) || database.IsTimeout(err) {
+		return fmt.Errorf("%w: %v", ErrAuthUpstreamUnavailable, err)
+	}
+	return nil
+}
 
 func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, isPortal ...bool) (*auth.TokenPair, error) {
 	if s.supabaseAuth == nil {
@@ -397,6 +430,9 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 
 	session, err := s.supabaseAuth.RefreshToken(ctx, refreshTokenStr)
 	if err != nil {
+		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+			return nil, upstream
+		}
 		return nil, err
 	}
 
@@ -408,6 +444,9 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 	portal := len(isPortal) > 0 && isPortal[0]
 	if !portal {
 		if err := s.assertMembershipOnRefresh(ctx, session); err != nil {
+			if upstream := wrapAuthUpstreamErr(err); upstream != nil {
+				return nil, upstream
+			}
 			return nil, err
 		}
 	}

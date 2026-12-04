@@ -64,6 +64,7 @@ const STATUS_META: Record<string, { label: string; className: string; Icon: type
   // grupo da vez). Antes caía no mesmo "Aguardando assinatura" de quem já
   // recebeu o pedido.
   WAITING_TURN: { label: "Aguardando a vez", className: "text-muted-foreground", Icon: Clock },
+  ERROR: { label: "Falha no envio", className: "text-status-critical", Icon: AlertTriangle },
   REFUSED: { label: "Recusou assinar", className: "text-status-critical", Icon: X },
 };
 
@@ -174,7 +175,7 @@ export function ContractSignaturePanel({
     return map;
   }, [activeEnvelope?.signers]);
 
-  const provider = activeEnvelope?.provider ?? "clicksign";
+  const provider = activeEnvelope?.provider ?? contract.signature_provider ?? "";
   const isDocumenso = provider === "documenso";
 
   const signersByEmail = useMemo(() => {
@@ -321,7 +322,7 @@ export function ContractSignaturePanel({
             const label = turn === "WAITING_TURN" ? waitingTurnLabel(signerGroup, progress.activeGroup) : meta.label;
             const { Icon } = meta;
             const signedAt = envelopeSigner?.signed_at ?? signatory.signed_at;
-            const signerSignatureUrl = envelopeSigner?.signature_url;
+            const signerSignatureUrl = envelopeSigner?.signing_url ?? envelopeSigner?.signature_url;
             return (
               <div key={signatory.id} className="rounded-lg border border-border bg-muted p-4">
                 <div className="mb-2 flex items-start justify-between gap-2">

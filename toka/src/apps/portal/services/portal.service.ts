@@ -491,7 +491,7 @@ export const portalService = {
   },
 
   logout: async (): Promise<void> => {
-    await portalApi.post('/auth/logout');
+    await portalApi.post('/auth/portal/logout');
   },
 
   getCurrentUser: async (options?: { silent?: boolean }): Promise<PortalUser> => {
@@ -555,11 +555,19 @@ export const portalService = {
    */
   getSite: async (
     tenantId?: string,
-  ): Promise<import('../../../shared/services/site.service').PortalSiteInfo> => {
-    const response = await portalApi.get('/sites/portal/site', {
-      params: tenantId ? { tenant_id: tenantId } : undefined,
-    });
-    return unwrapPortalData(response);
+  ): Promise<import('../../../shared/services/site.service').PortalSiteInfo | null> => {
+    try {
+      const response = await portalApi.get('/sites/portal/site', {
+        params: tenantId ? { tenant_id: tenantId } : undefined,
+        validateStatus: (status) => (status >= 200 && status < 300) || status === 404,
+        _silent: true,
+      } as Record<string, unknown>);
+      if (response?.status === 404) return null;
+      return unwrapPortalData(response);
+    } catch (err: unknown) {
+      if (isAxiosError(err) && err.response?.status === 404) return null;
+      throw err;
+    }
   },
 
   getSiteListingUrl: async (

@@ -452,6 +452,7 @@ func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, 
 	d.Proposals[proposalIdx].Status = deal.ProposalStatusAccepted
 	if beforeCounterValue != nil && *beforeCounterValue > 0 {
 		d.Value = *beforeCounterValue
+		d.Proposals[proposalIdx].Value = *beforeCounterValue
 	}
 
 	d.AddHistory(d.Status, actorID, fmt.Sprintf("Counter-offer accepted (proposal=%s, new value=%s)",

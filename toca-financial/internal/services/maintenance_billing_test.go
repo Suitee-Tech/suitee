@@ -1179,3 +1179,27 @@ func TestMaintenanceBilling_TenantCreditPostsLiabilityNotRevenue(t *testing.T) {
 	_, hasExpense := legs[journal.AccountExpense]
 	assert.False(t, hasExpense, "devolução não é despesa da imobiliária")
 }
+
+// Cobrança avulsa "Cobrar do Inquilino" (adiantada pela imobiliária) deve
+// registrar o proprietário do contrato em Charge.OwnerID, mantendo TenantID apenas
+// como EconomicOwnerID do LineItem de reembolso.
+func TestMaintenanceBilling_StandaloneCharge_ResolvesLandlordOwnerID(t *testing.T) {
+	repo := &billingChargeRepo{}
+	configRepo := &billingRentalConfigRepo{ownerID: "owner-from-contract"}
+	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, configRepo), repo, nil, nil)
+
+	input := billingInput("tenant")
+	input.AdvancedBy = "imobiliaria"
+
+	target, err := billing.Apply(context.Background(), input, 450, "evt-standalone-1")
+	require.NoError(t, err)
+	require.NotNil(t, target)
+	require.Len(t, repo.created, 1)
+
+	created := repo.created[0]
+	assert.Equal(t, "lead-tenant", created.TenantPartyID)
+	assert.Equal(t, "owner-from-contract", created.OwnerID, "Charge.OwnerID deve apontar para o proprietário do contrato, não para a imobiliária ou inquilino")
+	item := maintenanceItemOf(created, "ticket-1")
+	require.NotNil(t, item)
+	assert.Equal(t, "tenant-1", item.EconomicOwnerID, "item continua atribuído à imobiliária que adiantou o custo")
+}

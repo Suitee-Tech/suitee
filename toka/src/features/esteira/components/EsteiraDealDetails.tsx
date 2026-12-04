@@ -15,6 +15,7 @@ import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePa
 import { LeadAppointmentPanel } from "../../../shared/components/calendar/LeadAppointmentPanel";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { shareDealRevision } from "../../../shared/deals/revisions";
+import { countFilledCriteriaForParty, criteriaForParty } from "../../../shared/documents/types";
 import { flags } from "../../../shared/config/flags";
 import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { PartiesPanel } from "./PartiesPanel";
@@ -145,17 +146,14 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const uploadedDocs = checklist.filter((i) => i.status === "uploaded").length;
   const rejectedDocs = checklist.filter((i) => i.status === "rejected").length;
   const analysisParties = (dealDetails?.parties ?? []).filter((p) => p.role !== "witness");
-  const analysisTotalCriteria = analysisParties.length * 4;
-  const analysisFilledCriteria = analysisParties.reduce((total, p) => {
-    const pdd = p.due_diligence;
-    if (!pdd) return total;
-    return (
-      total +
-      [pdd.score_serasa, pdd.cnd_status, pdd.legal_opinion, pdd.monthly_income].filter(
-        (v) => v !== undefined && v !== null && String(v).trim() !== "",
-      ).length
-    );
-  }, 0);
+  const analysisTotalCriteria = analysisParties.reduce(
+    (total, p) => total + criteriaForParty(p).length,
+    0,
+  );
+  const analysisFilledCriteria = analysisParties.reduce(
+    (total, p) => total + countFilledCriteriaForParty(p),
+    0,
+  );
   const analysisBadge =
     analysisTotalCriteria > 0
       ? `${analysisFilledCriteria}/${analysisTotalCriteria}`

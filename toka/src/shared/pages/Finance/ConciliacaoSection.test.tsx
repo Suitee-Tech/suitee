@@ -80,13 +80,13 @@ describe("ConciliacaoSection", () => {
       ],
     });
 
-    expect(screen.getByText("Conferência manual de baixas")).toBeInTheDocument();
+    expect(screen.getByText("Conferência e conciliação de baixas")).toBeInTheDocument();
     expect(screen.getAllByText("Baixado").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Aguardando baixa").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Vencido").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Encerrado").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Conciliar/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/não importa nem cruza extrato bancário/i)).toBeInTheDocument();
+    expect(screen.getByText(/Importar Extrato.*OFX\/CSV/i)).toBeInTheDocument();
   });
 
   it("não conta repasse zerado como pendente e mostra a categoria Sem saldo", () => {

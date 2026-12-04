@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { useNavigate } from "react-router";
 import { downloadCsv } from "../utils/csvExport";
 import { brokerService } from "../services/broker.service";
 import { leadService, type QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
@@ -20,7 +21,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { AnimatePresence } from "motion/react";
-import { DEFAULT_QUAL_FIELDS, QualificationFormBuilder } from "../components/QualificationFormBuilder";
+import { DEFAULT_QUAL_FIELDS, extractCapabilityOptions, QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { BrokerCapabilitiesPanel } from "../components/BrokerCapabilitiesPanel";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
@@ -59,6 +60,7 @@ type BrokerRow = {
 };
 
 export function LeadRoulette() {
+  const navigate = useNavigate();
   const {
     isRouletteEnabled,
     isRouletteMutationPending,
@@ -238,47 +240,11 @@ export function LeadRoulette() {
   const [capBrokerId, setCapBrokerId] = useState<string | null>(null);
 
   const brokerCapabilityOptions = useMemo(() => {
-    const specs = new Set<string>();
-    const regs = new Set<string>();
-    const fields = rouletteQualFields ?? [];
-    const routing = rouletteQualRouting;
-    const selectableFields = fields.filter((f) => f.active && (f.type === "select" || f.type === "multiselect"));
-    const specialtyFieldIds = Array.isArray(routing?.specialtyFieldIds) ? routing!.specialtyFieldIds : [];
-    const specialtySources = specialtyFieldIds.length > 0 ? selectableFields.filter((f) => specialtyFieldIds.includes(f.id)) : selectableFields;
-    specialtySources.forEach((f) => {
-      (Array.isArray(f.options) ? f.options : []).forEach((s) => {
-        const v = String(s || "").trim();
-        if (v) specs.add(v);
-      });
-    });
-
-    const regionFieldId = routing?.regionFieldId || null;
-    const regionSources = regionFieldId
-      ? fields.filter((f) => f.id === regionFieldId)
-      : fields.filter((f) => {
-          const label = String(f.label || "").toLowerCase();
-          return label.includes("regiao") || label.includes("bairro") || label.includes("local");
-        });
-    regionSources.forEach((f) => {
-      (Array.isArray(f.options) ? f.options : []).forEach((r: any) => {
-        const v = String(r || "").trim();
-        if (v) regs.add(v);
-      });
-    });
-    Object.values(brokerDetails || {}).forEach((b: any) => {
-      (Array.isArray(b?.specialties) ? b.specialties : []).forEach((s: any) => {
-        const v = String(s || "").trim();
-        if (v) specs.add(v);
-      });
-      (Array.isArray(b?.regions) ? b.regions : []).forEach((r: any) => {
-        const v = String(r || "").trim();
-        if (v) regs.add(v);
-      });
-    });
-    return {
-      specialties: Array.from(specs).sort((a, b) => a.localeCompare(b)),
-      regions: Array.from(regs).sort((a, b) => a.localeCompare(b)),
-    };
+    return extractCapabilityOptions(
+      rouletteQualFields ?? [],
+      rouletteQualRouting,
+      Object.values(brokerDetails || {}),
+    );
   }, [brokerDetails, rouletteQualFields, rouletteQualRouting]);
 
   const brokers = useMemo<BrokerRow[]>(() => {
@@ -641,17 +607,34 @@ export function LeadRoulette() {
         const items = (res as any)?.items || (res as any)?.data?.items || [];
         const mapped: RouletteHistory[] = (items || []).map((h: any) => {
           const leadObj = leads.find((l) => l.id === h.lead_id);
-          const brokerObj = agents.find((a) => a.id === h.to_broker_id);
-          const reason = String(h.reason || "");
-          const isSla = reason.startsWith("sla:");
+          const brokerObj = agents.find((a) => a.id === h.to_broker_id) ?? agents.find((a) => a.id === h.from_broker_id);
+          const reason = String(h.reason || "").toLowerCase();
+          let status = "pendente";
+          let sla = "—";
+          if (reason.startsWith("sla:")) {
+            status = "redirecionado";
+            sla = "Expirado";
+          } else if (reason === "rejected") {
+            status = "recusado";
+            sla = "Recusado";
+          } else if (reason === "pending_acceptance") {
+            status = "aguardando";
+            sla = "Pendente";
+          } else if (reason === "assigned") {
+            status = "aceito";
+            sla = "Direto";
+          } else if (reason === "accepted") {
+            status = "aceito";
+            sla = "OK";
+          }
           return {
             id: h.id,
             lead: leadObj?.name || `Lead ${String(h.lead_id || "").slice(0, 6)}`,
             intent: leadObj?.property ? resolvePropertyDisplay(leadObj.property, properties) : h.stage || "—",
-            broker: brokerObj?.name || String(h.to_broker_id || "").slice(0, 6),
-            status: isSla ? "redirecionado" : "aceito",
+            broker: brokerObj?.name || String(h.to_broker_id || h.from_broker_id || "").slice(0, 6),
+            status,
             time: h.created_at ? new Date(h.created_at).toLocaleString() : "",
-            sla: isSla ? "Expirado" : "OK",
+            sla,
           };
         });
         setHistoryData(mapped);
@@ -702,6 +685,7 @@ export function LeadRoulette() {
       case "aguardando":
         return "bg-status-warning-soft text-status-warning border-status-warning/30";
       case "redirecionado":
+      case "recusado":
         return "bg-status-critical-soft text-status-critical border-status-critical/30";
       default:
         return "bg-muted text-foreground border-border";
@@ -996,6 +980,15 @@ export function LeadRoulette() {
               onOpenCapabilities={(id) => {
                 setCapBrokerId(id);
                 setCapDialogOpen(true);
+              }}
+              onAddBrokerToRoulette={() => {
+                const paused = brokers.find((b) => b.status === "paused");
+                if (paused) {
+                  setCapBrokerId(paused.id);
+                  setCapDialogOpen(true);
+                  return;
+                }
+                navigate("/configuracoes?section=team");
               }}
             />
           )}

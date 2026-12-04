@@ -87,7 +87,7 @@ export function PortalSupport() {
             <div className="py-3">
               <p className="text-sm font-semibold text-foreground">Como acompanho a aprovação do meu crédito?</p>
               <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
-                Você será notificado por e-mail e através do app na aba &quot;Notificações&quot; assim que houver qualquer atualização na
+                Você será notificado por e-mail e através do app no ícone de &quot;Notificações&quot; no topo do portal assim que houver qualquer atualização na
                 análise de crédito.
               </p>
             </div>

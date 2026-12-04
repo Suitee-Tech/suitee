@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   isSessionRefreshActive,
+  isTransientRefreshError,
   resetSessionRefreshForTests,
   runSessionRefresh,
   subscribeSessionRefresh,
@@ -62,5 +63,20 @@ describe("sessionRefresh", () => {
     })).rejects.toThrow("refresh recusado");
 
     expect(isSessionRefreshActive()).toBe(false);
+  });
+});
+
+describe("isTransientRefreshError", () => {
+  it("reconhece 5xx e falha de rede como transitórios", () => {
+    expect(isTransientRefreshError({ response: { status: 503 } })).toBe(true);
+    expect(isTransientRefreshError({ response: { status: 504 } })).toBe(true);
+    expect(isTransientRefreshError({ isAxiosError: true, config: {} })).toBe(true);
+  });
+
+  it("trata 400/401/403 e erros genéricos sem response HTTP como rejeição de sessão", () => {
+    expect(isTransientRefreshError({ response: { status: 401 } })).toBe(false);
+    expect(isTransientRefreshError({ response: { status: 400 } })).toBe(false);
+    expect(isTransientRefreshError({ response: { status: 403 } })).toBe(false);
+    expect(isTransientRefreshError(new Error("No access token"))).toBe(false);
   });
 });
