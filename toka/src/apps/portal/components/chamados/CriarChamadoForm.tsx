@@ -44,7 +44,8 @@ export function CriarChamadoForm({
                   aria-label="Tipo de solicitação"
                   value={form.type}
                   onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
-                  className="col-span-2"
+                  wrapperClassName="col-span-2"
+                  className="h-11"
                 >
                   <option value="support">Suporte</option>
                   <option value="billing">Financeiro</option>
@@ -71,6 +72,7 @@ export function CriarChamadoForm({
                 aria-label="Prioridade da manutenção"
                 value={maintenanceForm.priority || "Media"}
                 onChange={(e) => setMaintenanceForm((p) => ({ ...p, priority: e.target.value }))}
+                className="h-11"
               >
                 <option value="Baixa">Baixa</option>
                 <option value="Media">Média</option>
@@ -109,6 +111,7 @@ export function CriarChamadoForm({
                   aria-label="Tipo de solicitação"
                   value={form.type}
                   onChange={(e) => setForm((p) => ({ ...p, type: e.target.value }))}
+                  className="h-11"
                 >
                   <option value="support">Suporte</option>
                   <option value="billing">Financeiro</option>
@@ -125,6 +128,7 @@ export function CriarChamadoForm({
                 aria-label="Categoria da solicitação"
                 value={form.category}
                 onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
+                className="h-11"
               >
                 <option value="general">Geral</option>
                 <option value="documentation">Documentação</option>
@@ -135,6 +139,7 @@ export function CriarChamadoForm({
                 aria-label="Prioridade da solicitação"
                 value={form.priority}
                 onChange={(e) => setForm((p) => ({ ...p, priority: e.target.value }))}
+                className="h-11"
               >
                 <option value="low">Baixa</option>
                 <option value="medium">Média</option>

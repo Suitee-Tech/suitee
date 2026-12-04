@@ -160,7 +160,7 @@ export function RentalListView({
    value={searchInput}
    onChange={(e) => setSearchInput(e.target.value)}
    placeholder="Buscar por inquilino ou imóvel..."
-   className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-xl text-sm focus:bg-card focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 outline-none transition-all"
+   className="w-full pl-9 pr-4 py-2 bg-muted border border-transparent rounded-xl text-sm leading-5 focus:bg-card focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 outline-none transition-all"
  />
  </div>
  <div className="flex items-center gap-3">

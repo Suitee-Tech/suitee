@@ -894,7 +894,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                   <NativeSelect
                     id="property-listing-type"
                     {...register("listingType")}
-                    className="bg-muted text-foreground rounded-xl font-medium"
+                    className="bg-muted text-foreground rounded-xl px-3 py-2.5 font-medium"
                   >
                     <option value="sale">Venda</option>
                     <option value="rent">Locação</option>
@@ -909,7 +909,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                 <NativeSelect
                   id="property-type"
                   {...register("type")}
-                  className="bg-muted text-foreground rounded-xl font-medium"
+                  className="bg-muted text-foreground rounded-xl px-3 py-2.5 font-medium"
                 >
                   {PROPERTY_TYPES.map((t) => (
                     <option key={t} value={t}>
@@ -926,7 +926,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                 <NativeSelect
                   id="property-status"
                   {...register("status")}
-                  className="bg-muted text-foreground rounded-xl font-medium"
+                  className="bg-muted text-foreground rounded-xl px-3 py-2.5 font-medium"
                 >
                   {PROPERTY_STATUSES.map((s) => (
                     <option key={s} value={s}>
@@ -1459,7 +1459,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
                         <NativeSelect
                           aria-label="Papel na captação"
                           {...register(`capturingBrokers.${index}.role` as const)}
-                          className="bg-muted text-foreground rounded-xl"
+                          className="bg-muted text-foreground rounded-xl px-3 py-2.5"
                         >
                           <option value="captador">Captador</option>
                           <option value="co_captador">Co-Captador</option>

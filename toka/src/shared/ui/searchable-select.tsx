@@ -77,7 +77,7 @@ export function SearchableSelect({
       aria-expanded={open}
       disabled={disabled}
       className={cn(
-        "h-10 w-full justify-between gap-2 rounded-xl px-3 text-left font-normal",
+        "h-9 w-full justify-between gap-2 rounded-md border-input bg-input-background px-3 text-left font-normal md:text-sm",
         !selectedOption && "text-muted-foreground",
         className,
       )}

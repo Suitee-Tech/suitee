@@ -622,7 +622,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        control={control}
        render={({ field }) => (
         <Select value={field.value} onValueChange={field.onChange}>
-         <SelectTrigger className="h-10">
+         <SelectTrigger>
           <SelectValue placeholder="Selecione o tipo" />
          </SelectTrigger>
          <SelectContent>
@@ -655,7 +655,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
          <PopoverTrigger asChild>
           <button
            type="button"
-           className="w-full min-h-[42px] px-4 py-2.5 bg-background border border-border rounded-xl text-sm flex items-center gap-2 hover:bg-muted/50 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
+           className="w-full min-h-9 px-3 py-1.5 bg-input-background border border-input rounded-md text-sm flex items-center gap-2 hover:bg-muted/50 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
           >
            {selectedParties.length === 0 ? (
             <span className="text-muted-foreground">Selecionar partes...</span>
@@ -801,7 +801,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
               <div className="space-y-1 sm:col-span-2">
                <div className="text-xs font-semibold text-muted-foreground">Primário</div>
-               <div className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm flex items-center gap-2">
+               <div className="h-9 w-full rounded-md border border-input bg-input-background px-3 py-1 text-sm flex items-center gap-2">
                 <Checkbox
                  checked={p.isPrimary}
                  onCheckedChange={(v) => {
@@ -859,7 +859,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        includeNone={false}
        placeholder="Selecione um imóvel"
        onChange={(next) => setValue("property", next, { shouldDirty: true, shouldValidate: true })}
-       buttonClassName="h-10 bg-background border-input"
+       buttonClassName="h-9 py-1 bg-input-background border-input"
        onCreateNew={() => setIsCreatingProperty(true)}
       />
       {selectedProperty && (
