@@ -73,11 +73,37 @@ func (h *RentalHandler) List(c *gin.Context) {
 		response.ValidationError(c, "filter required: lead_id+role, property_id, or deal_id")
 		return
 	}
-	// property_id path — limit/offset accepted but currently passthrough.
-	_, _ = strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
-	_, _ = strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	// Not yet implemented in service; the repo has ListByPropertyID.
-	response.Success(c, "Rentals retrieved successfully", []*rental.Rental{})
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	if limit <= 0 {
+		limit = 50
+	} else if limit > 200 {
+		limit = 200
+	}
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	if offset < 0 {
+		offset = 0
+	}
+	items, err := h.service.ListByPropertyID(c.Request.Context(), tenantID, propertyID)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	if items == nil {
+		items = []*rental.Rental{}
+	}
+	total := int64(len(items))
+	if offset > 0 {
+		if int(offset) >= len(items) {
+			items = []*rental.Rental{}
+		} else {
+			items = items[offset:]
+		}
+	}
+	if int(limit) < len(items) {
+		items = items[:limit]
+	}
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Rentals retrieved successfully", items, page, int(limit), total)
 }
 
 // GetByID powers /rentals/:id used by the admin RentalDetails page.
