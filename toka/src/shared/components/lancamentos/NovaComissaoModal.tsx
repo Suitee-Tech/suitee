@@ -245,7 +245,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                 value={dealId}
                 onChange={(e) => setDealId(e.target.value)}
                 placeholder="ID do negócio (deal_id)"
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
+                className="h-9 w-full px-3 py-1 rounded-md border border-input bg-input-background focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
               />
             )}
             <p className="mt-1 text-xs text-muted-foreground">
@@ -375,7 +375,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                         value={row.broker_id}
                         onChange={(e) => updateRow(idx, { broker_id: e.target.value, broker_mode: "manual" })}
                         placeholder="ID do corretor (broker_id)"
-                        className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
+                        className="h-9 w-full px-3 py-1 rounded-md border border-input bg-input-background focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
                       />
                       <p className="text-caption text-muted-foreground">
                         {agents.length > 0 ? "Exceção: informe um ID que não está no cadastro de corretores." : "Cadastro de corretores indisponível; informe o ID para continuar."}
@@ -416,7 +416,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                         updateRow(idx, { percentage, amount: calculatedAmount });
                       }}
                       placeholder="0"
-                      className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
+                      className="h-9 w-full px-3 py-1 rounded-md border border-input bg-input-background focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
                     />
                     {commissionPool !== undefined && row.percentage !== undefined && row.amount !== undefined && Math.abs(row.amount - (commissionPool * row.percentage) / 100) > 0.01 && (
                       <p className="mt-1 text-caption text-status-warning">Esperado pelo percentual: {formatMoneyBR((commissionPool * row.percentage) / 100, { withSymbol: true })}</p>
@@ -428,7 +428,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                       value={row.amount}
                       onChange={(v) => updateRow(idx, { amount: v })}
                       placeholder="0,00"
-                      className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
+                      className="h-9 w-full px-3 py-1 rounded-md border border-input bg-input-background focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
                     />
                   </div>
                 </div>
