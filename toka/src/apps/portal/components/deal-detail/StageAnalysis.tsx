@@ -53,6 +53,15 @@ export function StageAnalysis({
   }
 
   const myPartyId = deal.my_party_id;
+  const accessiblePartyIds = new Set<string>();
+  if (myPartyId) {
+    accessiblePartyIds.add(myPartyId);
+    for (const party of deal.parties ?? []) {
+      if (party.representation?.representative_party_id === myPartyId && party.id) {
+        accessiblePartyIds.add(party.id);
+      }
+    }
+  }
   const relevantItems = checklist
     .filter(
       (c) =>
@@ -62,21 +71,21 @@ export function StageAnalysis({
         c.category === "juridico" ||
         c.category === "outros",
     )
-    .filter((c) => !c.party_id || !myPartyId || c.party_id === myPartyId)
+    .filter((c) => !c.party_id || !myPartyId || accessiblePartyIds.has(c.party_id))
     .sort((a, b) => itemActionPriority(a) - itemActionPriority(b));
 
   const tracking = getPortalAnalysisTrackingSummary(deal, relevantItems);
 
   if (relevantItems.length === 0) {
+    const emptyLabel =
+      deal.due_diligence?.status === "APPROVED" || deal.status === "CONTRACT" || deal.status === "CONVERTED"
+        ? "Análise documental concluída."
+        : deal.status === "ANALYSIS"
+          ? "A documentação está em análise pela imobiliária."
+          : "Aguardando documentos para iniciar a análise.";
     return (
       <div className="mt-3 p-3 bg-muted/50 rounded-2xl">
-        <p className="text-label text-muted-foreground">
-          {deal.due_diligence?.status === "APPROVED"
-            ? "Análise aprovada com sucesso."
-            : deal.due_diligence?.score_serasa
-              ? "Score Serasa: " + String(deal.due_diligence.score_serasa)
-              : "Aguardando documentos para iniciar a análise."}
-        </p>
+        <p className="text-label text-muted-foreground">{emptyLabel}</p>
       </div>
     );
   }
@@ -167,7 +176,7 @@ export function StageAnalysis({
             </div>
           </div>
           <span className="shrink-0 rounded-full border border-border bg-muted px-2.5 py-0.5 text-micro font-bold tabular-nums text-foreground">
-            {tracking.approved}/{tracking.total} aprovado{tracking.approved === 1 ? "" : "s"}
+            {`${tracking.approved}/${tracking.total} ${tracking.approved === 1 ? "aprovado" : "aprovados"}`}
           </span>
         </div>
 

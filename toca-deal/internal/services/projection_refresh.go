@@ -198,12 +198,13 @@ func NewLeadUpdatedHandler(dealRepo deal.Repository) events.EventHandler {
 		name := strings.TrimSpace(stringField(payload, "name"))
 		email := strings.TrimSpace(stringField(payload, "email"))
 		phone := strings.TrimSpace(stringField(payload, "phone"))
+		docNum := strings.TrimSpace(stringField(payload, "document"))
 		if leadID == "" {
 			return nil
 		}
-		// At least one identifying field is required — if all three are
+		// At least one identifying field is required — if all are
 		// empty the event is meaningless for label refresh, skip cleanly.
-		if name == "" && email == "" && phone == "" {
+		if name == "" && email == "" && phone == "" && docNum == "" {
 			return nil
 		}
 
@@ -236,6 +237,16 @@ func NewLeadUpdatedHandler(dealRepo deal.Repository) events.EventHandler {
 					d.Parties[i].Phone = phone
 					changed = true
 				}
+				if docNum != "" && d.Parties[i].Document != docNum {
+					d.Parties[i].Document = docNum
+					digits := countDigits(docNum)
+					if digits == 14 {
+						d.Parties[i].Kind = deal.PartyKindCompany
+					} else if digits == 11 && d.Parties[i].Kind == "" {
+						d.Parties[i].Kind = deal.PartyKindPerson
+					}
+					changed = true
+				}
 			}
 			if !changed {
 				continue
@@ -247,4 +258,14 @@ func NewLeadUpdatedHandler(dealRepo deal.Repository) events.EventHandler {
 		}
 		return nil
 	}
+}
+
+func countDigits(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			n++
+		}
+	}
+	return n
 }

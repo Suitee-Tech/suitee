@@ -55,6 +55,8 @@ export const mapApiLeadToLead = (apiLead: ApiLead): Lead => {
     displayId: apiLead.display_id,
     name: apiLead.name,
     document: apiLead.document,
+    companyName: apiLead.company_name,
+    address: apiLead.address,
     email: apiLead.email,
     phone: apiLead.phone,
     property: apiLead.property_interest?.preferred_location || "Interesse Geral",

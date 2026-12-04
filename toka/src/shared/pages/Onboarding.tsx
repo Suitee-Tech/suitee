@@ -313,6 +313,8 @@ export function Onboarding() {
                       name="address.state"
                       label="Estado"
                       required
+                      searchable
+                      searchPlaceholder="Buscar UF…"
                       placeholder="UF"
                       options={UF_OPTIONS}
                       className="col-span-1"

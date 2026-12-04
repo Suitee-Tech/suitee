@@ -103,7 +103,11 @@ func NewAppointmentVisitSyncHandler(repo lead.Repository) events.EventHandler {
 		// Optimistic lock com retry curto (mesmo estilo de beginVisitOperation):
 		// entre a leitura e o Patch outro writer pode ter mexido no lead.
 		for attempt := 0; attempt < 3; attempt++ {
-			saved, ok, perr := repo.Patch(ctx, l.ID, l.TenantID, leadRevision(l), map[string]interface{}{"visit_request": next})
+			fields := map[string]interface{}{"visit_request": next}
+			if shouldAdvanceToVisitScheduled(l.Status) {
+				fields["status"] = lead.LeadStatusVisitScheduled
+			}
+			saved, ok, perr := repo.Patch(ctx, l.ID, l.TenantID, leadRevision(l), fields)
 			if perr != nil {
 				return perr
 			}
@@ -131,4 +135,11 @@ func NewAppointmentVisitSyncHandler(repo lead.Repository) events.EventHandler {
 		}
 		return nil
 	}
+}
+
+func shouldAdvanceToVisitScheduled(st lead.LeadStatus) bool {
+	return st == lead.LeadStatusNew ||
+		st == lead.LeadStatusPendingAcceptance ||
+		st == lead.LeadStatusContacted ||
+		st == lead.LeadStatusQualified
 }

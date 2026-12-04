@@ -35,6 +35,7 @@ type LeadSLAService struct {
 	brokerRepo   broker.Repository
 	eventBus     events.EventBus
 	auditRepo    lead.RouletteAuditRepository
+	historyRepo  lead.RouletteHistoryRepository
 }
 
 func NewLeadSLAService(lRepo lead.Repository, rRepo lead.RouletteRepository, bRepo broker.Repository, eBus events.EventBus, aRepo lead.RouletteAuditRepository) *LeadSLAService {
@@ -45,6 +46,14 @@ func NewLeadSLAService(lRepo lead.Repository, rRepo lead.RouletteRepository, bRe
 		eventBus:     eBus,
 		auditRepo:    aRepo,
 	}
+}
+
+// WithHistoryRepo attaches the optional RouletteHistoryRepository so SLA
+// expirations and escalations record accurate redirection entries instead of
+// leaving the distribution log appearing accepted.
+func (s *LeadSLAService) WithHistoryRepo(h lead.RouletteHistoryRepository) *LeadSLAService {
+	s.historyRepo = h
+	return s
 }
 
 // RunSLAWorker scans for SLA violations every SLAWorkerInterval and
@@ -84,6 +93,9 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 		}
 
 		for _, tier := range cfg.SLATiers {
+			if tier.TimeLimitMin <= 0 {
+				continue
+			}
 			cutoff := now.Add(-time.Duration(tier.TimeLimitMin) * time.Minute)
 
 			// Find expired leads for this tier that haven't exhausted retries
@@ -94,7 +106,16 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 			}
 
 			for _, l := range leads {
+				// Enforce the lead's own matched SLA tier and ExpiresAt deadline so shorter
+				// tiers (e.g., 1m VIP) never prematurely expire leads governed by longer tiers.
+				if matched := matchSLATier(l, cfg.SLATiers); matched != nil && (matched.ID != tier.ID || matched.TimeLimitMin != tier.TimeLimitMin) {
+					continue
+				}
+				if !l.ExpiresAt.IsZero() && l.ExpiresAt.After(now) {
+					continue
+				}
 				l.RouletteRetries++
+				previousBroker := l.AssignedBrokerID
 
 				if l.RouletteRetries >= tier.MaxRetries {
 					// Max retries reached, trigger escalation
@@ -102,6 +123,19 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 					l.AssignedBrokerID = ""
 					l.ExpiresAt = time.Time{}
 					_ = s.leadRepo.Update(tenantCtx, l)
+
+					if s.historyRepo != nil {
+						_ = s.historyRepo.Create(tenantCtx, &lead.RouletteHistory{
+							ID:           uuid.New().String(),
+							TenantID:     tenantID,
+							LeadID:       l.ID,
+							FromBrokerID: previousBroker,
+							Stage:        string(lead.LeadStatusPendingAcceptance),
+							Method:       "sla",
+							Reason:       "sla:escalated",
+							CreatedAt:    time.Now(),
+						})
+					}
 
 					s.triggerEscalation(tenantCtx, l, cfg)
 				} else {
@@ -143,6 +177,18 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 					l.ExpiresAt = time.Time{}
 					_ = s.leadRepo.Update(tenantCtx, l)
 					metrics.IncRouletteSLAAction(tenantID, "redirect")
+					if s.historyRepo != nil {
+						_ = s.historyRepo.Create(tenantCtx, &lead.RouletteHistory{
+							ID:           uuid.New().String(),
+							TenantID:     tenantID,
+							LeadID:       l.ID,
+							FromBrokerID: previousBroker,
+							Stage:        string(lead.LeadStatusPendingAcceptance),
+							Method:       "sla",
+							Reason:       "sla:expired",
+							CreatedAt:    time.Now(),
+						})
+					}
 
 					// Trigger re-assignment via event
 					if s.eventBus != nil {

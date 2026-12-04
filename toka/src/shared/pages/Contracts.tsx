@@ -20,7 +20,8 @@ import { PageHeader } from "../ui/page-header";
 import { Button } from "../ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { contractService } from "../services/contract.service";
-import { Contract, ContractStatus } from "../contracts/types";
+import { signatureService } from "../services/signature.service";
+import { Contract, ContractStatus, type SignatureEnvelope } from "../contracts/types";
 import { formatCurrencyBRL } from "../utils/format";
 
 type StatusMeta = { label: string; badgeClass: string };
@@ -54,7 +55,24 @@ const STATUS_META: Record<string, StatusMeta> = {
     label: "Encerrado",
     badgeClass: "bg-status-critical-soft text-status-critical border-status-critical/30",
   },
+  ERROR: {
+    label: "Erro no envio",
+    badgeClass: "bg-status-critical-soft text-status-critical border-status-critical/30",
+  },
 };
+
+function effectiveContractStatus(contract: Contract, envelopesByContract: Map<string, SignatureEnvelope>): string {
+  const status = (contract.status || "").toUpperCase();
+  const env = envelopesByContract.get(contract.id);
+  if (
+    env &&
+    (env.status || "").toUpperCase() === "ERROR" &&
+    [ContractStatus.PENDING_SIGNATURE, ContractStatus.PARTIALLY_SIGNED].includes(status as ContractStatus)
+  ) {
+    return "ERROR";
+  }
+  return status;
+}
 
 function statusMetaFor(status: string): StatusMeta {
   return (
@@ -84,6 +102,7 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "ALL", label: "Todos" },
   { key: ContractStatus.DRAFT, label: "Rascunho" },
   { key: ContractStatus.PENDING_SIGNATURE, label: "Em assinatura" },
+  { key: "ERROR", label: "Erro no envio" },
   { key: ContractStatus.SIGNED, label: "Assinados" },
   { key: ContractStatus.ACTIVE, label: "Vigentes" },
   { key: ContractStatus.TERMINATED, label: "Encerrados" },
@@ -101,30 +120,50 @@ export function Contracts() {
     staleTime: 30_000,
   });
 
+  const envelopesQuery = useQuery({
+    queryKey: ["signature", "envelopes", "list"],
+    queryFn: () => signatureService.list().catch(() => [] as SignatureEnvelope[]),
+    staleTime: 30_000,
+  });
+
+  const envelopesByContract = useMemo(() => {
+    const map = new Map<string, SignatureEnvelope>();
+    const list = envelopesQuery.data ?? [];
+    for (const env of list) {
+      if (!env.contract_id) continue;
+      const prev = map.get(env.contract_id);
+      if (!prev || new Date(env.created_at || 0).getTime() >= new Date(prev.created_at || 0).getTime()) {
+        map.set(env.contract_id, env);
+      }
+    }
+    return map;
+  }, [envelopesQuery.data]);
+
   const contracts = useMemo(() => contractsQuery.data ?? [], [contractsQuery.data]);
 
   const stats = useMemo(() => {
-    const up = (s: string) => (s || "").toUpperCase();
     return {
       total: contracts.length,
-      // O parcial conta como "em assinatura": o contrato está no meio do
-      // processo, não concluído — antes ele sumia dos dois lados da contagem.
-      pending: contracts.filter((c) =>
-        [ContractStatus.PENDING_SIGNATURE, ContractStatus.PARTIALLY_SIGNED].includes(up(c.status) as ContractStatus),
-      ).length,
-      active: contracts.filter((c) =>
-        [ContractStatus.SIGNED, ContractStatus.ACTIVE].includes(up(c.status) as ContractStatus),
-      ).length,
-      closed: contracts.filter((c) =>
-        [ContractStatus.EXPIRED, ContractStatus.TERMINATED].includes(up(c.status) as ContractStatus),
-      ).length,
+      // Contratos com envelope em ERROR não devem inflar a fila "Em assinatura".
+      pending: contracts.filter((c) => {
+        const eff = effectiveContractStatus(c, envelopesByContract);
+        return eff === ContractStatus.PENDING_SIGNATURE || eff === ContractStatus.PARTIALLY_SIGNED;
+      }).length,
+      active: contracts.filter((c) => {
+        const eff = effectiveContractStatus(c, envelopesByContract);
+        return eff === ContractStatus.SIGNED || eff === ContractStatus.ACTIVE;
+      }).length,
+      closed: contracts.filter((c) => {
+        const eff = effectiveContractStatus(c, envelopesByContract);
+        return eff === ContractStatus.EXPIRED || eff === ContractStatus.TERMINATED;
+      }).length,
     };
-  }, [contracts]);
+  }, [contracts, envelopesByContract]);
 
   const visible = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     return contracts
-      .filter((c) => statusFilter === "ALL" || (c.status || "").toUpperCase() === statusFilter)
+      .filter((c) => statusFilter === "ALL" || effectiveContractStatus(c, envelopesByContract) === statusFilter)
       .filter((c) => {
         if (!term) return true;
         return [c.display_id, c.client, c.property_title, c.id]
@@ -137,7 +176,7 @@ export function Contracts() {
           new Date(b.updated_at || b.created_at || 0).getTime() -
           new Date(a.updated_at || a.created_at || 0).getTime(),
       );
-  }, [contracts, searchTerm, statusFilter]);
+  }, [contracts, envelopesByContract, searchTerm, statusFilter]);
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
@@ -212,7 +251,12 @@ export function Contracts() {
             ) : (
               <div className="space-y-3">
                 {visible.map((c) => (
-                  <ContractRow key={c.id} contract={c} onClick={() => navigate(`/contratos/${c.id}`)} />
+                  <ContractRow
+                    key={c.id}
+                    contract={c}
+                    effectiveStatus={effectiveContractStatus(c, envelopesByContract)}
+                    onClick={() => navigate(`/contratos/${c.id}`)}
+                  />
                 ))}
               </div>
             )}
@@ -223,8 +267,16 @@ export function Contracts() {
   );
 }
 
-function ContractRow({ contract, onClick }: { contract: Contract; onClick: () => void }) {
-  const meta = statusMetaFor(contract.status);
+function ContractRow({
+  contract,
+  effectiveStatus,
+  onClick,
+}: {
+  contract: Contract;
+  effectiveStatus: string;
+  onClick: () => void;
+}) {
+  const meta = statusMetaFor(effectiveStatus);
   const isSigned = [ContractStatus.SIGNED, ContractStatus.ACTIVE].includes(
     (contract.status || "").toUpperCase() as ContractStatus,
   );

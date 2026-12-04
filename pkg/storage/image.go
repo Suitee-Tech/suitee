@@ -8,6 +8,7 @@ import (
 	_ "image/png" // registra decoder PNG para image.Decode aceitar uploads .png
 
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp" // registra decoder WebP para image.Decode aceitar uploads .webp
 )
 
 // image.go — pipeline de processamento de imagens para uploads de

@@ -10,6 +10,7 @@ var validate = validation.New()
 
 type Invitation struct {
 	ID        string    `json:"id" bson:"_id,omitempty"`
+	Name      string    `json:"name,omitempty" bson:"name,omitempty"`
 	Email     string    `json:"email" bson:"email" validate:"required,email"`
 	CompanyID string    `json:"company_id" bson:"company_id" validate:"required"`
 	Role      string    `json:"role" bson:"role" validate:"required"` // staff, manager, admin
@@ -26,6 +27,7 @@ func (i *Invitation) Validate() error {
 }
 
 type CreateInvitationRequest struct {
+	Name     string   `json:"name,omitempty"`
 	Email    string   `json:"email" validate:"required,email"`
 	Role     string   `json:"role" validate:"omitempty"`
 	GroupIDs []string `json:"group_ids"`

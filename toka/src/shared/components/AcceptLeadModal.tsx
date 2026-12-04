@@ -71,9 +71,17 @@ export function AcceptLeadModal({ userId, isAuthenticated }: AcceptLeadModalProp
     closeModal();
   }, [open, timeLeft, clearTimer, closeModal]);
 
-  const startCountdown = useCallback(() => {
+  const startCountdown = useCallback((expiresAt?: string) => {
     clearTimer();
-    setTimeLeft(ASSIGNMENT_SLA_SECONDS);
+    let initialSeconds = ASSIGNMENT_SLA_SECONDS;
+    if (expiresAt) {
+      const expiresMs = Date.parse(expiresAt);
+      if (Number.isFinite(expiresMs)) {
+        const remaining = Math.ceil((expiresMs - Date.now()) / 1000);
+        initialSeconds = Math.max(1, remaining);
+      }
+    }
+    setTimeLeft(initialSeconds);
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
@@ -103,9 +111,13 @@ export function AcceptLeadModal({ userId, isAuthenticated }: AcceptLeadModalProp
         .getById(leadId)
         .then((fetched) => {
           if (!fetched) return;
+          if (fetched.status !== "PENDING_ACCEPTANCE") {
+            toast.info(`Lead "${fetched.name}" atribuído a você.`);
+            return;
+          }
           setLead(fetched);
           setOpen(true);
-          startCountdown();
+          startCountdown(fetched.expires_at);
         })
         .catch(() => {
           setLead({ id: leadId, name: "Lead atribuído", email: "", phone: "" } as ApiLead);

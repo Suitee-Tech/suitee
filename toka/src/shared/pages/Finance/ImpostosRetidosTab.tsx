@@ -138,7 +138,7 @@ export function ImpostosRetidosTab() {
           icon={Wallet}
           label="A recolher"
           value={formatCents(totals?.open_amount_cents)}
-          sub={`${totals?.open_count ?? 0} obrigações abertas`}
+          sub={`${totals?.open_count ?? 0} ${(totals?.open_count ?? 0) === 1 ? "obrigação aberta" : "obrigações abertas"}`}
           tone="warning"
         />
         <TotalCard

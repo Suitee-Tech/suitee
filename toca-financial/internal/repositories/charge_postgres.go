@@ -677,6 +677,21 @@ func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([
 	return out, nil
 }
 
+func splitNonEmptyCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	seen := make(map[string]bool, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		v := strings.TrimSpace(p)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
 // ListByDealAndCustomer lista cobranças de um deal para uma parte.
 //
 // SECURITY (achado A3 da revisão de permissões de 2026-09-19): a consulta
@@ -684,13 +699,16 @@ func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([
 // (chave compartilhada) lia cobranças de qualquer tenant informando um deal/parte.
 // O tenant agora é obrigatório e vem do predicado SQL.
 func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*charge.Charge, error) {
-	if strings.TrimSpace(tenantID) == "" || dealID == "" || accountID == "" {
+	scopeIDs := splitNonEmptyCSV(dealID)
+	customerIDs := splitNonEmptyCSV(accountID)
+	if strings.TrimSpace(tenantID) == "" || len(scopeIDs) == 0 || len(customerIDs) == 0 {
 		return []*charge.Charge{}, nil
 	}
 
-	whereRole := "(metadata->>'tenant_party_id') = $3"
-	if strings.EqualFold(role, "owner") {
-		whereRole = "(metadata->>'owner_id') = $3"
+	whereRole := "((metadata->>'tenant_party_id') = ANY($3) OR (metadata->>'lead_id') = ANY($3))"
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "owner", "proprietario", "proprietário", "vendedor", "locador":
+		whereRole = "(metadata->>'owner_id') = ANY($3)"
 	}
 
 	query := fmt.Sprintf(`
@@ -698,12 +716,12 @@ func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, te
 		FROM financial.charges
 		WHERE deleted_at IS NULL
 		  AND tenant_id = $2
-		  AND ((metadata->>'contract_id') = $1 OR (metadata->>'deal_id') = $1)
+		  AND ((metadata->>'contract_id') = ANY($1) OR (metadata->>'deal_id') = ANY($1))
 		  AND %s
 		ORDER BY (metadata->>'due_date')::timestamptz DESC
 	`, whereRole)
 
-	rows, err := r.db.Query(ctx, query, dealID, tenantID, accountID)
+	rows, err := r.db.Query(ctx, query, scopeIDs, tenantID, customerIDs)
 	if err != nil {
 		return nil, err
 	}

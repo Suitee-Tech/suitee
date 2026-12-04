@@ -15,6 +15,10 @@ const dealStatusReverseMap: Record<string, DealStage> = {
 export const mapDealToEsteiraDeal = (deal: DealDTO, properties: Property[], leads: Lead[]): EsteiraDeal => {
   const property = properties.find((p) => p.id === deal.property_id);
   const client = leads.find((l) => l.id === deal.customer_id);
+  const customerRole = deal.type === "SALE" ? "buyer" : "tenant";
+  const partyCustomer =
+    deal.parties?.find((p) => (p.role === customerRole || (p.role as string) === "customer") && p.is_primary) ??
+    deal.parties?.find((p) => p.role === customerRole || (p.role as string) === "customer");
 
   const proposals: Array<{ id?: string; status?: string; counter_value?: number; created_at?: string }> =
     Array.isArray(deal.proposals) ? deal.proposals : [];
@@ -23,18 +27,22 @@ export const mapDealToEsteiraDeal = (deal: DealDTO, properties: Property[], lead
     .reverse()
     .find((p) => p.status === "COUNTER_OFFER");
   const hasCounterOffer = !!latestCounter;
+  const signers = Array.isArray(deal.signers) ? deal.signers : [];
+  const requiredSigners = signers.filter((s) => s.is_required !== false);
+  const allSignersSigned =
+    requiredSigners.length > 0 && requiredSigners.every((s) => s.status === "SIGNED");
 
   return {
     id: deal.id,
     displayId: deal.display_id,
-    client: client?.name || "Cliente Desconhecido",
-    client_email: client?.email || "",
-    client_phone: client?.phone || "",
-    client_doc: client?.document || "",
-    clientId: client?.id,
+    client: client?.name || partyCustomer?.name || "Cliente Desconhecido",
+    client_email: client?.email || partyCustomer?.email || "",
+    client_phone: client?.phone || partyCustomer?.phone || "",
+    client_doc: client?.document || partyCustomer?.document || "",
+    clientId: client?.id || deal.customer_id,
     ownerId: deal.owner_id,
     property: property?.title || "Imóvel Desconhecido",
-    propertyId: property?.id,
+    propertyId: property?.id || deal.property_id,
     type: deal.type === "SALE" ? "Venda" : "Locação",
     value: deal.value,
     commission: deal.commission,
@@ -50,6 +58,7 @@ export const mapDealToEsteiraDeal = (deal: DealDTO, properties: Property[], lead
     avatarUrl: client?.avatar || "",
     alerts: [],
     brokerId: deal.broker_id,
+    allSignersSigned,
     hasCounterOffer,
     latestCounterValue: latestCounter?.counter_value,
     latestCounterProposalId: latestCounter?.id,

@@ -56,7 +56,7 @@ import { Can } from "../../lib/permissions/Can";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { toast } from "sonner";
 import { exportsService } from "../../shared/services/exports.service";
-import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
+import { formatPhoneBR, parsePhoneBR, formatCpfCnpj, parseCpfCnpj } from "../../shared/utils/masks";
 import { leadSchema, type LeadFormData } from "./leadFormSchema";
 import { parseMoneyBR0 } from "../../shared/utils/format";
 import { MoneyInput } from "../../shared/ui/money-input";
@@ -845,6 +845,9 @@ function NewLeadPanel({
       name: "",
       email: "",
       phone: "",
+      document: "",
+      companyName: "",
+      address: "",
       property: "",
       budget: undefined,
       status: "Novo",
@@ -882,6 +885,7 @@ function NewLeadPanel({
   const watchName = watch("name");
   const watchEmail = watch("email");
   const watchPhone = watch("phone");
+  const watchDocument = watch("document");
   const watchBudget = watch("budget");
 
   const roleToLeadTypeMap: Record<string, LeadType> = {
@@ -922,6 +926,9 @@ function NewLeadPanel({
     setValue("name", lead.name || "", { shouldDirty: true, shouldValidate: true });
     setValue("email", lead.email || "", { shouldDirty: true, shouldValidate: true });
     setValue("phone", parsePhoneBR(lead.phone || ""), { shouldDirty: true, shouldValidate: true });
+    setValue("document", parseCpfCnpj(lead.document || ""), { shouldDirty: true, shouldValidate: true });
+    setValue("companyName", lead.company_name || "", { shouldDirty: true, shouldValidate: true });
+    setValue("address", lead.address || "", { shouldDirty: true, shouldValidate: true });
     setValue("agentId", lead.assigned_broker_id || "", { shouldDirty: true, shouldValidate: true });
 
     const budget = lead.property_interest?.price_range?.max ?? 0;
@@ -944,6 +951,9 @@ function NewLeadPanel({
         setValue("name", "", { shouldDirty: true, shouldValidate: true });
         setValue("email", "", { shouldDirty: true, shouldValidate: true });
         setValue("phone", "", { shouldDirty: true, shouldValidate: true });
+        setValue("document", "", { shouldDirty: true, shouldValidate: true });
+        setValue("companyName", "", { shouldDirty: true, shouldValidate: true });
+        setValue("address", "", { shouldDirty: true, shouldValidate: true });
         setValue("property", "", { shouldDirty: true, shouldValidate: true });
         setValue("budget", 0, { shouldDirty: true, shouldValidate: true });
         setValue("status", "Novo", { shouldDirty: true, shouldValidate: true });
@@ -1034,6 +1044,9 @@ function NewLeadPanel({
           name: data.name,
           email: data.email,
           phone: phoneDigits,
+          document: data.document ? parseCpfCnpj(data.document) : undefined,
+          companyName: data.companyName?.trim() || undefined,
+          address: data.address?.trim() || undefined,
           property: data.property,
           budget: data.budget,
           status: data.status as any,
@@ -1052,6 +1065,9 @@ function NewLeadPanel({
         name: data.name,
         email: data.email,
         phone: phoneDigits,
+        document: data.document ? parseCpfCnpj(data.document) : undefined,
+        companyName: data.companyName?.trim() || undefined,
+        address: data.address?.trim() || undefined,
         property: data.property || "",
         budget: data.budget || 0,
         status: data.status as any,
@@ -1454,6 +1470,39 @@ function NewLeadPanel({
               </Popover>
             </div>
           </div>
+          )}
+
+          {selectedLeadType && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border">
+              <div>
+                <label htmlFor={`${fieldId}-document`} className="text-sm font-bold text-foreground">CPF / CNPJ</label>
+                <input
+                  id={`${fieldId}-document`}
+                  value={formatCpfCnpj(watchDocument || "")}
+                  onChange={(e) => setValue("document", parseCpfCnpj(e.target.value), { shouldDirty: true })}
+                  placeholder="000.000.000-00 (opcional)"
+                  className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+              <div>
+                <label htmlFor={`${fieldId}-companyName`} className="text-sm font-bold text-foreground">Empresa</label>
+                <input
+                  {...register("companyName")}
+                  id={`${fieldId}-companyName`}
+                  placeholder="Opcional"
+                  className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor={`${fieldId}-address`} className="text-sm font-bold text-foreground">Endereço</label>
+                <input
+                  {...register("address")}
+                  id={`${fieldId}-address`}
+                  placeholder="Rua, número, bairro, cidade (opcional)"
+                  className="mt-1 w-full px-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+            </div>
           )}
 
         </div>

@@ -683,6 +683,21 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 					Timestamp:         time.Now(),
 				})
 			}
+
+			if leadVisibleFieldsChanged(existing, updated) {
+				s.publishAsync(ctx, contracts.LeadUpdatedEvent{
+					Data: contracts.LeadUpdatedEventPayload{
+						LeadID:    leadID,
+						TenantID:  tenantID,
+						Name:      updated.Name,
+						Email:     updated.Email,
+						Phone:     updated.Phone,
+						Document:  updated.Document,
+						Role:      string(updated.Role),
+						UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+					},
+				})
+			}
 		}
 	}
 
@@ -790,6 +805,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 				Name:      l.Name,
 				Email:     l.Email,
 				Phone:     l.Phone,
+				Document:  l.Document,
 				Role:      string(l.Role),
 				UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 			},
@@ -832,6 +848,7 @@ func leadVisibleFieldsChanged(existing, incoming *lead.Lead) bool {
 	return existing.Name != incoming.Name ||
 		existing.Email != incoming.Email ||
 		existing.Phone != incoming.Phone ||
+		existing.Document != incoming.Document ||
 		existing.Role != incoming.Role
 }
 

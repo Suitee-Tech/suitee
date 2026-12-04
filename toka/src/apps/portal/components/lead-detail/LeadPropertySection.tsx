@@ -2,6 +2,7 @@ import { Sparkles, Home } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "../../../../shared/ui/button";
 import { PortalSiteListingLink } from "../PortalSiteListingLink";
+import { formatPortalLocation } from "../../lib/portalRelationship";
 import type { PortalOverviewLead } from "../../services/portal.service";
 
 interface PriceInfo {
@@ -19,17 +20,24 @@ export function LeadPropertySection({ lead, price }: Props) {
   const recommendation = lead.recommended_property;
 
   if (!recommendation) {
+    const isOwner = lead.role === "owner";
     return (
       <section className="rounded-2xl border border-dashed border-border bg-card p-5">
         <div className="flex items-center gap-2 mb-2">
           <Home className="w-4 h-4 text-muted-foreground" />
-          <h2 className="text-sm font-bold text-foreground">Imóveis do atendimento</h2>
+          <h2 className="text-sm font-bold text-foreground">
+            {isOwner ? "Captação do seu imóvel" : "Imóveis do atendimento"}
+          </h2>
         </div>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          Seu corretor ainda não separou um imóvel específico. Fale com ele para receber opções.
+          {isOwner
+            ? "Nossa equipe está conduzindo o atendimento de captação do seu imóvel. Fale com a imobiliária se precisar atualizar informações."
+            : "Seu corretor ainda não separou um imóvel específico. Fale com ele para receber opções."}
         </p>
         <Button asChild variant="outline" size="sm" className="mt-4">
-          <Link to="/portal/buscar">Explorar imóveis</Link>
+          <Link to={isOwner ? "/portal/mensagens" : "/portal/buscar"}>
+            {isOwner ? "Falar com a imobiliária" : "Explorar imóveis"}
+          </Link>
         </Button>
       </section>
     );
@@ -54,9 +62,7 @@ export function LeadPropertySection({ lead, price }: Props) {
 
         <h2 className="text-lg font-bold text-foreground leading-snug">{recommendation.title}</h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          {[recommendation.neighborhood, recommendation.city, recommendation.state]
-            .filter(Boolean)
-            .join(", ")}
+          {formatPortalLocation(recommendation)}
         </p>
 
         {price ? (

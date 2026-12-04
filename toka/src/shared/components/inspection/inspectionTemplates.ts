@@ -10,6 +10,37 @@ export interface RoomTemplate {
 export const CONDITION_VALUES = ["Ótimo", "Bom", "Regular", "Ruim", "Danificado"] as const;
 export type ConditionValue = (typeof CONDITION_VALUES)[number];
 
+export const SUGGESTED_INSPECTION_ROOMS = [
+  "Sala",
+  "Cozinha",
+  "Quarto",
+  "Banheiro",
+  "Área de Serviço",
+  "Área Externa",
+  "Varanda",
+  "Lavabo",
+  "Garagem",
+  "Corredor",
+  "Escritório",
+] as const;
+
+export function inspectionConditionStyle(condition: string): string {
+  switch (condition) {
+    case "Ótimo":
+      return "bg-status-ok-soft text-status-ok border-status-ok/30";
+    case "Bom":
+      return "bg-status-info-soft text-status-info border-status-info/30";
+    case "Regular":
+      return "bg-status-warning-soft text-status-warning border-status-warning/30";
+    case "Ruim":
+      return "bg-status-critical-soft text-status-critical border-status-critical/30";
+    case "Danificado":
+      return "bg-status-critical text-white border-status-critical";
+    default:
+      return "bg-muted text-muted-foreground border-border";
+  }
+}
+
 export const DEFAULT_RESIDENTIAL_TEMPLATE: RoomTemplate[] = [
   {
     name: "Sala",

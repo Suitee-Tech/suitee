@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 )
 
@@ -133,22 +134,52 @@ func NewCrossPostgresRepository(db *database.PostgresDB) CrossTenantRepository {
 	return &crossPostgresRepository{db: db}
 }
 
+func leadLookupQuery(tenantScoped bool) string {
+	acctParam, emailParam := "$1", "$2"
+	selectCols := "DISTINCT tenant_id, lead_id"
+	leadTenantClause, dealTenantClause := "", ""
+	if tenantScoped {
+		acctParam, emailParam = "$2", "$3"
+		selectCols = "DISTINCT lead_id"
+		leadTenantClause = "tenant_id = $1 AND "
+		dealTenantClause = "d.tenant_id = $1 AND "
+	}
+	return fmt.Sprintf(`
+		SELECT %s
+		FROM (
+			SELECT tenant_id::text AS tenant_id, id::text AS lead_id
+			FROM crm.leads
+			WHERE %sdeleted_at IS NULL
+			  AND (
+			    (%s <> '' AND (metadata->>'AccountID' = %s OR metadata->>'account_id' = %s))
+			    OR (%s <> '' AND lower(metadata->>'Email') = lower(%s))
+			  )
+			UNION
+			SELECT d.tenant_id::text AS tenant_id, p->>'lead_id' AS lead_id
+			FROM deal.deals d,
+			     jsonb_array_elements(COALESCE(d.metadata->'parties', '[]'::jsonb)) AS p
+			WHERE %sd.deleted_at IS NULL
+			  AND COALESCE(p->>'lead_id', '') <> ''
+			  AND (
+			    (%s <> '' AND p->>'account_id' = %s)
+			    OR (%s <> '' AND lower(COALESCE(p->>'email', '')) = lower(%s))
+			  )
+		) matched
+	`, selectCols, leadTenantClause, acctParam, acctParam, acctParam, emailParam, emailParam, dealTenantClause, acctParam, acctParam, emailParam, emailParam)
+}
+
 func (r *crossPostgresRepository) LeadIDsForAccount(ctx context.Context, tenantID, accountID string) ([]string, error) {
-	// A chave da conta no JSON do lead é `AccountID` (PascalCase, como o CRM
-	// serializa); a consulta só olhava `account_id` e por isso NUNCA casava —
-	// medido no beta: 0 leads pela minúscula contra 95 pela PascalCase. Aceitar
-	// as duas mantém compatibilidade com dados antigos.
-	// POOL DE SERVIÇO explícito: chamado tanto pelo operador quanto pelo portal do
-	// cliente. O tenant continua no WHERE (escopo explícito), então o resultado
-	// segue limitado ao tenant pedido — o que muda é não depender da RLS do pool
-	// de aplicação, que para o cliente cross-tenant filtrava tudo.
-	rows, err := r.db.QueryServiceRows(ctx, `
-		SELECT id::text
-		FROM crm.leads
-		WHERE tenant_id = $1
-		  AND deleted_at IS NULL
-		  AND (metadata->>'AccountID' = $2 OR metadata->>'account_id' = $2)
-	`, tenantID, accountID)
+	// Clients invited from within a deal (toca-deal) may have their account_id
+	// stamped on deal.deals parties while crm.leads.metadata->>'AccountID' is still
+	// empty; matching verified JWT email + deal parties keeps financial portal
+	// reads (rentals, charges, transfers, informes) consistent with overview/deals.
+	cleanAccountID := strings.TrimSpace(accountID)
+	email, _ := pkgcontext.GetEmail(ctx)
+	cleanEmail := strings.TrimSpace(email)
+	if cleanAccountID == "" && cleanEmail == "" {
+		return nil, nil
+	}
+	rows, err := r.db.QueryServiceRows(ctx, leadLookupQuery(true), tenantID, cleanAccountID, cleanEmail)
 	if err != nil {
 		return nil, err
 	}
@@ -361,18 +392,12 @@ type PortalLeadScope struct {
 // A chave da conta no JSON do lead é `AccountID` (PascalCase); `account_id` fica
 // aceito por compatibilidade.
 func (r *crossPostgresRepository) LeadScopesForAccount(ctx context.Context, accountID, email string) ([]PortalLeadScope, error) {
-	if accountID == "" && email == "" {
+	cleanAccountID := strings.TrimSpace(accountID)
+	cleanEmail := strings.TrimSpace(email)
+	if cleanAccountID == "" && cleanEmail == "" {
 		return nil, nil
 	}
-	rows, err := r.db.QueryServiceRows(ctx, `
-		SELECT tenant_id::text, id::text
-		FROM crm.leads
-		WHERE deleted_at IS NULL
-		  AND (
-		    ($1 <> '' AND (metadata->>'AccountID' = $1 OR metadata->>'account_id' = $1))
-		    OR ($2 <> '' AND lower(metadata->>'Email') = lower($2))
-		  )
-	`, accountID, email)
+	rows, err := r.db.QueryServiceRows(ctx, leadLookupQuery(false), cleanAccountID, cleanEmail)
 	if err != nil {
 		return nil, err
 	}

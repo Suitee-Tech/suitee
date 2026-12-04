@@ -330,11 +330,14 @@
 
 .superdoc-editor-container {
     min-width: 0;
+    scroll-padding-top: 3rem;
+    overscroll-behavior: contain;
 }
 
 .superdoc--contained .superdoc__sub-document {
     background-color: hsl(var(--muted) / 0.65);
     padding: 1.25rem 1rem;
+    scroll-padding-top: 3rem;
 }
 
 @layer components {

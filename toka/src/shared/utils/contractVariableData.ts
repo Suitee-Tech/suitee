@@ -42,6 +42,7 @@ interface ContractVariableDataArgs {
   contract: Contract | null;
   preferContractDates?: boolean;
   company?: Company | null;
+  defaultCommissionPct?: number;
 }
 
 export function buildContractVariableData({
@@ -61,6 +62,7 @@ export function buildContractVariableData({
   contract,
   preferContractDates = false,
   company,
+  defaultCommissionPct,
 }: ContractVariableDataArgs): Record<string, any> {
   if (!dealDetails) return {};
 
@@ -148,14 +150,24 @@ export function buildContractVariableData({
   const sellerPhone = sellerParty?.phone || sellerLead?.phone || PLACEHOLDER;
   const sellerDocument = sellerParty?.document || sellerLead?.document || PLACEHOLDER;
 
-  const proposal: Proposal | undefined = dealDetails.proposals?.[0];
-  const dealValue = dealDetails.value || 0;
+  const proposalsList = dealDetails.proposals ?? [];
+  const proposal: Proposal | undefined =
+    [...proposalsList].reverse().find((item) => item.status === "ACCEPTED") ??
+    proposalsList[proposalsList.length - 1];
+  const acceptedProposalValue =
+    proposal?.status === "ACCEPTED"
+      ? (proposal.counter_value && proposal.counter_value > 0 ? proposal.counter_value : proposal.value)
+      : 0;
+  const dealValue = dealDetails.value || acceptedProposalValue || 0;
   const downPayment = proposal?.down_payment || 0;
   const installments = proposal?.installments || 1;
   const financedValue = Math.max(dealValue - downPayment, 0);
   const installmentValue = installments > 0 ? financedValue / installments : 0;
 
-  const commissionPct = dealDetails.commission || 0;
+  const commissionPct =
+    dealDetails.commission && dealDetails.commission > 0
+      ? dealDetails.commission
+      : (defaultCommissionPct ?? 0);
   const commissionValue = (dealValue * commissionPct) / 100;
 
   const firstChargeTypeLabel = firstChargeType === "same_month_pro_rata" ? "Mesmo mês (pro rata)" : "Próximo mês (acumulado)";

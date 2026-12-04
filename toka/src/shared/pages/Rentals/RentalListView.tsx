@@ -281,6 +281,7 @@ export function RentalListView({
    caption="Lista de contratos de locação"
    columns={[
      {
+       key: "tipo",
        header: "Tipo",
        cell: (contract) => (
          <div className={clsx(
@@ -292,6 +293,7 @@ export function RentalListView({
        ),
      },
      {
+       key: "numero",
        header: "Número",
        cell: (contract) => (
          <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
@@ -301,6 +303,7 @@ export function RentalListView({
        ),
      },
      {
+       key: "cliente",
        header: "Cliente",
        cell: (contract) => (
          <div className="flex items-center gap-2">
@@ -310,16 +313,19 @@ export function RentalListView({
        ),
      },
      {
+       key: "imovel",
        header: "Imóvel",
        cell: (contract) => (
          <div className="flex items-center gap-2 text-sm text-muted-foreground"><MapPin className="w-3.5 h-3.5 text-muted-foreground" /><span className="truncate max-w-[200px]" title={contract.property_title}>{contract.property_title}</span></div>
        ),
      },
      {
+       key: "valor",
        header: "Valor",
        cell: (contract) => <span className="text-sm font-bold text-foreground">{formatCurrency(contract.value || 0)}</span>,
      },
      {
+       key: "indice",
        header: "Índice/Cond.",
        cell: (contract) => (
          <div className="flex items-center gap-1.5">
@@ -329,17 +335,20 @@ export function RentalListView({
        ),
      },
      {
+       key: "reajuste",
        header: "Prox. Reajuste",
        cell: (contract) => <span className="text-sm text-muted-foreground">{formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span>,
      },
      {
+       key: "status",
        header: "Status",
        cell: (contract) => <SignatureStatusBadge kind="contract" status={contract.status} />,
      },
      {
+       key: "acoes",
        header: "Ações",
        cell: (contract) => (
-         <div className="flex items-center justify-end gap-2">
+         <div className="flex flex-wrap items-center justify-end gap-1">
            {perms.chargesWrite && (
              <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Plano financeiro</Button>
            )}
@@ -352,7 +361,21 @@ export function RentalListView({
                a friendly empty state) for legacy contracts that didn't go
                through the new contract.signed → Rental aggregate path. */}
            {contract.type === 'locacao' && (
-             <Link to={`/locacao/${contract.id}`} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors" title="Visão consolidada da locação"><ExternalLink className="w-3.5 h-3.5" /> Locação</Link>
+             <Link
+               to={
+                 ['SIGNED', 'ACTIVE', 'ENDED', 'TERMINATED'].includes(contract.status)
+                   ? `/locacao/${contract.id}`
+                   : `/contratos/${contract.id}?aba=locacao`
+               }
+               className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"
+               title={
+                 ['SIGNED', 'ACTIVE', 'ENDED', 'TERMINATED'].includes(contract.status)
+                   ? "Visão consolidada da locação"
+                   : "Abrir aba de locação do contrato"
+               }
+             >
+               <ExternalLink className="w-3.5 h-3.5" /> Locação
+             </Link>
            )}
          </div>
        ),

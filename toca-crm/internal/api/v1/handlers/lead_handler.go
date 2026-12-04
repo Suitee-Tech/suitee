@@ -86,6 +86,9 @@ type CreateLeadRequest struct {
 	Name             string             `json:"name" binding:"required"`
 	Email            string             `json:"email" binding:"required,email"`
 	Phone            string             `json:"phone" binding:"required"`
+	Document         string             `json:"document,omitempty"`
+	CompanyName      string             `json:"company_name,omitempty"`
+	Address          string             `json:"address,omitempty"`
 	Avatar           string             `json:"avatar"`
 	Source           lead.LeadSource    `json:"source" binding:"required"`
 	Status           lead.LeadStatus    `json:"status"`
@@ -148,6 +151,9 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	}
 
 	// Apply captação and client segmentation fields
+	l.Document = strings.TrimSpace(req.Document)
+	l.CompanyName = strings.TrimSpace(req.CompanyName)
+	l.Address = strings.TrimSpace(req.Address)
 	l.Role = req.Role
 	l.IsClient = req.IsClient
 	l.RecommendedPropertyID = strings.TrimSpace(req.RecommendedPropertyID)
@@ -186,6 +192,9 @@ type UpdateLeadRequest struct {
 	Name             *string                `json:"name"`
 	Email            *string                `json:"email"`
 	Phone            *string                `json:"phone"`
+	Document         *string                `json:"document"`
+	CompanyName      *string                `json:"company_name"`
+	Address          *string                `json:"address"`
 	Source           *lead.LeadSource       `json:"source"`
 	Status           *lead.LeadStatus       `json:"status"`
 	AssignedBrokerID *string                `json:"assigned_broker_id"`
@@ -430,6 +439,15 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 	}
 	if req.Phone != nil {
 		updates["Phone"] = *req.Phone
+	}
+	if req.Document != nil {
+		updates["Document"] = strings.TrimSpace(*req.Document)
+	}
+	if req.CompanyName != nil {
+		updates["CompanyName"] = strings.TrimSpace(*req.CompanyName)
+	}
+	if req.Address != nil {
+		updates["Address"] = strings.TrimSpace(*req.Address)
 	}
 	if req.Source != nil {
 		updates["Source"] = *req.Source

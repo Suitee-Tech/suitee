@@ -12,9 +12,29 @@ import (
 // both relative paths and absolute URLs so records created by older local or
 // production deployments can be migrated at read time.
 func ExtractUploadObjectKey(bucket, rawURL string) (string, bool) {
-	bucket = strings.Trim(bucket, "/")
+	return extractPrefixedObjectKey(rawURL, []string{"/uploads/" + strings.Trim(bucket, "/") + "/"})
+}
+
+// ExtractStorageObjectKey converts either a /uploads/{bucket}/{key} reference
+// or a Supabase /storage/v1/object/{authenticated|public|sign}/{bucket}/{key}
+// URL into its object key so private buckets can always be re-signed at read
+// time even when a previously signed URL is persisted.
+func ExtractStorageObjectKey(bucket, rawURL string) (string, bool) {
+	b := strings.Trim(bucket, "/")
+	if b == "" {
+		return "", false
+	}
+	return extractPrefixedObjectKey(rawURL, []string{
+		"/uploads/" + b + "/",
+		"/storage/v1/object/authenticated/" + b + "/",
+		"/storage/v1/object/public/" + b + "/",
+		"/storage/v1/object/sign/" + b + "/",
+	})
+}
+
+func extractPrefixedObjectKey(rawURL string, prefixes []string) (string, bool) {
 	value := strings.TrimSpace(rawURL)
-	if bucket == "" || value == "" {
+	if value == "" || len(prefixes) == 0 {
 		return "", false
 	}
 
@@ -23,20 +43,20 @@ func ExtractUploadObjectKey(bucket, rawURL string) (string, bool) {
 		return "", false
 	}
 
-	prefix := "/uploads/" + bucket + "/"
-	if !strings.HasPrefix(parsed.Path, prefix) {
-		return "", false
+	for _, prefix := range prefixes {
+		if prefix == "" || !strings.HasPrefix(parsed.Path, prefix) {
+			continue
+		}
+		key, uerr := url.PathUnescape(strings.TrimPrefix(parsed.Path, prefix))
+		if uerr != nil {
+			return "", false
+		}
+		key = strings.TrimSpace(key)
+		if key != "" {
+			return key, true
+		}
 	}
-
-	key, err := url.PathUnescape(strings.TrimPrefix(parsed.Path, prefix))
-	if err != nil {
-		return "", false
-	}
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return "", false
-	}
-	return key, true
+	return "", false
 }
 
 // LocalUploadPath converte uma referência pública `/uploads/<caminho>` no

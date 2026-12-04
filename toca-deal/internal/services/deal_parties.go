@@ -472,6 +472,17 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 					markManual("document")
 				}
 				d.Parties[idx].Document = next
+				digits := 0
+				for _, r := range next {
+					if r >= '0' && r <= '9' {
+						digits++
+					}
+				}
+				if digits == 14 {
+					d.Parties[idx].Kind = deal.PartyKindCompany
+				} else if digits == 11 && d.Parties[idx].Kind == "" {
+					d.Parties[idx].Kind = deal.PartyKindPerson
+				}
 			}
 			if identity.BirthDate != nil {
 				next := strings.TrimSpace(*identity.BirthDate)
@@ -538,7 +549,72 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+	if identity != nil {
+		if editedIdx := findPartyIndexByID(d.Parties, partyID); editedIdx != -1 {
+			s.propagatePartyIdentityToSiblings(ctx, d, &d.Parties[editedIdx], identity, userID)
+		}
+	}
 	return d, nil
+}
+
+// propagatePartyIdentityToSiblings syncs updated identity fields of a lead-backed
+// party into other open deals in the same tenant that reference the same LeadID,
+// avoiding stale empty CPF/CNPJ/contact snapshots across active pipelines.
+func (s *DealService) propagatePartyIdentityToSiblings(ctx context.Context, source *deal.Deal, updated *deal.Party, identity *PartyIdentityPatch, userID string) {
+	if s.repo == nil || source == nil || updated == nil || identity == nil || strings.TrimSpace(updated.LeadID) == "" {
+		return
+	}
+	siblings, err := s.repo.FindByPartyLeadID(ctx, updated.LeadID)
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for _, sib := range siblings {
+		if sib == nil || sib.ID == source.ID || sib.TenantID != source.TenantID {
+			continue
+		}
+		if sib.Status == deal.StatusConverted || sib.Status == deal.StatusCancelled {
+			continue
+		}
+		changed := false
+		for i := range sib.Parties {
+			if sib.Parties[i].LeadID != updated.LeadID {
+				continue
+			}
+			if identity.Name != nil && updated.Name != "" && sib.Parties[i].Name != updated.Name {
+				sib.Parties[i].Name = updated.Name
+				changed = true
+			}
+			if identity.Email != nil && updated.Email != "" && !strings.EqualFold(sib.Parties[i].Email, updated.Email) {
+				sib.Parties[i].Email = updated.Email
+				changed = true
+			}
+			if identity.Phone != nil && updated.Phone != "" && sib.Parties[i].Phone != updated.Phone {
+				sib.Parties[i].Phone = updated.Phone
+				changed = true
+			}
+			if identity.Document != nil && updated.Document != "" && sib.Parties[i].Document != updated.Document {
+				sib.Parties[i].Document = updated.Document
+				if updated.Kind != "" {
+					sib.Parties[i].Kind = updated.Kind
+				}
+				changed = true
+			}
+			if identity.BirthDate != nil && updated.BirthDate != "" && sib.Parties[i].BirthDate != updated.BirthDate {
+				sib.Parties[i].BirthDate = updated.BirthDate
+				changed = true
+			}
+			if changed {
+				sib.Parties[i].UpdatedAt = now
+			}
+		}
+		if !changed {
+			continue
+		}
+		sib.SyncLegacyIDsFromParties()
+		sib.AddHistory(sib.Status, userID, "Party identity synced from sibling deal")
+		_ = s.repo.Update(ctx, sib)
+	}
 }
 
 // ExtractedFieldApply é um campo a gravar numa party — vindo da IA (auto-apply de

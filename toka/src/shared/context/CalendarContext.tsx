@@ -28,6 +28,7 @@ import {
   type CreateAppointmentDTO,
   type UpdateAppointmentDTO,
 } from "../services/calendar.service";
+import { leadService } from "../services/lead.service";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { unwrapApiData } from "../services/api";
@@ -271,7 +272,7 @@ export function CalendarProvider({
     if (appointments.length === 0 || leads.length === 0) return;
     setLeads((prev) =>
       prev.map((lead) => {
-        if (lead.status === "Qualificado") {
+        if (lead.status === "Novo" || lead.status === "Em Atendimento" || lead.status === "Qualificado") {
           const hasVisit = appointments.some(
             (a) => a.leadId === lead.id && a.type === "Visita" && (a.status === "Confirmado" || (!a.requestedByClient && a.status === "Agendado")),
           );
@@ -317,6 +318,25 @@ export function CalendarProvider({
         const newApt = normalizeAppointment(apiApt, apt);
 
         setAppointments((prev) => [newApt, ...prev]);
+        // Persiste a transição automática para "Visita Agendada" imediatamente via API
+        // (além do sync assíncrono via RabbitMQ) para que recarregar a página não reverta o card.
+        if (
+          newApt.type === "Visita" &&
+          !newApt.inspectionId &&
+          newApt.leadId &&
+          (newApt.status === "Confirmado" || (!newApt.requestedByClient && newApt.status === "Agendado"))
+        ) {
+          const targetLead = leads.find((l) => l.id === newApt.leadId);
+          if (
+            targetLead &&
+            (targetLead.status === "Novo" || targetLead.status === "Em Atendimento" || targetLead.status === "Qualificado")
+          ) {
+            setLeads((prev) =>
+              prev.map((l) => (l.id === newApt.leadId ? { ...l, status: "Visita Agendada" as LeadStatus } : l)),
+            );
+            leadService.updateStatus(newApt.leadId, "VISIT_SCHEDULED").catch(() => {});
+          }
+        }
         toast.success("Agendamento criado!");
         return newApt;
       } catch (error: any) {
@@ -329,7 +349,7 @@ export function CalendarProvider({
         return null;
       }
     },
-    [agents, beginScopedRequest, normalizeAppointment, properties],
+    [agents, beginScopedRequest, leads, normalizeAppointment, properties, setLeads],
   );
 
   const updateAppointment = useCallback(

@@ -42,5 +42,16 @@ elif [ -f "/data/patch-ptbr.sh" ]; then
   sh /data/patch-ptbr.sh
 fi
 
+# Em desenvolvimento local com Postgres pronto, aplica migrations e provisiona
+# API token/webhook idempotentes para evitar 401 Invalid token pós-reset.
+if [ -f "/docker-patches/bootstrap-local.mjs" ] && [ -n "${DOCUMENSO_BOOTSTRAP_API_KEY:-}" ]; then
+  (
+    cd /app/apps/remix && \
+    export NEXT_PRIVATE_DIRECT_DATABASE_URL="${NEXT_PRIVATE_DIRECT_DATABASE_URL:-$NEXT_PRIVATE_DATABASE_URL}" && \
+    npx prisma migrate deploy --schema /app/packages/prisma/schema.prisma && \
+    node /docker-patches/bootstrap-local.mjs
+  ) || echo "[documenso] aviso: bootstrap local falhou; prosseguindo com start.sh"
+fi
+
 # Continuar com o start.sh original
 exec sh /app/apps/remix/start.sh

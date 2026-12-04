@@ -10,6 +10,7 @@ import { useIsMobile } from "../../ui/use-mobile";
 import { useContractsContext } from "../../context/ContractsContext";
 import { useLeadsContext } from "../../context/LeadsContext";
 import { useMaintenanceContext } from "../../context/MaintenanceContext";
+import { useOptionalInspectionsContext } from "../../context/InspectionsContext";
 import { usePropertiesContext } from "../../context/PropertiesContext";
 import type { AdvancedBy, BillingTarget, MaintenanceTicket, PayerRole } from "../../services/maintenance.service";
 import { maintenanceService } from "../../services/maintenance.service";
@@ -34,6 +35,7 @@ import { MaintenanceSchedule } from "./components/MaintenanceSchedule";
 
 export function Maintenance() {
   const { tickets, isTicketsLoading, ticketsError, reloadTickets, addTicket, updateTicket } = useMaintenanceContext();
+  const inspectionsCtx = useOptionalInspectionsContext();
   const { properties } = usePropertiesContext();
   const { contracts } = useContractsContext();
   const { leads } = useLeadsContext();
@@ -54,7 +56,12 @@ export function Maintenance() {
     setSelectedItemSnapshot(item);
   };
   const closeTimerRef = useRef<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
+  const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>(() => {
+    const tabParam = searchParams.get("tab")?.toLowerCase();
+    if (tabParam === "vistorias" || tabParam === "vistoria") return "Vistoria";
+    if (tabParam === "manutencao") return "Manutenção";
+    return "Todas";
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [auditEntityId, setAuditEntityId] = useState<string | null>(null);
   const [auditEntityLabel, setAuditEntityLabel] = useState('');
@@ -84,8 +91,12 @@ export function Maintenance() {
   );
 
   useEffect(() => {
+    const tabParam = searchParams.get("tab")?.toLowerCase();
+    if (tabParam === "vistorias" || tabParam === "vistoria") setActiveTab("Vistoria");
+    else if (tabParam === "manutencao") setActiveTab("Manutenção");
+
     const contractId = searchParams.get("contrato");
-    if (!contractId || openedContractRef.current === contractId || !contracts.some((contract) => contract.id === contractId)) return;
+    if (!contractId || tabParam === "vistorias" || tabParam === "vistoria" || openedContractRef.current === contractId || !contracts.some((contract) => contract.id === contractId)) return;
     openedContractRef.current = contractId;
     setSelectedItemId(null);
     setSelectedItemSnapshot(null);
@@ -522,10 +533,13 @@ export function Maintenance() {
           <div className="flex items-center gap-3">
             <Button
               variant="outline"
-              onClick={reloadTickets}
-              disabled={isTicketsLoading}
+              onClick={() => {
+                reloadTickets();
+                void inspectionsCtx?.reloadInspections();
+              }}
+              disabled={isTicketsLoading || Boolean(inspectionsCtx?.loading)}
             >
-              <RefreshCw className={clsx("w-4 h-4", isTicketsLoading && "animate-spin")} /> Atualizar
+              <RefreshCw className={clsx("w-4 h-4", (isTicketsLoading || inspectionsCtx?.loading) && "animate-spin")} /> Atualizar
             </Button>
             <Button
               variant="outline"
@@ -544,7 +558,7 @@ export function Maintenance() {
         {/* KPIs */}
         <AnimatePresence>
           {!focusMode && (
-            <MaintenanceKpis tickets={tickets} />
+            <MaintenanceKpis tickets={tickets} inspections={inspectionsCtx?.inspections ?? []} />
           )}
         </AnimatePresence>
 
@@ -563,6 +577,9 @@ export function Maintenance() {
           openModal={openModal}
           setAuditEntityId={setAuditEntityId}
           setAuditEntityLabel={setAuditEntityLabel}
+          inspectionsCount={inspectionsCtx?.inspections.length ?? 0}
+          hasInspectionsContext={Boolean(inspectionsCtx)}
+          initialContractId={searchParams.get("contrato") ?? undefined}
         />
       </div>
 
@@ -612,6 +629,10 @@ export function Maintenance() {
                 toggleExpand={toggleExpand}
                 closeModal={closeModal}
                 modalMutationPending={modalMutationPending}
+                onTicketUpdated={(updated) => {
+                  setSelectedItem(updated);
+                  void reloadTickets();
+                }}
               />
             )}
 

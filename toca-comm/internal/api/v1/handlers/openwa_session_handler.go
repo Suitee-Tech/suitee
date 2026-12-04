@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -42,15 +43,30 @@ func NewOpenWASessionHandler(openWASvc *service.OpenWAService) *OpenWASessionHan
 // notConfiguredResponse — resposta padronizada 503 quando o OpenWA não está configurado.
 // Usa envelope response.Response para manter consistência com o restante da API.
 func notConfiguredResponse(c *gin.Context) {
+	unavailableResponse(c, "OpenWA service not configured on this server", "O serviço OpenWA não está configurado neste ambiente")
+}
+
+func unavailableResponse(c *gin.Context, msg, detail string) {
 	c.JSON(http.StatusServiceUnavailable, response.Response{
 		Success:    false,
-		Message:    "OpenWA service not configured on this server",
+		Message:    msg,
 		StatusCode: http.StatusServiceUnavailable,
 		Data: gin.H{
 			"status":  "NOT_CONFIGURED",
-			"message": "O serviço OpenWA não está configurado neste ambiente",
+			"message": detail,
 		},
 	})
+}
+
+func isOpenWAUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, clients.ErrOpenWANotConfigured) {
+		return true
+	}
+	return errors.Is(err, clients.ErrOpenWAAPIError) &&
+		(strings.Contains(err.Error(), "status=401") || strings.Contains(err.Error(), "status=403"))
 }
 
 // GetSession godoc
@@ -84,6 +100,10 @@ func (h *OpenWASessionHandler) GetSession(c *gin.Context) {
 				"status":  "NOT_CONNECTED",
 				"message": "Session not found. Use POST to start a new session.",
 			})
+			return
+		}
+		if isOpenWAUnavailable(err) {
+			unavailableResponse(c, "OpenWA authentication failed", "Integração WhatsApp (OpenWA) não autenticada ou indisponível neste ambiente")
 			return
 		}
 		response.InternalError(c, err)
@@ -122,6 +142,10 @@ func (h *OpenWASessionHandler) CreateSession(c *gin.Context) {
 
 	sess, err := h.openWASvc.CreateSession(c.Request.Context(), tenantID)
 	if err != nil {
+		if isOpenWAUnavailable(err) {
+			unavailableResponse(c, "OpenWA authentication failed", "Integração WhatsApp (OpenWA) não autenticada ou indisponível neste ambiente")
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}
@@ -163,6 +187,10 @@ func (h *OpenWASessionHandler) DeleteSession(c *gin.Context) {
 	if err := h.openWASvc.DeleteSession(c.Request.Context(), tenantID); err != nil {
 		if isOpenWANotFound(err) {
 			response.Success(c, "Session not found", gin.H{"status": "NOT_CONNECTED"})
+			return
+		}
+		if isOpenWAUnavailable(err) {
+			unavailableResponse(c, "OpenWA authentication failed", "Integração WhatsApp (OpenWA) não autenticada ou indisponível neste ambiente")
 			return
 		}
 		response.InternalError(c, err)

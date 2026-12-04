@@ -4,7 +4,7 @@ import {
 } from "../../../../../shared/contracts/contractSemantics";
 import { getStageMeta } from "../../../../../shared/deals/dealStages";
 import { partyRoleLabel } from "../../../../../shared/deals/partyLabels";
-import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS } from "../../../../../shared/documents/types";
+import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS, criteriaForParty, isCompanyPartyLike } from "../../../../../shared/documents/types";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../../shared/lib/documents";
 import type {
   ChecklistItemDTO,
@@ -530,16 +530,19 @@ export function buildAnalysisReportData({
     const partyDocs = effectiveChecklist.filter((item) => item.party_id === party.id);
     const checklistApproved = partyDocs.filter((item) => item.status === "APPROVED").length;
 
+    const isCompanyParty = isCompanyPartyLike(party);
     const scoreNum = Number(dd?.score_serasa);
-    if (hasFilledValue(dd?.score_serasa) && Number.isFinite(scoreNum) && scoreNum > 0) {
+    if (!isCompanyParty && hasFilledValue(dd?.score_serasa) && Number.isFinite(scoreNum) && scoreNum > 0) {
       scoreValues.push(scoreNum);
     }
-    const scoreClass = classifyScore(dd?.score_serasa);
-    scoreTiers[scoreClass.tier]++;
+    const scoreClass = isCompanyParty ? { tier: "missing" as const, label: "Não aplicável (PJ)" } : classifyScore(dd?.score_serasa);
+    if (!isCompanyParty) {
+      scoreTiers[scoreClass.tier]++;
+    }
 
     const incomeNum = Number(dd?.monthly_income);
     let incomeCommitmentPct: number | undefined;
-    if (hasFilledValue(dd?.monthly_income) && Number.isFinite(incomeNum) && incomeNum > 0) {
+    if (!isCompanyParty && hasFilledValue(dd?.monthly_income) && Number.isFinite(incomeNum) && incomeNum > 0) {
       totalMonthlyIncome += incomeNum;
       declaredIncomeParties++;
       if (dealDetails.type === "RENT" && dealDetails.value > 0) {
@@ -550,7 +553,8 @@ export function buildAnalysisReportData({
     let partyLatestTs = 0;
     let partyLatestActor: string | undefined;
 
-    const criteria: AnalysisReportCriterion[] = ANALYSIS_CRITERIA.map((criterion) => {
+    const partyCriteria = criteriaForParty(party);
+    const criteria: AnalysisReportCriterion[] = partyCriteria.map((criterion) => {
       const raw = criterionValueFor(dd, criterion);
       const filled = hasFilledValue(raw);
       const evidencesRaw = documents.filter(
@@ -750,7 +754,7 @@ export function buildAnalysisReportData({
     return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
   });
 
-  const totalCriteria = parties.length * ANALYSIS_CRITERIA.length;
+  const totalCriteria = parties.reduce((sum, p) => sum + p.criteria.length, 0);
   const filledCriteria = parties.reduce((sum, p) => sum + p.filledCount, 0);
   const completedCriteria = parties.reduce((sum, p) => sum + p.completedCount, 0);
   const completionPct = totalCriteria > 0 ? Math.round((completedCriteria / totalCriteria) * 100) : 0;

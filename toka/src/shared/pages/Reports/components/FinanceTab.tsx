@@ -60,7 +60,7 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
               <ReportKPICard
                 label="Receita Total"
                 value={currency(revenueTotal)}
-                change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
+                change={compChange(revenueTotal, prevRevenueTotal)}
                 icon={ArrowUpRight}
                 iconBg="bg-status-ok-soft"
                 iconColor="text-status-ok"
@@ -70,7 +70,7 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
               <ReportKPICard
                 label="Despesas Totais"
                 value={currency(expensesTotal)}
-                change={compChange(expensesTotal, prevAnalytics.totalExpenses)}
+                change={compChange(expensesTotal, prevExpensesTotal)}
                 icon={ArrowDownRight}
                 iconBg="bg-status-critical-soft"
                 iconColor="text-status-critical"
@@ -120,7 +120,7 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <ChartCard title="Fluxo de Caixa" subtitle="Entradas, saidas e saldo" className="lg:col-span-2" delay={0.1}>
+        <ChartCard title="Fluxo de Caixa" subtitle="Entradas, saídas e saldo" className="lg:col-span-2" delay={0.1}>
           <RC height={300}>
             <AreaChart data={cashFlowData}>
               <defs>
@@ -139,24 +139,28 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2} isAnimationActive={false} />
-              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} isAnimationActive={false} />
+              <Area type="monotone" dataKey="saidas" name="Saídas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} isAnimationActive={false} />
               <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }} isAnimationActive={false} />
             </AreaChart>
           </RC>
         </ChartCard>
 
-        <ChartCard title="Cobranças por Status" subtitle="Carteira arrecadada, pendente e vencida -- clique para detalhes" delay={0.15}>
+        <ChartCard title="Cobranças por Status" subtitle="Carteira arrecadada, pendente e vencida — clique para detalhes" delay={0.15}>
           <RC height={300}>
             <RechartsPie>
               <Pie
                 data={revenueByStatusData}
                 cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={90}
+                cy="48%"
+                innerRadius={44}
+                outerRadius={68}
                 paddingAngle={4}
                 dataKey="value"
-                label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
+                labelLine={false}
+                label={({ percent }) => {
+                  const p = Math.round((percent ?? 0) * 100);
+                  return p >= 5 ? `${p}%` : "";
+                }}
                 onClick={(entry: any) => onDrillDownRevenueStatus(entry.name)}
                 className="cursor-pointer"
                 isAnimationActive={false}>
@@ -164,13 +168,14 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
                   <Cell key={i} fill={entry.fill} />
                 ))}
               </Pie>
+              <Legend wrapperStyle={{ fontSize: 11 }} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
             </RechartsPie>
           </RC>
         </ChartCard>
       </div>
 
-      <ChartCard title="Receita vs Despesa Mensal" subtitle="Evolucao ao longo do ano" delay={0.2}>
+      <ChartCard title="Receita vs Despesa Mensal" subtitle="Evolução ao longo do ano" delay={0.2}>
         <RC height={280}>
           <LineChart data={monthlyRevenueData}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
@@ -189,9 +194,10 @@ export function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRe
         <div className="px-5 py-4 border-b border-border flex items-center justify-between">
           <h3 className="text-sm font-bold text-foreground">Resumo Financeiro</h3>
         </div>
-        <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-6">
+        <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {[
-            { label: "Receita Recebida", value: financeCurrent.received, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
+            { label: "Receita Própria (DRE)", value: revenueTotal, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
+            { label: "Total Arrecadado (Bruto)", value: financeCurrent.grossReceived, color: "text-status-info", bg: "bg-status-info-soft", icon: Wallet },
             { label: "A Receber (Pendente)", value: financeCurrent.pending, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
             { label: "Em Atraso", value: financeCurrent.overdue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
           ].map((item) => (

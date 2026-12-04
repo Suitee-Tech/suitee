@@ -182,6 +182,7 @@ export function SettleTaxObligationPanel({ obligation, onClose, onSettled }: Set
               control={form.control as Control<any>}
               setValue={form.setValue as UseFormSetValue<any>}
               upload={proof}
+              required
             />
           </PanelSection>
 

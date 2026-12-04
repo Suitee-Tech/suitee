@@ -78,10 +78,12 @@ export function ConciliacaoSection({
 
   if (canonicalStatus === 'pago' || canonicalStatus === 'processado') {
     concStatus = 'Baixado';
-    subdesc = tx.paymentDate ? `Baixa registrada em: ${tx.paymentDate}` : `Baixa registrada em: ${tx.date}`;
+    const settledDate = formatISODateBR(tx.paymentDate || tx.date);
+    subdesc = settledDate ? `Baixa registrada em: ${settledDate}` : undefined;
   } else if (canonicalStatus === 'vencido') {
     concStatus = 'Vencido';
-    subdesc = `Vencimento original: ${tx.dueDate || tx.date}`;
+    const origDue = formatISODateBR(tx.dueDate || tx.date);
+    subdesc = origDue ? `Vencimento original: ${origDue}` : undefined;
     isAlert = true;
   } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
     concStatus = 'Encerrado';
@@ -92,7 +94,7 @@ export function ConciliacaoSection({
     id: tx.id,
     data: tx.date,
     tipo: isCredit ? 'Crédito' as const : 'Débito' as const,
-    desc: `${tx.description} - ${tx.contractId}${contract ? ` - ${contract.client}` : ''}`,
+    desc: [tx.description, tx.contractId, contract?.client].filter(Boolean).join(' - '),
     subdesc,
     isAlert,
     contrato: tx.contractId,
@@ -110,10 +112,12 @@ export function ConciliacaoSection({
   let isAlert = false;
   if (canonicalStatus === 'pago') {
     concStatus = 'Baixado';
-    subdesc = c.paid_at ? `Baixa registrada em: ${c.paid_at}` : undefined;
+    const paidDate = formatISODateBR(c.paid_at);
+    subdesc = paidDate ? `Baixa registrada em: ${paidDate}` : undefined;
   } else if (canonicalStatus === 'vencido') {
     concStatus = 'Vencido';
-    subdesc = `Vencimento original: ${c.due_date || ''}`;
+    const dueDate = formatISODateBR(c.due_date);
+    subdesc = dueDate ? `Vencimento original: ${dueDate}` : undefined;
     isAlert = true;
   } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
     concStatus = 'Encerrado';
@@ -123,7 +127,7 @@ export function ConciliacaoSection({
     id: c.id,
     data: c.paid_at ?? c.due_date,
     tipo: 'Crédito' as const,
-    desc: `${c.description} - ${c.contract_id}${contract ? ` - ${contract.client}` : ''}`,
+    desc: [c.description, c.contract_id, contract?.client].filter(Boolean).join(' - '),
     subdesc,
     isAlert,
     contrato: c.contract_id,
@@ -140,7 +144,8 @@ export function ConciliacaoSection({
   let subdesc: string | undefined;
   if (canonicalStatus === 'processado') {
     concStatus = 'Baixado';
-    subdesc = t.processed_at ? `Baixa registrada em: ${t.processed_at}` : undefined;
+    const processedDate = formatISODateBR(t.processed_at);
+    subdesc = processedDate ? `Baixa registrada em: ${processedDate}` : undefined;
   } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
     concStatus = 'Encerrado';
     subdesc = 'Repasse encerrado; histórico preservado';
@@ -152,13 +157,14 @@ export function ConciliacaoSection({
     subdesc = 'Nada a repassar nesta competência';
   } else if (canonicalStatus === 'aprovado') {
     concStatus = 'Aguardando baixa';
-    subdesc = t.approved_at ? `Aprovado em: ${t.approved_at}` : 'Aprovado aguardando processamento';
+    const approvedDate = formatISODateBR(t.approved_at);
+    subdesc = approvedDate ? `Aprovado em: ${approvedDate}` : 'Aprovado aguardando processamento';
   }
   return {
     id: t.id,
     data: t.processed_at ?? t.approved_at ?? t.created_at,
     tipo: 'Débito' as const,
-    desc: `Repasse ao proprietário - ${t.contract_id}${contract ? ` - ${contract.client}` : ''}`,
+    desc: ['Repasse ao proprietário', t.contract_id, contract?.client].filter(Boolean).join(' - '),
     subdesc,
     isAlert: false,
     contrato: t.contract_id,
@@ -214,10 +220,10 @@ export function ConciliacaoSection({
  <CheckCircle2 className="w-5 h-5 text-status-ok" />
  </div>
  <div>
- <h3 className="text-base font-bold text-foreground mb-1">Conferência manual de baixas</h3>
+ <h3 className="text-base font-bold text-foreground mb-1">Conferência e conciliação de baixas</h3>
  <p className="text-sm text-muted-foreground">
- Esta tela não importa nem cruza extrato bancário. Ela organiza o estado dos lançamentos internos.<br/>
- Registre recebimentos, repasses e contas na área de origem; Contas &amp; encargos persiste a referência de conciliação quando aplicável.
+ Organize o estado dos lançamentos internos e utilize "Importar Extrato" para cruzar extratos OFX/CSV quando necessário.<br/>
+ Recebimentos, repasses e contas são registrados na área de origem; Contas &amp; encargos persiste a referência de conciliação quando aplicável.
  </p>
  </div>
  </div>
@@ -237,7 +243,7 @@ export function ConciliacaoSection({
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
  <div>
  <h2 className="text-2xl font-bold text-foreground">Movimentações por estado de baixa</h2>
- <p className="text-sm text-muted-foreground mt-1">Conferência operacional; não representa saldo ou correspondência com extrato bancário</p>
+ <p className="text-sm text-muted-foreground mt-1">Conferência operacional dos lançamentos internos; para comparação com o extrato bancário, importe o arquivo OFX ou CSV na conciliação.</p>
  </div>
  <Button
  variant="outline"

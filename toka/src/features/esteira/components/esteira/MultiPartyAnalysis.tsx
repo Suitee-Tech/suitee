@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, FileBarChart2, FileText, FolderCheck, Loader2, Paperclip, PenTool, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ANALYSIS_CRITERIA, PartyDueDiligenceCard, type AnalysisEvidenceByCriterion } from "../../../../shared/components/PartyDueDiligenceCard";
-import { ANALYSIS_CRITERION_LABELS } from "../../../../shared/documents/types";
+import { ANALYSIS_CRITERION_LABELS, countFilledCriteriaForParty, criteriaForParty } from "../../../../shared/documents/types";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import type { DocumentChecklistItem } from "../../../../shared/data";
 import { partyRoleLabel } from "../../../../shared/deals/partyLabels";
@@ -81,13 +82,6 @@ function evaluatePartyCriterion(
   };
 }
 
-function countFilledCriteria(dueDiligence?: DueDiligence): number {
-  if (!dueDiligence) return 0;
-  return [dueDiligence.score_serasa, dueDiligence.cnd_status, dueDiligence.legal_opinion, dueDiligence.monthly_income].filter(
-    (value) => value !== undefined && value !== null && String(value).trim() !== "",
-  ).length;
-}
-
 function toChecklistDocumentView(item: ChecklistItemDTO): DocumentChecklistItem {
   return {
     id: item.id,
@@ -149,7 +143,9 @@ export function MultiPartyAnalysis({
     "all" | "missing_value" | "missing_evidence" | "rejected"
   >("all");
   const [openPartyId, setOpenPartyId] = useState<string | null>(() => {
-    const firstPending = relevantParties.find((party) => countFilledCriteria(party.due_diligence) < ANALYSIS_CRITERIA.length);
+    const firstPending = relevantParties.find(
+      (party) => countFilledCriteriaForParty(party) < criteriaForParty(party).length,
+    );
     return firstPending?.id ?? relevantParties[0]?.id ?? null;
   });
   const [focusRequest, setFocusRequest] = useState<{
@@ -162,6 +158,7 @@ export function MultiPartyAnalysis({
   const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
   const uploadPending = useRef(new Set<string>());
   const beginScopedRequest = useRequestScopeGuard(dealDetails.id);
+  const queryClient = useContext(QueryClientContext);
 
   const loadDocuments = async () => {
     const isCurrent = beginScopedRequest();
@@ -195,7 +192,9 @@ export function MultiPartyAnalysis({
     setRefreshingReport(false);
     setPendingFilter("all");
     setFocusRequest(null);
-    const firstPending = relevantParties.find((party) => countFilledCriteria(party.due_diligence) < ANALYSIS_CRITERIA.length);
+    const firstPending = relevantParties.find(
+      (party) => countFilledCriteriaForParty(party) < criteriaForParty(party).length,
+    );
     setOpenPartyId(firstPending?.id ?? relevantParties[0]?.id ?? null);
     void loadDocuments();
     // loadDocuments is scoped by dealDetails.id and guarded against stale responses.
@@ -305,6 +304,7 @@ export function MultiPartyAnalysis({
       } else {
         await loadDocuments();
       }
+      await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", dealDetails.id] });
       setDocumentsError(false);
       toast.success(scope ? `Evidência de ${criterionMeta?.label} anexada.` : "Documento geral anexado à análise.");
     } catch (error) {
@@ -346,6 +346,7 @@ export function MultiPartyAnalysis({
       await documentService.delete(document.id);
       if (!isCurrent()) return;
       setDocuments((current) => current.filter((item) => item.id !== document.id));
+      await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", dealDetails.id] });
       toast.success("Comprovante removido.");
     } catch {
       if (isCurrent()) toast.error("Não foi possível remover o comprovante.");
@@ -368,7 +369,7 @@ export function MultiPartyAnalysis({
   );
   const scopedDocumentsCount = documents.length - generalDocuments.length;
   const criterionEvaluations = relevantParties.flatMap((party) =>
-    ANALYSIS_CRITERIA.map((criterion) => ({
+    criteriaForParty(party).map((criterion) => ({
       party,
       criterion,
       ...evaluatePartyCriterion(party, criterion, documents),
@@ -389,10 +390,12 @@ export function MultiPartyAnalysis({
   const missingValueCount = pendingCriteria.filter((item) => item.reason === "missing_value").length;
   const missingEvidenceCount = pendingCriteria.filter((item) => item.reason === "missing_evidence").length;
   const filledCriteria = relevantParties.reduce(
-    (total, party) => total + countFilledCriteria(party.due_diligence),
+    (total, party) =>
+      total +
+      criteriaForParty(party).filter((criterion) => evaluatePartyCriterion(party, criterion, documents).hasValue).length,
     0,
   );
-  const totalCriteria = relevantParties.length * ANALYSIS_CRITERIA.length;
+  const totalCriteria = criterionEvaluations.length;
   const completedCriteria = totalCriteria - pendingCriteria.length;
   const aggregateStatus = (aggregateDueDiligence?.status ?? "PENDING").toUpperCase();
   const hasAnyRejected =
@@ -678,14 +681,17 @@ export function MultiPartyAnalysis({
           const roleParties = partiesByRole[role] ?? [];
           if (roleParties.length === 0) return null;
           const roleFilled = roleParties.reduce(
-            (total, party) => total + countFilledCriteria(party.due_diligence),
+            (total, party) => total + countFilledCriteriaForParty(party),
             0,
           );
-          const roleTotal = roleParties.length * ANALYSIS_CRITERIA.length;
+          const roleTotal = roleParties.reduce(
+            (total, party) => total + criteriaForParty(party).length,
+            0,
+          );
           const roleCompleted = roleParties.reduce(
             (total, party) =>
               total +
-              ANALYSIS_CRITERIA.filter(
+              criteriaForParty(party).filter(
                 (criterion) => evaluatePartyCriterion(party, criterion, documents).isResolved,
               ).length,
             0,

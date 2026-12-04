@@ -224,7 +224,7 @@ export function OperationsExplorer({
               {totals.count} {totals.count === 1 ? "operação" : "operações"}
             </span>
             <span aria-hidden="true">·</span>
-            <span>{totals.lines} linhas</span>
+            <span>{totals.lines} {totals.lines === 1 ? "linha" : "linhas"}</span>
             {totals.receivable > 0 && (
               <>
                 <span aria-hidden="true">·</span>

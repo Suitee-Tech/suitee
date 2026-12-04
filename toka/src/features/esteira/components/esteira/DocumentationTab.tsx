@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal, Paperclip, Plus, Search, Send, Settings2, Trash2, UploadCloud, UserPlus } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -149,6 +149,15 @@ export function DocumentationTab({
     },
   });
 
+  const queryClient = useQueryClient();
+  const refreshExtractionDocs = async () => {
+    const [result] = await Promise.all([
+      extractionDocsQuery.refetch(),
+      queryClient.invalidateQueries({ queryKey: ["deal-all-documents", dealId] }),
+    ]);
+    return result;
+  };
+
   const templatesQuery = useQuery({
     queryKey: ["checklist-templates"],
     queryFn: () => dealService.listChecklistTemplates(),
@@ -262,7 +271,7 @@ export function DocumentationTab({
     try {
       await documentService.reExtract(doc.id);
       toast.success("Extração de IA solicitada. Os campos aparecerão nesta tela.");
-      await extractionDocsQuery.refetch();
+      await refreshExtractionDocs();
     } catch {
       toast.error("Não foi possível solicitar a extração de IA.");
     } finally {
@@ -276,7 +285,7 @@ export function DocumentationTab({
       try {
         toast.success("Reconciliando o documento do checklist…");
         await dealService.backfillChecklistDocuments();
-        const refreshed = await extractionDocsQuery.refetch();
+        const refreshed = await refreshExtractionDocs();
         doc = findLinkedDocumentIn(refreshed.data?.data ?? [], item);
       } catch {
         toast.error("Não foi possível reconciliar o documento. Reenvie o arquivo ou tente novamente.");
@@ -431,7 +440,7 @@ export function DocumentationTab({
       }
       setReview(null);
       setFormReview(null);
-      await extractionDocsQuery.refetch();
+      await refreshExtractionDocs();
     }
 
     const existingNames = new Set(
@@ -545,7 +554,7 @@ export function DocumentationTab({
     }
     setReview(null);
     setFormReview(null);
-    await extractionDocsQuery.refetch();
+    await refreshExtractionDocs();
     toast.success("Checklist removido.");
   };
 
@@ -814,7 +823,7 @@ export function DocumentationTab({
               try {
                 await documentService.reExtract(item.document.id);
                 toast.success("OCR reenfileirado. A revisão será atualizada quando terminar.");
-                await extractionDocsQuery.refetch();
+                await refreshExtractionDocs();
               } catch {
                 toast.error("Não foi possível reenfileirar o OCR.");
               }
@@ -837,7 +846,7 @@ export function DocumentationTab({
                   ? async () => {
                       await updateChecklistItemStatus(dealId, review.item!.id, "approved");
                       toast.success("Documento aprovado.");
-                      await extractionDocsQuery.refetch();
+                      await refreshExtractionDocs();
                       try {
                         await fetchDealById(dealId);
                       } catch {
@@ -851,7 +860,7 @@ export function DocumentationTab({
                   ? async (reason) => {
                       await updateChecklistItemStatus(dealId, review.item!.id, "rejected", reason);
                       toast.success("Correção solicitada ao cliente.");
-                      await extractionDocsQuery.refetch();
+                      await refreshExtractionDocs();
                       try {
                         await fetchDealById(dealId);
                       } catch {
@@ -865,11 +874,11 @@ export function DocumentationTab({
                 await documentService.reExtract(review.document.id);
                 toast.success("Extração de IA reenfileirada.");
                 setReview(null);
-                await extractionDocsQuery.refetch();
+                await refreshExtractionDocs();
               }}
               onApplied={async () => {
                 toast.success("Dados aplicados à parte.");
-                await extractionDocsQuery.refetch();
+                await refreshExtractionDocs();
                 try {
                   await fetchDealById(dealId);
                 } catch {
@@ -892,7 +901,7 @@ export function DocumentationTab({
                 toast.success("Formulário revisado.");
                 setFormReview(null);
                 await fetchDealById(dealId);
-                await extractionDocsQuery.refetch();
+                await refreshExtractionDocs();
               }}
             />
           )}
@@ -1150,7 +1159,7 @@ export function DocumentationTab({
               await removeChecklistItem(dealId, action.itemId);
               if (review?.item?.id === action.itemId) setReview(null);
               if (formReview?.item?.id === action.itemId) setFormReview(null);
-              await extractionDocsQuery.refetch();
+              await refreshExtractionDocs();
             } else if (action.kind === "clear") {
               await clearPartyChecklist(action.partyId);
             } else {

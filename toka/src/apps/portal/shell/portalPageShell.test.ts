@@ -32,7 +32,12 @@ const EXEMPT = new Set(["PortalLogin.tsx"]);
  * explicitamente pelo usuário ("em explorar imóveis e em chat ainda não é
  * possível voltar facilmente").
  */
-const EXEMPT_BACK = new Set(["PortalDashboard.tsx"]);
+// PortalDashboard e suas duas vistas raiz (Lead/Deal) são a raiz do portal.
+const EXEMPT_BACK = new Set([
+  "PortalDashboard.tsx",
+  "PortalDashboardDeal.tsx",
+  "PortalDashboardLead.tsx",
+]);
 
 function internalPages(): string[] {
   return readdirSync(PAGES_DIR)

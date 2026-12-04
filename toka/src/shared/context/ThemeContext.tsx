@@ -201,51 +201,51 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
-    if (user) {
-      Promise.all([
-        settingsService.getAppearance().catch(() => null),
-        settingsService.getCompanySettings().catch(() => null),
-      ]).then(([apiSettings, companySettings]) => {
-        if (apiSettings && Object.keys(apiSettings).length > 0 && apiSettings.primaryColor) {
-          // O rascunho local da aba Aparência vence o valor do servidor: a aba
-          // aplica as mudanças na hora e só as envia no "Salvar Alterações",
-          // então uma recarga antes de salvar devolvia o valor do tenant e a
-          // configuração parecia não persistir. Salvar limpa o rascunho e o
-          // valor do tenant volta a mandar (é o que propaga mudança do admin).
-          const pending = readPendingAppearance() as Partial<ThemeSettings> | null;
-          setSettings(prev => {
-            // O merge já resolve a precedência correta (rascunho > servidor >
-            // valor anterior) e NÃO deve normalizar nada aqui: `mergeServerAppearance`
-            // sem `pickOne` devolve `{ ...prev, ...apiSettings, ...pending }`.
-            // Só o campo `theme` precisa de normalização (aceita apenas
-            // light/dark/auto) — os demais (primaryColor, accentColor,
-            // fontFamily...) devem adotar o valor do servidor da NOVA empresa.
-            //
-            // Regressão corrigida: o `pickOne` anterior era aplicado a TODOS os
-            // campos, e como ele só deixava passar "light/dark/auto", cores e
-            // fontes eram revertidas para o valor anterior — ao trocar de
-            // imobiliária o tema ficava o da empresa anterior.
-            const merged = mergeServerAppearance(prev, apiSettings as Partial<ThemeSettings>, pending);
-            return {
-              ...merged,
-              theme: (["light", "dark", "auto"].includes(String(merged.theme))
-                ? (merged.theme as ThemeSettings["theme"])
-                : prev.theme),
-              fontFamily: normalizeTenantFont(merged.fontFamily),
-              iconStyle: normalizeTenantIconStyle(merged.iconStyle),
-              sidebarStyle: ((pending?.sidebarStyle ?? apiSettings.sidebarStyle) as "default" | "compact" | "minimal") || prev.sidebarStyle,
-              logoUrl: companySettings?.logoPreview || prev.logoUrl,
-            };
-          });
-        } else if (companySettings?.logoPreview) {
-          setSettings(prev => ({
-            ...prev,
-            logoUrl: companySettings.logoPreview,
-          }));
-        }
-      }).catch(console.error);
+    const companyId = user?.current_company_id;
+    if (!user || !companyId) {
+      setSettings((prev) => (prev.logoUrl ? { ...prev, logoUrl: undefined } : prev));
+      return;
     }
-  }, [user]);
+
+    let cancelled = false;
+    Promise.all([
+      settingsService.getAppearance().catch(() => null),
+      settingsService.getCompanySettings().catch(() => null),
+    ]).then(([apiSettings, companySettings]) => {
+      if (cancelled) return;
+      const serverLogo = companySettings ? (companySettings.logoPreview || undefined) : undefined;
+      if (apiSettings && Object.keys(apiSettings).length > 0 && apiSettings.primaryColor) {
+        // O rascunho local da aba Aparência vence o valor do servidor: a aba
+        // aplica as mudanças na hora e só as envia no "Salvar Alterações",
+        // então uma recarga antes de salvar devolvia o valor do tenant e a
+        // configuração parecia não persistir. Salvar limpa o rascunho e o
+        // valor do tenant volta a mandar (é o que propaga mudança do admin).
+        const pending = readPendingAppearance() as Partial<ThemeSettings> | null;
+        setSettings((prev) => {
+          const merged = mergeServerAppearance(prev, apiSettings as Partial<ThemeSettings>, pending);
+          return {
+            ...merged,
+            theme: (["light", "dark", "auto"].includes(String(merged.theme))
+              ? (merged.theme as ThemeSettings["theme"])
+              : prev.theme),
+            fontFamily: normalizeTenantFont(merged.fontFamily),
+            iconStyle: normalizeTenantIconStyle(merged.iconStyle),
+            sidebarStyle: ((pending?.sidebarStyle ?? apiSettings.sidebarStyle) as "default" | "compact" | "minimal") || prev.sidebarStyle,
+            logoUrl: companySettings ? serverLogo : prev.logoUrl,
+          };
+        });
+      } else if (companySettings) {
+        setSettings((prev) => ({
+          ...prev,
+          logoUrl: serverLogo,
+        }));
+      }
+    }).catch(console.error);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, user?.current_company_id]);
 
   const resolvedMode: "light" | "dark" = (() => {
     if (settings.theme === "auto") {

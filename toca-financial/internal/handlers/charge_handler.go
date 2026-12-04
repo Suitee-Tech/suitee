@@ -743,12 +743,17 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 
 func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 	dealID := c.Param("id")
+	contractID := strings.TrimSpace(c.Query("contract_id"))
 	accountID := c.Query("account_id")
 	role := c.Query("role")
 
 	if dealID == "" {
 		response.ValidationError(c, "deal ID is required")
 		return
+	}
+	dealScope := dealID
+	if contractID != "" && contractID != dealID {
+		dealScope = dealID + "," + contractID
 	}
 
 	// SECURITY (achado A3): o tenant vem da CREDENCIAL (JWT do usuário ou chave
@@ -766,7 +771,7 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 		return
 	}
 
-	charges, err := h.service.ListInternalCharges(c.Request.Context(), tenantID, dealID, accountID, role)
+	charges, err := h.service.ListInternalCharges(c.Request.Context(), tenantID, dealScope, accountID, role)
 	if err != nil {
 		respondInternalError(c, err)
 		return

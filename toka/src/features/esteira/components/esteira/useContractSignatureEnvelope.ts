@@ -82,13 +82,37 @@ export function useContractSignatureEnvelope({
       return;
     }
     setEnvelopeLoading(true);
-    signatureService
-      .getByContract(contract!.id)
-      .then((next) => { if (active) setEnvelope(next); })
-      .catch(() => { if (active) setEnvelopeLoadFailed(true); })
-      .finally(() => { if (active) setEnvelopeLoading(false); });
-    return () => { active = false; };
-  }, [shouldLoadEnvelope, contract?.id, contract?.updated_at]);
+    let pollTimer: number | undefined;
+    let attempts = 0;
+
+    const loadEnvelope = async (initial: boolean) => {
+      try {
+        const next = await signatureService.getByContract(contract!.id);
+        if (!active) return;
+        setEnvelope(next);
+        setEnvelopeLoadFailed(false);
+        if (!next && contract?.status === "PENDING_SIGNATURE" && attempts < 10) {
+          attempts += 1;
+          pollTimer = window.setTimeout(() => void loadEnvelope(false), 1500);
+        }
+      } catch {
+        if (!active) return;
+        if (initial) setEnvelopeLoadFailed(true);
+        if (contract?.status === "PENDING_SIGNATURE" && attempts < 10) {
+          attempts += 1;
+          pollTimer = window.setTimeout(() => void loadEnvelope(false), 1500);
+        }
+      } finally {
+        if (active && initial) setEnvelopeLoading(false);
+      }
+    };
+
+    void loadEnvelope(true);
+    return () => {
+      active = false;
+      if (pollTimer !== undefined) window.clearTimeout(pollTimer);
+    };
+  }, [shouldLoadEnvelope, contract?.id, contract?.status, contract?.updated_at]);
 
   const handleReconcile = async () => {
     if (!envelope?.id || reconcileBusy) return;

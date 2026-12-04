@@ -237,6 +237,7 @@ export function SettleLancamentoModal({ lancamento, onClose, onSaved }: SettleLa
               control={form.control as Control<any>}
               setValue={form.setValue as UseFormSetValue<any>}
               upload={proof}
+              required={proofRequired}
             />
           </PanelSection>
         </form>

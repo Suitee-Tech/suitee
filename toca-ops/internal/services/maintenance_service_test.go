@@ -30,6 +30,9 @@ func (maintenanceAttachmentStorage) GetPresignedPutURL(context.Context, string, 
 	return "", nil
 }
 func (maintenanceAttachmentStorage) IsPrivate(string) bool { return true }
+func (maintenanceAttachmentStorage) Exists(context.Context, string, string) (bool, error) {
+	return false, nil
+}
 
 type inMemoryMaintenanceRepo struct {
 	mu      sync.Mutex

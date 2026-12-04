@@ -67,14 +67,11 @@ func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
 	}
 
 	my := findMyParty(foundDeal, accountID, email)
-	myID := ""
-	if my != nil {
-		myID = my.ID
-	}
+	accessible := accessiblePartyIDs(foundDeal, my)
 
 	filtered := make([]deal.ChecklistItem, 0, len(checklist))
 	for _, item := range checklist {
-		if item.PartyID == "" || (myID != "" && item.PartyID == myID) {
+		if item.PartyID == "" || accessible[item.PartyID] {
 			filtered = append(filtered, item)
 		}
 	}

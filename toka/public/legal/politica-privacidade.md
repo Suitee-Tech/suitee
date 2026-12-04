@@ -1,14 +1,14 @@
-# Política de Privacidade — Suitee Inteligence
+# Política de Privacidade — Suitee Intelligence
 
 **Versão 2.0** · Atualizada em 6 de outubro de 2026.
 
-Esta Política explica como dados pessoais são tratados quando você usa o produto **Suitee Inteligence**. Ela é um aviso de transparência; sua leitura ou aceite não constituem, por si só, consentimento genérico para todo tratamento. Quando uma operação depender de consentimento, ele será solicitado separadamente e poderá ser revogado nos termos da lei.
+Esta Política explica como dados pessoais são tratados quando você usa o produto **Suitee Intelligence**. Ela é um aviso de transparência; sua leitura ou aceite não constituem, por si só, consentimento genérico para todo tratamento. Quando uma operação depender de consentimento, ele será solicitado separadamente e poderá ser revogado nos termos da lei.
 
 Leia também os [Termos de Uso](/terms), que regulam o acesso e a utilização do produto.
 
 ## 1. Quem oferece o produto
 
-**Suitee Inteligence** é o nome do produto e serviço digital. Não é uma pessoa jurídica distinta nem a razão social do fornecedor.
+**Suitee Intelligence** é o nome do produto e serviço digital. Não é uma pessoa jurídica distinta nem a razão social do fornecedor.
 
 O produto é oferecido por **61.343.036 Ginaldo Laranjeiras Junior**, empresário individual, inscrito no CNPJ sob nº **61.343.036/0001-62**. O nome do produto é uma designação comercial e não altera a razão social do fornecedor.
 
@@ -60,7 +60,7 @@ Quando você usa uma função de inteligência artificial, a mensagem, o context
 
 Nas funções de extração de documentos, o arquivo pode ser enviado ao serviço de OCR configurado; o texto extraído, o tipo de documento, os campos solicitados e o contexto necessário podem seguir para a API da DeepSeek para estruturar os dados.
 
-A DeepSeek informa que sua política voltada aos próprios serviços não rege o tratamento de dados dos usuários finais de aplicações desenvolvidas por terceiros; seus termos para a plataforma de API atribuem ao desenvolvedor da aplicação o dever de informar os usuários e manter base legal adequada. Por isso, o fornecedor do Suitee Inteligence permanece responsável por informar este fluxo e por manter salvaguardas compatíveis com a LGPD. Consulte também a [política de privacidade da DeepSeek](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) e os [termos da plataforma de API](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html).
+A DeepSeek informa que sua política voltada aos próprios serviços não rege o tratamento de dados dos usuários finais de aplicações desenvolvidas por terceiros; seus termos para a plataforma de API atribuem ao desenvolvedor da aplicação o dever de informar os usuários e manter base legal adequada. Por isso, o fornecedor do Suitee Intelligence permanece responsável por informar este fluxo e por manter salvaguardas compatíveis com a LGPD. Consulte também a [política de privacidade da DeepSeek](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) e os [termos da plataforma de API](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html).
 
 Respostas de IA podem conter erros e devem ser conferidas antes de orientar pessoas, alterar cadastros, tomar decisões ou produzir documentos. Não envie credenciais, dados sensíveis ou dados de terceiros que não sejam necessários e autorizados para a tarefa.
 
@@ -78,7 +78,7 @@ Informações sobre os prestadores efetivamente utilizados em uma conta e os pa�
 
 ## 7. Transferências internacionais
 
-O uso de provedores de infraestrutura ou da API de inteligência artificial pode envolver armazenamento ou acesso a dados fora do Brasil. A política pública da DeepSeek informa armazenamento na China para seus próprios serviços e esclarece que o tratamento de usuários finais de aplicações de terceiros não é coberto por aquela política. A localização e as condições concretas da chamada da API usada pelo Suitee Inteligence dependem do serviço e do instrumento contratual vigente.
+O uso de provedores de infraestrutura ou da API de inteligência artificial pode envolver armazenamento ou acesso a dados fora do Brasil. A política pública da DeepSeek informa armazenamento na China para seus próprios serviços e esclarece que o tratamento de usuários finais de aplicações de terceiros não é coberto por aquela política. A localização e as condições concretas da chamada da API usada pelo Suitee Intelligence dependem do serviço e do instrumento contratual vigente.
 
 O fornecedor deve identificar os países e destinatários efetivamente envolvidos e adotar, antes da transferência, uma hipótese e um mecanismo admitidos pelo art. 33 da LGPD e pelo Regulamento de Transferência Internacional da ANPD, aprovado pela Resolução CD/ANPD nº 19/2024. Informações sobre o mecanismo aplicável podem ser solicitadas pelo canal de privacidade.
 

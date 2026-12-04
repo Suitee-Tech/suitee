@@ -49,10 +49,21 @@ type MaintenanceTicket struct {
 	// AdvancedBy registra quem pagou o fornecedor: "imobiliaria" (default),
 	// "proprietario" ou "inquilino". É o dado que define a natureza do valor
 	// no financeiro — custo de terceiro adiantado, não receita da imobiliária.
-	AdvancedBy  string     `json:"advanced_by,omitempty" bson:"advanced_by,omitempty"`
-	CompletedAt *time.Time `json:"completed_at,omitempty" bson:"completed_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at" bson:"updated_at"`
+	AdvancedBy  string               `json:"advanced_by,omitempty" bson:"advanced_by,omitempty"`
+	Comments    []MaintenanceComment `json:"comments,omitempty" bson:"comments,omitempty"`
+	CompletedAt *time.Time           `json:"completed_at,omitempty" bson:"completed_at,omitempty"`
+	CreatedAt   time.Time            `json:"created_at" bson:"created_at"`
+	UpdatedAt   time.Time            `json:"updated_at" bson:"updated_at"`
+}
+
+// MaintenanceComment registra uma mensagem no histórico de atendimento do chamado.
+type MaintenanceComment struct {
+	ID         string    `json:"id" bson:"_id"`
+	AuthorID   string    `json:"author_id" bson:"author_id"`
+	AuthorName string    `json:"author_name" bson:"author_name"`
+	AuthorRole string    `json:"author_role" bson:"author_role"`
+	Body       string    `json:"body" bson:"body"`
+	CreatedAt  time.Time `json:"created_at" bson:"created_at"`
 }
 
 func New(ticketType, category, propertyID, contractID, propertyTitle, requester, profile, priority, description, tenantID string) *MaintenanceTicket {

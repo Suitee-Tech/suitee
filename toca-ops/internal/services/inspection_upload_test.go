@@ -39,7 +39,15 @@ func (r *stubInspectionRepo) GetByID(_ context.Context, tenantID, id string) (*i
 }
 
 func (r *stubInspectionRepo) Update(_ context.Context, insp *inspection.Inspection) error {
-	r.store[insp.ID] = insp
+	cp := *insp
+	cp.Findings = make([]inspection.Finding, len(insp.Findings))
+	for i, f := range insp.Findings {
+		cf := f
+		cf.Photos = append([]string(nil), f.Photos...)
+		cf.Thumbnails = append([]string(nil), f.Thumbnails...)
+		cp.Findings[i] = cf
+	}
+	r.store[insp.ID] = &cp
 	return nil
 }
 
@@ -79,6 +87,9 @@ func (s *stubStorage) GetPresignedPutURL(_ context.Context, _, _ string, _ time.
 	return "", nil
 }
 func (s *stubStorage) IsPrivate(_ string) bool { return true }
+func (s *stubStorage) Exists(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
 
 func makeJPEGBytes(t *testing.T, w, h int) []byte {
 	t.Helper()
@@ -371,5 +382,49 @@ func TestSanitize(t *testing.T) {
 		if got := sanitize(tc.in); got != tc.want {
 			t.Errorf("sanitize(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+type presignStubStorage struct {
+	stubStorage
+}
+
+func (s *presignStubStorage) GetURL(bucket, key string) string {
+	return "http://localhost:54321/storage/v1/object/authenticated/" + bucket + "/" + key
+}
+
+func (s *presignStubStorage) GetPresignedURL(_ context.Context, bucket, key string, _ time.Duration) (string, error) {
+	return "http://localhost:54321/storage/v1/object/sign/" + bucket + "/" + key + "?token=fresh-token", nil
+}
+
+func TestInspectionUpdate_CanonicalizesSignedURLsAndRehydratesFreshToken(t *testing.T) {
+	insp := makeInspection("finding-1")
+	repo := newStubRepo(insp)
+	store := &presignStubStorage{}
+	svc := NewInspectionService(repo, nil).WithStorage(store)
+
+	expiredSigned := "http://localhost:54321/storage/v1/object/sign/toca-inspections/tenants/tenant-A/inspections/insp-1/finding-1/photo.jpg?token=expired-jwt"
+	updated := makeInspection("finding-1")
+	updated.Findings[0].Photos = []string{expiredSigned}
+	updated.Findings[0].Thumbnails = []string{expiredSigned}
+
+	if err := svc.Update(context.Background(), updated); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+
+	// Database must store canonical object reference without ephemeral token.
+	stored := repo.store["insp-1"]
+	if strings.Contains(stored.Findings[0].Photos[0], "token=") {
+		t.Fatalf("expected canonical stored URL without token query, got %q", stored.Findings[0].Photos[0])
+	}
+
+	// Reading back via GetByID must re-sign cleanly with fresh token.
+	loaded, err := svc.GetByID(context.Background(), "tenant-A", "insp-1")
+	if err != nil {
+		t.Fatalf("GetByID failed: %v", err)
+	}
+	wantSigned := "http://localhost:54321/storage/v1/object/sign/toca-inspections/tenants/tenant-A/inspections/insp-1/finding-1/photo.jpg?token=fresh-token"
+	if loaded.Findings[0].Photos[0] != wantSigned {
+		t.Fatalf("GetByID photo = %q, want %q", loaded.Findings[0].Photos[0], wantSigned)
 	}
 }

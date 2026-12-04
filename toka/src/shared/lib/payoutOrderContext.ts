@@ -1,4 +1,24 @@
-import type { PayoutOrder } from "../services/payoutOrder.service";
+import type { PayoutOrder, PayoutStatus } from "../services/payoutOrder.service";
+
+const VALID_PAYOUT_STATUS_QUERY: ReadonlySet<PayoutStatus> = new Set([
+  "DRAFT",
+  "PENDING_REVIEW",
+  "APPROVED",
+  "PAID",
+  "FAILED",
+  "CANCELLED",
+]);
+
+export function readInitialPayoutStatus(search?: string): PayoutStatus | "" {
+  const rawSearch =
+    search !== undefined ? search : typeof window !== "undefined" ? window.location.search : "";
+  const param = new URLSearchParams(rawSearch).get("status")?.trim().toUpperCase();
+  if (!param) return "PENDING_REVIEW";
+  if (param === "ALL") return "";
+  return VALID_PAYOUT_STATUS_QUERY.has(param as PayoutStatus)
+    ? (param as PayoutStatus)
+    : "PENDING_REVIEW";
+}
 
 export type PayoutOriginKind =
   | "sale_commission"
