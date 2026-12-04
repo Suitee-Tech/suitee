@@ -53,7 +53,7 @@ const CATEGORY_OPTIONS: Record<NovaTransacaoDirection, { value: string; label: s
 };
 
 const selectClassName =
-  "h-10 w-full rounded-xl border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20";
+  "h-9 w-full rounded-md border border-input bg-input-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20";
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
