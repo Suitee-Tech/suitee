@@ -88,6 +88,8 @@ func main() {
 	// the crm.* schemas during the captação flow (Phase 1, item 5).
 	crossRepo := repository.NewCrossPostgresRepository(pgDB)
 	propertyService := service.NewPropertyServiceWithCrossRepo(propertyRepo, crossRepo)
+	propertyHistoryRepo := repository.NewPropertyHistoryPostgresRepository(pgDB)
+	propertyService.SetHistoryRepo(propertyHistoryRepo)
 	verificationMode, err := addressverification.ParseMode(cfg.AddressVerification.Mode)
 	if err != nil {
 		logger.Error("Invalid address verification configuration", "error", err)
@@ -161,6 +163,13 @@ func main() {
 				logger.Error("Failed to subscribe to deal events", "error", err)
 			} else {
 				logger.Info("Subscribed to deal.status_changed")
+			}
+
+			contractSignedHandler := service.NewContractSignedPropertyHandler(propertyService, crossRepo)
+			if err := rb.SubscribeWithQueue("toca-core.deal.contract.signed", "deal.contract.signed", contractSignedHandler); err != nil {
+				logger.Error("Failed to subscribe to deal.contract.signed", "error", err)
+			} else {
+				logger.Info("Subscribed to deal.contract.signed")
 			}
 
 			rb.StartDLQConsumers()

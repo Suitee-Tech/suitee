@@ -370,20 +370,38 @@ func (h *MaintenanceHandler) Delete(c *gin.Context) {
 
 func (h *MaintenanceHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	if limit <= 0 {
+		limit = 50
+	} else if limit > 200 {
+		limit = 200
+	}
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	if offset < 0 {
+		offset = 0
+	}
 	status := c.Query("status")
 	requesterLeadID := c.Query("requester_lead_id")
 	rentalID := c.Query("rental_id")
-
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		tenantID = ""
+	propertyID := c.Query("property_id")
+	if propertyID == "" {
+		propertyID = c.Query("propertyId")
 	}
 
-	tickets, total, err := h.service.ListForOperator(c.Request.Context(), tenantID, status, requesterLeadID, rentalID, limit, offset)
+	tenantID, ok := tenantForRequest(c, c.Query("tenant_id"))
+	if !ok {
+		return
+	}
+
+	var (
+		tickets []*maintenance.MaintenanceTicket
+		total   int64
+		err     error
+	)
+	if propertyID != "" {
+		tickets, total, err = h.service.ListByPropertyForOperator(c.Request.Context(), tenantID, propertyID, status, limit, offset)
+	} else {
+		tickets, total, err = h.service.ListForOperator(c.Request.Context(), tenantID, status, requesterLeadID, rentalID, limit, offset)
+	}
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)

@@ -73,6 +73,15 @@ func (r *fakeCommissionRepo) ListByDealID(_ context.Context, _, _ string) ([]*co
 func (r *fakeCommissionRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
 	return nil, 0, nil
 }
+func (r *fakeCommissionRepo) ListByPropertyID(_ context.Context, tenantID, propertyID string, _, _ int64) ([]*commission.Commission, int64, error) {
+	var out []*commission.Commission
+	for _, c := range r.items {
+		if c.TenantID == tenantID && c.PropertyID == propertyID {
+			out = append(out, c)
+		}
+	}
+	return out, int64(len(out)), nil
+}
 func (r *fakeCommissionRepo) Delete(_ context.Context, id, _ string) error {
 	delete(r.items, id)
 	return nil
@@ -394,5 +403,26 @@ func TestCommissionListByBroker_SemTenant(t *testing.T) {
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, corpo = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestCommissionList_ByPropertyID filtra apenas comissões do imóvel e tenant solicitados.
+func TestCommissionList_ByPropertyID(t *testing.T) {
+	repo := newFakeCommissionRepo()
+	repo.items["comm-p1"] = &commission.Commission{ID: "comm-p1", TenantID: "tenant-1", PropertyID: "prop-1", BrokerID: "broker-1", DealID: "deal-1", Amount: 5000}
+	repo.items["comm-p2"] = &commission.Commission{ID: "comm-p2", TenantID: "tenant-1", PropertyID: "prop-2", BrokerID: "broker-2", DealID: "deal-2", Amount: 8000}
+	r := newTestCommissionRouter(repo)
+
+	req := httptest.NewRequest(http.MethodGet, "/commissions?property_id=prop-1", nil)
+	req = req.WithContext(pkgctx.WithTenantID(req.Context(), "tenant-1"))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, corpo = %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.Bytes()
+	if !bytes.Contains(body, []byte("comm-p1")) || bytes.Contains(body, []byte("comm-p2")) {
+		t.Fatalf("esperado apenas comm-p1 para prop-1, obtido: %s", body)
 	}
 }

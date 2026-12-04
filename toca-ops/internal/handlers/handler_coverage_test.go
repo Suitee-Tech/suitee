@@ -877,6 +877,40 @@ func TestMaintenanceHandler_List_HappyPath(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
+func TestMaintenanceHandler_List_ByPropertyID(t *testing.T) {
+	m1 := sampleMaintenanceTkt("tenant-m")
+	m1.ID = "maint-p1-open"
+	m1.PropertyID = "prop-1"
+	m1.Status = maintenance.StatusEmAnalise
+
+	m2 := sampleMaintenanceTkt("tenant-m")
+	m2.ID = "maint-p1-done"
+	m2.PropertyID = "prop-1"
+	m2.Status = maintenance.StatusConcluido
+
+	m3 := sampleMaintenanceTkt("tenant-m")
+	m3.ID = "maint-p2"
+	m3.PropertyID = "prop-2"
+
+	repo := newFakeMaintenanceRepo(m1, m2, m3)
+	r := newMaintenanceRouter(repo, "tenant-m")
+
+	w := doRequest(r, http.MethodGet, "/maintenance?property_id=prop-1", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "maint-p1-open")
+	assert.Contains(t, w.Body.String(), "maint-p1-done")
+	assert.NotContains(t, w.Body.String(), "maint-p2")
+
+	wStatus := doRequest(r, http.MethodGet, "/maintenance?property_id=prop-1&status=Em%20An%C3%A1lise", "")
+	assert.Equal(t, http.StatusOK, wStatus.Code)
+	assert.Contains(t, wStatus.Body.String(), "maint-p1-open")
+	assert.NotContains(t, wStatus.Body.String(), "maint-p1-done")
+
+	// limit=0 and negative offset must clamp cleanly instead of panicking on offset/limit
+	wClamp := doRequest(r, http.MethodGet, "/maintenance?property_id=prop-1&limit=0&offset=-5", "")
+	assert.Equal(t, http.StatusOK, wClamp.Code)
+}
+
 func TestMaintenanceHandler_ChangeStatus_HappyPath(t *testing.T) {
 	maint := sampleMaintenanceTkt("tenant-m")
 	repo := newFakeMaintenanceRepo(maint)

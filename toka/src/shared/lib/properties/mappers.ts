@@ -79,6 +79,15 @@ const propertyTypeLabelFromBackend: Record<string, Property["type"]> = {
   commercial: "Comercial",
 };
 
+const normalizeValidTimestamp = (raw?: string): string | undefined => {
+  if (!raw || typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("0001-")) return undefined;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime()) || parsed.getUTCFullYear() < 1900) return undefined;
+  return trimmed;
+};
+
 export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   // Go serializa slices vazios com `omitempty`. Assim, um imóvel sem fotos
   // pode chegar como `media: {}` (principalmente registros antigos). Trate o
@@ -143,7 +152,9 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     },
     price: effectiveListingType === "rent" ? rentPrice : salePrice,
     salePrice,
+    saleOriginalPrice: pricing.sale_price?.original_amount || undefined,
     rentPrice,
+    rentOriginalPrice: pricing.rent_price?.original_amount || undefined,
     condominiumFee: pricing.condominium_fee?.current_amount || 0,
     propertyTax: pricing.property_tax?.current_amount || 0,
     type: propertyTypeLabelFromBackend[String(dto.property_type || "").toLowerCase()] || "Apartamento",
@@ -163,7 +174,11 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     // short-circuiting on "" (which `??` would not catch).
     ownerId: dto.owner?.id || undefined,
     owners: Array.isArray(dto.owners)
-      ? dto.owners.map((o) => ({ id: o.id, percentage: o.percentage }))
+      ? dto.owners.map((o) => ({
+          id: o.id,
+          percentage: o.percentage,
+          since: normalizeValidTimestamp(o.since),
+        }))
       : undefined,
     capturingBrokers: Array.isArray(dto.capturing_brokers)
       ? dto.capturing_brokers.map((b) => ({
@@ -171,6 +186,7 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
           role: b.role,
           creci: b.creci,
           commissionPct: b.commission_pct,
+          capturedAt: normalizeValidTimestamp(b.captured_at),
         }))
       : undefined,
     intermediationContractId: dto.intermediation_contract_id,

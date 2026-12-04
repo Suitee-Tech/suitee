@@ -189,3 +189,29 @@ describe("mapPropertyDtoToProperty & buildPropertyLegalDto — registro em cart�
     expect(buildPropertyLegalDto({ registrationNumber: "   ", notaryOffice: "" })).toBeUndefined();
   });
 });
+
+describe("mapPropertyDtoToProperty — price & metadata preservation", () => {
+  it("preserves original_amount, owner since and broker captured_at timestamps", () => {
+    const mapped = mapPropertyDtoToProperty({
+      ...buildDto(),
+      pricing: {
+        sale_price: { current_amount: 480000, original_amount: 500000, currency: "BRL" },
+        rent_price: { current_amount: 3200, original_amount: 2900, currency: "BRL" },
+      },
+      capturing_brokers: [
+        {
+          id: "09d60e89-18bf-45ba-884c-00f62a6c5d13",
+          role: "captador",
+          captured_at: "2026-01-15T10:00:00Z",
+        },
+      ],
+    } as PropertyDTO);
+
+    expect(mapped.salePrice).toBe(480000);
+    expect(mapped.saleOriginalPrice).toBe(500000);
+    expect(mapped.rentPrice).toBe(3200);
+    expect(mapped.rentOriginalPrice).toBe(2900);
+    expect(mapped.owners?.[0]?.since).toBeUndefined();
+    expect(mapped.capturingBrokers?.[0]?.capturedAt).toBe("2026-01-15T10:00:00Z");
+  });
+});

@@ -294,8 +294,19 @@ func (h *ContractHandler) List(c *gin.Context) {
 		return
 	}
 
-	contracts, err := h.service.ListContracts(c.Request.Context(), tenantID, nil)
+	filter := service.ContractListFilter{
+		PropertyID: c.Query("property_id"),
+		DealID:     c.Query("deal_id"),
+		Type:       c.Query("type"),
+		Status:     c.Query("status"),
+	}
+
+	contracts, err := h.service.ListContractsFiltered(c.Request.Context(), tenantID, callerBrokerScope(c), filter)
 	if err != nil {
+		if errors.Is(err, service.ErrDealNotInScope) || err.Error() == "contract not found" {
+			response.Success(c, "Contracts retrieved successfully", []*contract.Contract{})
+			return
+		}
 		if err.Error() == "unauthorized" {
 			response.Unauthorized(c, err.Error())
 		} else if isNotImplemented(err) {
