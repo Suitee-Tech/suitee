@@ -9,6 +9,7 @@ import {
 } from "../../contracts/contractDateVariables";
 import { getVariableByKey } from "../../contracts/contractVariables";
 import { Button } from "../../ui/button";
+import { NativeSelect } from "../../ui/native-select";
 
 interface AdvancedDateVariableBuilderProps {
   onSelect: (key: string) => void | Promise<unknown>;
@@ -51,20 +52,20 @@ export function AdvancedDateVariableBuilder({
       </div>
       <div className="space-y-1">
         <label htmlFor={`${id}-base`} className="text-xs font-medium">Data de referência</label>
-        <select id={`${id}-base`} value={baseKey} onChange={(event) => setBaseKey(event.target.value as ContractDateBaseKey)} className={fieldClass}>
+        <NativeSelect id={`${id}-base`} value={baseKey} onChange={(event) => setBaseKey(event.target.value as ContractDateBaseKey)} className={fieldClass}>
           {CONTRACT_DATE_BASE_KEYS.map((key) => (
             <option key={key} value={key}>{key} — {getVariableByKey(key)?.label || key}</option>
           ))}
-        </select>
+        </NativeSelect>
         <code className="block break-all font-mono text-caption text-primary-700">{`{{${baseKey}}}`}</code>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1">
           <label htmlFor={`${id}-direction`} className="text-xs font-medium">Operação</label>
-          <select id={`${id}-direction`} value={direction} onChange={(event) => setDirection(event.target.value as "plus" | "minus")} className={fieldClass}>
+          <NativeSelect id={`${id}-direction`} value={direction} onChange={(event) => setDirection(event.target.value as "plus" | "minus")} className={fieldClass}>
             <option value="plus">Somar (plus)</option>
             <option value="minus">Subtrair (minus)</option>
-          </select>
+          </NativeSelect>
         </div>
         <div className="space-y-1">
           <label htmlFor={`${id}-amount`} className="text-xs font-medium">Quantidade</label>
@@ -73,17 +74,17 @@ export function AdvancedDateVariableBuilder({
       </div>
       <div className="space-y-1">
         <label htmlFor={`${id}-unit`} className="text-xs font-medium">Unidade do prazo</label>
-        <select id={`${id}-unit`} value={unit} onChange={(event) => setUnit(event.target.value as ContractDateUnit)} className={fieldClass}>
+        <NativeSelect id={`${id}-unit`} value={unit} onChange={(event) => setUnit(event.target.value as ContractDateUnit)} className={fieldClass}>
           {Object.entries(UNIT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       <div className="space-y-1">
         <label htmlFor={`${id}-format`} className="text-xs font-medium">Formato da data</label>
-        <select id={`${id}-format`} value={format} onChange={(event) => setFormat(event.target.value as ContractDateFormat)} className={fieldClass}>
+        <NativeSelect id={`${id}-format`} value={format} onChange={(event) => setFormat(event.target.value as ContractDateFormat)} className={fieldClass}>
           <option value="br">DD/MM/AAAA</option>
           <option value="iso">AAAA-MM-DD (ISO)</option>
           <option value="written">Por extenso (português)</option>
-        </select>
+        </NativeSelect>
       </div>
       {unit === "business_days" && <p className="text-xs leading-relaxed text-muted-foreground">Dias úteis excluem apenas sábados e domingos; feriados são contados.</p>}
       {(unit === "months" || unit === "years") && <p className="text-xs leading-relaxed text-muted-foreground">Quando o dia não existir no mês de destino, será usado o último dia desse mês.</p>}

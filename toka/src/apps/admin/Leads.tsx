@@ -1242,7 +1242,7 @@ function NewLeadPanel({
               )}
               <Popover open={leadTypeComboOpen} onOpenChange={setLeadTypeComboOpen}>
                 <PopoverTrigger asChild>
-                  <Button variant="outline" role="combobox" aria-expanded={leadTypeComboOpen} className="flex-1 justify-between">
+                  <Button variant="outline" role="combobox" aria-expanded={leadTypeComboOpen} className="flex-1 h-auto px-3 py-2 justify-between bg-card border-border rounded-md">
                     <div className="flex items-center gap-2 min-w-0">
                       <selectedLeadTypeOption.icon className="w-4 h-4 text-muted-foreground" />
                       <span className="truncate">{selectedLeadTypeOption.label}</span>
@@ -1420,7 +1420,7 @@ function NewLeadPanel({
               <label htmlFor={`${fieldId}-broker`} className="text-sm font-bold text-foreground">Corretor Responsável</label>
               <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
                 <PopoverTrigger asChild>
-                  <Button id={`${fieldId}-broker`} aria-label="Corretor Responsável" variant="outline" role="combobox" aria-expanded={brokerComboOpen} className="w-full justify-between mt-1">
+                  <Button id={`${fieldId}-broker`} aria-label="Corretor Responsável" variant="outline" role="combobox" aria-expanded={brokerComboOpen} className="w-full h-auto px-3 py-2 justify-between mt-1 bg-card border-border rounded-md">
                     {selectedBroker ? (
                       <div className="flex items-center gap-2 min-w-0">
                         <Avatar className="w-6 h-6 border border-border">

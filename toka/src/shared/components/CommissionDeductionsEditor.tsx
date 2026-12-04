@@ -394,7 +394,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
               value={kind}
               onChange={(e) => handleKindChange(e.target.value as DeductionKind)}
               wrapperClassName="w-full min-w-0"
-              className="w-full min-w-0"
+              className="h-10 w-full min-w-0 bg-card border-border rounded-xl"
             >
               {KIND_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -408,7 +408,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
               placeholder="Descrição (opcional)"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
+              className="h-10 w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
             />
             {mode === "amount" ? (
               <MoneyInput
@@ -416,7 +416,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
                 placeholder="0,00"
                 value={amount === "" ? undefined : (parsedAmount ?? undefined)}
                 onChange={(v) => setAmount(v === undefined ? "" : String(v))}
-                className="w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
+                className="h-10 w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
               />
             ) : (
               <PercentInput
@@ -429,10 +429,10 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
                 }}
                 onBlur={() => setTouched(true)}
                 aria-invalid={displayedError ? true : undefined}
-                className="w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
+                className="h-10 w-full min-w-0 px-3 py-2 bg-card border border-border rounded-xl text-sm"
               />
             )}
-            <Button onClick={handleAdd} disabled={loading} className="w-full">
+            <Button onClick={handleAdd} disabled={loading} className="w-full rounded-xl">
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               <span className="ml-2">Adicionar</span>
             </Button>
