@@ -337,3 +337,72 @@ func TestCheckFirstContactSLAViolations_GuardSkipsMarkedAndZeroAssigned(t *testi
 		t.Errorf("expected no events (#427 flood guard), got %d", len(bus.reliable))
 	}
 }
+
+type slaCheckLeadRepo struct {
+	captureRepo
+	pending []*lead.Lead
+}
+
+func (r *slaCheckLeadRepo) ListForSLARedirect(_ context.Context, _ string, _ []string, maxRetries int, cutoff time.Time, _ int64) ([]*lead.Lead, error) {
+	out := make([]*lead.Lead, 0, len(r.pending))
+	for _, l := range r.pending {
+		if l.RouletteRetries < maxRetries && !l.AssignedAt.After(cutoff) {
+			clone := *l
+			out = append(out, &clone)
+		}
+	}
+	return out, nil
+}
+
+type slaCheckRouletteRepo struct {
+	lead.RouletteRepository
+	tenants []string
+	cfg     *lead.RouletteConfig
+}
+
+func (r *slaCheckRouletteRepo) ListEnabledTenantIDs(_ context.Context) ([]string, error) {
+	return r.tenants, nil
+}
+
+func (r *slaCheckRouletteRepo) GetConfig(_ context.Context, _ string) (*lead.RouletteConfig, error) {
+	return r.cfg, nil
+}
+
+func TestCheckSLAViolations_DoesNotPrematurelyExpireStandardLeadByShortVIPTier(t *testing.T) {
+	now := time.Now()
+	standardLead := &lead.Lead{
+		ID:               "lead-standard-1",
+		TenantID:         "t-1",
+		Source:           lead.LeadSourceWebsite,
+		Status:           lead.LeadStatusPendingAcceptance,
+		AssignedBrokerID: "broker-1",
+		AssignedAt:       now.Add(-2 * time.Minute),
+		ExpiresAt:        now.Add(3 * time.Minute),
+	}
+
+	repo := &slaCheckLeadRepo{pending: []*lead.Lead{standardLead}}
+	rouletteRepo := &slaCheckRouletteRepo{
+		tenants: []string{"t-1"},
+		cfg: &lead.RouletteConfig{
+			Enabled: true,
+			SLATiers: []lead.SLATier{
+				{ID: "sla-standard", Name: "Padrão", TimeLimitMin: 5, MaxRetries: 2, AppliesTo: nil},
+				{ID: "sla-vip", Name: "VIP", TimeLimitMin: 1, MaxRetries: 1, AppliesTo: []string{"vip"}},
+			},
+			Escalation: []lead.EscalationStep{{ID: "s1", Label: "Notificar", Action: "notify_manager"}},
+		},
+	}
+	bus := &captureBus{}
+	svc := &LeadSLAService{leadRepo: repo, rouletteRepo: rouletteRepo, eventBus: bus}
+
+	if err := svc.CheckSLAViolations(context.Background()); err != nil {
+		t.Fatalf("CheckSLAViolations: %v", err)
+	}
+
+	if len(repo.updated) != 0 {
+		t.Fatalf("standard 5m lead was prematurely expired/updated at 2m by VIP 1m tier: updated=%d", len(repo.updated))
+	}
+	if len(bus.reliable) != 0 {
+		t.Fatalf("expected no escalation/reassignment events before 5m SLA expires, got %d", len(bus.reliable))
+	}
+}

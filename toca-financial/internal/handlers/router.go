@@ -721,6 +721,7 @@ func SetupRouter(
 		// obrigação por fora do sistema. Regerar recria a ordem a partir da
 		// cancelada e reabre a comissão/lançamento vinculados.
 		payoutOrders.POST("/:id/regenerate", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Regenerate)
+		payoutOrders.POST("/from-commission", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.CreateFromCommission)
 		payoutOrders.POST("/group", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Group)
 		// Admin-only "recompute splits" hook — used when commission rules
 		// were corrected after the charge cleared.

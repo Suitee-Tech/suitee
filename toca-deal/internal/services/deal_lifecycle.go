@@ -199,6 +199,9 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 			if principal.Role != customerRole && principal.Role != deal.PartyRoleOwner {
 				continue
 			}
+			if isCompanyParty(principal) {
+				continue
+			}
 			if principal.NoSpouseDeclared {
 				continue
 			}
@@ -447,6 +450,22 @@ func (s *DealService) UpdateDetailsAuthorized(
 	})
 
 	return d, nil
+}
+
+func isCompanyParty(p *deal.Party) bool {
+	if p == nil {
+		return false
+	}
+	if p.Kind == deal.PartyKindCompany {
+		return true
+	}
+	digits := 0
+	for _, r := range p.Document {
+		if r >= '0' && r <= '9' {
+			digits++
+		}
+	}
+	return digits == 14
 }
 
 func isValidTransition(current, next deal.Status) bool {

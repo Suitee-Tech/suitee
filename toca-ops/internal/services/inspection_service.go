@@ -95,9 +95,11 @@ func (s *InspectionService) Create(ctx context.Context, insp *inspection.Inspect
 		return err
 	}
 	insp.Type = inspection.NormalizeType(insp.Type)
+	s.canonicalizeInspectionURLs(insp)
 	if err := s.repo.Create(ctx, insp); err != nil {
 		return err
 	}
+	s.hydrateInspectionURLs(ctx, insp)
 	s.publishScheduled(ctx, insp)
 	return nil
 }
@@ -133,8 +135,76 @@ func (s *InspectionService) CreateScheduled(ctx context.Context, id string, insp
 	return s.Create(ctx, insp)
 }
 
+func (s *InspectionService) signInspectionURL(ctx context.Context, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || s.storage == nil {
+		return raw
+	}
+	key := ""
+	if k, ok := storage.ExtractStorageObjectKey(InspectionBucket, raw); ok {
+		key = k
+	} else if !strings.Contains(raw, "://") && !strings.HasPrefix(raw, "/") {
+		key = raw
+	}
+	if key == "" {
+		return raw
+	}
+	if signed, err := s.storage.GetPresignedURL(ctx, InspectionBucket, key, 15*time.Minute); err == nil && signed != "" {
+		return signed
+	}
+	return raw
+}
+
+func (s *InspectionService) canonicalizeStorageURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || s.storage == nil {
+		return raw
+	}
+	if key, ok := storage.ExtractStorageObjectKey(InspectionBucket, trimmed); ok {
+		if canonical := s.storage.GetURL(InspectionBucket, key); canonical != "" {
+			return canonical
+		}
+	}
+	return raw
+}
+
+func (s *InspectionService) canonicalizeInspectionURLs(insp *inspection.Inspection) {
+	if insp == nil || s.storage == nil {
+		return
+	}
+	insp.ReportURL = s.canonicalizeStorageURL(insp.ReportURL)
+	for i := range insp.Findings {
+		for j, u := range insp.Findings[i].Photos {
+			insp.Findings[i].Photos[j] = s.canonicalizeStorageURL(u)
+		}
+		for j, u := range insp.Findings[i].Thumbnails {
+			insp.Findings[i].Thumbnails[j] = s.canonicalizeStorageURL(u)
+		}
+	}
+}
+
+func (s *InspectionService) hydrateInspectionURLs(ctx context.Context, insp *inspection.Inspection) *inspection.Inspection {
+	if insp == nil || s.storage == nil {
+		return insp
+	}
+	insp.ReportURL = s.signInspectionURL(ctx, insp.ReportURL)
+	for i := range insp.Findings {
+		for j, u := range insp.Findings[i].Photos {
+			insp.Findings[i].Photos[j] = s.signInspectionURL(ctx, u)
+		}
+		for j, u := range insp.Findings[i].Thumbnails {
+			insp.Findings[i].Thumbnails[j] = s.signInspectionURL(ctx, u)
+		}
+	}
+	return insp
+}
+
 func (s *InspectionService) GetByID(ctx context.Context, tenantID, id string) (*inspection.Inspection, error) {
-	return s.loadTenantInspection(ctx, tenantID, id)
+	insp, err := s.loadTenantInspection(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.hydrateInspectionURLs(ctx, insp), nil
 }
 
 func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspection) error {
@@ -159,9 +229,11 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 	}
 	insp.TenantID = existing.TenantID
 	insp.CreatedAt = existing.CreatedAt
+	s.canonicalizeInspectionURLs(insp)
 	if err := s.repo.Update(ctx, insp); err != nil {
 		return err
 	}
+	s.hydrateInspectionURLs(ctx, insp)
 	if existing.Status != inspection.StatusConcluida && insp.Status == inspection.StatusConcluida && insp.ReportURL != "" {
 		if insp.CompletedDate == nil {
 			now := time.Now()
@@ -182,7 +254,14 @@ func (s *InspectionService) Delete(ctx context.Context, tenantID, id string) err
 }
 
 func (s *InspectionService) List(ctx context.Context, f inspection.ListFilter) ([]*inspection.Inspection, int64, error) {
-	return s.repo.List(ctx, f)
+	items, total, err := s.repo.List(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, item := range items {
+		s.hydrateInspectionURLs(ctx, item)
+	}
+	return items, total, nil
 }
 
 func (s *InspectionService) RecordDeductions(ctx context.Context, tenantID, id string, deductions []inspection.Deduction) (*inspection.Inspection, error) {
@@ -357,7 +436,16 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 		},
 	})
 
-	return &UploadFindingPhotosResult{URLs: urls, Thumbnails: thumbURLs}, nil
+	signedURLs := make([]string, len(urls))
+	for i, u := range urls {
+		signedURLs[i] = s.signInspectionURL(ctx, u)
+	}
+	signedThumbs := make([]string, len(thumbURLs))
+	for i, u := range thumbURLs {
+		signedThumbs[i] = s.signInspectionURL(ctx, u)
+	}
+
+	return &UploadFindingPhotosResult{URLs: signedURLs, Thumbnails: signedThumbs}, nil
 }
 
 func isAcceptedImageContentType(ct string) bool {

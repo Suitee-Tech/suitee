@@ -54,6 +54,18 @@ var ErrSplitLockedAfterSigned = errors.New("broker_participations are locked bec
 // corpo da requisição.
 var ErrBrokerNotInTenant = errors.New("broker_participations references a broker that does not belong to this company")
 
+// snapshotBrokerParticipations wraps a defensive copy of the slice in a struct
+// because audit.Snapshot expects a JSON object rather than a top-level array.
+func snapshotBrokerParticipations(bps []deal.BrokerParticipation) map[string]any {
+	copied := make([]deal.BrokerParticipation, len(bps))
+	copy(copied, bps)
+	return audit.Snapshot(struct {
+		BrokerParticipations []deal.BrokerParticipation `json:"broker_participations"`
+	}{
+		BrokerParticipations: copied,
+	})
+}
+
 // SetBrokerParticipations replaces the entire BrokerParticipations array on
 // a deal in one atomic update. Issue #420 — used by the admin/gestor UI
 // when ajustando a distribuição de comissão (captador / visitador /
@@ -125,7 +137,7 @@ func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dea
 		return nil, err
 	}
 
-	beforeSnapshot := audit.Snapshot(d.BrokerParticipations)
+	beforeSnapshot := snapshotBrokerParticipations(d.BrokerParticipations)
 	d.BrokerParticipations = append([]deal.BrokerParticipation{}, participations...) // defensive copy
 
 	// Atualiza o percentual de comissão do deal se o caller enviou.
@@ -147,8 +159,8 @@ func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dea
 		Action:     "deal.broker_participations.updated",
 		EntityType: "Deal",
 		EntityID:   d.ID,
-		Before:     map[string]any{"broker_participations": beforeSnapshot},
-		After:      map[string]any{"broker_participations": audit.Snapshot(d.BrokerParticipations)},
+		Before:     beforeSnapshot,
+		After:      snapshotBrokerParticipations(d.BrokerParticipations),
 		Metadata: map[string]any{
 			"actor_id":    actorID,
 			"actor_email": actorEmail,

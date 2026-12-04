@@ -27,6 +27,9 @@ func (ticketAttachmentStorage) GetPresignedPutURL(context.Context, string, strin
 	return "", nil
 }
 func (ticketAttachmentStorage) IsPrivate(string) bool { return true }
+func (ticketAttachmentStorage) Exists(context.Context, string, string) (bool, error) {
+	return false, nil
+}
 
 // fakeTicketRepo is an in-memory ticket.Repository for unit-testing TicketService.
 type fakeTicketRepo struct {

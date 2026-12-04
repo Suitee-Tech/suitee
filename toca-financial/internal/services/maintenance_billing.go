@@ -434,7 +434,18 @@ func (s *MaintenanceBillingService) createStandaloneMaintenanceCharge(
 	// O pagador é a parte do chamado: o inquilino ou o proprietário,
 	// conforme a responsabilidade escolhida.
 	payerLeadID := billingFirstNonEmpty(in.PayerLeadID, in.RequesterLeadID)
-	ownerID := payerLeadID
+	ownerID := strings.TrimSpace(in.OwnerLeadID)
+	if ownerID == "" && s.rentalConfigRepo != nil && strings.TrimSpace(in.ContractID) != "" {
+		if cfg, cerr := s.rentalConfigRepo.GetByContractID(ctx, in.TenantID, in.ContractID); cerr == nil && cfg != nil {
+			ownerID = strings.TrimSpace(cfg.OwnerID)
+		}
+	}
+	if ownerID == "" && strings.EqualFold(strings.TrimSpace(in.PayerRole), "owner") {
+		ownerID = payerLeadID
+	}
+	if ownerID == "" {
+		ownerID = strings.TrimSpace(nature.ItemOwner)
+	}
 	referenceMonth := s.now().Format("2006-01")
 	due := s.now().AddDate(0, 0, 30)
 

@@ -210,6 +210,36 @@ func (s *MaintenanceService) ChangeStatus(ctx context.Context, tenantID, id, new
 	return ticket, nil
 }
 
+// AddComment appends an operator/client comment to a maintenance ticket and persists it.
+func (s *MaintenanceService) AddComment(ctx context.Context, tenantID, id, authorID, authorName, authorRole, body string) (*maintenance.MaintenanceTicket, error) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return nil, fmt.Errorf("comment body is required")
+	}
+	ticket, err := s.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(authorName) == "" {
+		authorName = "Equipe"
+	}
+	if strings.TrimSpace(authorRole) == "" {
+		authorRole = "operator"
+	}
+	ticket.Comments = append(ticket.Comments, maintenance.MaintenanceComment{
+		ID:         uuid.NewString(),
+		AuthorID:   strings.TrimSpace(authorID),
+		AuthorName: strings.TrimSpace(authorName),
+		AuthorRole: strings.TrimSpace(authorRole),
+		Body:       body,
+		CreatedAt:  time.Now(),
+	})
+	if err := s.repo.Update(ctx, ticket); err != nil {
+		return nil, err
+	}
+	return ticket, nil
+}
+
 func (s *MaintenanceService) publishRequested(ctx context.Context, t *maintenance.MaintenanceTicket) {
 	if s.eventBus == nil {
 		return

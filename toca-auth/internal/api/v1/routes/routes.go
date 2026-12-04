@@ -182,6 +182,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 
 			// Portal isolated endpoints
 			auth.POST("/portal/refresh", authHandler.PortalRefreshToken)
+			auth.POST("/portal/logout", authHandler.PortalLogout)
 
 			// Internal endpoints.
 			//

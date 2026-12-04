@@ -352,18 +352,75 @@ func portalAppointmentLeadIDs(d *deal.Deal, accountID, email string) []string {
 	return ids
 }
 
+func portalChargeLookupContext(foundDeal *deal.Deal, accountID, email string) (string, string) {
+	seen := map[string]bool{}
+	ids := make([]string, 0, 6)
+	addID := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		ids = append(ids, v)
+	}
+	addID(accountID)
+
+	var my *deal.Party
+	for i := range foundDeal.Parties {
+		p := &foundDeal.Parties[i]
+		if (accountID != "" && p.AccountID == accountID) ||
+			(email != "" && strings.EqualFold(strings.TrimSpace(p.Email), strings.TrimSpace(email))) {
+			my = p
+			break
+		}
+	}
+
+	role := string(deal.SignatoryRoleLocatario)
+	for _, signer := range foundDeal.Signers {
+		if (accountID != "" && signer.AccountID == accountID) ||
+			(email != "" && strings.EqualFold(strings.TrimSpace(signer.Email), strings.TrimSpace(email))) {
+			role = string(signer.Role)
+			break
+		}
+	}
+
+	if my != nil {
+		addID(my.ID)
+		addID(my.LeadID)
+		if my.Role == deal.PartyRoleOwner {
+			role = "owner"
+		} else if my.Role != "" && role == string(deal.SignatoryRoleLocatario) {
+			role = string(my.Role)
+		}
+		for i := range foundDeal.Parties {
+			p := &foundDeal.Parties[i]
+			if p.Representation != nil && p.Representation.RepresentativePartyID == my.ID {
+				addID(p.ID)
+				addID(p.LeadID)
+				if p.Role == deal.PartyRoleOwner {
+					role = "owner"
+				}
+			}
+		}
+	}
+	return strings.Join(ids, ","), role
+}
+
 func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*portal.Charge, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
 	}
 
-	role := string(deal.SignatoryRoleLocatario)
-	// Find customer role
-	for _, signer := range foundDeal.Signers {
-		if signer.AccountID == accountID || signer.Email == email {
-			role = string(signer.Role)
-			break
+	customerQuery, role := portalChargeLookupContext(foundDeal, accountID, email)
+	var contractIDs []string
+	if s.contractRepo != nil {
+		if contractsList, cerr := s.contractRepo.GetByDealID(ctx, foundDeal.TenantID, foundDeal.ID); cerr == nil {
+			for _, c := range contractsList {
+				if c != nil && strings.TrimSpace(c.ID) != "" {
+					contractIDs = append(contractIDs, strings.TrimSpace(c.ID))
+				}
+			}
 		}
 	}
 
@@ -371,7 +428,9 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, de
 	// o tenant pela credencial e recusa chamada de serviço sem ele (achado A3).
 	// Sem isto a tela Financeiro do portal recebia 403 do próprio handler, que
 	// traduzia o 400 de parâmetro ausente como "acesso negado".
-	charges, err := s.financialClient.ListChargesByCustomer(ctx, foundDeal.TenantID, foundDeal.ID, accountID, role)
+	charges, err := s.financialClient.ListChargesByCustomerWithContract(
+		ctx, foundDeal.TenantID, foundDeal.ID, strings.Join(contractIDs, ","), customerQuery, role,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrPortalUpstreamUnavailable, err)
 	}
@@ -1229,7 +1288,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		return nil, errors.New("checklist item not found")
 	}
 
-	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal")
+	d.AddHistory(d.Status, accountID, "Documento enviado pelo portal do cliente")
 	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
@@ -1355,13 +1414,24 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 	if item == nil {
 		return nil, errors.New("checklist item not found")
 	}
-	if item.PartyID == "" || item.PartyID != myPartyID {
+	targetPartyID := item.PartyID
+	isAllowed := targetPartyID != "" && targetPartyID == myPartyID
+	if !isAllowed && targetPartyID != "" {
+		for i := range d.Parties {
+			p := &d.Parties[i]
+			if p.ID == targetPartyID && p.Representation != nil && p.Representation.RepresentativePartyID == myPartyID {
+				isAllowed = true
+				break
+			}
+		}
+	}
+	if !isAllowed {
 		return nil, errors.New("access denied")
 	}
 
 	partyIdx := -1
 	for i := range d.Parties {
-		if d.Parties[i].ID == myPartyID {
+		if d.Parties[i].ID == targetPartyID {
 			partyIdx = i
 			break
 		}
@@ -1767,7 +1837,7 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 		return nil, errors.New("checklist item not found")
 	}
 
-	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal (presigned)")
+	d.AddHistory(d.Status, accountID, "Documento enviado pelo portal do cliente (upload direto)")
 	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
@@ -1800,7 +1870,7 @@ func (s *DealService) PortalUploadChecklistItem(ctx context.Context, tenantID, d
 		return nil, err
 	}
 	d.UpdateChecklistItemStatus(itemID, deal.ChecklistUploaded, "")
-	d.AddHistory(d.Status, "portal", "Document uploaded via client portal")
+	d.AddHistory(d.Status, "portal", "Documento enviado pelo portal do cliente")
 	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}

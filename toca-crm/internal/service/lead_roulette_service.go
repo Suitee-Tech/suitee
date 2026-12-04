@@ -677,6 +677,13 @@ func matchSLATier(l *lead.Lead, tiers []lead.SLATier) *lead.SLATier {
 		out := tiers[fallbackIdx]
 		return &out
 	}
+	// If SLATiers are configured without an empty-tag fallback tier, fall back to
+	// the first tier so newly assigned leads don't silently stay NEW and cause
+	// 409 Conflict when the broker clicks "Aceitar" on the SLA prompt.
+	if len(tiers) > 0 {
+		out := tiers[0]
+		return &out
+	}
 	return nil
 }
 
@@ -796,6 +803,21 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	// Important: update the struct in memory because subsequent operations might overwrite it in DB
 	l.AssignedBrokerID = brokerID
 
+	// Calculate SLA Expiration BEFORE recording history so reason reflects the real state.
+	sla := matchSLATier(l, cfg.SLATiers)
+	historyReason := "assigned"
+	if sla != nil && sla.TimeLimitMin > 0 {
+		now := time.Now()
+		l.ExpiresAt = now.Add(time.Duration(sla.TimeLimitMin) * time.Minute)
+		l.Status = lead.LeadStatusPendingAcceptance
+		l.AssignedAt = now
+		historyReason = "pending_acceptance"
+		if uerr := s.leadRepo.Update(ctx, l); uerr != nil {
+			logger.Warn("AssignByRoulette failed to persist PENDING_ACCEPTANCE SLA fields",
+				"lead_id", l.ID, "tenant_id", l.TenantID, "error", uerr.Error())
+		}
+	}
+
 	// Save History
 	if s.historyRepo != nil {
 		_ = s.historyRepo.Create(ctx, &lead.RouletteHistory{
@@ -805,18 +827,9 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 			ToBrokerID: brokerID,
 			Stage:      stage,
 			Method:     string(method),
+			Reason:     historyReason,
 			CreatedAt:  time.Now(),
 		})
-	}
-
-	// Calculate SLA Expiration
-	sla := matchSLATier(l, cfg.SLATiers)
-	if sla != nil && sla.TimeLimitMin > 0 {
-		now := time.Now()
-		l.ExpiresAt = now.Add(time.Duration(sla.TimeLimitMin) * time.Minute)
-		l.Status = lead.LeadStatusPendingAcceptance
-		l.AssignedAt = now
-		_ = s.leadRepo.Update(ctx, l)
 	}
 
 	leadTags := l.DeriveTags()
@@ -869,6 +882,7 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 			Channels: channels,
 			Stage:    stage,
 			Method:   string(method),
+			Status:   string(l.Status),
 			Tags:     l.DeriveTags(),
 		})
 	}
@@ -887,6 +901,7 @@ type LeadAssignedEvent struct {
 	Channels []string `json:"channels"`
 	Stage    string   `json:"stage,omitempty"`
 	Method   string   `json:"method,omitempty"`
+	Status   string   `json:"status,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 }
 
