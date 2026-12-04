@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -28,19 +28,30 @@ import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
-import { propertyService, type PropertyDTO } from "../services/property.service";
+import { propertyService, type PropertyDTO, type PropertyHistoryResponseDTO } from "../services/property.service";
 import { siteService } from "../services/site.service";
 import { documentService, type DocumentDTO } from "../services/document.service";
+import { maintenanceService } from "../services/maintenance.service";
+import { inspectionService } from "../services/inspection.service";
+import { contractService } from "../services/contract.service";
+import { rentalService } from "../services/rental.service";
+import { dealService } from "../services/deal.service";
+import { commissionService } from "../services/commission.service";
+import { collectPages } from "../services/collectPages";
 import { PROPERTY_DOCUMENT_CATEGORIES } from "../documents/upload";
 import { EntityDocumentsSection } from "../components/documents/EntityDocumentsSection";
 import { propertyEntityDocumentsQueryKey } from "../components/PropertyDocumentsSection";
+import { PropertyContractsCard } from "../components/properties/PropertyContractsCard";
+import { PropertyMaintenanceInspectionsCard } from "../components/properties/PropertyMaintenanceInspectionsCard";
+import { PropertyPriceHistoryCard } from "../components/properties/PropertyPriceHistoryCard";
+import { PropertyOwnerBrokerHistoryCard } from "../components/properties/PropertyOwnerBrokerHistoryCard";
 import { unwrapApiData, toGatewayUrl } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { getImgproxyUrl } from "../services/imgproxy";
 import { SharedBadge } from "../components/SharedBadge";
 import { Button } from "../ui/button";
-import { Dialog, DialogContent } from "../ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { LoadError } from "../ui/load-error";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -212,9 +223,15 @@ export function PropertyDetails() {
   // `properties:create` nunca existiu no catálogo (ver Properties.tsx).
   const canWrite = can("properties:write") || can("properties:capture");
   const hasLoadedPermissions = profile !== null || !permissionsLoading;
-  const canReadDocs = !hasLoadedPermissions || can("documents:read");
-  const canWriteDocs = !hasLoadedPermissions || can("documents:write");
-  const canDeleteDocs = !hasLoadedPermissions || can("documents:delete");
+  const canReadDocs = hasLoadedPermissions && can("documents:read");
+  const canWriteDocs = hasLoadedPermissions && can("documents:write");
+  const canDeleteDocs = hasLoadedPermissions && can("documents:delete");
+  const canInspect = hasLoadedPermissions && can("rentals:inspect");
+  const canReadContracts = hasLoadedPermissions && can("contracts:read");
+  const canReadRentals = hasLoadedPermissions && can("rentals:read");
+  const canReadDeals = hasLoadedPermissions && can("deals:read");
+  const canReadFinance = hasLoadedPermissions && (can("finance:read") || can("commissions:write"));
+  const canReadLeads = hasLoadedPermissions && can("leads:read");
 
   // Owners are stored on the property as bare lead references and capturing
   // brokers as bare agent references — resolve their ids to display names so
@@ -229,6 +246,15 @@ export function PropertyDetails() {
     for (const a of agents) m.set(a.id, a.name);
     return m;
   }, [agents]);
+
+  const resolveLeadName = (leadId?: string) => {
+    if (!leadId) return "Não identificado";
+    return ownerNameById.get(leadId) || `Cadastro #${leadId.slice(0, 8)}`;
+  };
+  const resolveBrokerName = (brokerId?: string) => {
+    if (!brokerId) return "Corretor não identificado";
+    return brokerNameById.get(brokerId) || `Corretor #${brokerId.slice(0, 8)}`;
+  };
 
   const fromContext = useMemo(
     () => (id ? properties.find((p) => p.id === id) : null),
@@ -273,6 +299,127 @@ export function PropertyDetails() {
     enabled: Boolean(property?.id && tenantId && canReadDocs),
     staleTime: 30_000,
   });
+
+  const propertyHistoryQueryKey = ["property", tenantId ?? "no-tenant", property?.id ?? "", "history"] as const;
+
+  const propertyHistoryQuery = useQuery({
+    queryKey: propertyHistoryQueryKey,
+    queryFn: async (): Promise<PropertyHistoryResponseDTO> => {
+      if (!property?.id) return { property_id: "", price_history: [], owner_history: [] };
+      const data = await propertyService.getHistory(property.id);
+      return {
+        property_id: data?.property_id ?? property.id,
+        price_history: Array.isArray(data?.price_history) ? data.price_history : [],
+        owner_history: Array.isArray(data?.owner_history) ? data.owner_history : [],
+      };
+    },
+    enabled: Boolean(property?.id && tenantId),
+    staleTime: 30_000,
+  });
+
+  const maintenancesQuery = useQuery({
+    queryKey: ["property", tenantId ?? "no-tenant", property?.id ?? "", "maintenance"],
+    queryFn: async ({ signal }) => {
+      if (!property?.id) return [];
+      const propertyId = property.id;
+      return collectPages(
+        ({ limit, offset }) => maintenanceService.getAll({ property_id: propertyId, limit, offset }),
+        { signal },
+      );
+    },
+    enabled: Boolean(property?.id && tenantId && canInspect),
+    staleTime: 30_000,
+  });
+
+  const inspectionsQuery = useQuery({
+    queryKey: ["property", tenantId ?? "no-tenant", property?.id ?? "", "inspections"],
+    queryFn: async ({ signal }) => {
+      if (!property?.id) return [];
+      const propertyId = property.id;
+      return collectPages(
+        ({ limit, offset }) => inspectionService.getAll({ property_id: propertyId, limit, offset }),
+        { signal },
+      );
+    },
+    enabled: Boolean(property?.id && tenantId && canInspect),
+    staleTime: 30_000,
+  });
+
+  const contractsQuery = useQuery({
+    queryKey: ["property", tenantId ?? "no-tenant", property?.id ?? "", "contracts"],
+    queryFn: async () => {
+      if (!property?.id) return [];
+      const list = await contractService.getAll({ property_id: property.id });
+      return Array.isArray(list) ? list : [];
+    },
+    enabled: Boolean(property?.id && tenantId && canReadContracts),
+    staleTime: 30_000,
+  });
+
+  const rentalsQuery = useQuery({
+    queryKey: ["property", tenantId ?? "no-tenant", property?.id ?? "", "rentals"],
+    queryFn: async ({ signal }) => {
+      if (!property?.id) return [];
+      const propertyId = property.id;
+      return collectPages(
+        ({ limit, offset }) =>
+          rentalService.list({ property_id: propertyId, limit, offset }).then((res) => ({
+            data: Array.isArray(res.data?.data) ? res.data.data : [],
+            meta: res.data?.meta,
+          })),
+        { signal },
+      );
+    },
+    enabled: Boolean(property?.id && tenantId && canReadRentals),
+    staleTime: 30_000,
+  });
+
+  const dealsQuery = useQuery({
+    queryKey: ["property", tenantId ?? "no-tenant", property?.id ?? "", "deals"],
+    queryFn: async ({ signal }) => {
+      if (!property?.id) return [];
+      const propertyId = property.id;
+      return collectPages(
+        ({ limit, offset }) =>
+          dealService.list({ property_id: propertyId, limit, offset }).then((res) => ({
+            data: Array.isArray(res.data?.data) ? res.data.data : [],
+            meta: res.data?.meta,
+          })),
+        { signal },
+      );
+    },
+    enabled: Boolean(property?.id && tenantId && canReadDeals),
+    staleTime: 30_000,
+  });
+
+  const commissionsQuery = useQuery({
+    queryKey: ["property", tenantId ?? "no-tenant", property?.id ?? "", "commissions"],
+    queryFn: async ({ signal }) => {
+      if (!property?.id) return [];
+      const propertyId = property.id;
+      return collectPages(
+        ({ limit, offset }) => commissionService.listByProperty(propertyId, limit, offset),
+        { signal },
+      );
+    },
+    enabled: Boolean(property?.id && tenantId && canReadFinance),
+    staleTime: 30_000,
+  });
+
+  const historySignature = property
+    ? `${property.id}:${property.salePrice ?? ""}:${property.rentPrice ?? ""}:${property.ownerId ?? ""}:${(property.owners || []).map((o) => `${o.id}:${o.percentage ?? ""}`).join(",")}:${(property.capturingBrokers || []).map((b) => `${b.id}:${b.role}`).join(",")}`
+    : "";
+  const prevHistorySigRef = useRef<string>("");
+
+  useEffect(() => {
+    if (!property?.id || !tenantId || !historySignature) return;
+    if (prevHistorySigRef.current && prevHistorySigRef.current !== historySignature) {
+      void queryClient.invalidateQueries({
+        queryKey: ["property", tenantId ?? "no-tenant", property.id, "history"],
+      });
+    }
+    prevHistorySigRef.current = historySignature;
+  }, [historySignature, property?.id, tenantId, queryClient]);
   const propertyDocs = propertyDocsQuery.data ?? [];
 
   const [current, setCurrent] = useState(0);
@@ -282,12 +429,32 @@ export function PropertyDetails() {
   const [publicationSaving, setPublicationSaving] = useState(false);
   const [photosOpen, setPhotosOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
-  const [activeTab, setActiveTab] = useState("details");
+  const [activeTab, setActiveTab] = useState(() => {
+    const tabParam = (searchParams.get("tab") || searchParams.get("aba") || "").toLowerCase();
+    return ["details", "contracts", "maintenance", "finance", "docs", "history"].includes(tabParam)
+      ? tabParam
+      : "details";
+  });
 
   useEffect(() => {
     const edit = searchParams.get("edit");
     setEditOpen(edit === "1");
+    const tabParam = (searchParams.get("tab") || searchParams.get("aba") || "").toLowerCase();
+    if (["details", "contracts", "maintenance", "finance", "docs", "history"].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
   }, [searchParams]);
+
+  const galleryCount = property?.images?.length ? property.images.length : property?.image ? 1 : 0;
+  useEffect(() => {
+    if (galleryCount === 0) {
+      setCurrent(0);
+      setPhotoIndex(0);
+      return;
+    }
+    setCurrent((prev) => (prev >= galleryCount ? galleryCount - 1 : prev));
+    setPhotoIndex((prev) => (prev >= galleryCount ? galleryCount - 1 : prev));
+  }, [galleryCount]);
 
   if (!property && fallbackQuery.isLoading) {
     return <PropertyDetailsSkeleton />;
@@ -331,6 +498,7 @@ export function PropertyDetails() {
         open={editOpen && canWrite}
         onClose={() => {
           setEditOpen(false);
+          void queryClient.invalidateQueries({ queryKey: propertyHistoryQueryKey });
           const next = new URLSearchParams(searchParams);
           next.delete("edit");
           setSearchParams(next, { replace: true });
@@ -353,6 +521,7 @@ export function PropertyDetails() {
             property={hydratedEditProperty}
             onClose={() => {
               setEditOpen(false);
+              void queryClient.invalidateQueries({ queryKey: propertyHistoryQueryKey });
               const next = new URLSearchParams(searchParams);
               next.delete("edit");
               setSearchParams(next, { replace: true });
@@ -362,10 +531,11 @@ export function PropertyDetails() {
       </ExpandableSidePanel>
       <Dialog open={photosOpen} onOpenChange={setPhotosOpen}>
         <DialogContent className="max-w-5xl p-0 bg-black border-none">
+          <DialogTitle className="sr-only">Galeria de fotos — {property.title}</DialogTitle>
           <div className="relative">
             <img
               src={getImgproxyUrl(toGatewayUrl(gallery[photoIndex]?.url || ""), { width: 1800, height: 1200 })}
-              alt={property.title}
+              alt={gallery[photoIndex]?.description || property.title}
               className="w-full max-h-[80vh] object-contain bg-black"
             />
             {gallery.length > 1 ? (
@@ -377,6 +547,7 @@ export function PropertyDetails() {
                   onClick={() => setPhotoIndex((i) => (i - 1 + gallery.length) % gallery.length)}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-white bg-black/40 hover:bg-black/60"
                   title="Anterior"
+                  aria-label="Foto anterior"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </Button>
@@ -387,6 +558,7 @@ export function PropertyDetails() {
                   onClick={() => setPhotoIndex((i) => (i + 1) % gallery.length)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-white bg-black/40 hover:bg-black/60"
                   title="Próxima"
+                  aria-label="Próxima foto"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </Button>
@@ -401,7 +573,7 @@ export function PropertyDetails() {
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
+            <Button variant="ghost" size="icon" onClick={() => navigate(-1)} aria-label="Voltar">
               <ArrowLeft className="w-5 h-5" />
             </Button>
             <div className="min-w-0">
@@ -572,7 +744,7 @@ export function PropertyDetails() {
                       <CarouselItem key={`${img.url}-${idx}`} className="h-full overflow-hidden">
                         <img
                           src={getImgproxyUrl(toGatewayUrl(img.url), { width: 1400, height: 900 })}
-                          alt={property.title}
+                          alt={img.description || property.title}
                           className="block w-full h-full object-cover"
                         />
                       </CarouselItem>
@@ -699,13 +871,31 @@ export function PropertyDetails() {
           <PropertyWebPerformanceCard propertyId={property.id} publicationStatus={property.publicationStatus} propertyStatus={property.status} />
 
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid grid-cols-2 lg:grid-cols-4 w-full">
-              <TabsTrigger value="details">Detalhes & Características</TabsTrigger>
-              <TabsTrigger value="finance">Financeiro & Avaliação</TabsTrigger>
-              <TabsTrigger value="docs">
+            <TabsList className="flex flex-wrap items-center gap-1 w-full h-auto min-h-9 p-1">
+              <TabsTrigger value="details" className="flex-auto px-3 py-1.5">
+                Detalhes & Características
+              </TabsTrigger>
+              <TabsTrigger value="contracts" className="flex-auto px-3 py-1.5">
+                Contratos & Negócios
+                {(contractsQuery.data?.length || 0) + (dealsQuery.data?.length || 0) > 0
+                  ? ` (${(contractsQuery.data?.length || 0) + (dealsQuery.data?.length || 0)})`
+                  : ""}
+              </TabsTrigger>
+              <TabsTrigger value="maintenance" className="flex-auto px-3 py-1.5">
+                Manutenção & Vistorias
+                {(maintenancesQuery.data?.length || 0) + (inspectionsQuery.data?.length || 0) > 0
+                  ? ` (${(maintenancesQuery.data?.length || 0) + (inspectionsQuery.data?.length || 0)})`
+                  : ""}
+              </TabsTrigger>
+              <TabsTrigger value="finance" className="flex-auto px-3 py-1.5">
+                Financeiro & Preços
+              </TabsTrigger>
+              <TabsTrigger value="docs" className="flex-auto px-3 py-1.5">
                 Documentação{propertyDocs.length > 0 ? ` (${propertyDocs.length})` : ""}
               </TabsTrigger>
-              <TabsTrigger value="history">Histórico & CRM</TabsTrigger>
+              <TabsTrigger value="history" className="flex-auto px-3 py-1.5">
+                Histórico & Envolvidos
+              </TabsTrigger>
             </TabsList>
 
             <TabsContent value="details" className="mt-6">
@@ -771,7 +961,57 @@ export function PropertyDetails() {
               </div>
             </TabsContent>
 
-            <TabsContent value="finance" className="mt-6">
+            <TabsContent value="contracts" className="mt-6">
+              <PropertyContractsCard
+                contracts={contractsQuery.data ?? []}
+                rentals={rentalsQuery.data ?? []}
+                deals={dealsQuery.data ?? []}
+                canReadContracts={canReadContracts}
+                canReadRentals={canReadRentals}
+                canReadDeals={canReadDeals}
+                loadingContracts={contractsQuery.isLoading}
+                loadingRentals={rentalsQuery.isLoading}
+                loadingDeals={dealsQuery.isLoading}
+                contractsError={contractsQuery.isError}
+                rentalsError={rentalsQuery.isError}
+                dealsError={dealsQuery.isError}
+                onRetryContracts={() => {
+                  void contractsQuery.refetch();
+                }}
+                onRetryRentals={() => {
+                  void rentalsQuery.refetch();
+                }}
+                onRetryDeals={() => {
+                  void dealsQuery.refetch();
+                }}
+                resolveLeadName={resolveLeadName}
+                resolveBrokerName={resolveBrokerName}
+                onNavigate={(path) => navigate(path)}
+              />
+            </TabsContent>
+
+            <TabsContent value="maintenance" className="mt-6">
+              <PropertyMaintenanceInspectionsCard
+                maintenances={maintenancesQuery.data ?? []}
+                inspections={inspectionsQuery.data ?? []}
+                canInspect={canInspect}
+                canReadContracts={canReadContracts}
+                loadingMaintenances={maintenancesQuery.isLoading}
+                loadingInspections={inspectionsQuery.isLoading}
+                maintenancesError={maintenancesQuery.isError}
+                inspectionsError={inspectionsQuery.isError}
+                onRetryMaintenances={() => {
+                  void maintenancesQuery.refetch();
+                }}
+                onRetryInspections={() => {
+                  void inspectionsQuery.refetch();
+                }}
+                resolveBrokerName={resolveBrokerName}
+                onNavigate={(path) => navigate(path)}
+              />
+            </TabsContent>
+
+            <TabsContent value="finance" className="mt-6 space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="rounded-2xl border border-border bg-card p-5">
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
@@ -788,6 +1028,19 @@ export function PropertyDetails() {
                   availableFor={property.availableFor}
                 />
               </div>
+
+              <PropertyPriceHistoryCard
+                priceHistory={propertyHistoryQuery.data?.price_history}
+                salePrice={property.salePrice}
+                saleOriginalPrice={property.saleOriginalPrice}
+                rentPrice={property.rentPrice}
+                rentOriginalPrice={property.rentOriginalPrice}
+                loading={propertyHistoryQuery.isLoading}
+                error={propertyHistoryQuery.isError}
+                onRetry={() => {
+                  void propertyHistoryQuery.refetch();
+                }}
+              />
             </TabsContent>
 
             <TabsContent value="docs" className="mt-6">
@@ -867,52 +1120,33 @@ export function PropertyDetails() {
             </TabsContent>
 
             <TabsContent value="history" className="mt-6">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="rounded-2xl border border-border bg-card p-5">
-                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
-                    Corretores captadores
-                  </p>
-                  {property.capturingBrokers && property.capturingBrokers.length > 0 ? (
-                    <div className="space-y-2">
-                      {property.capturingBrokers.map((b) => (
-                        <div
-                          key={`${b.id}-${b.role}`}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2"
-                        >
-                          <span className="text-sm font-bold text-foreground truncate">{brokerNameById.get(b.id) || b.id}</span>
-                          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                            {b.role}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">Nenhum captador vinculado.</p>
-                  )}
-                </div>
-                <div className="rounded-2xl border border-border bg-card p-5">
-                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
-                    Proprietários
-                  </p>
-                  {property.owners && property.owners.length > 0 ? (
-                    <div className="space-y-2">
-                      {property.owners.map((o) => (
-                        <div
-                          key={o.id}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2"
-                        >
-                          <span className="text-sm font-bold text-foreground truncate">{ownerNameById.get(o.id) || o.id}</span>
-                          <span className="text-xs font-bold text-muted-foreground">
-                            {o.percentage !== undefined ? `${o.percentage}%` : "—"}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">Nenhum proprietário vinculado.</p>
-                  )}
-                </div>
-              </div>
+              <PropertyOwnerBrokerHistoryCard
+                ownerHistory={propertyHistoryQuery.data?.owner_history}
+                property={property}
+                deals={dealsQuery.data ?? []}
+                commissions={commissionsQuery.data ?? []}
+                canReadDeals={canReadDeals}
+                canReadFinance={canReadFinance}
+                canReadLeads={canReadLeads}
+                canReadContracts={canReadContracts}
+                loadingHistory={propertyHistoryQuery.isLoading}
+                loadingDeals={dealsQuery.isLoading || commissionsQuery.isLoading}
+                historyError={propertyHistoryQuery.isError}
+                dealsError={dealsQuery.isError}
+                commissionsError={commissionsQuery.isError}
+                onRetryHistory={() => {
+                  void propertyHistoryQuery.refetch();
+                }}
+                onRetryDeals={() => {
+                  void dealsQuery.refetch();
+                }}
+                onRetryCommissions={() => {
+                  void commissionsQuery.refetch();
+                }}
+                resolveLeadName={resolveLeadName}
+                resolveBrokerName={resolveBrokerName}
+                onNavigate={(path) => navigate(path)}
+              />
             </TabsContent>
           </Tabs>
         </div>

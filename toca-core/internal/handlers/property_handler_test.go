@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
+	repository "github.com/oginoino/toca-core/internal/repositories"
 	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/events"
 )
@@ -34,6 +36,8 @@ type fakePropertyService struct {
 	addBrokerErr     error
 	addOwnerErr      error
 	setDealErr       error
+	getHistoryResult *property.PropertyHistoryResponse
+	getHistoryErr    error
 }
 
 func (f *fakePropertyService) Create(ctx context.Context, p *property.Property) error {
@@ -75,8 +79,25 @@ func (f *fakePropertyService) AddOwner(ctx context.Context, propertyID string, o
 func (f *fakePropertyService) SetActiveDeal(ctx context.Context, propertyID, dealID string) error {
 	return f.setDealErr
 }
+func (f *fakePropertyService) GetHistory(ctx context.Context, propertyID string) (*property.PropertyHistoryResponse, error) {
+	if f.getHistoryErr != nil {
+		return nil, f.getHistoryErr
+	}
+	if f.getHistoryResult != nil {
+		return f.getHistoryResult, nil
+	}
+	return &property.PropertyHistoryResponse{
+		PropertyID:   propertyID,
+		PriceHistory: []*property.PriceHistoryEntry{},
+		OwnerHistory: []*property.OwnerHistoryEntry{},
+	}, nil
+}
+func (f *fakePropertyService) TransferOwnershipFromDeal(ctx context.Context, tenantID, propertyID string, newOwners []property.OwnerRef, dealID, contractID string, at time.Time) error {
+	return nil
+}
 func (f *fakePropertyService) SetEventBus(bus events.EventBus) {}
 func (f *fakePropertyService) SetAddressProcessor(p service.AddressProcessor) {}
+func (f *fakePropertyService) SetHistoryRepo(r repository.PropertyHistoryRepository) {}
 
 // newPropertyHandlerRouter monta um router com o handler de propriedades pronto.
 func newPropertyHandlerRouter(svc service.PropertyService) (*gin.Engine, *PropertyHandler) {
@@ -85,6 +106,7 @@ func newPropertyHandlerRouter(svc service.PropertyService) (*gin.Engine, *Proper
 	r := gin.New()
 	r.POST("/properties", h.Create)
 	r.GET("/properties", h.GetAll)
+	r.GET("/properties/:id/history", h.GetHistory)
 	r.GET("/properties/:id", h.GetByID)
 	r.PUT("/properties/:id", h.Update)
 	r.DELETE("/properties/:id", h.Delete)
@@ -537,5 +559,40 @@ func TestPropertyHandler_GetAll_NotImplemented(t *testing.T) {
 	// isNotImplemented retorna true => resposta paginada vazia (200)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200 (not_implemented trata como vazio), obteve %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPropertyHandler_GetHistory_SuccessAndNotFound(t *testing.T) {
+	svc := &fakePropertyService{
+		getHistoryResult: &property.PropertyHistoryResponse{
+			PropertyID:   "prop-1",
+			PriceHistory: []*property.PriceHistoryEntry{{ID: "ph-1", PropertyID: "prop-1", PriceKind: property.PriceKindSale, NewAmount: 550000, DeltaAmount: 50000, Currency: "BRL"}},
+			OwnerHistory: []*property.OwnerHistoryEntry{{ID: "oh-1", PropertyID: "prop-1", LeadID: "owner-1", IsCurrent: true, Reason: "initial"}},
+		},
+	}
+	r, _ := newPropertyHandlerRouter(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/properties/prop-1/history", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("esperava 200, obteve %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Data property.PropertyHistoryResponse `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("erro ao decodificar JSON: %v", err)
+	}
+	if len(body.Data.PriceHistory) != 1 || len(body.Data.OwnerHistory) != 1 {
+		t.Fatalf("esperava 1 price e 1 owner entry, obteve %+v", body.Data)
+	}
+
+	svcErr := &fakePropertyService{getHistoryErr: errors.New("property not found")}
+	rErr, _ := newPropertyHandlerRouter(svcErr)
+	recErr := httptest.NewRecorder()
+	rErr.ServeHTTP(recErr, httptest.NewRequest(http.MethodGet, "/properties/missing/history", nil))
+	if recErr.Code != http.StatusNotFound {
+		t.Fatalf("esperava 404, obteve %d: %s", recErr.Code, recErr.Body.String())
 	}
 }

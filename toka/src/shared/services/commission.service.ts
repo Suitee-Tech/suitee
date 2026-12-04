@@ -50,6 +50,9 @@ export interface Commission {
   currency: string;
   status: CommissionStatus;
   contract_id?: string;
+  owner_id?: string;
+  customer_id?: string;
+  property_id?: string;
   payout_order_id?: string;
   /** Exact accounting mirror created with a manual posting. */
   ledger_transaction_id?: string;
@@ -127,6 +130,13 @@ class CommissionService {
       `${this.baseUrl}/by-broker/${brokerId}`,
       { params: { limit, offset } },
     );
+    return { data: res.data?.data || [], total: res.data?.meta?.total };
+  }
+
+  async listByProperty(propertyId: string, limit = 50, offset = 0): Promise<{ data: Commission[]; total?: number }> {
+    const res = await api.get<{ data: Commission[]; meta: { total: number } }>(this.baseUrl, {
+      params: { property_id: propertyId, limit, offset },
+    });
     return { data: res.data?.data || [], total: res.data?.meta?.total };
   }
 

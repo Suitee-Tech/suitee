@@ -179,3 +179,54 @@ func (r *maintenanceRepository) ListByProperty(ctx context.Context, tenantID, pr
 	}
 	return out, total, nil
 }
+
+func (r *maintenanceRepository) ListByPropertyFiltered(ctx context.Context, tenantID, propertyID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	if limit <= 0 {
+		limit = 50
+	} else if limit > 200 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL", "(metadata->>'property_id') = $2"}
+	args := []any{tenantID, propertyID}
+	argN := 3
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM ops.maintenance "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM ops.maintenance %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*maintenance.MaintenanceTicket, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var m maintenance.MaintenanceTicket
+		if err := json.Unmarshal(metadata, &m); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}

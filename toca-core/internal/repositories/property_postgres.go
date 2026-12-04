@@ -199,18 +199,21 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 		argPos++
 	}
 	if filter.OwnerID != "" {
+		ownerJSON, _ := json.Marshal([]map[string]string{{"id": filter.OwnerID}})
 		where = append(where, "metadata->'owners' @> $"+fmt.Sprint(argPos)+"::jsonb")
-		args = append(args, fmt.Sprintf(`[{"lead_id":"%s"}]`, filter.OwnerID))
+		args = append(args, string(ownerJSON))
 		argPos++
 	}
 	if filter.CapturingBrokerID != "" {
+		brokerJSON, _ := json.Marshal([]map[string]string{{"id": filter.CapturingBrokerID}})
 		where = append(where, "metadata->'capturing_brokers' @> $"+fmt.Sprint(argPos)+"::jsonb")
-		args = append(args, fmt.Sprintf(`[{"broker_id":"%s"}]`, filter.CapturingBrokerID))
+		args = append(args, string(brokerJSON))
 		argPos++
 	}
 	if filter.InterestedLeadID != "" {
+		leadJSON, _ := json.Marshal([]map[string]string{{"lead_id": filter.InterestedLeadID}})
 		where = append(where, "metadata->'interested_leads' @> $"+fmt.Sprint(argPos)+"::jsonb")
-		args = append(args, fmt.Sprintf(`[{"lead_id":"%s"}]`, filter.InterestedLeadID))
+		args = append(args, string(leadJSON))
 		argPos++
 	}
 	priceExpr := `CASE

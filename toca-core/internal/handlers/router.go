@@ -96,6 +96,7 @@ func SetupRouter(
 			// also part of the captação flow and so are gated by the same
 			// permission. See plan Phase 1 item 4.
 			properties.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.Create)
+			properties.GET("/:id/history", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetHistory)
 			properties.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetByID)
 			properties.GET("", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetAll)
 			properties.PUT("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Update)

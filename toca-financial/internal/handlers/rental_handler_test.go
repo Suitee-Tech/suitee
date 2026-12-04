@@ -63,8 +63,14 @@ func (m *mockRentalRepo) ListByLeadID(_ context.Context, _, _ string, _ rental.L
 func (m *mockRentalRepo) ListForLeadIDs(_ context.Context, _ string, _ []string) ([]*rental.Rental, error) {
 	return nil, nil
 }
-func (m *mockRentalRepo) ListByPropertyID(_ context.Context, _, _ string) ([]*rental.Rental, error) {
-	return nil, nil
+func (m *mockRentalRepo) ListByPropertyID(_ context.Context, tenantID, propertyID string) ([]*rental.Rental, error) {
+	var out []*rental.Rental
+	for _, r := range m.rentals {
+		if r.TenantID == tenantID && r.PropertyID == propertyID {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 func (m *mockRentalRepo) Update(_ context.Context, r *rental.Rental) error {
 	m.rentals[r.ID] = r

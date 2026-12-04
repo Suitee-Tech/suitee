@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
@@ -43,4 +44,13 @@ type PartnershipRepository interface {
 	Update(ctx context.Context, actorTenantID string, p *partnership.Partnership) error
 	Delete(ctx context.Context, actorTenantID, id string) error
 	AddAuditLog(ctx context.Context, actorTenantID, id string, log partnership.AuditLog) error
+}
+
+// PropertyHistoryRepository persists and queries chronological price adjustments
+// and owner lifecycle history for properties within a tenant.
+type PropertyHistoryRepository interface {
+	RecordPriceChange(ctx context.Context, entry *property.PriceHistoryEntry) error
+	ListPriceHistory(ctx context.Context, tenantID, propertyID string) ([]*property.PriceHistoryEntry, error)
+	SyncOwners(ctx context.Context, tenantID, propertyID string, currentOwners []property.OwnerRef, openReason, closeReason, dealID, contractID string, at time.Time) error
+	ListOwnerHistory(ctx context.Context, tenantID, propertyID string) ([]*property.OwnerHistoryEntry, error)
 }

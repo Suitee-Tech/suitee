@@ -3,6 +3,15 @@ export const formatCurrencyBRL = (value: number | null | undefined): string => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
 };
 
+export const formatCurrencyAutoBR = (value: number | null | undefined): string => {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  const roundedCents = Math.round(n * 100);
+  if (roundedCents % 100 === 0) {
+    return formatCurrencyBRL0(roundedCents / 100);
+  }
+  return formatCurrencyBRL(roundedCents / 100);
+};
+
 // Meses abreviados em pt-BR para formatar competência ("2026-09" -> "set/2026").
 const COMPETENCIA_MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
@@ -79,11 +88,19 @@ export const formatISODateBR = (date: string | null | undefined): string => {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(d);
 };
 
-/** Data + hora em pt-BR com timeZone UTC (evita deslocamento de dia no Brasil). */
+/** Data + hora em pt-BR com timeZone UTC (evita deslocamento de dia em valores date-only). */
 export const formatDateTimeBR = (date: string | null | undefined): string => {
   const d = date ? toUTCDate(date) : null;
   if (!d) return '';
   return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(d);
+};
+
+/** Data + hora em pt-BR no fuso horário local/navegador para instantes RFC3339 reais. */
+export const formatTimestampBR = (date: string | null | undefined): string => {
+  if (!date) return '';
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(d);
 };
 
 export const getDayFromISODate = (date: string | null | undefined): string => {

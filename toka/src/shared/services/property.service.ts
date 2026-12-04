@@ -228,6 +228,48 @@ export interface AddOwnerDTO {
  percentage?: number;
 }
 
+export type PriceKind = 'sale' | 'rent';
+
+export interface PriceHistoryEntryDTO {
+ id: string;
+ tenant_id?: string;
+ property_id: string;
+ price_kind: PriceKind;
+ previous_amount?: number;
+ new_amount: number;
+ delta_amount: number;
+ delta_pct?: number;
+ currency: string;
+ source: string;
+ changed_by?: string;
+ changed_by_name?: string;
+ notes?: string;
+ recorded_at: string;
+}
+
+export interface OwnerHistoryEntryDTO {
+ id: string;
+ tenant_id?: string;
+ property_id: string;
+ lead_id: string;
+ owner_name?: string;
+ owner_type: string;
+ percentage?: number;
+ started_at: string;
+ ended_at?: string;
+ is_current: boolean;
+ reason: string;
+ deal_id?: string;
+ contract_id?: string;
+ created_at: string;
+}
+
+export interface PropertyHistoryResponseDTO {
+ property_id: string;
+ price_history: PriceHistoryEntryDTO[];
+ owner_history: OwnerHistoryEntryDTO[];
+}
+
 class PropertyService {
  private readonly baseUrl = '/properties';
 
@@ -309,6 +351,12 @@ class PropertyService {
  /** Link or unlink the active deal/negotiation to a property */
  async setActiveDeal(propertyId: string, dealId: string | null) {
  return api.patch(`${this.baseUrl}/${propertyId}/active-deal`, { deal_id: dealId ?? '' });
+ }
+
+ /** Retrieve chronological price and owner history for a property */
+ async getHistory(propertyId: string): Promise<PropertyHistoryResponseDTO> {
+ const res = await api.get<{ data: PropertyHistoryResponseDTO }>(`${this.baseUrl}/${propertyId}/history`);
+ return unwrapApiData<PropertyHistoryResponseDTO>(res);
  }
 }
 
