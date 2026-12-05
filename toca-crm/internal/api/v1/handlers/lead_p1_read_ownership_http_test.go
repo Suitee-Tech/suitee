@@ -33,6 +33,36 @@ func (r *ownershipLeadRepo) GetByID(_ context.Context, tenantID, id string) (*le
 	return r.item, nil
 }
 
+func (r *ownershipLeadRepo) GetByEmail(_ context.Context, tenantID, email string) (*lead.Lead, error) {
+	if r.item == nil || r.item.Email != email {
+		return nil, nil
+	}
+	if tenantID != "" && r.item.TenantID != tenantID {
+		return nil, nil
+	}
+	return r.item, nil
+}
+
+func (r *ownershipLeadRepo) GetByPhone(_ context.Context, tenantID, phone string) (*lead.Lead, error) {
+	if r.item == nil || r.item.Phone != phone {
+		return nil, nil
+	}
+	if tenantID != "" && r.item.TenantID != tenantID {
+		return nil, nil
+	}
+	return r.item, nil
+}
+
+func (r *ownershipLeadRepo) GetByDisplayID(_ context.Context, tenantID, displayID string) (*lead.Lead, error) {
+	if r.item == nil || r.item.DisplayID != displayID {
+		return nil, nil
+	}
+	if tenantID != "" && r.item.TenantID != tenantID {
+		return nil, nil
+	}
+	return r.item, nil
+}
+
 // authMiddlewareForTest reproduz o que o middleware de JWT faz: popula o
 // REQUEST context (usado pelo handler) e as chaves do GIN context (usadas por
 // `auth.HasPermission`). Sem as duas, o teste não exercita o caminho real.
@@ -60,6 +90,9 @@ func leadReadRouter(repo lead.Repository, provider authProvider, accountID, role
 	r := gin.New()
 	r.Use(authMiddlewareForTest(accountID, role))
 	r.GET("/leads/:id", h.GetByID)
+	r.GET("/leads/by-email/:email", h.GetByEmail)
+	r.GET("/leads/by-phone/:phone", h.GetByPhone)
+	r.GET("/leads/by-display-id/:display_id", h.GetByDisplayID)
 	return r
 }
 
@@ -116,5 +149,49 @@ func TestGetLeadByID_GestorLeQualquerLead(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("quem tem leads:reassign deveria ler qualquer lead (HTTP %d): %s", w.Code, w.Body.String())
+	}
+}
+
+func TestGetLeadByLookupRoutes_EnforceOwnership(t *testing.T) {
+	foreignLead := &lead.Lead{
+		ID: "lead-alheio", DisplayID: "LD-99", TenantID: "tenant-1",
+		Name: "Cliente de outro", Email: "cliente@example.com", Phone: "11999999999",
+		AssignedBrokerID: "corretor-2",
+	}
+	repo := &ownershipLeadRepo{item: foreignLead}
+	paths := []string{
+		"/leads/by-email/cliente@example.com",
+		"/leads/by-phone/11999999999",
+		"/leads/by-display-id/LD-99",
+	}
+
+	// Foreign broker receives 404 on every lookup route.
+	rForeign := leadReadRouter(repo, brokerProvider, "corretor-1", "corretor")
+	for _, p := range paths {
+		w := httptest.NewRecorder()
+		rForeign.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("GET %s por outro corretor deveria retornar 404, veio %d (%s)", p, w.Code, w.Body.String())
+		}
+	}
+
+	// Owning broker reads 200.
+	rOwner := leadReadRouter(repo, brokerProvider, "corretor-2", "corretor")
+	for _, p := range paths {
+		w := httptest.NewRecorder()
+		rOwner.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s pelo dono deveria retornar 200, veio %d (%s)", p, w.Code, w.Body.String())
+		}
+	}
+
+	// Gestor with leads:reassign reads 200.
+	rGestor := leadReadRouter(repo, elevatedProvider, "gestor-1", "gestor")
+	for _, p := range paths {
+		w := httptest.NewRecorder()
+		rGestor.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s pelo gestor deveria retornar 200, veio %d (%s)", p, w.Code, w.Body.String())
+		}
 	}
 }

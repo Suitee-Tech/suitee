@@ -113,7 +113,7 @@ export function usePortalDashboard(): UsePortalDashboardReturn {
   const isRecommendationsLoading = recommendationsQuery.isPending;
   const propertyError = propertyQuery.isError && !propertyQuery.data;
   const recommendationsError = recommendationsQuery.isError && !recommendationsQuery.data;
-  const overview = overviewQuery.data ?? [];
+  const overview = useMemo(() => overviewQuery.data ?? [], [overviewQuery.data]);
   const overviewLoading = overviewQuery.isPending;
   const overviewError = overviewQuery.isError;
 
@@ -179,7 +179,7 @@ export function usePortalDashboard(): UsePortalDashboardReturn {
     if (activeDeal?.id && checklistQuery.data && checklistQuery.data !== activeDeal.checklist) {
       updateDeal(activeDeal.id, (previous) => ({ ...previous, checklist: checklistQuery.data }));
     }
-  }, [activeDeal?.id, checklistQuery.data, updateDeal]);
+  }, [activeDeal?.id, activeDeal?.checklist, checklistQuery.data, updateDeal]);
 
   // ── Derivações de texto ─────────────────────────────────────────────────
   const firstName = user?.firstname || user?.name?.split(" ")[0] || "";
@@ -247,7 +247,9 @@ export function usePortalDashboard(): UsePortalDashboardReturn {
     }
   };
 
-  const handleOpenChat = (le: PortalOverviewLead): void => openContact({ leadId: le.id });
+  const handleOpenChat = (le: PortalOverviewLead): void => {
+    void openContact({ leadId: le.id });
+  };
 
   const handleCancelVisit = async (le: PortalOverviewLead): Promise<void> => {
     setCancelLoading(le.id);

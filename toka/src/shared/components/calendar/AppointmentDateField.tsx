@@ -110,6 +110,8 @@ export function AppointmentDateField({
           <button
             id={id}
             type="button"
+            role="combobox"
+            aria-controls={`${id}-calendar-popover`}
             data-min={minDate || undefined}
             aria-expanded={open}
             aria-invalid={error ? true : undefined}
@@ -136,7 +138,7 @@ export function AppointmentDateField({
             <ChevronDown className="w-4 h-4 text-muted-foreground opacity-70 shrink-0" aria-hidden="true" />
           </button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-auto p-0 bg-card border border-border shadow-xl rounded-xl overflow-hidden">
+        <PopoverContent id={`${id}-calendar-popover`} align="start" className="w-auto p-0 bg-card border border-border shadow-xl rounded-xl overflow-hidden">
           <div className="p-2.5 border-b border-border bg-muted/40 flex items-center gap-1.5" aria-label="Atalhos no calendário">
             {quickPresets.map((preset) => (
               <button

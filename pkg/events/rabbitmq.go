@@ -2,9 +2,7 @@ package events
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -12,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -682,7 +679,7 @@ func (b *RabbitMQEventBus) handleDurableDelivery(d amqp.Delivery, queueName, ret
 			_ = d.Ack(false)
 			return
 		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, pgx.ErrNoRows) {
+		if err != nil && !database.IsNoRows(err) {
 			log.Printf("Error checking processed event %s (consumer=%s, ID: %s): %v", eventName, queueName, msgID, err)
 			b.retryOrDeadLetter(d, retryQueueName, eventName, err)
 			return
@@ -714,7 +711,7 @@ func (b *RabbitMQEventBus) handleDurableDelivery(d amqp.Delivery, queueName, ret
 			queueName,
 			msgID,
 		).Scan(&inserted)
-		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			_ = d.Ack(false)
 			return
 		}

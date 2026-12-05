@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/health"
 )
 
 // Regressão do incidente de deploy (2026-09-19): `/health` e `/metrics` do
@@ -22,8 +23,9 @@ import (
 // rejeitar); chamador autenticado sem papel continua barrado (o M2 segue de pé).
 func TestRouter_InfraEndpointsAreReachableWithoutAuth(t *testing.T) {
 	router := newRouterForTest(t, nil)
+	health.RegisterGin(router, "toca-core", nil)
 
-	for _, path := range []string{"/health", "/metrics"} {
+	for _, path := range []string{"/health", "/live", "/ready", "/metrics"} {
 		t.Run(path, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))

@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -61,9 +63,17 @@ func NewWebhookHandler(svc *service.WebhookService, creds credential.CredentialP
 // @Failure      400  {object}  response.Response
 // @Failure      401  {object}  response.Response
 // @Router       /webhooks/clicksign [post]
+const maxClicksignWebhookBytes = 4 << 20 // 4 MiB
+
 func (h *WebhookHandler) Receive(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxClicksignWebhookBytes)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			response.Error(c, http.StatusRequestEntityTooLarge, "webhook payload too large")
+			return
+		}
 		response.ValidationError(c, "failed to read body")
 		return
 	}
@@ -86,7 +96,15 @@ func (h *WebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
-	cred, err := h.creds.Get(c.Request.Context(), "")
+	var payload clicksign.WebhookPayload
+	payloadErr := json.Unmarshal(body, &payload)
+
+	tenantID := ""
+	if payloadErr == nil {
+		tenantID = h.svc.LookupTenantForWebhook(c.Request.Context(), payload)
+	}
+
+	cred, err := h.webhookCredentialForTenant(c.Request.Context(), tenantID)
 	if err != nil {
 		// Misconfiguration — fail loudly.
 		log.Printf("clicksign webhook: credential lookup failed: %v", err)
@@ -99,9 +117,8 @@ func (h *WebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
-	var payload clicksign.WebhookPayload
-	if err := json.Unmarshal(body, &payload); err != nil {
-		log.Printf("clicksign webhook body parse failed: %v", err)
+	if payloadErr != nil {
+		log.Printf("clicksign webhook body parse failed: %v", payloadErr)
 		response.ValidationError(c, "invalid payload")
 		return
 	}
@@ -115,6 +132,19 @@ func (h *WebhookHandler) Receive(c *gin.Context) {
 			payloadEnvelopeID(payload), payload.Event.Name, err)
 	}
 	c.Status(http.StatusOK)
+}
+
+func (h *WebhookHandler) webhookCredentialForTenant(ctx context.Context, tenantID string) (*credential.Credentials, error) {
+	if tenantID != "" {
+		cred, err := h.creds.Get(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		if cred != nil && strings.TrimSpace(cred.WebhookSecret) != "" {
+			return cred, nil
+		}
+	}
+	return h.creds.Get(ctx, "")
 }
 
 func (h *WebhookHandler) ipAllowed(ip string) bool {

@@ -2,10 +2,20 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// IsNoRows reports whether err represents an empty Postgres result across both
+// database/sql (`sql.ErrNoRows`) and pgx (`pgx.ErrNoRows`) pools (e.g.
+// QueryServiceRow). Checking only sql.ErrNoRows misses pgxpool queries and
+// turns expected "not found" states into internal errors.
+func IsNoRows(err error) bool {
+	return errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows)
+}
 
 // IsTimeout reports whether err is a request/query timeout rather than a
 // genuine server failure: a Go context deadline/cancellation, or a Postgres

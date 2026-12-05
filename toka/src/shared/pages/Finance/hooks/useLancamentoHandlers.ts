@@ -17,7 +17,7 @@ import { saleBillingPlanService } from "../../../services/saleBillingPlan.servic
 import { rentalChargeConfigService } from "../../../services/rentalChargeConfig.service";
 import { formatCurrency } from "../presentation";
 import type { DraftAction, FilterAction } from "../state";
-import type { CreateTransactionBatchItem, ManualCommissionBatchItem } from "../../../services/transaction.service";
+import type { CreateTransactionBatchItem, ManualCommissionBatchItem, ManualCommissionRetention } from "../../../services/transaction.service";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -74,8 +74,8 @@ export interface UseLancamentoHandlersParams {
     items: CreateTransactionBatchItem[],
     operationID: string,
     commissions?: ManualCommissionBatchItem[],
-    commissionRetention?: { percentage: number; amount: number },
-  ) => Promise<void>;
+    commissionRetention?: ManualCommissionRetention,
+  ) => Promise<unknown>;
 }
 
 export interface UseLancamentoHandlersReturn {

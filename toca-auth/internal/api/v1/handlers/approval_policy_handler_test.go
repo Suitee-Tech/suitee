@@ -51,6 +51,19 @@ func TestApprovalPolicyInternalEndpointRequiresInternalKey(t *testing.T) {
 	if body := authorized.Body.String(); !containsAll(body, `"revision":3`, `"threshold_brl":650000`, `"source":"tenant_settings"`) {
 		t.Fatalf("unexpected response body: %s", body)
 	}
+
+	// Allowlisted key for tenant-a must be forbidden from querying tenant-b.
+	t.Setenv("INTERNAL_SERVICE_KEYS", "toca-deal:deal-key:22222222-2222-2222-2222-222222222222")
+	pkgAuth.ReloadServiceKeyRegistry()
+	t.Cleanup(func() { _ = pkgAuth.ReloadServiceKeyRegistry() })
+
+	forbidden := httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/internal/tenants/11111111-1111-1111-1111-111111111111/approval-policy", nil)
+	req.Header.Set("X-Internal-Key", "deal-key")
+	router.ServeHTTP(forbidden, req)
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("cross-tenant status = %d, want 403; body=%s", forbidden.Code, forbidden.Body.String())
+	}
 }
 
 func containsAll(value string, parts ...string) bool {

@@ -2,9 +2,9 @@ package middleware
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -12,6 +12,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 )
+
+type cachedHTTPResponse struct {
+	ContentType string `json:"content_type"`
+	Body        string `json:"body"`
+}
 
 type responseBodyWriter struct {
 	gin.ResponseWriter
@@ -64,12 +69,16 @@ func RedisCache(rdb *redis.Client) gin.HandlerFunc {
 		hash := sha256.Sum256([]byte(rawKey))
 		cacheKey := "gateway:cache:" + hex.EncodeToString(hash[:])
 
-		ctx := context.Background()
+		ctx := c.Request.Context()
 		cachedResp, err := rdb.Get(ctx, cacheKey).Result()
 		if err == nil && cachedResp != "" {
 			c.Header("X-Cache", "HIT")
-			c.Header("Content-Type", "application/json")
-			c.String(http.StatusOK, cachedResp)
+			var entry cachedHTTPResponse
+			if err := json.Unmarshal([]byte(cachedResp), &entry); err == nil && entry.ContentType != "" {
+				c.Data(http.StatusOK, entry.ContentType, []byte(entry.Body))
+			} else {
+				c.Data(http.StatusOK, "application/json", []byte(cachedResp))
+			}
 			c.Abort()
 			return
 		}
@@ -80,7 +89,17 @@ func RedisCache(rdb *redis.Client) gin.HandlerFunc {
 		c.Next()
 
 		if c.Writer.Status() == http.StatusOK {
-			rdb.Set(ctx, cacheKey, w.body.String(), 10*time.Second)
+			contentType := c.Writer.Header().Get("Content-Type")
+			if contentType == "" {
+				contentType = "application/json"
+			}
+			payload, err := json.Marshal(cachedHTTPResponse{
+				ContentType: contentType,
+				Body:        w.body.String(),
+			})
+			if err == nil {
+				rdb.Set(ctx, cacheKey, string(payload), 10*time.Second)
+			}
 		}
 	}
 }

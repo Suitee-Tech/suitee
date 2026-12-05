@@ -29,7 +29,7 @@ export function LeadMainCard({ lead }: { lead: PortalOverviewLead }) {
           ["Visita", "Atendimento", "Visita agendada"].some((s) => effectiveLeadStatus(lead).includes(s))
             ? "bg-status-ok-soft text-status-ok border border-status-ok/20"
             : effectiveLeadStatus(lead).toLowerCase().includes("contato")
-              ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
+              ? "bg-status-warning-soft text-status-warning border border-status-warning/20"
               : "bg-primary/10 text-primary",
         )}>
           {leadStatusLabel(effectiveLeadStatus(lead))}

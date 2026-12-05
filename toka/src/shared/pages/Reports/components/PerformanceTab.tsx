@@ -37,7 +37,7 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               {agent.avatar ? (
                 <MediaImage src={agent.avatar} alt={agent.name} className="w-11 h-11 rounded-full object-cover border border-border shrink-0" />
               ) : (
-                <div className="w-11 h-11 rounded-full bg-linear-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm shrink-0">
+                <div className="w-11 h-11 rounded-full bg-linear-to-br from-primary-500 to-primary-700 flex items-center justify-center text-white font-bold text-sm shrink-0">
                   {agent.name
                     .split(" ")
                     .map((n: string) => n[0])
@@ -82,7 +82,7 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               <span className="font-bold text-muted-foreground flex items-center gap-1">
                 {agent.satisfaction != null ? (
                   <>
-                    <Star className="w-3 h-3 fill-amber-400 text-status-warning" />{" "}
+                    <Star className="w-3 h-3 fill-status-warning text-status-warning" />{" "}
                     <span className="text-status-warning">{agent.satisfaction}/5.0</span>
                   </>
                 ) : (
@@ -92,7 +92,7 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
             </div>
 
             <div className="mt-3 h-1.5 bg-muted rounded-full overflow-hidden">
-              <div className="h-full rounded-full bg-linear-to-r from-primary-500 to-emerald-500" style={{ width: `${Math.min(agent.conversionRate * 4, 100)}%` }} />
+              <div className="h-full rounded-full bg-linear-to-r from-primary-500 to-status-ok" style={{ width: `${Math.min(agent.conversionRate * 4, 100)}%` }} />
             </div>
           </motion.div>
         ))}
@@ -107,12 +107,12 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               <PolarRadiusAxis tick={{ fontSize: 9, fill: "#94a3b8" }} />
               <Tooltip
                 contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
-                formatter={(value: number, name: string, props?: { dataKey?: string }) => {
-                  const key = props?.dataKey ?? name;
+                formatter={(value, name, item) => {
+                  const key = item?.dataKey ?? name;
                   if (key === "conversao" || name === "Conversão") {
                     return [`${Number(value).toFixed(1)}%`, "Conversão"];
                   }
-                  return [Number(value).toFixed(0), name];
+                  return [Number(value).toFixed(0), String(name ?? "")];
                 }}
               />
               <Radar name="Negócios" dataKey="negocios" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.15} strokeWidth={2} />
@@ -150,6 +150,7 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
           getRowKey={(agent) => agent.id}
           columns={[
             {
+              key: "rank",
               header: "#",
               // ResponsiveTable não passa índice no cell — calculamos a partir dos dados ordenados
               cell: (agent) => {
@@ -158,7 +159,7 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
                 return (
                   <span
                     className={`w-6 h-6 rounded-full flex items-center justify-center text-micro font-bold ${
-                      i === 0 ? "bg-status-warning-soft text-status-warning" : i === 1 ? "bg-muted text-muted-foreground" : "bg-orange-100 text-orange-700"
+                      i === 0 ? "bg-status-warning-soft text-status-warning" : i === 1 ? "bg-muted text-muted-foreground" : "bg-status-pending-soft text-status-pending"
                     }`}
                   >
                     {i + 1}
@@ -167,13 +168,14 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               },
             },
             {
+              key: "agent",
               header: "Agente",
               cell: (agent) => (
                 <div className="flex items-center gap-3">
                   {agent.avatar ? (
                     <MediaImage src={agent.avatar} alt={agent.name} className="w-8 h-8 rounded-full object-cover border border-border shrink-0" />
                   ) : (
-                    <div className="w-8 h-8 rounded-full bg-linear-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-xs shrink-0">
+                    <div className="w-8 h-8 rounded-full bg-linear-to-br from-primary-500 to-primary-700 flex items-center justify-center text-white font-bold text-xs shrink-0">
                       {agent.name.split(" ").map((n: string) => n[0]).join("").slice(0, 2)}
                     </div>
                   )}
@@ -184,10 +186,11 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
                 </div>
               ),
             },
-            { header: "Negócios", cell: (agent) => <span className="font-bold text-foreground">{agent.deals}</span> },
-            { header: "Valor", cell: (agent) => <span className="font-bold text-foreground">{currency(agent.dealsValue)}</span> },
-            { header: "Leads", cell: (agent) => <span className="text-foreground">{agent.leads}</span> },
+            { key: "deals", header: "Negócios", cell: (agent) => <span className="font-bold text-foreground">{agent.deals}</span> },
+            { key: "dealsValue", header: "Valor", cell: (agent) => <span className="font-bold text-foreground">{currency(agent.dealsValue)}</span> },
+            { key: "leads", header: "Leads", cell: (agent) => <span className="text-foreground">{agent.leads}</span> },
             {
+              key: "conversion",
               header: "Conversão",
               cell: (agent) => (
                 <span className={`font-bold ${agent.conversionRate > 15 ? "text-status-ok" : agent.conversionRate > 10 ? "text-status-warning" : "text-status-critical"}`}>
@@ -196,11 +199,12 @@ export function PerformanceTab({ analytics, agentRadarData }: any) {
               ),
             },
             {
+              key: "satisfaction",
               header: "Satisfação",
               cell: (agent) =>
                 agent.satisfaction != null ? (
                   <span className="flex items-center justify-end gap-1 font-bold text-status-warning">
-                    <Star className="w-3 h-3 fill-amber-400 text-status-warning" />
+                    <Star className="w-3 h-3 fill-status-warning text-status-warning" />
                     {agent.satisfaction}
                   </span>
                 ) : (

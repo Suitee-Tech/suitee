@@ -402,7 +402,20 @@ func (s *CommissionService) ListByProperty(ctx context.Context, tenantID, proper
 			break
 		}
 	}
-	return out, int64(len(out)), nil
+	total := int64(len(out))
+	if offset < 0 {
+		offset = 0
+	}
+	if int(offset) >= len(out) {
+		return []*commission.Commission{}, total, nil
+	}
+	if offset > 0 {
+		out = out[offset:]
+	}
+	if limit > 0 && int(limit) < len(out) {
+		out = out[:limit]
+	}
+	return out, total, nil
 }
 
 // RecordRentalFunding appends one collected-rent slice to a funding-gated

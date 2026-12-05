@@ -112,7 +112,14 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 		return
 	}
 
-	multiSrc := io.MultiReader(bytes.NewReader(head[:n]), src)
+	var multiSrc io.Reader = io.MultiReader(bytes.NewReader(head[:n]), src)
+	if detectedMIME == "image/svg+xml" {
+		multiSrc, err = storage.ValidateSafeSVG(multiSrc)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
 	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
 
 	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
@@ -157,7 +164,14 @@ func (h *SettingsHandler) UploadLoginBanner(c *gin.Context) {
 		return
 	}
 
-	multiSrc := io.MultiReader(bytes.NewReader(head[:n]), src)
+	var multiSrc io.Reader = io.MultiReader(bytes.NewReader(head[:n]), src)
+	if detectedMIME == "image/svg+xml" {
+		multiSrc, err = storage.ValidateSafeSVG(multiSrc)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+	}
 	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
 
 	bannerURL, err := h.settingsService.UploadLoginBanner(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
@@ -399,6 +413,10 @@ func (h *SettingsHandler) UpdateWebhook(c *gin.Context) {
 	}
 	req.ID = c.Param("id")
 	if err := h.settingsService.UpdateWebhook(c.Request.Context(), tenantID, &req); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "webhook not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

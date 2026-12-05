@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { FinanceProvider } from "../../shared/context/FinanceContext";
 import { MaintenanceProvider } from "../../shared/context/MaintenanceContext";
 import { DocumentsProvider } from "../../shared/context/DocumentsContext";
@@ -30,6 +30,13 @@ function CRMProvidersInner({ children }: { children: ReactNode }) {
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
   const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+  const me = useMemo(
+    () =>
+      user
+        ? { id: user.id, name: user.fullname || user.email, avatar_url: user.avatar_url, role: user.role }
+        : undefined,
+    [user],
+  );
 
   return (
     <SharedAgentsProvider
@@ -39,7 +46,7 @@ function CRMProvidersInner({ children }: { children: ReactNode }) {
       canReadBrokers={can("brokers:read")}
       listCompanyMembers={settingsService.listCompanyMembers}
       getPermissions={settingsService.getPermissions}
-      me={user ? { id: user.id, name: user.fullname || user.email, avatar_url: user.avatar_url, role: user.role } : undefined}
+      me={me}
     >
       <SharedContractsProvider
         isAuthenticated={isAuthenticated}

@@ -122,7 +122,11 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 					l.Status = lead.LeadStatusNew
 					l.AssignedBrokerID = ""
 					l.ExpiresAt = time.Time{}
-					_ = s.leadRepo.Update(tenantCtx, l)
+					if err := s.leadRepo.Update(tenantCtx, l); err != nil {
+						logger.Warn("sla.escalate update failed",
+							"tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
+						continue
+					}
 
 					if s.historyRepo != nil {
 						_ = s.historyRepo.Create(tenantCtx, &lead.RouletteHistory{
@@ -175,7 +179,11 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 					l.AssignedBrokerID = ""
 					l.Status = lead.LeadStatusNew
 					l.ExpiresAt = time.Time{}
-					_ = s.leadRepo.Update(tenantCtx, l)
+					if err := s.leadRepo.Update(tenantCtx, l); err != nil {
+						logger.Warn("sla.redirect update failed",
+							"tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
+						continue
+					}
 					metrics.IncRouletteSLAAction(tenantID, "redirect")
 					if s.historyRepo != nil {
 						_ = s.historyRepo.Create(tenantCtx, &lead.RouletteHistory{
@@ -226,7 +234,11 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 	// Already at or above the cap → mark the lead as LOST and stop escalating.
 	if l.EscalationLevel >= maxEscalations {
 		l.Status = lead.LeadStatusLost
-		_ = s.leadRepo.Update(ctx, l)
+		if err := s.leadRepo.Update(ctx, l); err != nil {
+			logger.Warn("sla.escalation_cap update failed",
+				"tenant_id", l.TenantID, "lead_id", l.ID, "error", err.Error())
+			return
+		}
 		if s.auditRepo != nil {
 			_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
 				ID:        uuid.New().String(),
@@ -245,7 +257,11 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 	previousLevel := l.EscalationLevel
 	step := cfg.Escalation[previousLevel%len(cfg.Escalation)]
 	l.EscalationLevel = previousLevel + 1
-	_ = s.leadRepo.Update(ctx, l)
+	if err := s.leadRepo.Update(ctx, l); err != nil {
+		logger.Warn("sla.escalate level update failed",
+			"tenant_id", l.TenantID, "lead_id", l.ID, "error", err.Error())
+		return
+	}
 	metrics.IncRouletteSLAAction(l.TenantID, "escalate")
 
 	evt := LeadEscalatedEvent{

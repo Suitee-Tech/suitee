@@ -39,6 +39,7 @@ export type AdminNavItem = {
   label: string;
   to: string;
   permission?: string;
+  planFeature?: string;
 };
 
 export type AdminNavGroup = {
@@ -62,8 +63,8 @@ export const adminNavGroups: AdminNavGroup[] = [
     items: [
       { icon: Users, label: "Leads (CRM)", to: "/leads", permission: "leads:read" },
       { icon: Shuffle, label: "Roleta de Leads", to: "/roleta", permission: "leads:configure_roulette" },
-      { icon: MessageSquare, label: "Mensagens", to: "/mensagens" },
-      { icon: CalendarDays, label: "Agenda", to: "/agenda" },
+      { icon: MessageSquare, label: "Mensagens", to: "/mensagens", permission: "messages:read" },
+      { icon: CalendarDays, label: "Agenda", to: "/agenda", permission: "deals:read" },
     ],
   },
   {
@@ -111,8 +112,8 @@ export const adminNavGroups: AdminNavGroup[] = [
     title: "Inteligência & Expansão",
     permission: "module:intelligence",
     items: [
-      { icon: FileBarChart, label: "Relatórios", to: "/relatorios", permission: "reports:read" },
-      { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros" },
+      { icon: FileBarChart, label: "Relatórios", to: "/relatorios", permission: "reports:read", planFeature: "reports" },
+      { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros", permission: "partnerships:read" },
     ],
   },
   {
@@ -130,13 +131,21 @@ export const adminNavGroups: AdminNavGroup[] = [
 export function getVisibleAdminNavGroups(params: {
   user: UserLike;
   can: (permission: string) => boolean;
+  hasFeature?: (feature: string) => boolean;
 }) {
-  const { user, can } = params;
+  const { user, can, hasFeature } = params;
 
   const isAdmin =
     user?.permission === "owner" || user?.permission === "admin" || user?.functional_role === "admin";
 
-  if (isAdmin) return adminNavGroups;
+  const passesPlan = (item: AdminNavItem) =>
+    !item.planFeature || !hasFeature || hasFeature(item.planFeature);
+
+  if (isAdmin) {
+    return adminNavGroups
+      .map((group) => ({ ...group, items: group.items.filter(passesPlan) }))
+      .filter((g) => g.items.length > 0);
+  }
 
   return adminNavGroups
     .map((group) => {
@@ -144,7 +153,7 @@ export function getVisibleAdminNavGroups(params: {
       if (!hasModulePermission) return { ...group, items: [] };
       return {
         ...group,
-        items: group.items.filter((item) => (!item.permission ? true : can(item.permission))),
+        items: group.items.filter((item) => (!item.permission ? true : can(item.permission)) && passesPlan(item)),
       };
     })
     .filter((g) => g.items.length > 0);

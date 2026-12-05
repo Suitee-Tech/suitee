@@ -10,74 +10,107 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-type Service struct{}
-
-func New() *Service {
-	return &Service{}
+type Service struct {
+	standardTransport  *http.Transport
+	streamingTransport *http.Transport
+	proxiesMu          sync.RWMutex
+	proxies            map[string]gin.HandlerFunc
 }
 
-func (s *Service) ReverseProxy(target string) gin.HandlerFunc {
+func newTransport(responseHeaderTimeout time.Duration) *http.Transport {
+	return &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   20,
+		ResponseHeaderTimeout: responseHeaderTimeout,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+	}
+}
+
+func New() *Service {
+	return &Service{
+		standardTransport:  newTransport(30 * time.Second),
+		streamingTransport: newTransport(2 * time.Minute),
+		proxies:            make(map[string]gin.HandlerFunc),
+	}
+}
+
+func (s *Service) getOrCreateProxy(target string, streaming bool) gin.HandlerFunc {
+	cacheKey := target
+	if streaming {
+		cacheKey = "stream:" + target
+	}
+	if s != nil {
+		s.proxiesMu.RLock()
+		if h, ok := s.proxies[cacheKey]; ok {
+			s.proxiesMu.RUnlock()
+			return h
+		}
+		s.proxiesMu.RUnlock()
+	}
+
 	targetURL, err := url.Parse(target)
 	if err != nil {
 		log.Fatalf("Error parsing target URL %s: %v", target, err)
 	}
 
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	proxy.Transport = &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ResponseHeaderTimeout: 30 * time.Second,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
+	if streaming {
+		if s != nil && s.streamingTransport != nil {
+			proxy.Transport = s.streamingTransport
+		} else {
+			proxy.Transport = newTransport(2 * time.Minute)
+		}
+		proxy.FlushInterval = -1
+	} else {
+		if s != nil && s.standardTransport != nil {
+			proxy.Transport = s.standardTransport
+		} else {
+			proxy.Transport = newTransport(30 * time.Second)
+		}
 	}
 	proxy.ErrorHandler = reverseProxyErrorHandler(targetURL)
 	proxy.ModifyResponse = stripUpstreamCORS
 
-	return func(c *gin.Context) {
+	handler := func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
 		sanitizeForwardedChain(c)
 
-		if c.GetHeader("Upgrade") == "websocket" {
+		if !streaming && c.GetHeader("Upgrade") == "websocket" {
 			c.Request.Header.Set("Connection", "Upgrade")
 			c.Request.Header.Set("Upgrade", "websocket")
 		}
 
 		serveHTTP(proxy, c)
 	}
+
+	if s != nil {
+		s.proxiesMu.Lock()
+		if s.proxies == nil {
+			s.proxies = make(map[string]gin.HandlerFunc)
+		}
+		s.proxies[cacheKey] = handler
+		s.proxiesMu.Unlock()
+	}
+	return handler
+}
+
+func (s *Service) ReverseProxy(target string) gin.HandlerFunc {
+	return s.getOrCreateProxy(target, false)
 }
 
 func (s *Service) StreamingReverseProxy(target string) gin.HandlerFunc {
-	targetURL, err := url.Parse(target)
-	if err != nil {
-		log.Fatalf("Error parsing target URL %s: %v", target, err)
-	}
-
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	proxy.Transport = &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		ResponseHeaderTimeout: 2 * time.Minute,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-	}
-	proxy.FlushInterval = -1
-	proxy.ErrorHandler = reverseProxyErrorHandler(targetURL)
-	proxy.ModifyResponse = stripUpstreamCORS
-
-	return func(c *gin.Context) {
-		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
-		sanitizeForwardedChain(c)
-		serveHTTP(proxy, c)
-	}
+	return s.getOrCreateProxy(target, true)
 }
 
 // sanitizeForwardedChain (achado A16 da revisão de permissões de 2026-09-19)

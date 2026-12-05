@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { KeyRound } from "lucide-react";
 import { Button } from "../../../../shared/ui/button";
 
@@ -20,6 +21,7 @@ export function ProfileSecuritySection({
   passwordSaving,
   onChangePassword,
 }: ProfileSecuritySectionProps) {
+  const fieldId = useId();
   return (
     <div className="bg-card border border-border rounded-3xl p-5 shadow-sm">
       <div className="flex items-center gap-3 mb-1">
@@ -33,8 +35,9 @@ export function ProfileSecuritySection({
       </div>
       <div className="mt-4 space-y-3">
         <div>
-          <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Senha atual</label>
+          <label htmlFor={`${fieldId}-current`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Senha atual</label>
           <input
+            id={`${fieldId}-current`}
             type="password"
             value={passwordForm.current}
             onChange={(e) => setPasswordForm((p) => ({ ...p, current: e.target.value }))}
@@ -44,8 +47,9 @@ export function ProfileSecuritySection({
           />
         </div>
         <div>
-          <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nova senha</label>
+          <label htmlFor={`${fieldId}-next`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nova senha</label>
           <input
+            id={`${fieldId}-next`}
             type="password"
             value={passwordForm.next}
             onChange={(e) => setPasswordForm((p) => ({ ...p, next: e.target.value }))}
@@ -55,10 +59,11 @@ export function ProfileSecuritySection({
           />
         </div>
         <div>
-          <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+          <label htmlFor={`${fieldId}-confirm`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
             Confirmar nova senha
           </label>
           <input
+            id={`${fieldId}-confirm`}
             type="password"
             value={passwordForm.confirm}
             onChange={(e) => setPasswordForm((p) => ({ ...p, confirm: e.target.value }))}

@@ -66,18 +66,13 @@ export function PortalDashboardLead({
   setActiveDealId,
   dealIdByLead,
 }: PortalDashboardLeadProps) {
-  // handleCancelVisit from parent takes a full lead; adapter for LeadHeroPropertyCard
-  const handleCancelVisitById = (leadId: string, _visitId: string) => {
-    const lead = overview.find((l) => l.id === leadId);
-    if (lead) void handleCancelVisit(lead);
-  };
-
+  // handleCancelVisit receives a PortalOverviewLead directly
   return (
     <PortalPage width="xl" className="px-5 pt-6 pb-10 overflow-x-hidden">
       {/* ── Cabeçalho ── */}
       <header className="flex items-start justify-between gap-3 mb-6">
         <div className="min-w-0">
-          <h1 className="text-[28px] font-bold tracking-tight text-foreground leading-tight">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground leading-tight">
             {greeting} 👋
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -126,7 +121,7 @@ export function PortalDashboardLead({
             dealIdByLead={dealIdByLead}
             handleOpenChat={handleOpenChat}
             openVisitPicker={openVisitPicker}
-            handleCancelVisit={handleCancelVisitById}
+            handleCancelVisit={handleCancelVisit}
           />
         )}
 

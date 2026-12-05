@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -144,6 +145,10 @@ func leadLookupQuery(tenantScoped bool) string {
 		leadTenantClause = "tenant_id = $1 AND "
 		dealTenantClause = "d.tenant_id = $1 AND "
 	}
+	orderClause := ""
+	if !tenantScoped {
+		orderClause = "\n\t\tORDER BY tenant_id ASC, lead_id ASC"
+	}
 	return fmt.Sprintf(`
 		SELECT %s
 		FROM (
@@ -164,8 +169,8 @@ func leadLookupQuery(tenantScoped bool) string {
 			    (%s <> '' AND p->>'account_id' = %s)
 			    OR (%s <> '' AND lower(COALESCE(p->>'email', '')) = lower(%s))
 			  )
-		) matched
-	`, selectCols, leadTenantClause, acctParam, acctParam, acctParam, emailParam, emailParam, dealTenantClause, acctParam, acctParam, emailParam, emailParam)
+		) matched%s
+	`, selectCols, leadTenantClause, acctParam, acctParam, acctParam, emailParam, emailParam, dealTenantClause, acctParam, acctParam, emailParam, emailParam, orderClause)
 }
 
 func (r *crossPostgresRepository) LeadIDsForAccount(ctx context.Context, tenantID, accountID string) ([]string, error) {
@@ -200,12 +205,18 @@ func (r *crossPostgresRepository) PropertyOwnerTenant(ctx context.Context, prope
 	if propertyID == "" {
 		return "", errors.New("property_id required")
 	}
-	var tenantID string
-	err := r.db.QueryRow(ctx, `
+	const q = `
 		SELECT tenant_id::text
 		FROM core.properties
 		WHERE id = $1 AND deleted_at IS NULL
-	`, propertyID).Scan(&tenantID)
+	`
+	var tenantID string
+	var err error
+	if r.db.ServicePool != nil || r.db.GetPool() != nil {
+		err = r.db.QueryServiceRow(ctx, q, propertyID).Scan(&tenantID)
+	} else {
+		err = r.db.QueryRow(ctx, q, propertyID).Scan(&tenantID)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -418,9 +429,12 @@ func (r *crossPostgresRepository) LeadScopesForAccount(ctx context.Context, acco
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	slices.Sort(order)
 	out := make([]PortalLeadScope, 0, len(order))
 	for _, tenantID := range order {
-		out = append(out, PortalLeadScope{TenantID: tenantID, LeadIDs: byTenant[tenantID]})
+		leads := byTenant[tenantID]
+		slices.Sort(leads)
+		out = append(out, PortalLeadScope{TenantID: tenantID, LeadIDs: leads})
 	}
 	return out, nil
 }

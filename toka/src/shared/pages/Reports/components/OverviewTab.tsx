@@ -96,8 +96,8 @@ export function OverviewTab({
                 change={compChange(analytics.pipelineValue, prevAnalytics.pipelineValue)}
                 changeLabel={`${analytics.totalDeals} negócios ativos`}
                 icon={Activity}
-                iconBg="bg-violet-50"
-                iconColor="text-violet-600"
+                iconBg="bg-primary-50"
+                iconColor="text-primary-600"
                 delay={0.15}
                 sparkData={[25, 32, 28, 40, 38, 52, 48, 60]}
               />
@@ -222,9 +222,9 @@ export function OverviewTab({
               {[
                 { label: "Imóveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
                 { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-status-ok", bg: "bg-status-ok-soft" },
-                { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-status-info", bg: "bg-sky-50" },
+                { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-status-info", bg: "bg-status-info-soft" },
                 { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-status-warning", bg: "bg-status-warning-soft" },
-                { label: "Compromissos", value: analytics.totalAppointments, icon: Clock, color: "text-violet-600", bg: "bg-violet-50" },
+                { label: "Compromissos", value: analytics.totalAppointments, icon: Clock, color: "text-primary-600", bg: "bg-primary-50" },
               ].map((item, i) => (
                 <motion.div
                   key={item.label}

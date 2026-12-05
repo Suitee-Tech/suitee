@@ -48,6 +48,7 @@ import {
   Crown,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../shared/ui/select";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
 import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO } from "../../shared/services/lead.service";
 import { mapApiLeadToLead } from "../../shared/lib/leads/mappers";
@@ -376,7 +377,7 @@ export function LeadDetails() {
   const rentalRole: "tenant" | "owner" | undefined = leadRole === "tenant" ? "tenant" : leadRole === "owner" ? "owner" : undefined;
 
   const rentalsQuery = useQuery({
-    queryKey: rentalsListQueryKey({ lead_id: id, role: rentalRole }),
+    queryKey: rentalsListQueryKey({ lead_id: id, role: rentalRole }, user?.current_company_id),
     queryFn: () => fetchRentalsList({ lead_id: id, role: rentalRole, limit: 50 }),
     enabled: Boolean(id && rentalRole),
     staleTime: 60_000,

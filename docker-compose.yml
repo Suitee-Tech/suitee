@@ -1162,7 +1162,7 @@ services:
   # Para desabilitar: comente o serviço e deixe OPENWA_BASE_URL vazio
   # nas env do toca-comm — o canal ficará inativo mas nada quebra.
   openwa:
-    image: ghcr.io/rmyndharis/openwa:latest
+    image: ghcr.io/rmyndharis/openwa:latest@sha256:9fd6fa75f4ab615ad7860416918bb2a7fc1449c2306154cefa229528b637346e
     profiles:
       - openwa  # habilitar com: docker compose --profile openwa up
     ports:

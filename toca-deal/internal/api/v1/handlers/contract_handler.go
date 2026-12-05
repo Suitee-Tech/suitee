@@ -191,6 +191,22 @@ func (h *ContractHandler) ListByDeal(c *gin.Context) {
 	response.Success(c, "Contracts retrieved successfully", contracts)
 }
 
+func (h *ContractHandler) enforceContractBrokerScope(c *gin.Context, tenantID, contractID string) bool {
+	scope := callerBrokerScope(c)
+	if scope == "" {
+		return true
+	}
+	if scope == missingAccountScopeSentinel {
+		response.NotFound(c, "contract not found")
+		return false
+	}
+	if err := h.service.ContractInBrokerScope(c.Request.Context(), tenantID, contractID, scope); err != nil {
+		response.NotFound(c, "contract not found")
+		return false
+	}
+	return true
+}
+
 // Update godoc
 // @Summary      Update contract
 // @Tags         contracts
@@ -208,6 +224,9 @@ func (h *ContractHandler) Update(c *gin.Context) {
 
 	var req contract.CreateContractRequest
 	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
 		return
 	}
 
@@ -231,6 +250,7 @@ func (h *ContractHandler) Update(c *gin.Context) {
 
 // Regenerate replaces the unsigned draft while retaining its previous version.
 func (h *ContractHandler) Regenerate(c *gin.Context) {
+	id := c.Param("id")
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
@@ -240,7 +260,10 @@ func (h *ContractHandler) Regenerate(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-	updated, err := h.service.RegenerateContract(c.Request.Context(), tenantID, c.Param("id"), req)
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
+		return
+	}
+	updated, err := h.service.RegenerateContract(c.Request.Context(), tenantID, id, req)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrContractCannotRegenerate), errors.Is(err, contract.ErrConcurrentModification):
@@ -269,6 +292,9 @@ func (h *ContractHandler) Delete(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
 		return
 	}
 
@@ -374,6 +400,9 @@ func (h *ContractHandler) SendForSignature(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
 		return
 	}
 
@@ -562,6 +591,9 @@ func (h *ContractHandler) Terminate(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
+		return
+	}
 
 	updated, err := h.service.TerminateContract(c.Request.Context(), tenantID, id, service.TerminateContractRequest{
 		Reason:                    req.Reason,
@@ -709,6 +741,9 @@ func (h *ContractHandler) Amend(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
+		return
+	}
 
 	amendment, err := h.service.AmendContract(c.Request.Context(), tenantID, id, service.AmendContractRequest{
 		Reason:             req.Reason,
@@ -779,6 +814,9 @@ func (h *ContractHandler) Readjust(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if !h.enforceContractBrokerScope(c, tenantID, id) {
 		return
 	}
 

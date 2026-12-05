@@ -32,7 +32,6 @@ var publicUploadBuckets = map[string]struct{}{
 	"toca-avatars":         {},
 	"toca-logos":           {},
 	"toca-property-images": {},
-	"toca-documents":       {},
 }
 
 // protectedUploadFS mantém a superfície legada `/uploads` apenas para os buckets
@@ -45,6 +44,23 @@ type protectedUploadFS struct {
 
 func newProtectedUploadFS(root string) http.FileSystem {
 	return protectedUploadFS{FileSystem: gin.Dir(root, false)}
+}
+
+// registerProtectedUploadsRoute monta /uploads com FileSystem filtrado por bucket
+// e força headers defensivos (CSP sandbox + nosniff) quando um SVG legado for
+// servido diretamente por HTTP.
+func registerProtectedUploadsRoute(r *gin.Engine, root string) {
+	fs := newProtectedUploadFS(root)
+	fileServer := http.StripPrefix("/uploads", http.FileServer(fs))
+	handler := func(c *gin.Context) {
+		if strings.HasSuffix(strings.ToLower(c.Request.URL.Path), ".svg") {
+			c.Header("Content-Security-Policy", "sandbox")
+			c.Header("X-Content-Type-Options", "nosniff")
+		}
+		fileServer.ServeHTTP(c.Writer, c.Request)
+	}
+	r.GET("/uploads/*filepath", handler)
+	r.HEAD("/uploads/*filepath", handler)
 }
 
 // legacyUploadBucket devolve o bucket que a superfície legada serviria e se ele

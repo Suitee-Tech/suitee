@@ -81,7 +81,7 @@ export function BrokerCapabilitiesDialog(props: {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!b) return;
+    if (!props.open || !b) return;
     setSpecialties(b.specialties ?? []);
     setRegions(b.regions ?? []);
     setWeight(typeof b.weight === "number" ? b.weight : 1);
@@ -89,7 +89,7 @@ export function BrokerCapabilitiesDialog(props: {
     setMaxActiveLeads(typeof b.max_active_leads === "number" ? b.max_active_leads : 0);
     setPaused(!!b.paused);
     setBusinessHours((b.business_hours as BusinessHoursDTO) ?? null);
-  }, [b?.id]);
+  }, [props.open, b]);
 
   const save = async () => {
     if (!b) return;
@@ -137,25 +137,25 @@ export function BrokerCapabilitiesDialog(props: {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="grid gap-2">
-                <div className="text-xs font-bold text-muted-foreground">Peso</div>
+                <label htmlFor="broker-weight-input" className="text-xs font-bold text-muted-foreground">Peso</label>
                 <Input
+                  id="broker-weight-input"
                   type="number"
                   min={0}
                   step={0.1}
                   value={Number.isFinite(weight) ? String(weight) : "1"}
                   onChange={(e) => setWeight(Number(e.target.value))}
-                  aria-label="Peso"
                 />
               </div>
               <div className="grid gap-2">
-                <div className="text-xs font-bold text-muted-foreground">Máx. leads ativos (0 = ilimitado)</div>
+                <label htmlFor="broker-max-leads-input" className="text-xs font-bold text-muted-foreground">Máx. leads ativos (0 = ilimitado)</label>
                 <Input
+                  id="broker-max-leads-input"
                   type="number"
                   min={0}
                   step={1}
                   value={String(maxActiveLeads)}
                   onChange={(e) => setMaxActiveLeads(Number(e.target.value))}
-                  aria-label="Máx. leads ativos"
                 />
               </div>
             </div>

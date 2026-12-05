@@ -218,7 +218,7 @@ export function AppointmentPickerDialog({
             errors={errors}
             isSubmitting={isSubmitting}
             hasInvalidRange={hasInvalidRange}
-            durationLabel={durationLabel}
+            durationLabel={durationLabel ?? ""}
             quickDates={quickDates}
             referenceNow={referenceNow}
             visibleMonth={visibleMonth}

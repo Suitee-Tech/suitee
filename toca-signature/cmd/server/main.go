@@ -16,7 +16,6 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
@@ -198,6 +197,7 @@ func main() {
 		}
 	}
 
+	// Setup Router (registers global RequestID/tracing/timeout middlewares BEFORE routes)
 	r := routes.SetupRouter(cfg, pgDB, routes.Deps{
 		Repo:              envelopeRepo,
 		Creds:             credsProvider,
@@ -208,9 +208,6 @@ func main() {
 		Certifier:         certifier,
 		AuditReader:       auditReader,
 	})
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-signature"))
-	r.Use(pkgmw.RequestTimeout(0))
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {

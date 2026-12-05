@@ -1,8 +1,11 @@
 package storage
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -117,6 +120,9 @@ func ValidateWithMIME(bucket string, filename string, size int64, headBytes []by
 	// Safe extension based on mime type, fallback to original extension if needed
 	ext := mtype.Extension()
 	if detectedMime == "image/svg+xml" {
+		if err := validateSVGContent(headBytes); err != nil {
+			return "", "", err
+		}
 		ext = ".svg"
 	}
 	if ext == "" {
@@ -124,4 +130,47 @@ func ValidateWithMIME(bucket string, filename string, size int64, headBytes []by
 	}
 
 	return ext, detectedMime, nil
+}
+
+const maxSafeSVGBytes int64 = 5 * 1024 * 1024
+
+var (
+	unsafeSVGTagPattern   = regexp.MustCompile(`(?is)<\s*(script|foreignobject|iframe|object|embed|applet)\b`)
+	unsafeSVGEventPattern = regexp.MustCompile(`(?is)\bon[a-z0-9_-]+\s*=`)
+	unsafeSVGURIPattern   = regexp.MustCompile(`(?is)(javascript:|vbscript:|data\s*:\s*text/html)`)
+	unsafeSVGHrefPattern  = regexp.MustCompile(`(?is)(?:xlink:)?href\s*=\s*["']\s*(?:https?:|//)`)
+)
+
+func validateSVGContent(data []byte) error {
+	if unsafeSVGTagPattern.Match(data) {
+		return fmt.Errorf("unsafe svg content: active script/embedded elements are not allowed")
+	}
+	if unsafeSVGEventPattern.Match(data) {
+		return fmt.Errorf("unsafe svg content: inline event handlers are not allowed")
+	}
+	if unsafeSVGURIPattern.Match(data) {
+		return fmt.Errorf("unsafe svg content: executable URI scheme is not allowed")
+	}
+	if unsafeSVGHrefPattern.Match(data) {
+		return fmt.Errorf("unsafe svg content: remote href references are not allowed")
+	}
+	return nil
+}
+
+// ValidateSafeSVG reads the full SVG payload (up to maxSafeSVGBytes), rejects
+// active script/event/remote-href constructs across the entire file (not just
+// the MIME sniff header), and returns a fresh Reader over the verified bytes.
+func ValidateSafeSVG(r io.Reader) (io.Reader, error) {
+	limited := io.LimitReader(r, maxSafeSVGBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read svg upload: %w", err)
+	}
+	if int64(len(data)) > maxSafeSVGBytes {
+		return nil, fmt.Errorf("svg file exceeds maximum allowed size")
+	}
+	if err := validateSVGContent(data); err != nil {
+		return nil, err
+	}
+	return bytes.NewReader(data), nil
 }

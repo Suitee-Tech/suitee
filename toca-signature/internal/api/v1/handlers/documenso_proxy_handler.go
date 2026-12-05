@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log"
+	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -85,8 +87,9 @@ func (h *DocumensoProxyHandler) ServeSignedPDF(c *gin.Context) {
 		pdfBytes = h.certifyPDF(c, envelopeID, pdfBytes)
 	}
 
+	safeFilename := strings.NewReplacer("\r", "", "\n", "", "/", "_", "\\", "_").Replace(filepath.Base("signed-" + envelopeID + ".pdf"))
 	c.Header("Content-Type", "application/pdf")
-	c.Header("Content-Disposition", "attachment; filename=\"signed-"+envelopeID+".pdf\"")
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safeFilename}))
 	c.Header("Cache-Control", "private, max-age=3600")
 	c.Data(http.StatusOK, "application/pdf", pdfBytes)
 }

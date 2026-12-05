@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -125,7 +127,7 @@ func EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event Event) (string, e
 		return "", fmt.Errorf("failed to marshal event payload: %w", err)
 	}
 
-	tenantID := tenantIDForOutbox(ctx, event)
+	tenantID := tenantIDForOutbox(ctx, event, payloadBytes)
 
 	var msgID string
 	var tid interface{} = nil
@@ -172,7 +174,7 @@ func EnqueueOutboxInTxService(ctx context.Context, tx *sqlx.Tx, db *database.Pos
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal event payload: %w", err)
 	}
-	tenantID := tenantIDForOutbox(ctx, event)
+	tenantID := tenantIDForOutbox(ctx, event, payloadBytes)
 
 	if database.DeferTxUntilCommit(tx, func() {
 		actx, cancel := context.WithTimeout(context.Background(), postCommitOutboxTimeout)
@@ -200,16 +202,31 @@ func EnqueueOutboxInTxService(ctx context.Context, tx *sqlx.Tx, db *database.Pos
 const postCommitOutboxTimeout = 5 * time.Second
 
 // tenantIDForOutbox extracts the tenant id used for the outbox row,
-// preferring the context value over the payload's tenant_id field. Kept
-// in a helper so EnqueueOutbox and EnqueueOutboxInTx share the same
-// resolution rules.
-func tenantIDForOutbox(ctx context.Context, event Event) string {
+// preferring the context value over the event payload (supporting both map and
+// typed contract structs carrying tenant_id). Kept in a helper so
+// EnqueueOutbox and EnqueueOutboxInTx share the same resolution rules.
+func tenantIDForOutbox(ctx context.Context, event Event, payloadBytes []byte) string {
 	if tid, err := pkgctx.GetTenantID(ctx); err == nil && tid != "" {
 		return tid
 	}
-	if payloadMap, ok := event.Payload().(map[string]interface{}); ok {
-		if tid, ok := payloadMap["tenant_id"].(string); ok {
-			return tid
+	if event != nil {
+		if tp, ok := event.Payload().(interface{ GetTenantID() string }); ok {
+			if tid := strings.TrimSpace(tp.GetTenantID()); tid != "" {
+				return tid
+			}
+		}
+		if payloadMap, ok := event.Payload().(map[string]interface{}); ok {
+			if tid, ok := payloadMap["tenant_id"].(string); ok && strings.TrimSpace(tid) != "" {
+				return strings.TrimSpace(tid)
+			}
+		}
+	}
+	if len(payloadBytes) > 0 {
+		var envelope struct {
+			TenantID string `json:"tenant_id"`
+		}
+		if err := json.Unmarshal(payloadBytes, &envelope); err == nil && strings.TrimSpace(envelope.TenantID) != "" {
+			return strings.TrimSpace(envelope.TenantID)
 		}
 	}
 	return ""
@@ -231,7 +248,7 @@ func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (stri
 		return "", fmt.Errorf("failed to marshal event payload: %w", err)
 	}
 
-	tenantID := tenantIDForOutbox(ctx, event)
+	tenantID := tenantIDForOutbox(ctx, event, payloadBytes)
 
 	var msgID string
 	var tid interface{} = nil
@@ -270,6 +287,24 @@ func (b *RabbitMQEventBus) startOutboxPublisher() {
 	}()
 }
 
+const outboxClaimQuery = `
+	WITH claimed AS (
+		SELECT id
+		FROM events.outbox_events
+		WHERE status = 'PENDING'
+		  AND attempts < $1
+		  AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
+		ORDER BY created_at ASC
+		LIMIT 50
+		FOR UPDATE SKIP LOCKED
+	)
+	UPDATE events.outbox_events o
+	SET next_attempt_at = NOW() + INTERVAL '60 seconds'
+	FROM claimed
+	WHERE o.id = claimed.id
+	RETURNING o.id, o.tenant_id, o.event_name, o.payload, o.attempts, o.created_at
+`
+
 func (b *RabbitMQEventBus) drainOutboxOncePG() {
 	b.mu.Lock()
 	ch := b.channel
@@ -281,20 +316,9 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Pulls only rows whose backoff window has elapsed and whose attempt
-	// budget hasn't been exhausted. Legacy rows (next_attempt_at NULL) match
-	// the NULL branch and behave like before.
-	query := `
-		SELECT id, tenant_id, event_name, payload, attempts
-		FROM events.outbox_events
-		WHERE status = 'PENDING'
-		  AND attempts < $1
-		  AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
-		ORDER BY created_at ASC
-		LIMIT 50
-	`
-
-	rows, err := b.pgDB.QueryServiceRows(ctx, query, MaxOutboxAttempts)
+	// Atomically claim eligible rows with FOR UPDATE SKIP LOCKED and a short
+	// visibility lease so concurrent replicas/services do not double-publish.
+	rows, err := b.pgDB.QueryServiceRows(ctx, outboxClaimQuery, MaxOutboxAttempts)
 	if err != nil {
 		log.Printf("Outbox: find failed: %v", err)
 		return
@@ -305,7 +329,7 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 	for rows.Next() {
 		var doc outboxEventDoc
 		var tid *string
-		if err := rows.Scan(&doc.ID, &tid, &doc.Event, &doc.Payload, &doc.Attempts); err != nil {
+		if err := rows.Scan(&doc.ID, &tid, &doc.Event, &doc.Payload, &doc.Attempts, &doc.CreatedAt); err != nil {
 			log.Printf("Outbox: scan failed: %v", err)
 			continue
 		}
@@ -323,6 +347,10 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 	// With DATABASE_MAX_POOL_SIZE=1, leaving rows open across the loop below
 	// makes the drainer wait on its own connection.
 	rows.Close()
+
+	sort.Slice(pending, func(i, j int) bool {
+		return pending[i].CreatedAt.Before(pending[j].CreatedAt)
+	})
 
 	for _, doc := range pending {
 		// A confirm wait is bounded per message. Reusing the 10s query context for

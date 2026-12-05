@@ -1,10 +1,17 @@
 package handlers
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	pkgauth "github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 )
+
+// missingAccountScopeSentinel fails closed when a non-tenant-wide caller lacks
+// an account_id in context — returning "" here would disable broker scoping
+// and expose every contract/deal in the tenant.
+const missingAccountScopeSentinel = "__unscoped_missing_account__"
 
 // P1/A25 — escopo por corretor nos sub-recursos do negócio.
 //
@@ -34,8 +41,8 @@ func callerBrokerScope(c *gin.Context) string {
 		return ""
 	}
 	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
-	if err != nil {
-		return ""
+	if err != nil || strings.TrimSpace(accountID) == "" {
+		return missingAccountScopeSentinel
 	}
 	return accountID
 }

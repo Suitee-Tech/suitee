@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
@@ -42,52 +41,42 @@ type PortalRentalDTO struct {
 
 // ListMine handles GET /api/v1/client-portal/rentals.
 func (h *PortalRentalHandler) ListMine(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
+	scopes, ok := resolvePortalScopes(c, h.crossRepo, 401)
+	if !ok {
 		return
 	}
-	accountID, _ := context.GetAccountID(c.Request.Context())
-	if accountID == "" {
-		response.Unauthorized(c, "unauthorized")
-		return
-	}
-
-	leadIDs, err := h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
-	if err != nil {
-		respondInternalError(c, err)
-		return
-	}
-	if len(leadIDs) == 0 {
+	if len(scopes) == 0 {
 		response.Success(c, "Rentals retrieved successfully", []PortalRentalDTO{})
 		return
 	}
 
-	rentals, err := h.rentalService.ListForLeadIDs(c.Request.Context(), tenantID, leadIDs)
-	if err != nil {
-		respondInternalError(c, err)
-		return
-	}
-
-	leadSet := make(map[string]bool, len(leadIDs))
-	for _, id := range leadIDs {
-		leadSet[id] = true
-	}
-
-	out := make([]PortalRentalDTO, 0, len(rentals))
-	for _, r := range rentals {
-		role := ""
-		isTenant := leadSet[r.TenantLeadID]
-		isOwner := leadSet[r.OwnerLeadID]
-		switch {
-		case isTenant && isOwner:
-			role = "both"
-		case isTenant:
-			role = "tenant"
-		case isOwner:
-			role = "owner"
+	out := make([]PortalRentalDTO, 0)
+	for _, sc := range scopes {
+		rentals, err := h.rentalService.ListForLeadIDs(c.Request.Context(), sc.TenantID, sc.LeadIDs)
+		if err != nil {
+			respondInternalError(c, err)
+			return
 		}
-		out = append(out, PortalRentalDTO{Rental: r, MyRole: role})
+
+		leadSet := make(map[string]bool, len(sc.LeadIDs))
+		for _, id := range sc.LeadIDs {
+			leadSet[id] = true
+		}
+
+		for _, r := range rentals {
+			role := ""
+			isTenant := leadSet[r.TenantLeadID]
+			isOwner := leadSet[r.OwnerLeadID]
+			switch {
+			case isTenant && isOwner:
+				role = "both"
+			case isTenant:
+				role = "tenant"
+			case isOwner:
+				role = "owner"
+			}
+			out = append(out, PortalRentalDTO{Rental: r, MyRole: role})
+		}
 	}
 
 	response.Success(c, "Rentals retrieved successfully", out)

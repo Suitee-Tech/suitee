@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 
 export type AuthUserLike = {
   id?: string;
@@ -20,7 +20,8 @@ type AuthUserContextValue = {
 const AuthUserContext = createContext<AuthUserContextValue | null>(null);
 
 export function AuthUserProvider({ children, user }: { children: ReactNode; user: AuthUserLike }) {
-  return <AuthUserContext.Provider value={{ user }}>{children}</AuthUserContext.Provider>;
+  const value = useMemo(() => ({ user }), [user]);
+  return <AuthUserContext.Provider value={value}>{children}</AuthUserContext.Provider>;
 }
 
 export function useAuthUser() {

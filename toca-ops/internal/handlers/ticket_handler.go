@@ -4,7 +4,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
@@ -86,13 +86,10 @@ func (h *TicketHandler) Create(c *gin.Context) {
 func (h *TicketHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 50, 200)
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := securedTenant(c)
+	if !ok {
 		return
 	}
 
@@ -109,25 +106,19 @@ func (h *TicketHandler) List(c *gin.Context) {
 	tickets, total, err := h.service.ListForOperator(c.Request.Context(), tenantID, filters)
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Tickets retrieved successfully", []*ticket.Ticket{}, page, int(limit), 0)
 			return
 		}
 		response.InternalError(c, err)
 		return
 	}
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Tickets retrieved successfully", tickets, page, int(limit), total)
 }
 
 func (h *TicketHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := securedTenant(c)
+	if !ok {
 		return
 	}
 	t, err := h.service.GetByIDForOperator(c.Request.Context(), tenantID, id)
@@ -159,12 +150,8 @@ func (h *TicketHandler) UpdateStatus(c *gin.Context) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := securedTenant(c)
+	if !ok {
 		return
 	}
 
@@ -183,12 +170,8 @@ func (h *TicketHandler) Assign(c *gin.Context) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := securedTenant(c)
+	if !ok {
 		return
 	}
 

@@ -4,11 +4,10 @@
 # READY e só então o container canônico é recriado — nunca existe janela sem
 # backend saudável.
 #
-# Cobre também as três causas de indisponibilidade encontradas no primeiro
-# deploy em produção:
-#   1. health autenticado: o /ready do toca-core responde 401 (o health é
-#      registrado depois do middleware de auth) e o probe antigo, rodando
-#      `docker exec ... wget /ready`, nunca aceitava o gêmeo como pronto;
+# Cobre os invariantes de prontidão e isolamento do rolling update:
+#   1. falha fechada: /ready respondendo 401 ou 503 NÃO conta como pronto (antes
+#      401 era aceito por causa do toca-core; corrigido o isPublicEndpoint em
+#      pkg/auth, o gêmeo agora só é promovido com 200 real);
 #   2. falha em um serviço não pode abortar o rolling dos demais (antes a
 #      primeira falha caía no `compose up -d` da stack inteira);
 #   3. o caminho rolling não pode terminar com `compose up -d` global — isso
@@ -24,8 +23,8 @@ mkdir -p "$tmp_dir/work" "$tmp_dir/bin"
 sha="dddddddddddddddddddddddddddddddddddddddd"
 repo="graphify-labs/graphify"
 
-# Compose "resolvido" com três serviços próprios (probe OK, health 401 e um que
-# nunca fica pronto) e dois de infraestrutura, que não passam pelo rolling.
+# Compose "resolvido" com serviços próprios (gateway 200, toca-core 200,
+# toca-authfail 401 e toca-broken 000) e dois de infraestrutura, que não passam pelo rolling.
 cat > "$tmp_dir/work/docker-compose.prod.yml" <<YML
 name: suitee-rolling-test
 networks:
@@ -49,6 +48,16 @@ services:
       - PORT=8082
     expose:
       - "8082"
+    networks:
+      toca-network: null
+    restart: unless-stopped
+  toca-authfail:
+    image: ghcr.io/${repo}/toca-authfail:${sha}
+    container_name: toca-authfail
+    environment:
+      - PORT=8084
+    expose:
+      - "8084"
     networks:
       toca-network: null
     restart: unless-stopped
@@ -80,6 +89,7 @@ cat > "$tmp_dir/resolved.json" <<JSON
 {"name":"suitee-rolling-test","services":{
  "gateway":{"image":"ghcr.io/${repo}/toca-gateway:${sha}","expose":["9091"],"environment":{"PORT":"8080"}},
  "toca-core":{"image":"ghcr.io/${repo}/toca-core:${sha}","expose":["8082"],"environment":{"PORT":"8082"}},
+ "toca-authfail":{"image":"ghcr.io/${repo}/toca-authfail:${sha}","expose":["8084"],"environment":{"PORT":"8084"}},
  "toca-broken":{"image":"ghcr.io/${repo}/toca-broken:${sha}","expose":["8085"],"environment":{"PORT":"8085"}},
  "traefik":{"image":"traefik:v3.0"},
  "redis":{"image":"redis:alpine"}}}
@@ -89,12 +99,14 @@ export DOCKER_CALL_LOG="$tmp_dir/docker.log"
 : > "$DOCKER_CALL_LOG"
 export RESOLVED_JSON="$tmp_dir/resolved.json"
 # IP fixo por serviço: o `curl` falso decide o código HTTP pelo IP sondado.
-#   gateway    -> 200 (serviço Go normal)
-#   toca-core  -> 401 (health atrás do middleware de autenticação)
-#   toca-broken-> 000 (nunca responde: gêmeo nunca fica pronto)
+#   gateway       -> 200 (serviço Go normal)
+#   toca-core     -> 200 (/ready público via pkg/auth isPublicEndpoint)
+#   toca-authfail -> 401 (rejeitado em /ready: nunca promover por erro de auth)
+#   toca-broken   -> 000 (nunca responde: gêmeo nunca fica pronto)
 cat > "$tmp_dir/probe-codes" <<'CODES'
 127.0.0.11 200
-127.0.0.12 401
+127.0.0.12 200
+127.0.0.14 401
 127.0.0.13 000
 CODES
 export PROBE_CODES="$tmp_dir/probe-codes"
@@ -105,7 +117,7 @@ docker() {
   if [[ "${1:-}" == "compose" ]]; then
     case "$*" in
       *"config --format json"*) cat "$RESOLVED_JSON" ;;
-      *"config --services"*) printf 'gateway\ntoca-core\ntoca-broken\ntraefik\nredis\n' ;;
+      *"config --services"*) printf 'gateway\ntoca-core\ntoca-authfail\ntoca-broken\ntraefik\nredis\n' ;;
       *"config --quiet"*) : ;;
       *"ps -q"*) printf '%s\n' "$(printf '%s' "$*" | awk '{print $NF}')" ;;
       *"logs"*) : ;;
@@ -119,6 +131,7 @@ docker() {
         case "$name" in
           gateway*) printf '127.0.0.11\n' ;;
           toca-core*) printf '127.0.0.12\n' ;;
+          toca-authfail*) printf '127.0.0.14\n' ;;
           toca-broken*) printf '127.0.0.13\n' ;;
           *) printf '127.0.0.99\n' ;;
         esac
@@ -198,21 +211,23 @@ assert_order toca-core
 grep -Fq -- "rm -sf gateway-next" "$DOCKER_CALL_LOG" || fail "o gêmeo do gateway não foi removido ao fim da troca"
 grep -Fq -- "rm -sf toca-core-next" "$DOCKER_CALL_LOG" || fail "o gêmeo do toca-core não foi removido ao fim da troca"
 
-# 2. Health autenticado (401) conta como pronto: o gêmeo do toca-core segue para
-#    a troca em vez de esperar o timeout e derrubar o rolling.
+# 2. /ready respondendo 200 (incl. toca-core) promove o gêmeo; 401 NÃO promove.
 grep -Fq "rolling: toca-core — gêmeo pronto" "$tmp_dir/release.log" || \
-  fail "o gêmeo do toca-core não foi aceito como pronto com /ready respondendo 401"
-grep -Fq "401" "$tmp_dir/release.log" || fail "o log não registra a evidência do health autenticado"
+  fail "o gêmeo do toca-core não foi aceito como pronto com /ready respondendo 200"
+grep -Fq "rolling: toca-authfail adiado para o caminho classico" "$tmp_dir/release.log" || \
+  fail "serviço com /ready retornando 401 não deveria ser promovido via rolling"
+grep -Fq "rolling: toca-authfail — troca concluída" "$tmp_dir/release.log" && \
+  fail "serviço com /ready 401 foi marcado como trocado no rolling"
 
 # 3. Falha é por serviço: toca-broken nunca fica pronto, é adiado, e os demais
 #    NÃO são abandonados.
 grep -Fq "rolling: toca-broken adiado para o caminho classico" "$tmp_dir/release.log" || \
   fail "serviço que não subiu não foi marcado como adiado"
 grep -Fq -- "rm -sf toca-broken-next" "$DOCKER_CALL_LOG" || fail "o gêmeo do serviço adiado não foi removido"
-grep -Fq "rolling: recriando sem gêmeo (janela de segundos por serviço): toca-broken" "$tmp_dir/release.log" || \
-  fail "o serviço adiado não foi recriado de forma escopada no fim"
-grep -Eq -- "\|compose .* up -d --no-deps --no-build toca-broken$" "$DOCKER_CALL_LOG" || \
-  fail "o serviço adiado não foi recriado pelo caminho classico escopado"
+grep -Fq "rolling: recriando sem gêmeo (janela de segundos por serviço): toca-authfail toca-broken" "$tmp_dir/release.log" || \
+  fail "os serviços adiados não foram recriados de forma escopada no fim"
+grep -Eq -- "\|compose .* up -d --no-deps --no-build toca-authfail toca-broken$" "$DOCKER_CALL_LOG" || \
+  fail "os serviços adiados não foram recriados pelo caminho classico escopado"
 grep -Fq "rolling: toca-broken — troca concluída" "$tmp_dir/release.log" && \
   fail "o serviço que nunca ficou pronto foi marcado como trocado"
 

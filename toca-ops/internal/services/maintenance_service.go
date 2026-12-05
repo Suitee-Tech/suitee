@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -132,11 +133,8 @@ func (s *MaintenanceService) ListByPropertyForOperator(ctx context.Context, tena
 	if err != nil {
 		return nil, 0, err
 	}
-	for i, ticket := range tickets {
-		tickets[i], err = s.withPresignedAttachments(ctx, ticket)
-		if err != nil {
-			return nil, 0, err
-		}
+	if err := s.presignTicketsAttachments(ctx, tickets); err != nil {
+		return nil, 0, err
 	}
 	return tickets, total, nil
 }
@@ -153,13 +151,49 @@ func (s *MaintenanceService) ListForOperator(ctx context.Context, tenantID, stat
 	if err != nil {
 		return nil, 0, err
 	}
-	for i, ticket := range tickets {
-		tickets[i], err = s.withPresignedAttachments(ctx, ticket)
-		if err != nil {
-			return nil, 0, err
-		}
+	if err := s.presignTicketsAttachments(ctx, tickets); err != nil {
+		return nil, 0, err
 	}
 	return tickets, total, nil
+}
+
+func (s *MaintenanceService) presignTicketsAttachments(ctx context.Context, tickets []*maintenance.MaintenanceTicket) error {
+	if s.storage == nil || len(tickets) == 0 {
+		return nil
+	}
+	if len(tickets) == 1 {
+		signed, err := s.withPresignedAttachments(ctx, tickets[0])
+		if err != nil {
+			return err
+		}
+		tickets[0] = signed
+		return nil
+	}
+	const maxWorkers = 8
+	sem := make(chan struct{}, maxWorkers)
+	errs := make([]error, len(tickets))
+	var wg sync.WaitGroup
+	for i := range tickets {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			signed, err := s.withPresignedAttachments(ctx, tickets[idx])
+			if err != nil {
+				errs[idx] = err
+				return
+			}
+			tickets[idx] = signed
+		}(i)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *MaintenanceService) withPresignedAttachments(ctx context.Context, ticket *maintenance.MaintenanceTicket) (*maintenance.MaintenanceTicket, error) {

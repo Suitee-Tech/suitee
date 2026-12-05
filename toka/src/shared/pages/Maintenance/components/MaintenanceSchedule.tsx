@@ -120,8 +120,9 @@ export function MaintenanceSchedule({
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-foreground mb-1.5">Instruções para o Fornecedor/Vistoriador</label>
+          <label htmlFor="maintenance-schedule-instructions" className="block text-sm font-bold text-foreground mb-1.5">Instruções para o Fornecedor/Vistoriador</label>
           <textarea
+            id="maintenance-schedule-instructions"
             rows={4}
             value={scheduleInstructions}
             onChange={(event) => setScheduleInstructions(event.target.value)}
@@ -130,10 +131,10 @@ export function MaintenanceSchedule({
           />
         </div>
 
-        <div className="flex items-center gap-3 p-4 bg-status-ok-soft border border-status-ok/30 rounded-xl">
-          <input type="checkbox" className="w-4 h-4 text-status-ok rounded border-status-ok/40 focus:ring-emerald-600" defaultChecked />
+        <label className="flex items-center gap-3 p-4 bg-status-ok-soft border border-status-ok/30 rounded-xl cursor-pointer">
+          <input type="checkbox" className="w-4 h-4 text-status-ok rounded border-status-ok/40 focus:ring-status-ok" defaultChecked />
           <span className="text-sm font-medium text-status-ok">Notificar o {selectedItem.profile.toLowerCase()} automaticamente por WhatsApp sobre o agendamento.</span>
-        </div>
+        </label>
 
       </div>
 

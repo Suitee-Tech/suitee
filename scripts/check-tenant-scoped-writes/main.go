@@ -36,7 +36,7 @@ import (
 var modules = []string{
 	"pkg", "gateway", "toca-auth", "toca-core", "toca-crm", "toca-deal",
 	"toca-comm", "toca-financial", "toca-signature", "toca-ops",
-	"toca-calendar", "toca-portal", "toca-ai", "toca-mcp",
+	"toca-calendar", "toca-portal", "toca-ai", "toca-mcp", "toca-sites",
 }
 
 // tenantColumns são as colunas aceitas como predicado de tenant.

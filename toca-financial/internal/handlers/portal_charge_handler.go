@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
@@ -56,23 +58,11 @@ func NewPortalChargeHandler(chargeService *service.ChargeService, crossRepo repo
 // @Failure      500  {object}  response.Response
 // @Router       /client-portal/charges [get]
 func (h *PortalChargeHandler) ListMine(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
+	scopes, ok := resolvePortalScopes(c, h.crossRepo, 401)
+	if !ok {
 		return
 	}
-	accountID, _ := context.GetAccountID(c.Request.Context())
-	if accountID == "" {
-		response.Unauthorized(c, "unauthorized")
-		return
-	}
-
-	leadIDs, err := h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
-	if err != nil {
-		respondInternalError(c, err)
-		return
-	}
-	if len(leadIDs) == 0 {
+	if len(scopes) == 0 {
 		response.Paginated(c, "Charges retrieved successfully",
 			[]*charge.Charge{}, 1, 20, 0)
 		return
@@ -92,19 +82,52 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 			offset = o
 		}
 	}
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 20, 100)
 
-	charges, total, err := h.chargeService.ListByLeadIDs(c.Request.Context(), tenantID, leadIDs, status, referenceMonth, limit, offset)
-	if err != nil {
-		respondInternalError(c, err)
+	if len(scopes) == 1 {
+		charges, total, err := h.chargeService.ListByLeadIDs(c.Request.Context(), scopes[0].TenantID, scopes[0].LeadIDs, status, referenceMonth, limit, offset)
+		if err != nil {
+			respondInternalError(c, err)
+			return
+		}
+		response.Paginated(c, "Charges retrieved successfully", charges, page, int(limit), total)
 		return
 	}
 
-	pageSize := limit
-	if pageSize <= 0 {
-		pageSize = 20
+	window := offset + limit
+	var (
+		all   []*charge.Charge
+		total int64
+	)
+	for _, sc := range scopes {
+		items, scTotal, err := h.chargeService.ListByLeadIDs(c.Request.Context(), sc.TenantID, sc.LeadIDs, status, referenceMonth, window, 0)
+		if err != nil {
+			respondInternalError(c, err)
+			return
+		}
+		total += scTotal
+		all = append(all, items...)
 	}
-	page := int(offset/pageSize) + 1
-	response.Paginated(c, "Charges retrieved successfully", charges, page, int(pageSize), total)
+	slices.SortFunc(all, func(a, b *charge.Charge) int {
+		if !a.DueDate.Equal(b.DueDate) {
+			if a.DueDate.After(b.DueDate) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	if int(offset) >= len(all) {
+		all = []*charge.Charge{}
+	} else {
+		end := int(offset + limit)
+		if end > len(all) {
+			end = len(all)
+		}
+		all = all[offset:end]
+	}
+
+	response.Paginated(c, "Charges retrieved successfully", all, page, int(limit), total)
 }
 
 // GetMine handles GET /api/v1/client-portal/charges/:id.
@@ -124,34 +147,10 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /client-portal/charges/{id} [get]
 func (h *PortalChargeHandler) GetMine(c *gin.Context) {
-	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
+	ch := h.resolveChargeForPortal(c, 401)
+	if ch == nil {
 		return
 	}
-	accountID, _ := context.GetAccountID(c.Request.Context())
-	if accountID == "" {
-		response.Unauthorized(c, "unauthorized")
-		return
-	}
-	leadIDs, err := h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
-	if err != nil {
-		respondInternalError(c, err)
-		return
-	}
-
-	ch, err := h.chargeService.GetByID(c.Request.Context(), tenantID, id)
-	if err != nil || ch == nil {
-		response.NotFound(c, "charge not found")
-		return
-	}
-
-	if !canOwnerAccessCharge(ch, leadIDs) {
-		response.NotFound(c, "charge not found")
-		return
-	}
-
 	response.Success(c, "Charge retrieved successfully", ch)
 }
 
@@ -176,37 +175,24 @@ func canOwnerAccessCharge(ch *charge.Charge, accountLeadIDs []string) bool {
 // e GetReceiptMine — devolve a charge (ou nil + status) já validada
 // pela cadeia tenant_id → account_id → lead_ids → ownership da charge.
 // Centraliza o LGPD guard: qualquer 404 sai por aqui.
-func (h *PortalChargeHandler) resolveChargeForPortal(c *gin.Context) *charge.Charge {
+func (h *PortalChargeHandler) resolveChargeForPortal(c *gin.Context, missingAccountStatus int) *charge.Charge {
 	ctx := c.Request.Context()
-	tenantID, err := context.GetTenantID(ctx)
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
+	scopes, ok := resolvePortalScopes(c, h.crossRepo, missingAccountStatus)
+	if !ok {
 		return nil
 	}
-	accountID, _ := context.GetAccountID(ctx)
-	if accountID == "" {
-		response.Forbidden(c, "account context required")
-		return nil
+	id := c.Param("id")
+	for _, sc := range scopes {
+		ch, err := h.chargeService.GetByID(ctx, sc.TenantID, id)
+		if err != nil || ch == nil {
+			continue
+		}
+		if canOwnerAccessCharge(ch, sc.LeadIDs) {
+			return ch
+		}
 	}
-	leadIDs, err := h.crossRepo.LeadIDsForAccount(ctx, tenantID, accountID)
-	if err != nil {
-		respondInternalError(c, err)
-		return nil
-	}
-	if len(leadIDs) == 0 {
-		response.NotFound(c, "charge not found")
-		return nil
-	}
-	ch, err := h.chargeService.GetByID(ctx, tenantID, c.Param("id"))
-	if err != nil || ch == nil {
-		response.NotFound(c, "charge not found")
-		return nil
-	}
-	if !canOwnerAccessCharge(ch, leadIDs) {
-		response.NotFound(c, "charge not found")
-		return nil
-	}
-	return ch
+	response.NotFound(c, "charge not found")
+	return nil
 }
 
 // GetReceiptMine godoc
@@ -218,7 +204,7 @@ func (h *PortalChargeHandler) resolveChargeForPortal(c *gin.Context) *charge.Cha
 // @Success      200 {file} binary
 // @Router       /client-portal/charges/{id}/receipt [get]
 func (h *PortalChargeHandler) GetReceiptMine(c *gin.Context) {
-	ch := h.resolveChargeForPortal(c)
+	ch := h.resolveChargeForPortal(c, 403)
 	if ch == nil {
 		return
 	}

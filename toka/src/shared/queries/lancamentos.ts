@@ -1,6 +1,7 @@
 import { listAllCharges, listAllCommissions, listAllTransfers, listAllPayouts, listAllTransactions } from "../services/financialLists";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useOptionalAuth } from "../context/AuthContext";
 
 
 import { mapLancamentos } from "../lib/lancamentos/mappers";
@@ -14,12 +15,12 @@ import type { CounterpartyKind, Lancamento, LancamentoKind, LancamentoStatus } f
 const STALE_TIME = 30 * 1000;
 
 export const lancamentosKeys = {
-  all: () => ["lancamentos"] as const,
-  charges: () => ["lancamentos", "charges"] as const,
-  commissions: () => ["lancamentos", "commissions"] as const,
-  transfers: () => ["lancamentos", "transfers"] as const,
-  payouts: () => ["lancamentos", "payouts", "royalty"] as const,
-  transactions: () => ["lancamentos", "transactions"] as const,
+  all: (tenantId?: string | null) => ["lancamentos", tenantId ?? "no-tenant"] as const,
+  charges: (tenantId?: string | null) => ["lancamentos", tenantId ?? "no-tenant", "charges"] as const,
+  commissions: (tenantId?: string | null) => ["lancamentos", tenantId ?? "no-tenant", "commissions"] as const,
+  transfers: (tenantId?: string | null) => ["lancamentos", tenantId ?? "no-tenant", "transfers"] as const,
+  payouts: (tenantId?: string | null) => ["lancamentos", tenantId ?? "no-tenant", "payouts", "royalty"] as const,
+  transactions: (tenantId?: string | null) => ["lancamentos", tenantId ?? "no-tenant", "transactions"] as const,
 };
 
 export interface LancamentosFilters {
@@ -53,33 +54,34 @@ export interface UseLancamentosListResult {
 }
 
 export function useLancamentosList(filters: LancamentosFilters = {}): UseLancamentosListResult {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   const queries = useQueries({
     queries: [
       // O `signal` do React Query é repassado para a coleta: sem ele, uma
       // varredura de páginas em andamento continuaria buscando a carteira
       // inteira depois que a tela saiu ou o filtro mudou.
       {
-        queryKey: lancamentosKeys.charges(),
+        queryKey: lancamentosKeys.charges(tenantId),
         queryFn: ({ signal }) => listAllCharges({ signal }),
         staleTime: STALE_TIME,
       },
       {
-        queryKey: lancamentosKeys.commissions(),
+        queryKey: lancamentosKeys.commissions(tenantId),
         queryFn: ({ signal }) => listAllCommissions({ signal }),
         staleTime: STALE_TIME,
       },
       {
-        queryKey: lancamentosKeys.transfers(),
+        queryKey: lancamentosKeys.transfers(tenantId),
         queryFn: ({ signal }) => listAllTransfers({ signal }),
         staleTime: STALE_TIME,
       },
       {
-        queryKey: lancamentosKeys.payouts(),
+        queryKey: lancamentosKeys.payouts(tenantId),
         queryFn: ({ signal }) => listAllPayouts({ source_type: "royalty_settlement" }, { signal }),
         staleTime: STALE_TIME,
       },
       {
-        queryKey: lancamentosKeys.transactions(),
+        queryKey: lancamentosKeys.transactions(tenantId),
         queryFn: ({ signal }) => listAllTransactions({ signal }),
         staleTime: STALE_TIME,
       },
