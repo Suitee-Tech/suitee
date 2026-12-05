@@ -7,6 +7,7 @@ WORKDIR /app
 # package.json, so corepack reads it from there — do NOT use pnpm@latest
 # here; the lockfile and packageManager field define the reviewed toolchain.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 # Install pnpm directly (bypass Corepack network download that fails in
 # air-gapped / NAT-restricted build environments). Version is kept in sync
 # with the "packageManager" field in package.json.
