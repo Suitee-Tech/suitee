@@ -190,7 +190,7 @@ function ElectronicSignatureCard() {
                   />
                   <Badge
                     text={config.has_secret ? "Webhook autenticado" : "Webhook sem segredo"}
-                    variant={config.has_secret ? "info" : "neutral"}
+                    variant={config.has_secret ? "info" : "default"}
                   />
                 </div>
                 {config.base_url && (

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -79,7 +78,7 @@ func (r *envelopePostgresRepository) UpdateService(ctx context.Context, e *envel
 	}
 	var id string
 	if err := r.db.QueryServiceRow(ctx, envelopeUpdateQuery+` RETURNING id`, args...).Scan(&id); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return fmt.Errorf("envelope %s not found", e.ID)
 		}
 		return err
@@ -152,7 +151,7 @@ func (r *envelopePostgresRepository) GetByID(ctx context.Context, tenantID, id s
 		id, tenantID,
 	).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, nil
 		}
 		return nil, err
@@ -183,7 +182,7 @@ func (r *envelopePostgresRepository) GetByContractID(ctx context.Context, tenant
 		 LIMIT 1
 	`, tenantID, contractID).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, nil
 		}
 		return nil, err
@@ -250,7 +249,7 @@ type metadataScanner interface {
 func scanEnvelopeRow(row metadataScanner, label string) (*envelope.SignatureEnvelope, error) {
 	var metadata []byte
 	if err := row.Scan(&metadata); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("lookup envelope by %s: %w", label, err)
@@ -331,7 +330,7 @@ func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID 
 		query += ` AND status = $2`
 		args = append(args, string(*status))
 	}
-	query += ` ORDER BY created_at DESC`
+	query += ` ORDER BY created_at DESC LIMIT 500`
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {

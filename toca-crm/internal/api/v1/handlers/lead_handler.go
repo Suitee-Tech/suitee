@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -144,7 +145,18 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
-	l, err := lead.NewLeadWithOptionalTenant(req.Name, req.Email, req.Phone, req.Avatar, req.Source, req.Status, req.PropertyInterest, req.AssignedBrokerID, tenantID)
+	assignedBrokerID := strings.TrimSpace(req.AssignedBrokerID)
+	if assignedBrokerID != "" {
+		callerID, _ := pkgcontext.GetAccountID(c.Request.Context())
+		if assignedBrokerID != callerID {
+			if h.permissionProvider == nil || !auth.HasPermission(c, h.permissionProvider, "leads:reassign") {
+				response.Forbidden(c, "permission denied: leads:reassign is required to assign a lead to another broker")
+				return
+			}
+		}
+	}
+
+	l, err := lead.NewLeadWithOptionalTenant(req.Name, req.Email, req.Phone, req.Avatar, req.Source, req.Status, req.PropertyInterest, assignedBrokerID, tenantID)
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -609,6 +621,9 @@ func (h *LeadHandler) List(c *gin.Context) {
 	var offset int64
 	if offsetStr := c.Query("offset"); offsetStr != "" {
 		offset, _ = strconv.ParseInt(offsetStr, 10, 64)
+		if offset < 0 {
+			offset = 0
+		}
 	} else {
 		page, _ := strconv.ParseInt(c.DefaultQuery("page", "1"), 10, 64)
 		if page < 1 {
@@ -948,6 +963,10 @@ func (h *LeadHandler) GetByEmail(c *gin.Context) {
 		response.NotFound(c, "Lead not found")
 		return
 	}
+	if !canReadLead(c, l, h.permissionProvider) {
+		response.NotFound(c, "Lead not found")
+		return
+	}
 
 	c.Header("ETag", formatLeadETag(l))
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
@@ -971,6 +990,10 @@ func (h *LeadHandler) GetByPhone(c *gin.Context) {
 		response.NotFound(c, "Lead not found")
 		return
 	}
+	if !canReadLead(c, l, h.permissionProvider) {
+		response.NotFound(c, "Lead not found")
+		return
+	}
 
 	c.Header("ETag", formatLeadETag(l))
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
@@ -991,6 +1014,10 @@ func (h *LeadHandler) GetByDisplayID(c *gin.Context) {
 
 	l, err := h.service.GetByDisplayID(c.Request.Context(), tenantID, displayID)
 	if err != nil || l == nil {
+		response.NotFound(c, "Lead not found")
+		return
+	}
+	if !canReadLead(c, l, h.permissionProvider) {
 		response.NotFound(c, "Lead not found")
 		return
 	}
@@ -1382,17 +1409,17 @@ func (h *LeadHandler) AddNote(c *gin.Context) {
 		return
 	}
 
-	l, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
-		response.NotFound(c, "Lead not found")
-		return
-	}
-
 	userID, _ := pkgcontext.GetAccountID(c.Request.Context())
-	l.AddHistory(lead.LeadActionNote, userID, req.Content, nil, nil)
-
-	if err := h.service.Update(c.Request.Context(), l); err != nil {
-		response.InternalError(c, err)
+	l, err := h.service.AddNote(c.Request.Context(), id, userID, req.Content)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrLeadConflict):
+			response.Error(c, http.StatusConflict, err.Error())
+		case strings.Contains(strings.ToLower(err.Error()), "not found") || errors.Is(err, sql.ErrNoRows):
+			response.NotFound(c, "Lead not found")
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
 
@@ -1449,20 +1476,17 @@ func (h *LeadHandler) ConvertToClient(c *gin.Context) {
 		return
 	}
 
-	l, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
-		response.NotFound(c, "Lead not found")
-		return
-	}
-
-	l.ConvertToClient(req.Role, req.ContractID)
-
 	userID, _ := pkgcontext.GetAccountID(c.Request.Context())
-	converted := lead.LeadStatusConverted
-	l.AddHistory(lead.LeadActionStatusChanged, userID, "Lead converted to client with role: "+string(req.Role), nil, &converted)
-
-	if err := h.service.Update(c.Request.Context(), l); err != nil {
-		response.InternalError(c, err)
+	l, err := h.service.ConvertToClient(c.Request.Context(), id, userID, req.Role, req.ContractID)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrLeadConflict):
+			response.Error(c, http.StatusConflict, err.Error())
+		case strings.Contains(strings.ToLower(err.Error()), "not found") || errors.Is(err, sql.ErrNoRows):
+			response.NotFound(c, "Lead not found")
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
 

@@ -52,7 +52,7 @@ export function TransferCard({ transfer, downloading, onDownload }: TransferCard
         </span>
       </div>
 
-      <p className="text-[24px] font-bold text-foreground">{formatCurrencyBRL(transfer.net_amount)}</p>
+      <p className="text-2xl font-bold text-foreground">{formatCurrencyBRL(transfer.net_amount)}</p>
       <p className="text-caption text-muted-foreground mb-3">Valor líquido</p>
 
       <dl className="grid grid-cols-2 gap-2 text-caption mb-4">

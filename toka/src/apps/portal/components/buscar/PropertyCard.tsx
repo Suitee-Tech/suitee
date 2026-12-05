@@ -92,7 +92,7 @@ export function PropertyCard({
               imgClassName="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-muted-foreground">
+            <div className="flex h-full w-full items-center justify-center bg-muted text-muted-foreground">
               <Home className="size-8" aria-hidden="true" />
               <span className="sr-only">Imagem indisponível</span>
             </div>

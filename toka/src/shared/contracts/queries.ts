@@ -4,12 +4,14 @@ import { transferService, type OwnerTransfer } from "../services/transfer.servic
 import type { Contract } from "./types";
 
 export const contractsKeys = {
-  all: () => ["contracts"] as const,
-  list: () => ["contracts", "list"] as const,
-  detail: (id: string) => ["contracts", "detail", id] as const,
-  byDeal: (dealId: string) => ["contracts", "by-deal", dealId] as const,
-  charges: (contractId: string) => ["contracts", contractId, "charges"] as const,
-  transfers: (contractId: string) => ["contracts", contractId, "transfers"] as const,
+  all: (tenantId?: string | null) => ["contracts", tenantId ?? "no-tenant"] as const,
+  list: (tenantId?: string | null) => ["contracts", tenantId ?? "no-tenant", "list"] as const,
+  detail: (id: string, tenantId?: string | null) => ["contracts", tenantId ?? "no-tenant", "detail", id] as const,
+  byDeal: (dealId: string, tenantId?: string | null) => ["contracts", tenantId ?? "no-tenant", "by-deal", dealId] as const,
+  charges: (contractId: string, tenantId?: string | null) =>
+    ["contracts", tenantId ?? "no-tenant", contractId, "charges"] as const,
+  transfers: (contractId: string, tenantId?: string | null) =>
+    ["contracts", tenantId ?? "no-tenant", contractId, "transfers"] as const,
 };
 
 export const fetchContractsList = async (): Promise<Contract[]> => {

@@ -113,8 +113,9 @@ export function ConfigTab({
           <div className="p-4 space-y-3">
             <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
               <div className="flex-1">
-                <label className="block text-xs font-bold text-muted-foreground mb-1">Etapa (status do lead)</label>
+                <label htmlFor="roulette-new-stage" className="block text-xs font-bold text-muted-foreground mb-1">Etapa (status do lead)</label>
                 <NativeSelect
+                  id="roulette-new-stage"
                   value={newStage}
                   onChange={(e) => setNewStage(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-border text-sm bg-card outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"

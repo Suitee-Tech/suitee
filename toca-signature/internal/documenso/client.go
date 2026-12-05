@@ -247,9 +247,8 @@ func (c *Client) ListDocuments(ctx context.Context, tenantID, envelopeID string)
 	// Quando o envelope está COMPLETED, construímos uma URL para o proxy
 	// interno do toca-signature que lê o PDF diretamente do banco.
 	if signedURL == "" && doc.Status == DocumentStatusCompleted && c.selfBaseURL != "" {
-		// Rota sem auth — acessível pela rede Docker interna apenas
-		// (toca-deal faz GET simples sem Authorization header).
-		signedURL = c.selfBaseURL + "/internal/documenso/signed-pdf/" + envelopeID
+		// Proxy interno protegido por InternalOrUserMiddleware (/api/v1/signature/internal).
+		signedURL = c.selfBaseURL + "/api/v1/signature/internal/documenso/signed-pdf/" + envelopeID
 	}
 
 	res := clicksign.DocumentResource{

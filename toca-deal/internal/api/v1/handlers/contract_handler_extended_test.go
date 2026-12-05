@@ -704,6 +704,117 @@ func TestContractHandler_PreviewTerminationFee_NaoEncontradoRetorna404(t *testin
 	}
 }
 
+func TestContractHandler_Mutations_EnforceBrokerScope(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	makeHandler := func() *ContractHandler {
+		cRepo := &fakeContractRepo{
+			c: &contract.Contract{
+				ID:       "ct-owned-by-b1",
+				TenantID: "tenant-1",
+				DealID:   "deal-1",
+				Status:   contract.StatusDraft,
+			},
+		}
+		dRepo := &fakeDealByIDRepo{
+			byID: map[string]*deal.Deal{
+				"deal-1": {ID: "deal-1", TenantID: "tenant-1", BrokerID: "broker-1"},
+			},
+		}
+		return NewContractHandler(service.NewContractService(cRepo, dRepo, &fakeEventBus{}, nil))
+	}
+
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+		call   func(h *ContractHandler, c *gin.Context)
+	}{
+		{"Update", http.MethodPut, "/contracts/ct-owned-by-b1", `{"deal_id":"deal-1","type":"venda"}`, (*ContractHandler).Update},
+		{"Regenerate", http.MethodPost, "/contracts/ct-owned-by-b1/regenerate", `{"content":"minuta","signatories":[{"id":"s1","name":"Ana","email":"ana@t.com","role":"buyer"}],"expected_updated_at":"2026-01-01T00:00:00Z"}`, (*ContractHandler).Regenerate},
+		{"Delete", http.MethodDelete, "/contracts/ct-owned-by-b1", ``, (*ContractHandler).Delete},
+		{"SendForSignature", http.MethodPost, "/contracts/ct-owned-by-b1/send-for-signature", `{"signer_auth":{}}`, (*ContractHandler).SendForSignature},
+		{"Terminate", http.MethodPost, "/contracts/ct-owned-by-b1/terminate", `{"reason":"distrato"}`, (*ContractHandler).Terminate},
+		{"Amend", http.MethodPost, "/contracts/ct-owned-by-b1/amend", `{"reason":"prorrogacao"}`, (*ContractHandler).Amend},
+		{"Readjust", http.MethodPost, "/contracts/ct-owned-by-b1/readjust", `{"new_value":3200}`, (*ContractHandler).Readjust},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name+"_foreign_broker_returns_404", func(t *testing.T) {
+			h := makeHandler()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			var req *http.Request
+			if tc.body != "" {
+				req = httptest.NewRequest(tc.method, tc.path, bytes.NewReader([]byte(tc.body)))
+				req.Header.Set("Content-Type", "application/json")
+			} else {
+				req = httptest.NewRequest(tc.method, tc.path, nil)
+			}
+			ctx := pkgcontext.WithTenantID(req.Context(), "tenant-1")
+			ctx = pkgcontext.WithAccountID(ctx, "broker-other")
+			ctx = pkgcontext.WithUserPermission(ctx, "member")
+			ctx = pkgcontext.WithFunctionalRole(ctx, "corretor")
+			c.Request = req.WithContext(ctx)
+			c.Params = gin.Params{{Key: "id", Value: "ct-owned-by-b1"}}
+
+			tc.call(h, c)
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("%s por outro corretor deveria retornar 404, veio %d (%s)", tc.name, w.Code, w.Body.String())
+			}
+		})
+
+		t.Run(tc.name+"_missing_account_fails_closed_404", func(t *testing.T) {
+			h := makeHandler()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			var req *http.Request
+			if tc.body != "" {
+				req = httptest.NewRequest(tc.method, tc.path, bytes.NewReader([]byte(tc.body)))
+				req.Header.Set("Content-Type", "application/json")
+			} else {
+				req = httptest.NewRequest(tc.method, tc.path, nil)
+			}
+			ctx := pkgcontext.WithTenantID(req.Context(), "tenant-1")
+			ctx = pkgcontext.WithUserPermission(ctx, "member")
+			ctx = pkgcontext.WithFunctionalRole(ctx, "corretor")
+			c.Request = req.WithContext(ctx)
+			c.Params = gin.Params{{Key: "id", Value: "ct-owned-by-b1"}}
+
+			tc.call(h, c)
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("%s sem account_id deveria falhar fechado com 404, veio %d (%s)", tc.name, w.Code, w.Body.String())
+			}
+		})
+
+		t.Run(tc.name+"_owner_broker_passes_scope_check", func(t *testing.T) {
+			h := makeHandler()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			var req *http.Request
+			if tc.body != "" {
+				req = httptest.NewRequest(tc.method, tc.path, bytes.NewReader([]byte(tc.body)))
+				req.Header.Set("Content-Type", "application/json")
+			} else {
+				req = httptest.NewRequest(tc.method, tc.path, nil)
+			}
+			ctx := pkgcontext.WithTenantID(req.Context(), "tenant-1")
+			ctx = pkgcontext.WithAccountID(ctx, "broker-1")
+			ctx = pkgcontext.WithUserPermission(ctx, "member")
+			ctx = pkgcontext.WithFunctionalRole(ctx, "corretor")
+			c.Request = req.WithContext(ctx)
+			c.Params = gin.Params{{Key: "id", Value: "ct-owned-by-b1"}}
+
+			tc.call(h, c)
+			if w.Code == http.StatusNotFound {
+				t.Fatalf("%s pelo corretor dono não deveria ser bloqueado como 404 de escopo, veio %d (%s)", tc.name, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
 // ── errores sentinela de teste ────────────────────────────────────────────────
 
 // errContractNotFound simula "contract not found" do repositório.

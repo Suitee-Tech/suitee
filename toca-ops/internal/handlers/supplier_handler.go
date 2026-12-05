@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/models/supplier"
@@ -79,27 +80,22 @@ func (h *SupplierHandler) List(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
-	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
-	if limit <= 0 || limit > 200 {
-		limit = 100
-	}
-	if offset < 0 {
-		offset = 0
-	}
+	rawLimit, _ := strconv.ParseInt(c.DefaultQuery("limit", "100"), 10, 64)
+	rawOffset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit64, offset64, page := pagination.NormalizeOffsetLimit(rawLimit, rawOffset, 100, 200)
+	limit := int(limit64)
 
 	items, total, err := h.service.List(c.Request.Context(), tenantID, supplier.Filter{
 		Query:       c.Query("q"),
 		ServiceType: c.Query("service_type"),
 		ActiveOnly:  c.Query("active_only") == "true",
-		Limit:       int64(limit),
-		Offset:      int64(offset),
+		Limit:       limit64,
+		Offset:      offset64,
 	})
 	if err != nil {
 		response.InternalError(c, err)
 		return
 	}
-	page := offset/limit + 1
 	response.Paginated(c, "Profissionais listados com sucesso", items, page, limit, total)
 }
 

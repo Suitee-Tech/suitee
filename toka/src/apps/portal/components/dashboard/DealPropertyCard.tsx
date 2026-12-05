@@ -66,7 +66,7 @@ export function DealPropertyCard({
             imgClassName="w-full h-full object-cover"
           />
         ) : (
-          <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 flex flex-col items-center justify-center gap-2 px-4">
+          <div className="w-full h-full bg-muted flex flex-col items-center justify-center gap-2 px-4">
             <Home className="w-10 h-10 text-muted-foreground/25" />
             {activeProperty?.address && (
               <p className="text-sm font-semibold text-muted-foreground/70 text-center leading-tight">

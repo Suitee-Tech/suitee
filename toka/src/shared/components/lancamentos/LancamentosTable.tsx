@@ -135,9 +135,10 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
           {((page - 1) * pageSize) + 1}–{Math.min(page * pageSize, lancamentos.length)} de {lancamentos.length} registros
         </span>
         <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2">
-            Por página
+          <div className="flex items-center gap-2">
+            <label htmlFor="lancamentos-page-size">Por página</label>
             <NativeSelect
+              id="lancamentos-page-size"
               compact
               value={pageSize}
               onChange={(event) => setPageSize(Number(event.target.value))}
@@ -146,7 +147,7 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
               <option value={50}>50</option>
               <option value={100}>100</option>
             </NativeSelect>
-          </label>
+          </div>
           <div className="flex items-center gap-1">
             <button
               type="button"

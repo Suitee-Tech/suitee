@@ -18,7 +18,7 @@ const alertDialogPrimitive = /from\s+['"][^'"]*ui\/alert-dialog['"]/g;
 function visit(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) { if (file !== path.join(root, 'app')) visit(file); continue; }
+    if (entry.isDirectory()) { visit(file); continue; }
     if (!/\.(ts|tsx)$/.test(file) || /\.(test|spec)\./.test(file)) continue;
     const source = readFileSync(file, 'utf8');
     for (const [rule, pattern] of Object.entries(patterns)) {

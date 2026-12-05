@@ -1,9 +1,8 @@
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 import { CRMProviders } from "./CRMProviders";
 import { FocusModeProvider } from "../../shared/context/FocusModeContext";
 import { AuthProvider, useAuth } from "../../shared/context/AuthContext";
 import { SessionRecoveryProvider } from "../../shared/context/SessionRecoveryContext";
-import { ThemeProvider } from "../../shared/context/ThemeContext";
 import { getCompany } from "../../shared/services/auth.service";
 import { settingsService } from "../../shared/services/settings.service";
 import type { Property } from "../../shared/data";
@@ -16,18 +15,31 @@ import { PropertiesProvider as SharedPropertiesProvider } from "../../shared/con
 import { ViewPreferencesProvider as SharedViewPreferencesProvider } from "../../shared/context/ViewPreferencesContext";
 import { SubscriptionAccessProvider } from "../../shared/context/SubscriptionAccessContext";
 
-export function AdminProviders({ children }: { children: ReactNode }) {
+const VIEW_PREFERENCES_REMOTE_CLIENT = {
+  getPreferences: settingsService.getPreferences,
+  updatePreferences: settingsService.updatePreferences,
+};
+
+export function AdminAuthProviders({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
-      <ThemeProvider>
-        {/* Recuperação de sessão por fora dos domínios: o ProtectedRoute usa o
-            `isRecovering` daqui para segurar a página enquanto a sessão é
-            renovada (aba parada por muito tempo). */}
-        <SessionRecoveryProvider>
-          <AdminProvidersInner>{children}</AdminProvidersInner>
-        </SessionRecoveryProvider>
-      </ThemeProvider>
+      {/* Recuperação de sessão por fora dos domínios: o ProtectedRoute usa o
+          `isRecovering` daqui para segurar a página enquanto a sessão é
+          renovada (aba parada por muito tempo). */}
+      <SessionRecoveryProvider>{children}</SessionRecoveryProvider>
     </AuthProvider>
+  );
+}
+
+export function AdminSessionProviders({ children }: { children: ReactNode }) {
+  return <AdminProvidersInner>{children}</AdminProvidersInner>;
+}
+
+export function AdminProviders({ children }: { children: ReactNode }) {
+  return (
+    <AdminAuthProviders>
+      <AdminSessionProviders>{children}</AdminSessionProviders>
+    </AdminAuthProviders>
   );
 }
 
@@ -43,10 +55,7 @@ function AdminProvidersInner({ children }: { children: ReactNode }) {
             <FocusModeProvider>
               <SharedViewPreferencesProvider
                 userId={user?.id}
-                remoteClient={{
-                  getPreferences: settingsService.getPreferences,
-                  updatePreferences: settingsService.updatePreferences,
-                }}
+                remoteClient={VIEW_PREFERENCES_REMOTE_CLIENT}
               >
                 <AdminDomainProviders isAuthenticated={isAuthenticated} companyId={companyId}>
                   <CRMProviders>{children}</CRMProviders>
@@ -139,20 +148,23 @@ function PropertiesProviderBridge({
   resolveSharedCompanyName: (companyId: string) => Promise<string>;
 }) {
   const { leads, updateLead } = useLeadsContext();
+  const leadsRef = useRef(leads);
+  leadsRef.current = leads;
 
   const onPropertyCreated = useCallback(
     async (created: Property, draft: Omit<Property, "id">) => {
       const owners = draft.owners || [];
       if (owners.length === 0) return;
 
+      const currentLeads = leadsRef.current;
       for (const owner of owners) {
-        const ownerLead = leads.find((l) => l.id === owner.id);
+        const ownerLead = currentLeads.find((l) => l.id === owner.id);
         if (ownerLead && ownerLead.property !== created.id) {
           await updateLead(owner.id, { property: created.id, leadType: "captacao" });
         }
       }
     },
-    [leads, updateLead],
+    [updateLead],
   );
 
   return (

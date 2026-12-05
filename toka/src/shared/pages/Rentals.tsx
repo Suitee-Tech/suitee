@@ -23,6 +23,7 @@ import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AuditTrailPanel as SharedAuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
+import { useOptionalAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useIsMobile } from "../ui/use-mobile";
 import { useLeadsContext } from "../context/LeadsContext";
@@ -95,6 +96,7 @@ export function Rentals() {
  const [searchParams] = useSearchParams();
  const queryClient = useQueryClient();
  const { can } = usePermissionsContext();
+ const tenantId = useOptionalAuth()?.user?.current_company_id;
  const { getAuditLog } = useAuditLogContext();
 
  // Permission gates — derived once per render and consumed by the buttons
@@ -813,10 +815,10 @@ export function Rentals() {
    mutationFn: ({ id, data }: { id: string; data: { commission_pct?: number; late_fee_pct?: number; monthly_interest_pct?: number } }) =>
      contractService.update(id, data as any),
    onSuccess: (updated) => {
-     queryClient.setQueryData<Contract[]>(contractsKeys.list(), (current = []) =>
+     queryClient.setQueryData<Contract[]>(contractsKeys.list(tenantId), (current = []) =>
        current.map((contract) => (contract.id === updated.id ? updated : contract)),
      );
-     queryClient.invalidateQueries({ queryKey: contractsKeys.list() });
+     queryClient.invalidateQueries({ queryKey: contractsKeys.list(tenantId) });
      toast.success("Taxas atualizadas");
    },
    onError: (error: any) => {
@@ -1484,8 +1486,8 @@ export function Rentals() {
  defaultMonthlyAmount={rentalChargeConfig ? rentalChargeConfig.monthly_amount / 100 : (selectedContract.value ?? 0)}
  onClose={() => setShowRentalComposition(false)}
  onSaved={() => {
- queryClient.invalidateQueries({ queryKey: ["contracts", selectedContract.id, "rental-charge-config"] });
- queryClient.invalidateQueries({ queryKey: contractsKeys.charges(selectedContract.id) });
+ queryClient.invalidateQueries({ queryKey: ["contracts", tenantId ?? "no-tenant", selectedContract.id, "rental-charge-config"] });
+ queryClient.invalidateQueries({ queryKey: contractsKeys.charges(selectedContract.id, tenantId) });
  }}
  />
  )}

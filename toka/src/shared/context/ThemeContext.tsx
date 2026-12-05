@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from "react";
 import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
 import { DEFAULT_LOGIN_BANNER_ID } from "../loginBanners";
@@ -277,8 +277,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setSettings(prev => ({ ...prev, [key]: value }));
   }, []);
 
+  const value = useMemo(
+    () => ({ theme: settings, updateTheme, setTheme: setSettings, resolvedMode }),
+    [settings, updateTheme, resolvedMode],
+  );
+
   return (
-    <ThemeContext.Provider value={{ theme: settings, updateTheme, setTheme: setSettings, resolvedMode }}>
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

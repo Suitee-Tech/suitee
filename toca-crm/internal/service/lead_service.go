@@ -838,6 +838,109 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 	return nil
 }
 
+// ErrLeadConflict indicates optimistic-locking CAS exhausted retries after
+// concurrent updates to the same lead row.
+var ErrLeadConflict = errors.New("lead update conflict: please retry")
+
+// AddNote appends a history note using optimistic CAS via Patch so concurrent
+// updates cannot silently overwrite each other's notes or lead fields.
+func (s *LeadService) AddNote(ctx context.Context, leadID, userID, content string) (*lead.Lead, error) {
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		l, err := s.repo.GetByID(ctx, tenantID, leadID)
+		if err != nil {
+			return nil, err
+		}
+		if l == nil {
+			return nil, fmt.Errorf("lead not found: %w", sql.ErrNoRows)
+		}
+		var expected *lead.LeadExpectedVersion
+		if l.UpdatedSeq > 0 || !l.UpdatedAt.IsZero() {
+			exp := lead.LeadExpectedVersion{}
+			if l.UpdatedSeq > 0 {
+				seq := l.UpdatedSeq
+				exp.UpdatedSeq = &seq
+			} else {
+				ts := l.UpdatedAt
+				exp.UpdatedAt = &ts
+			}
+			expected = &exp
+		}
+		l.AddHistory(lead.LeadActionNote, userID, content, nil, nil)
+		updated, ok, err := s.Patch(ctx, leadID, tenantID, expected, map[string]interface{}{
+			"History": l.History,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if updated == nil {
+			return l, nil
+		}
+		return updated, nil
+	}
+	return nil, ErrLeadConflict
+}
+
+// ConvertToClient atomically transitions a lead to a converted client using
+// optimistic CAS via Patch, preserving history and emitting downstream events.
+func (s *LeadService) ConvertToClient(ctx context.Context, leadID, userID string, role lead.ClientRole, contractID string) (*lead.Lead, error) {
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		l, err := s.repo.GetByID(ctx, tenantID, leadID)
+		if err != nil {
+			return nil, err
+		}
+		if l == nil {
+			return nil, fmt.Errorf("lead not found: %w", sql.ErrNoRows)
+		}
+		var expected *lead.LeadExpectedVersion
+		if l.UpdatedSeq > 0 || !l.UpdatedAt.IsZero() {
+			exp := lead.LeadExpectedVersion{}
+			if l.UpdatedSeq > 0 {
+				seq := l.UpdatedSeq
+				exp.UpdatedSeq = &seq
+			} else {
+				ts := l.UpdatedAt
+				exp.UpdatedAt = &ts
+			}
+			expected = &exp
+		}
+		l.ConvertToClient(role, contractID)
+		converted := lead.LeadStatusConverted
+		l.AddHistory(lead.LeadActionStatusChanged, userID, "Lead converted to client with role: "+string(role), nil, &converted)
+		updates := map[string]interface{}{
+			"IsClient": true,
+			"Role":     role,
+			"Status":   lead.LeadStatusConverted,
+			"History":  l.History,
+		}
+		if contractID != "" {
+			updates["ContractID"] = contractID
+		}
+		updated, ok, err := s.Patch(ctx, leadID, tenantID, expected, updates)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if updated == nil {
+			return l, nil
+		}
+		return updated, nil
+	}
+	return nil, ErrLeadConflict
+}
+
 // leadVisibleFieldsChanged reports whether any of the fields that downstream
 // projections care about have changed between the persisted and incoming
 // lead. Status/assignment changes have their own events and are excluded.

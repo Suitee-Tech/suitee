@@ -101,6 +101,29 @@ func NormalizePageSize(requested int) int {
 	return requested
 }
 
+// NormalizeOffsetLimit clamps user-supplied limit/offset parameters and derives
+// the corresponding 1-based page index, guaranteeing limit is in [1, maxLimit]
+// and preventing divide-by-zero panics or unbounded scans.
+func NormalizeOffsetLimit(limit, offset, defaultLimit, maxLimit int64) (int64, int64, int) {
+	if defaultLimit <= 0 {
+		defaultLimit = DefaultPageSize
+	}
+	if maxLimit < defaultLimit {
+		maxLimit = defaultLimit
+	}
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+	if limit > maxLimit {
+		limit = maxLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	page := int(offset/limit) + 1
+	return limit, offset, page
+}
+
 // EncodeTime helps the common pattern where the cursor key is a
 // timestamp + id. The time is rendered as RFC3339Nano so it survives
 // JSON round-trip without precision loss.

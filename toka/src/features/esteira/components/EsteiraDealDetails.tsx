@@ -112,7 +112,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   // reflect the source-of-truth signature state (contract.status === SIGNED)
   // even when the deal.signers projection lags behind Clicksign webhooks.
   const contractsQuery = useQuery({
-    queryKey: contractsKeys.byDeal(contract.id),
+    queryKey: contractsKeys.byDeal(contract.id, tenantId),
     queryFn: () => fetchContractsByDeal(contract.id),
     enabled: isPersistedDeal,
   });
@@ -132,7 +132,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
     if (!contract.id) return;
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: dealQueryKey(contract.id, tenantId) }),
-      queryClient.invalidateQueries({ queryKey: contractsKeys.byDeal(contract.id) }),
+      queryClient.invalidateQueries({ queryKey: contractsKeys.byDeal(contract.id, tenantId) }),
     ]);
   };
 

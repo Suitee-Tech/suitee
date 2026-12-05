@@ -77,8 +77,8 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: contractsKeys.charges(contract.id) });
-      queryClient.invalidateQueries({ queryKey: contractsKeys.transfers(contract.id) });
+      queryClient.invalidateQueries({ queryKey: contractsKeys.charges(contract.id, contract.tenant_id) });
+      queryClient.invalidateQueries({ queryKey: contractsKeys.transfers(contract.id, contract.tenant_id) });
       queryClient.invalidateQueries({ queryKey: utilityAccountsKey(contract.id) });
       toast.success("Valor mensal registrado", { description: consequence.title });
       onClose();

@@ -165,7 +165,14 @@ func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
 		return
 	}
 
-	multiSrc := io.MultiReader(bytes.NewReader(head[:n]), src)
+	var multiSrc io.Reader = io.MultiReader(bytes.NewReader(head[:n]), src)
+	if detectedMIME == "image/svg+xml" {
+		multiSrc, err = storage.ValidateSafeSVG(multiSrc)
+		if err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
+	}
 
 	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
 

@@ -57,7 +57,7 @@ var standaloneComposes = []string{"docker-compose.yml", "docker-compose.prod.yml
 var modules = []string{
 	"gateway", "toca-auth", "toca-core", "toca-crm", "toca-deal",
 	"toca-comm", "toca-financial", "toca-signature", "toca-ops",
-	"toca-calendar", "toca-portal", "toca-ai", "toca-mcp",
+	"toca-calendar", "toca-portal", "toca-ai", "toca-mcp", "toca-sites",
 }
 
 func main() {

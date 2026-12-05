@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { platformSubscriptionService, type PlatformSubscriptionAccess } from "../services/platformSubscription.service";
 
 type SubscriptionAccessContextValue = {
@@ -46,8 +46,10 @@ export function SubscriptionAccessProvider({
 
     const scopeChanged = activeScope.current !== companyId;
     activeScope.current = companyId;
-    if (scopeChanged) setAccess(null);
-    setIsLoading(true);
+    if (scopeChanged) {
+      setAccess(null);
+      setIsLoading(true);
+    }
     setError(null);
     try {
       const result = await platformSubscriptionService.getAccess();
@@ -90,8 +92,13 @@ export function SubscriptionAccessProvider({
     return access.entitled && access.features.includes(feature);
   }, [access]);
 
+  const value = useMemo(
+    () => ({ access, isLoading, error, refresh, hasFeature }),
+    [access, isLoading, error, refresh, hasFeature],
+  );
+
   return (
-    <SubscriptionAccessContext.Provider value={{ access, isLoading, error, refresh, hasFeature }}>
+    <SubscriptionAccessContext.Provider value={value}>
       {children}
     </SubscriptionAccessContext.Provider>
   );

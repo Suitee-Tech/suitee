@@ -2,12 +2,16 @@ package repository
 
 import (
 	"bytes"
+	"database/sql"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/printer"
 	"go/token"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Guarda de forma das duas queries service-scope usadas pelo webhook da
@@ -59,8 +63,8 @@ func TestEnvelopeLookupsPropagateErrors(t *testing.T) {
 	if !ok {
 		t.Fatal("scanEnvelopeRow não existe: os lookups do webhook devem compartilhar o tratamento de erro")
 	}
-	if !strings.Contains(scan, "errors.Is(err, sql.ErrNoRows)") {
-		t.Error("scanEnvelopeRow precisa tratar especificamente sql.ErrNoRows como 'não encontrado'")
+	if !strings.Contains(scan, "database.IsNoRows(err)") {
+		t.Error("scanEnvelopeRow precisa tratar especificamente database.IsNoRows(err) (sql.ErrNoRows e pgx.ErrNoRows) como 'não encontrado'")
 	}
 	if !strings.Contains(scan, "return nil, fmt.Errorf") {
 		t.Error("scanEnvelopeRow precisa devolver erro de verdade em qualquer falha que não seja no-rows")
@@ -122,5 +126,38 @@ func TestServiceScopeReadsUseServicePool(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s precisa usar %s (roda sem JWT; pelo pool de app a RLS esconde as linhas)", fn, want)
 		}
+	}
+}
+
+type fakeEnvelopeScanner struct {
+	err error
+}
+
+func (f fakeEnvelopeScanner) Scan(_ ...any) error {
+	return f.err
+}
+
+func TestScanEnvelopeRow_HandlesPgxAndSqlNoRowsAndPropagatesErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		wantErr bool
+	}{
+		{"pgx.ErrNoRows", pgx.ErrNoRows, false},
+		{"sql.ErrNoRows", sql.ErrNoRows, false},
+		{"db error propagates", errors.New("connection reset"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := scanEnvelopeRow(fakeEnvelopeScanner{err: tc.err}, "external_envelope_id=abc")
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got nil")
+				}
+				return
+			}
+			if err != nil || got != nil {
+				t.Fatalf("expected (nil, nil), got (%v, %v)", got, err)
+			}
+		})
 	}
 }

@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ComponentType,
@@ -281,6 +283,7 @@ export function PartyDueDiligenceCard({
   const saveRequestPending = useRef(false);
   const highlightTimerRef = useRef<number | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${dealId}:${party.id}`);
+  const generalStatusId = useId();
   const scoreInputRef = useRef<HTMLInputElement>(null);
   const cndInputRef = useRef<HTMLInputElement>(null);
   const opinionInputRef = useRef<HTMLTextAreaElement>(null);
@@ -304,13 +307,13 @@ export function PartyDueDiligenceCard({
   const [monthlyIncome, setMonthlyIncome] = useState<string>(serverIncome);
   const [status, setStatus] = useState<string>(serverStatus);
 
-  const resetDraftFromServer = () => {
+  const resetDraftFromServer = useCallback(() => {
     setScoreSerasa(serverScore);
     setCndStatus(serverCnd);
     setLegalOpinion(serverOpinion);
     setMonthlyIncome(serverIncome);
     setStatus(serverStatus);
-  };
+  }, [serverCnd, serverIncome, serverOpinion, serverScore, serverStatus]);
 
   const setOpen = (value: boolean) => {
     if (!value) {
@@ -485,7 +488,7 @@ export function PartyDueDiligenceCard({
     };
     window.addEventListener("keydown", onWindowKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onWindowKeyDown, { capture: true });
-  }, [editScope, loading]);
+  }, [editScope, loading, resetDraftFromServer]);
 
   const handleStartFullEdit = () => {
     if (loading) return;
@@ -837,11 +840,12 @@ export function PartyDueDiligenceCard({
               className="sticky top-0 z-10 flex flex-col gap-3 border-t border-primary/25 bg-primary/5 px-4 py-3 backdrop-blur-sm sm:flex-row sm:items-end sm:justify-between sm:px-5"
             >
               <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3">
-                <label className="space-y-1">
-                  <span className="text-caption font-semibold text-foreground/80">
+                <div className="space-y-1">
+                  <label htmlFor={generalStatusId} className="block text-caption font-semibold text-foreground/80">
                     Status geral da parte
-                  </span>
+                  </label>
                   <NativeSelect
+                    id={generalStatusId}
                     compact
                     value={status}
                     disabled={loading}
@@ -851,7 +855,7 @@ export function PartyDueDiligenceCard({
                     <option value="APPROVED">Aprovado</option>
                     <option value="REJECTED">Reprovado</option>
                   </NativeSelect>
-                </label>
+                </div>
                 <Badge
                   variant={isAnyFieldDirty ? "warning" : "info"}
                   className="rounded-full px-2.5 py-0.5 text-caption font-semibold"

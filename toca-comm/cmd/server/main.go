@@ -18,7 +18,6 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/redis/go-redis/v9"
 
@@ -307,11 +306,8 @@ func main() {
 		}
 	}
 
-	// Setup Router
+	// Setup Router (registers global RequestID/tracing/timeout middlewares BEFORE routes)
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, emailPrefsHandler, wsHandler, openWAWebhookHandler, openWASessionHandler, revocationChecker)
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-comm"))
-	r.Use(pkgmw.RequestTimeout(0))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
@@ -339,7 +335,7 @@ func main() {
 	if storageDir == "" {
 		storageDir = "./uploads"
 	}
-	r.StaticFS("/uploads", newProtectedUploadFS(storageDir))
+	registerProtectedUploadsRoute(r, storageDir)
 
 	// Start Server
 	srv := &http.Server{

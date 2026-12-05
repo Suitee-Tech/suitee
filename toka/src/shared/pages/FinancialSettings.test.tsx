@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.mocked(financialReportService.chartOfAccounts).mockReset().mockResolvedValue({
     version: '2026-09',
     accounts: [
-      { code: '3.1.01', name: 'Receita de intermediação', description: 'Receita reconhecida na intermediação de vendas e locações.', nature: 'revenue', flows: ['sale', 'rent'] },
+      { code: '3.1.01', name: 'Receita de intermediação', ledger_account: '3.1.01.001', description: 'Receita reconhecida na intermediação de vendas e locações.', nature: 'revenue', flows: ['sale', 'rent'] },
     ],
   });
 });

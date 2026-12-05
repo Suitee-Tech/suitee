@@ -70,7 +70,7 @@ import {
 } from "../ui/carousel";
 import { Can } from "../../lib/permissions/Can";
 import { toast } from "sonner";
-import { formatCurrencyBRL0 } from "../utils/format";
+import { formatCurrencyAutoBR } from "../utils/format";
 import { propertyFallbackQueryKey } from "../properties/queries";
 import {
   propertyNeedsHydration,
@@ -822,7 +822,7 @@ export function PropertyDetails() {
                       {single ? "Valor (" + single.label + ")" : "Valor"}
                     </p>
                     <p className="text-2xl font-bold text-foreground">
-                      {single ? single.formatted : formatCurrencyBRL0(property.price || 0)}
+                      {single ? single.formatted : formatCurrencyAutoBR(property.price || 0)}
                     </p>
                   </div>
                 );
@@ -1017,11 +1017,11 @@ export function PropertyDetails() {
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
                     Condomínio
                   </p>
-                  <p className="text-xl font-bold text-foreground">{formatCurrencyBRL0(property.condominiumFee || 0)}/mês</p>
+                  <p className="text-xl font-bold text-foreground">{formatCurrencyAutoBR(property.condominiumFee || 0)}/mês</p>
                 </div>
                 <div className="rounded-2xl border border-border bg-card p-5">
                   <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">IPTU</p>
-                  <p className="text-xl font-bold text-foreground">{formatCurrencyBRL0(property.propertyTax || 0)}/ano</p>
+                  <p className="text-xl font-bold text-foreground">{formatCurrencyAutoBR(property.propertyTax || 0)}/ano</p>
                 </div>
                 <PropertyCommissionCard
                   listingType={property.listingType}

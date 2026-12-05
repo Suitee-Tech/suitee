@@ -133,7 +133,18 @@ func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
 }
 
 func (h *AuthHandler) ListCompanyMembersInternal(c *gin.Context) {
-	companyID := c.Param("id")
+	companyID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Param("id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
 	functionalRole := c.Query("functional_role")
 
 	members, err := h.companyService.ListCompanyMembersInternal(c.Request.Context(), companyID)

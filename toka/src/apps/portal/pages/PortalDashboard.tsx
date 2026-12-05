@@ -97,11 +97,6 @@ export function PortalDashboard() {
         visitLead={visitLead}
         cancelLoading={cancelLoading}
         chatOpening={chatOpening}
-        favoriteIds={favoriteIds}
-        toggleFavoriteMutation={toggleFavoriteMutation}
-        recommendations={recommendations}
-        isRecommendationsLoading={isRecommendationsLoading}
-        recommendationsError={recommendationsError}
         standaloneLeads={standaloneLeads}
         selectOverviewLead={selectOverviewLead}
         handleOpenChat={handleOpenChat}
@@ -125,7 +120,7 @@ export function PortalDashboard() {
       copy={copy}
       persona={persona}
       deals={deals}
-      activeProperty={activeProperty}
+      activeProperty={activeProperty ?? null}
       isPropertyLoading={isPropertyLoading}
       propertyError={propertyError}
       checklist={checklist}

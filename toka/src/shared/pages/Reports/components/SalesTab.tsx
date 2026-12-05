@@ -68,7 +68,7 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
                 value={String(analytics.rentalContracts)}
                 change={compChange(analytics.rentalContracts, prevAnalytics.rentalContracts)}
                 icon={FileText}
-                iconBg="bg-sky-50"
+                iconBg="bg-status-info-soft"
                 iconColor="text-status-info"
                 delay={0.15}
               />
@@ -138,8 +138,8 @@ export function SalesTab({ analytics, prevAnalytics, showComparison, monthlySale
 
       <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
         <div className="flex items-center gap-3 mb-4">
-          <div className="w-10 h-10 rounded-xl bg-violet-50 flex items-center justify-center">
-            <Percent className="w-5 h-5 text-violet-600" />
+          <div className="w-10 h-10 rounded-xl bg-primary-50 flex items-center justify-center">
+            <Percent className="w-5 h-5 text-primary-600" />
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">Comissões Geradas</h3>

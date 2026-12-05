@@ -38,24 +38,32 @@ jobs:
           go-version-file: pkg/go.mod
           cache: true
 
-      - name: Validate migration RLS coverage
+      - name: Run repository security invariants
+        run: make check
+
+      - name: Validate migration RLS and search_path coverage
         working-directory: scripts/check-migrations-rls
         run: |
           go test ./...
           go run . -dir ../../supabase/migrations
+          cd ../check-function-search-path
+          go test ./...
+          go run . -dir ../../supabase/migrations
 
-      - name: Go tests
+      - name: Go tests and coverage baselines
         run: |
           set -euo pipefail
-          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai toca-signature)
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-sites toca-mcp toca-ai toca-signature)
           for m in "${modules[@]}"; do
             make test-go MODULE="$m"
+            pct=$(cd "$m" && go tool cover -func=cover.out | awk '/^total:/{gsub("%","",$3); print $3}')
+            bash scripts/check-coverage-baseline.sh "$m" "$pct"
           done
 
       - name: Go lint
         run: |
           set -euo pipefail
-          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai toca-signature)
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-sites toca-mcp toca-ai toca-signature)
           for m in "${modules[@]}"; do
             make lint-go MODULE="$m"
           done
@@ -73,12 +81,62 @@ jobs:
       - name: Frontend lint, test and build
         run: make frontend-check
 
+  toca-web:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: toca-web/pnpm-lock.yaml
+
+      - name: Install, typecheck and build toca-web
+        working-directory: toca-web
+        env:
+          DATABASE_URI: postgresql://build:build@127.0.0.1:5432/build
+          PAYLOAD_SECRET: ci-only-secret-ci-only-secret-1234
+          PAYLOAD_PUBLIC_SERVER_URL: http://localhost:3000
+          PUBLIC_SITE_HOST_SUFFIX: imoveis.localhost
+          NEXT_PUBLIC_SITE_HOST_SUFFIX: imoveis.localhost
+          PAYLOAD_DB_PUSH: "false"
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+
+  ocr:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compile Python sources, run unit tests, and validate OCR Dockerfile
+        run: |
+          python3 -m compileall -q toca-ocr/app toca-ocr/tests
+          python3 -m venv /tmp/ocr-venv
+          /tmp/ocr-venv/bin/pip install --no-cache-dir pytest fastapi httpx python-multipart
+          /tmp/ocr-venv/bin/pytest -q toca-ocr/tests
+          docker buildx build --check --file toca-ocr/Dockerfile toca-ocr
+
   # ─────────────────────────────────────────
   # Build and push Docker images to GHCR
   # ─────────────────────────────────────────
   build-and-push:
     if: github.ref == 'refs/heads/main'
-    needs: [ci]
+    needs: [ci, toca-web, ocr]
     permissions:
       contents: read
       packages: write

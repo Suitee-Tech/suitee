@@ -31,7 +31,7 @@ export function MaintenanceDetailView({ maintenance, onClose }: MaintenanceDetai
         <CardContent className="p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="text-[16px] font-bold text-foreground">{maintenance.category || "Manutenção"}</div>
+              <div className="text-base font-bold text-foreground">{maintenance.category || "Manutenção"}</div>
               <div className="text-xs text-muted-foreground mt-1">
                 {maintenance.type} · {maintenance.priority}
               </div>
@@ -74,12 +74,12 @@ export function MaintenanceDetailView({ maintenance, onClose }: MaintenanceDetai
                           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                         </svg>
                       ) : (
-                        <span className={"text-[9px] font-bold " + (active ? "text-primary" : "text-muted-foreground/50")}>
+                        <span className={"text-caption font-bold " + (active ? "text-primary" : "text-muted-foreground/50")}>
                           {idx + 1}
                         </span>
                       )}
                     </div>
-                    <div className={"text-[10px] font-semibold leading-tight text-center " + textClass}>{label}</div>
+                    <div className={"text-caption font-semibold leading-tight text-center " + textClass}>{label}</div>
                   </div>
                 );
               })}

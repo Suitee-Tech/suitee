@@ -47,9 +47,9 @@ interface MessageInputProps {
   handleSendMessage: () => void;
   handleEditMessage: () => void;
   handleFileUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  textareaRef: React.RefObject<HTMLTextAreaElement>;
-  fileInputRef: React.RefObject<HTMLInputElement>;
-  emojiPickerRef: React.RefObject<HTMLDivElement>;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  emojiPickerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 export function MessageInput({
@@ -318,7 +318,7 @@ export function MessageInput({
                     <button
                       key={emoji}
                       onClick={() => {
-                        setMessageText((prev: string) => prev + emoji);
+                        setMessageText(`${messageText}${emoji}`);
                         textareaRef.current?.focus();
                       }}
                       className="w-8 h-8 flex items-center justify-center text-lg hover:bg-muted rounded-lg transition-colors"

@@ -32,10 +32,14 @@ import (
 func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	signatureAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "electronic_signature", cfg.PlanAccessEnabled, false)
 	portalAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "client_portal", cfg.PlanAccessEnabled, false)
+	financialProxy := pxy.ReverseProxy(cfg.FinancialServiceURL)
+	crmProxy := pxy.ReverseProxy(cfg.CRMServiceURL)
+	dealsProxy := pxy.ReverseProxy(cfg.DealServiceURL)
+
 	contractsRouter := func(c *gin.Context) {
 		path := c.Param("path")
 		if strings.HasSuffix(path, "/security-deposit-balance") {
-			pxy.ReverseProxy(cfg.FinancialServiceURL)(c)
+			financialProxy(c)
 			return
 		}
 		if c.Request.Method == "POST" && (strings.HasSuffix(path, "/send-for-signature") || strings.HasSuffix(path, "/sign")) {
@@ -44,10 +48,9 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 				return
 			}
 		}
-		pxy.ReverseProxy(cfg.DealServiceURL)(c)
+		dealsProxy(c)
 	}
 
-	dealsProxy := pxy.ReverseProxy(cfg.DealServiceURL)
 	r.Any("/api/v1/deals", dealsProxy)
 	r.Any("/api/v1/deals/*path", func(c *gin.Context) {
 		if c.Request.Method == "POST" && strings.HasSuffix(c.Param("path"), "/invite") {
@@ -58,7 +61,7 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 		}
 		dealsProxy(c)
 	})
-	r.Any("/api/v1/contracts", pxy.ReverseProxy(cfg.DealServiceURL))
+	r.Any("/api/v1/contracts", dealsProxy)
 	r.Any("/api/v1/contracts/*path", contractsRouter)
 	// P0/C10: as rotas /api/v1/deal/internal são service-to-service e NÃO são
 	// publicadas na borda. Antes, estes dois registros — somados ao repasse de
@@ -66,26 +69,26 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	// de qualquer tenant com a INTERNAL_API_KEY, pela internet. O tráfego
 	// interno legítimo usa DEAL_SERVICE_URL direto no serviço. Vale também a
 	// denylist global em middleware.RejectInternalPaths.
-	r.Any("/api/v1/contract-templates", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/contract-templates/*path", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/checklist-templates", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/checklist-templates/*path", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/documents", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/documents/*path", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/portal", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/portal/*path", pxy.ReverseProxy(cfg.DealServiceURL))
+	r.Any("/api/v1/contract-templates", dealsProxy)
+	r.Any("/api/v1/contract-templates/*path", dealsProxy)
+	r.Any("/api/v1/checklist-templates", dealsProxy)
+	r.Any("/api/v1/checklist-templates/*path", dealsProxy)
+	r.Any("/api/v1/documents", dealsProxy)
+	r.Any("/api/v1/documents/*path", dealsProxy)
+	r.Any("/api/v1/portal", dealsProxy)
+	r.Any("/api/v1/portal/*path", dealsProxy)
 
 	clientPortalRouter := func(c *gin.Context) {
 		switch clientPortalService(c.Param("path")) {
 		case clientPortalFinancial:
-			pxy.ReverseProxy(cfg.FinancialServiceURL)(c)
+			financialProxy(c)
 		case clientPortalCRM:
-			pxy.ReverseProxy(cfg.CRMServiceURL)(c)
+			crmProxy(c)
 		default:
-			pxy.ReverseProxy(cfg.DealServiceURL)(c)
+			dealsProxy(c)
 		}
 	}
-	r.Any("/api/v1/client-portal", pxy.ReverseProxy(cfg.DealServiceURL))
+	r.Any("/api/v1/client-portal", dealsProxy)
 	r.Any("/api/v1/client-portal/*path", clientPortalRouter)
 }
 

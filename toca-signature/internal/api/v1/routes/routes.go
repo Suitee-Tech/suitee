@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-signature/docs"
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/handlers"
@@ -66,9 +67,15 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	// RequireInternalKey leem c.ClientIP(). Os stacks de release declaram os
 	// CIDRs da rede do compose.
 	pkgmw.ApplyTrustedProxies(r)
-	r.Use(gin.Recovery())
+	r.Use(pkgmw.RequestID())
+	r.Use(tracing.Middleware("toca-signature"))
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-signature"))
+	// Allow long-running Gotenberg Chromium certification on the internal signed-pdf proxy.
+	r.Use(pkgmw.RequestTimeoutWithSkip(0, func(c *gin.Context) bool {
+		return strings.Contains(c.Request.URL.Path, "/documenso/signed-pdf/")
+	}))
+	r.Use(gin.Recovery())
 
 	r.GET("/metrics", metrics.Handler())
 
@@ -99,11 +106,6 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	// Verificação pública de autenticidade do certificado impresso no PDF.
 	// Expõe somente resumo não sensível (status, hashes SHA-256, nomes e e-mails mascarados).
 	r.GET("/public/signature/verify/:contractId", envelopeHandler.PublicVerifyByContract)
-
-	// Proxy de PDF assinado para Documenso CE (armazenamento local sem S3).
-	// Rota pública-interna: não carrega JWT (toca-deal faz GET simples), mas
-	// só é acessível dentro da rede Docker interna. O envelopeId já é opaco.
-	r.GET("/internal/documenso/signed-pdf/:envelopeId", documensoProxyHandler.ServeSignedPDF)
 
 	// Internal routes — usadas pelo toca-deal (SignatureClient).
 	//

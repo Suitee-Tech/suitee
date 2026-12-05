@@ -123,6 +123,26 @@ func (s *WebhookService) saveEnvelopeAndPublish(ctx context.Context, env *envelo
 	return nil
 }
 
+// LookupTenantForWebhook resolves the tenant owning the envelope referenced by a
+// Clicksign webhook payload (without persisting or mutating state) so the HTTP
+// handler can look up tenant-specific HMAC webhook secrets before processing.
+func (s *WebhookService) LookupTenantForWebhook(ctx context.Context, payload clicksign.WebhookPayload) string {
+	if s == nil || s.repo == nil {
+		return ""
+	}
+	if externalID := extractExternalEnvelopeID(payload); externalID != "" {
+		if env, err := s.repo.GetByExternalID(ctx, externalID); err == nil && env != nil {
+			return env.TenantID
+		}
+	}
+	if payload.Document != nil && payload.Document.Key != "" {
+		if env, err := s.repo.GetByDocumentKey(ctx, payload.Document.Key); err == nil && env != nil {
+			return env.TenantID
+		}
+	}
+	return ""
+}
+
 // Process is called by the HTTP handler with the parsed payload and the raw
 // body (kept for audit + idempotency keying). It returns a non-nil error
 // only on technical failures (DB unavailable, bus down). Unknown event types

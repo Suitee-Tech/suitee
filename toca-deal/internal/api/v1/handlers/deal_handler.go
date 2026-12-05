@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
@@ -268,6 +269,18 @@ func (h *DealHandler) Create(c *gin.Context) {
 	// formulário (duplo clique/retry) devolve o negócio já criado em vez de
 	// duplicar. Clientes sem a chave são protegidos pela guarda de janela.
 	idempotencyKey := normalizeIdempotencyKey(strings.TrimSpace(c.GetHeader("Idempotency-Key")))
+	createOpts := []service.CreateDealOption{service.WithIdempotencyKey(idempotencyKey)}
+	if len(req.BrokerParticipations) > 0 {
+		participations := make([]deal.BrokerParticipation, 0, len(req.BrokerParticipations))
+		for _, p := range req.BrokerParticipations {
+			participations = append(participations, deal.BrokerParticipation{
+				BrokerID:   p.BrokerID,
+				Role:       deal.BrokerParticipationRole(p.Role),
+				Percentage: p.Percentage,
+			})
+		}
+		createOpts = append(createOpts, service.WithBrokerParticipations(participations))
+	}
 
 	var d *deal.Deal
 	if len(req.Parties) > 0 {
@@ -304,7 +317,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			parties,
 			ownerHints,
 			allowCrossTenantOperate,
-			service.WithIdempotencyKey(idempotencyKey),
+			createOpts...,
 		)
 	} else {
 		d, err = h.service.Create(
@@ -323,7 +336,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			req.CustomerRole,
 			ownerHints,
 			allowCrossTenantOperate,
-			service.WithIdempotencyKey(idempotencyKey),
+			createOpts...,
 		)
 	}
 	if err != nil {
@@ -338,7 +351,11 @@ func (h *DealHandler) Create(c *gin.Context) {
 				StatusCode: http.StatusConflict,
 				Data:       gin.H{"existing_deal_id": dupErr.ExistingID},
 			})
-		case strings.HasPrefix(err.Error(), "invalid party role") || strings.HasPrefix(err.Error(), "invalid signatory role"):
+		case strings.HasPrefix(err.Error(), "invalid party role") ||
+			strings.HasPrefix(err.Error(), "invalid signatory role") ||
+			errors.Is(err, service.ErrInvalidSplitSum) ||
+			errors.Is(err, service.ErrInvalidCommissionPercentage) ||
+			errors.Is(err, service.ErrBrokerNotInTenant):
 			response.ValidationError(c, err.Error())
 		case errors.Is(err, service.ErrCrossTenantResourceDenied), errors.Is(err, service.ErrSharedContentOperateDenied):
 			response.Forbidden(c, err.Error())
@@ -350,23 +367,6 @@ func (h *DealHandler) Create(c *gin.Context) {
 			response.InternalError(c, err)
 		}
 		return
-	}
-	if len(req.BrokerParticipations) > 0 {
-		participations := make([]deal.BrokerParticipation, 0, len(req.BrokerParticipations))
-		for _, p := range req.BrokerParticipations {
-			participations = append(participations, deal.BrokerParticipation{
-				BrokerID:   p.BrokerID,
-				Role:       deal.BrokerParticipationRole(p.Role),
-				Percentage: p.Percentage,
-			})
-		}
-		d, err = h.service.SetBrokerParticipations(
-			c.Request.Context(), tenantID, d.ID, "", req.BrokerID, "", nil, participations,
-		)
-		if err != nil {
-			response.ValidationError(c, err.Error())
-			return
-		}
 	}
 
 	response.Created(c, "Deal created successfully", d)
@@ -386,14 +386,9 @@ func (h *DealHandler) Create(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /deals [get]
 func (h *DealHandler) List(c *gin.Context) {
-	limit, err := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
-	if err != nil || limit <= 0 {
-		limit = 10
-	}
-	offset, err := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	if err != nil || offset < 0 {
-		offset = 0
-	}
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 10, 200)
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -531,7 +526,6 @@ func (h *DealHandler) List(c *gin.Context) {
 	deals, total, err := h.service.Search(c.Request.Context(), tenantID, filter, brokerID)
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Deals retrieved successfully", []*deal.Deal{}, page, int(limit), 0)
 			return
 		}
@@ -539,7 +533,6 @@ func (h *DealHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Deals retrieved successfully", deals, page, int(limit), total)
 }
 

@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-comm/docs"
 	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
@@ -40,9 +42,17 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
-	r.Use(gin.Recovery())
+	r.Use(pkgmw.RequestID())
+	r.Use(tracing.Middleware("toca-comm"))
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-comm"))
+	// Skip RequestTimeout on long-lived WebSocket upgrades so active connections
+	// are not terminated after DefaultRequestTimeout (30s).
+	r.Use(pkgmw.RequestTimeoutWithSkip(0, func(c *gin.Context) bool {
+		return strings.HasSuffix(c.Request.URL.Path, "/ws") ||
+			strings.EqualFold(c.GetHeader("Upgrade"), "websocket")
+	}))
+	r.Use(gin.Recovery())
 
 	r.GET("/metrics", metrics.Handler())
 

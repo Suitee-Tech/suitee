@@ -4,7 +4,7 @@ import { Button } from "../../../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../../ui/command";
 import { PropertyPicker } from "../../../components/PropertyPicker";
-import type { Property } from "../../../services/property.service";
+import type { Property } from "../../../data";
 import { clsx } from "clsx";
 import { NativeSelect } from "../../../ui/native-select";
 
@@ -85,8 +85,9 @@ export function MaintenanceForm({
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-bold text-foreground mb-1.5">Tipo *</label>
+            <label htmlFor="maintenance-form-type" className="block text-sm font-bold text-foreground mb-1.5">Tipo *</label>
             <NativeSelect
+              id="maintenance-form-type"
               name="type" required
               className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
             >
@@ -95,8 +96,9 @@ export function MaintenanceForm({
             </NativeSelect>
           </div>
           <div>
-            <label className="block text-sm font-bold text-foreground mb-1.5">Prioridade *</label>
+            <label htmlFor="maintenance-form-priority" className="block text-sm font-bold text-foreground mb-1.5">Prioridade *</label>
             <NativeSelect
+              id="maintenance-form-priority"
               name="priority" required
               className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
             >
@@ -108,31 +110,37 @@ export function MaintenanceForm({
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-foreground mb-1.5">Categoria / Serviço *</label>
-          <input type="text" name="category" placeholder="Ex: Elétrica, Hidráulica, Pintura..." className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" required />
+          <label htmlFor="maintenance-form-category" className="block text-sm font-bold text-foreground mb-1.5">Categoria / Serviço *</label>
+          <input id="maintenance-form-category" type="text" name="category" placeholder="Ex: Elétrica, Hidráulica, Pintura..." className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" required />
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-foreground mb-1.5">Imóvel Referência *</label>
           {contractProperty ? (
-            <div className="px-4 py-2.5 bg-muted border border-border rounded-xl text-sm flex items-center justify-between gap-3">
-              <span className="truncate text-foreground">
-                {contractProperty.displayId ? `${contractProperty.displayId} - ${contractProperty.title}` : contractProperty.title}
-              </span>
-              <span className="shrink-0 text-micro font-bold uppercase tracking-wide text-muted-foreground">
-                do contrato
-              </span>
-            </div>
+            <>
+              <p className="block text-sm font-bold text-foreground mb-1.5">Imóvel Referência *</p>
+              <div className="px-4 py-2.5 bg-muted border border-border rounded-xl text-sm flex items-center justify-between gap-3">
+                <span className="truncate text-foreground">
+                  {contractProperty.displayId ? `${contractProperty.displayId} - ${contractProperty.title}` : contractProperty.title}
+                </span>
+                <span className="shrink-0 text-micro font-bold uppercase tracking-wide text-muted-foreground">
+                  do contrato
+                </span>
+              </div>
+            </>
           ) : (
-            <PropertyPicker
-              properties={properties}
-              value={selectedPropertyId}
-              includeNone={false}
-              placeholder="Selecione um imóvel..."
-              inputPlaceholder="Buscar por código ou título..."
-              onChange={setSelectedPropertyId}
-              buttonClassName="px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
-            />
+            <>
+              <label htmlFor="maintenance-form-property" className="block text-sm font-bold text-foreground mb-1.5">Imóvel Referência *</label>
+              <PropertyPicker
+                id="maintenance-form-property"
+                properties={properties}
+                value={selectedPropertyId}
+                includeNone={false}
+                placeholder="Selecione um imóvel..."
+                inputPlaceholder="Buscar por código ou título..."
+                onChange={setSelectedPropertyId}
+                buttonClassName="px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+              />
+            </>
           )}
           {!contractProperty && propertyOwners.length > 0 && (
             <p className="mt-1.5 text-caption text-muted-foreground">
@@ -143,7 +151,7 @@ export function MaintenanceForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-bold text-foreground mb-1.5">Contrato Referência</label>
+            <p className="block text-sm font-bold text-foreground mb-1.5">Contrato Referência</p>
             <Popover open={contractSearchOpen} onOpenChange={setContractSearchOpen}>
               <PopoverTrigger asChild>
                 <button
@@ -191,8 +199,9 @@ export function MaintenanceForm({
             </Popover>
           </div>
           <div>
-            <label className="block text-sm font-bold text-foreground mb-1.5">Perfil Solicitante *</label>
+            <label htmlFor="maintenance-form-profile" className="block text-sm font-bold text-foreground mb-1.5">Perfil Solicitante *</label>
             <NativeSelect
+              id="maintenance-form-profile"
               name="profile"
               value={requesterProfile}
               onChange={(event) => setRequesterProfile(event.target.value)}
@@ -208,10 +217,11 @@ export function MaintenanceForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="col-span-2">
-            <label className="block text-sm font-bold text-foreground mb-1.5">Nome do Solicitante *</label>
+            <label htmlFor="maintenance-form-requester" className="block text-sm font-bold text-foreground mb-1.5">Nome do Solicitante *</label>
             <Popover open={requesterSearchOpen} onOpenChange={setRequesterSearchOpen}>
               <PopoverTrigger asChild>
                 <button
+                  id="maintenance-form-requester"
                   type="button"
                   className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm flex items-center justify-between focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
                 >
@@ -261,8 +271,8 @@ export function MaintenanceForm({
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-foreground mb-1.5">Descrição do Problema</label>
-          <textarea name="description" rows={4} placeholder="Descreva os detalhes..." className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
+          <label htmlFor="maintenance-form-description" className="block text-sm font-bold text-foreground mb-1.5">Descrição do Problema</label>
+          <textarea id="maintenance-form-description" name="description" rows={4} placeholder="Descreva os detalhes..." className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
         </div>
       </div>
 

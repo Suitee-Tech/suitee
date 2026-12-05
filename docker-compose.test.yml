@@ -150,6 +150,11 @@ services:
   toca-portal:
     healthcheck:
       <<: *test-health
+    environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
+      - DATABASE_NAME=toca_portal_test
+      - APP_ENV=test
     depends_on:
       postgres:
         condition: service_healthy
@@ -159,6 +164,9 @@ services:
       <<: *test-health
     environment:
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
+      - DATABASE_NAME=toca_signature_test
+      - APP_ENV=test
     depends_on:
       postgres:
         condition: service_healthy

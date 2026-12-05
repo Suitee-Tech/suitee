@@ -125,7 +125,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
     setInlineFiles([]);
     setError(null);
     setSubmitting(false);
-  }, [open, contract.signatories]);
+  }, [open, contract.signatories, isDocumenso]);
 
   useEffect(() => {
     if (!open) return;

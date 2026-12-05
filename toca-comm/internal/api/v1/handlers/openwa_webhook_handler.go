@@ -109,8 +109,14 @@ func (h *OpenWAWebhookHandler) WithOpenWAService(svc *service.OpenWAService) *Op
 //   - Assinatura inválida (ou ausente em produção)
 //   - Payload inválido / evento desconhecido
 func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.Status(http.StatusRequestEntityTooLarge)
+			return
+		}
 		logger.WarnContext(c.Request.Context(), "openwa webhook: failed to read body", "error", err.Error())
 		c.Status(http.StatusOK)
 		return
@@ -150,6 +156,11 @@ func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
 	// CRÍTICO: o OpenWA envia sessionId = UUID interno (ex: "b9336863-..."),
 	// mas o sistema usa o "name" da sessão como tenantID (ex: "438fb2cd-...").
 	tenantID := h.resolveTenantID(ctx, event)
+	if tenantID != "" {
+		// Propaga o tenant resolvido para o contexto (RLS do pool e clientes internos).
+		ctx = pkgcontext.WithTenantID(ctx, tenantID)
+		c.Request = c.Request.WithContext(ctx)
+	}
 
 	// session.status → emite evento WS para o frontend atualizar o card em tempo real.
 	if event.Event == "session.status" {
@@ -200,29 +211,39 @@ func (h *OpenWAWebhookHandler) Receive(c *gin.Context) {
 //   - "name" (tenantID do sistema, ex: "438fb2cd-...") → usado para criar a sessão
 //
 // Estratégia de resolução (em ordem de prioridade):
-//  1. event.SessionName != "" → é o "name" (tenantID) diretamente.
-//  2. sessionRepo disponível → DB lookup session_uuid → tenant_id.
-//  3. Fallback: usar sessionId raw (pode estar incorreto, mas é melhor que nada).
+//  1. sessionRepo disponível → DB lookup obrigatório session_uuid → tenant_id
+//     (nunca confia em sessionName quando há registro autoritativo no banco).
+//  2. Sem sessionRepo (testes unitários sem banco) → usa event.SessionName.
 func (h *OpenWAWebhookHandler) resolveTenantID(ctx context.Context, event openWAWebhookEvent) string {
-	// 1. Campo "sessionName" presente no payload (futuras versões do OpenWA)
-	if event.SessionName != "" {
-		return event.SessionName
-	}
-	// 2. Lookup DB por session_uuid
-	if h.sessionRepo != nil && event.SessionID != "" {
-		if tenantID, err := h.sessionRepo.GetTenantIDBySessionUUID(ctx, event.SessionID); err == nil {
+	// 1. Quando o repositório de sessão está configurado, a associação validada
+	//    no banco (session_uuid → tenant_id) é a única fonte confiável. Um payload
+	//    com SessionID desconhecido ou divergente não pode redirecionar eventos
+	//    para outro tenant manipulando sessionName.
+	if h.sessionRepo != nil {
+		if event.SessionID == "" {
+			logger.WarnContext(ctx, "openwa webhook: missing session_id with sessionRepo active, dropping event")
+			return ""
+		}
+		tenantID, err := h.sessionRepo.GetTenantIDBySessionUUID(ctx, event.SessionID)
+		if err == nil && tenantID != "" {
+			if event.SessionName != "" && event.SessionName != tenantID {
+				logger.WarnContext(ctx, "openwa webhook: sessionName differs from DB tenant_id; using DB mapping",
+					"session_id", event.SessionID,
+					"session_name", event.SessionName,
+					"db_tenant_id", tenantID,
+				)
+			}
 			return tenantID
 		}
-		// UUID não encontrado no DB — sessionId desconhecido.
-		// Retornar string vazia para que processInboundMessage descarte o evento
-		// em vez de criar dados em um tenant fantasma (UUID cru como tenantID).
 		logger.WarnContext(ctx, "openwa webhook: session_uuid not found in DB, dropping event",
 			"session_id", event.SessionID,
 		)
-		return "" // guard: tenantID vazio → evento descartado em processInboundMessage
+		return ""
 	}
-	// 3. Sem sessionRepo e sem sessionName → não conseguimos resolver o tenant.
-	// Drop seguro: evitar criação de dados em tenant desconhecido.
+	// 2. Sem sessionRepo (ambiente de teste isolado) → fallback para sessionName
+	if event.SessionName != "" {
+		return event.SessionName
+	}
 	if event.SessionID != "" {
 		logger.WarnContext(ctx, "openwa webhook: no sessionRepo available, cannot resolve tenant",
 			"session_id", event.SessionID,

@@ -6,7 +6,7 @@ import { QUICK_REACTIONS } from "../presentation";
 interface MessageContextMenuProps {
   contextMenu: Message;
   userId: string;
-  textareaRef: React.RefObject<HTMLTextAreaElement>;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   menuOpener: React.MutableRefObject<HTMLElement | null>;
   menuFocusComposer: React.MutableRefObject<boolean>;
   onClose: () => void;

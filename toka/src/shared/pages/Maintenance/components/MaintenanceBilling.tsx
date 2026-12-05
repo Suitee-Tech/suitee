@@ -95,10 +95,11 @@ export function MaintenanceBilling({
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-foreground mb-1.5">Valor do Serviço *</label>
+          <label htmlFor="maintenance-billing-amount" className="block text-sm font-bold text-foreground mb-1.5">Valor do Serviço *</label>
           <div className="relative">
             <span className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground font-bold">R$</span>
             <MoneyInput
+              id="maintenance-billing-amount"
               placeholder="0,00"
               value={cobrancaValor ?? undefined}
               onChange={(v) => setCobrancaValor(v ?? null)}
@@ -122,7 +123,7 @@ export function MaintenanceBilling({
         </div>
 
         <div className="space-y-3">
-          <label className="block text-sm font-bold text-foreground mb-1.5">Responsabilidade Financeira *</label>
+          <p className="block text-sm font-bold text-foreground mb-1.5">Responsabilidade Financeira *</p>
 
           <label className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
             <input
@@ -133,12 +134,12 @@ export function MaintenanceBilling({
               onChange={() => setCobrancaPayerRole('tenant')}
               className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
             />
-            <div className="min-w-0">
-              <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Cobrar do Inquilino</span>
+            <span className="min-w-0 block">
+              Cobrar do Inquilino
               <span className="block text-xs text-muted-foreground mt-1">
                 Soma o valor na próxima cobrança em aberto de {billingPartyLabel}, discriminado na composição.
               </span>
-            </div>
+            </span>
           </label>
 
           <label className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
@@ -150,17 +151,17 @@ export function MaintenanceBilling({
               onChange={() => setCobrancaPayerRole('owner')}
               className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
             />
-            <div className="min-w-0">
-              <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Descontar do Proprietário</span>
+            <span className="min-w-0 block">
+              Descontar do Proprietário
               <span className="block text-xs text-muted-foreground mt-1">
                 Abate o valor no próximo repasse pendente ao proprietário do imóvel. Não gera cobrança ao inquilino.
               </span>
-            </div>
+            </span>
           </label>
         </div>
 
         <div className="space-y-3">
-          <label className="block text-sm font-bold text-foreground mb-1.5">Quem pagou o serviço *</label>
+          <p className="block text-sm font-bold text-foreground mb-1.5">Quem pagou o serviço *</p>
           <div className="grid grid-cols-3 gap-2">
             {([
               { id: 'imobiliaria' as AdvancedBy, label: 'Imobiliária' },
@@ -195,7 +196,7 @@ export function MaintenanceBilling({
 
         {/* Destino do lançamento financeiro */}
         <div className="space-y-3">
-          <label className="block text-sm font-bold text-foreground mb-1.5">Como lançar no financeiro *</label>
+          <p className="block text-sm font-bold text-foreground mb-1.5">Como lançar no financeiro *</p>
           {destinationOptions.map((option) => {
             const disabled = !option.available || destinationsLoading;
             return (
@@ -243,8 +244,9 @@ export function MaintenanceBilling({
         </div>
 
         <div>
-          <label className="block text-sm font-bold text-foreground mb-1.5">Descrição na Fatura</label>
+          <label htmlFor="maintenance-billing-desc" className="block text-sm font-bold text-foreground mb-1.5">Descrição na Fatura</label>
           <input
+            id="maintenance-billing-desc"
             type="text"
             value={cobrancaDesc}
             onChange={(e) => setCobrancaDesc(e.target.value)}

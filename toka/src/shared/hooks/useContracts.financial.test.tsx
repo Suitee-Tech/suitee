@@ -56,8 +56,8 @@ describe("financial contract mutations", () => {
       proof_url: "https://proof.example/transfer.pdf",
       note: "PIX conferido",
     });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["contracts", "contract-1", "transfers"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "transfers"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["contracts", "no-tenant", "contract-1", "transfers"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "no-tenant", "transfers"] });
   });
 
   it("atualiza cobranças, repasses e obrigações após registrar recebimento", async () => {
@@ -72,10 +72,10 @@ describe("financial contract mutations", () => {
       });
     });
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["contracts", "contract-1", "charges"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["contracts", "contract-1", "transfers"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "charges"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "transfers"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "commissions"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["contracts", "no-tenant", "contract-1", "charges"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["contracts", "no-tenant", "contract-1", "transfers"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "no-tenant", "charges"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "no-tenant", "transfers"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["lancamentos", "no-tenant", "commissions"] });
   });
 });

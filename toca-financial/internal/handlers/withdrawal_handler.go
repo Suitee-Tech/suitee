@@ -94,15 +94,12 @@ func (h *WithdrawalHandler) List(c *gin.Context) {
 	}
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePaging(limit, offset)
 	items, total, err := h.service.List(c.Request.Context(), tenantID, c.Query("status"), limit, offset)
 	if err != nil {
 		respondInternalError(c, err)
 		return
 	}
-	if limit <= 0 {
-		limit = 50
-	}
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Withdrawals retrieved successfully", items, page, int(limit), total)
 }
 
