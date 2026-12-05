@@ -1,8 +1,8 @@
 import { useCallback, useRef, type ReactNode } from "react";
 import { CRMProviders } from "./CRMProviders";
 import { FocusModeProvider } from "../../shared/context/FocusModeContext";
-import { AuthProvider, useAuth } from "../../shared/context/AuthContext";
-import { SessionRecoveryProvider } from "../../shared/context/SessionRecoveryContext";
+import { useAuth } from "../../shared/context/AuthContext";
+import { AdminAuthProviders } from "./AdminAuthProviders";
 import { getCompany } from "../../shared/services/auth.service";
 import { settingsService } from "../../shared/services/settings.service";
 import type { Property } from "../../shared/data";
@@ -20,16 +20,7 @@ const VIEW_PREFERENCES_REMOTE_CLIENT = {
   updatePreferences: settingsService.updatePreferences,
 };
 
-export function AdminAuthProviders({ children }: { children: ReactNode }) {
-  return (
-    <AuthProvider>
-      {/* Recuperação de sessão por fora dos domínios: o ProtectedRoute usa o
-          `isRecovering` daqui para segurar a página enquanto a sessão é
-          renovada (aba parada por muito tempo). */}
-      <SessionRecoveryProvider>{children}</SessionRecoveryProvider>
-    </AuthProvider>
-  );
-}
+export { AdminAuthProviders };
 
 export function AdminSessionProviders({ children }: { children: ReactNode }) {
   return <AdminProvidersInner>{children}</AdminProvidersInner>;

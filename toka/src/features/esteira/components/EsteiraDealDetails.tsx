@@ -442,7 +442,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
         onSaved={() => {
           void Promise.all([
             queryClient.invalidateQueries({ queryKey: dealQueryKey(dealDetails.id, tenantId) }),
-            queryClient.invalidateQueries({ queryKey: ["appointments"] }),
+            queryClient.invalidateQueries({ queryKey: ["appointments", tenantId ?? "no-tenant"] }),
           ]);
         }}
       />

@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 	"github.com/oginoino/toca/toca-sites/internal/services"
@@ -262,20 +263,27 @@ func (h *SiteHandler) PortalSite(c *gin.Context) {
 // Leads lista os leads do site para o painel (paginação simples).
 func (h *SiteHandler) Leads(c *gin.Context) {
 	tenantID := tenantOf(c)
-	limit := parseIntDefault(c.Query("limit"), 50)
-	if limit > 200 {
-		limit = 200
+	rawLimit, rawOffset := int64(0), int64(0)
+	if v := c.Query("limit"); v != "" {
+		if parsed, parseErr := strconv.ParseInt(v, 10, 64); parseErr == nil {
+			rawLimit = parsed
+		}
 	}
-	offset := parseIntDefault(c.Query("offset"), 0)
+	if v := c.Query("offset"); v != "" {
+		if parsed, parseErr := strconv.ParseInt(v, 10, 64); parseErr == nil {
+			rawOffset = parsed
+		}
+	}
+	limit64, offset64, page := pagination.NormalizeOffsetLimit(rawLimit, rawOffset, 50, 200)
 
 	// Repository exposto via service? Mantemos a leitura no domínio de
 	// engagement para não vazar SQL no handler.
-	leads, total, err := h.sites.ListLeads(c.Request.Context(), tenantID, int64(limit), int64(offset))
+	leads, total, err := h.sites.ListLeads(c.Request.Context(), tenantID, limit64, offset64)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	response.Paginated(c, "Leads do site", leads, offset/limit+1, limit, total)
+	response.Paginated(c, "Leads do site", leads, page, int(limit64), total)
 }
 
 func writeError(c *gin.Context, err error) {
@@ -309,7 +317,7 @@ func parseIntDefault(raw string, def int) int {
 		return def
 	}
 	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
+	if err != nil || n <= 0 {
 		return def
 	}
 	return n

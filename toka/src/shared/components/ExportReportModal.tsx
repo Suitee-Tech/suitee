@@ -17,6 +17,7 @@ import {
 import { clsx } from "clsx";
 import { downloadCsv } from "../utils/csvExport";
 import { printHtml } from "../utils/printDocument";
+import { escapeCsvCell, escapeHtml, safeCssColor } from "../utils/sanitizeHtmlUrl";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 
@@ -59,24 +60,26 @@ function generateCSV(config: ExportConfig): string {
   const sep = ";";
   const lines: string[] = [];
 
-  lines.push(config.columns.map((c) => `"${c.label}"`).join(sep));
+  lines.push(config.columns.map((c) => escapeCsvCell(c.label)).join(sep));
 
   config.data.forEach((row) => {
-    const cells = config.columns.map((col) => {
-      const val = formatCellValue(col, row).replace(/"/g, '""');
-      return `"${val}"`;
-    });
+    const cells = config.columns.map((col) => escapeCsvCell(formatCellValue(col, row)));
     lines.push(cells.join(sep));
   });
 
   if (config.summaryRows && config.summaryRows.length > 0) {
     lines.push("");
     config.summaryRows.forEach((sr) => {
-      lines.push(`"${sr.label}"${sep}"${sr.value}"`);
+      lines.push(`${escapeCsvCell(sr.label)}${sep}${escapeCsvCell(sr.value)}`);
     });
   }
 
   return BOM + lines.join("\r\n");
+}
+
+function safeAlign(align?: string): "left" | "center" | "right" {
+  if (align === "center" || align === "right") return align;
+  return "left";
 }
 
 function generatePDFHTML(config: ExportConfig): string {
@@ -91,8 +94,8 @@ ${config.summaryRows
   .map(
     (sr) => `
 <div style="flex:1;min-width:140px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;">
-<div style="font-size:11px;color:#64748b;margin-bottom:4px;">${sr.label}</div>
-<div style="font-size:18px;font-weight:700;color:${sr.color || "#0f172a"};">${sr.value}</div>
+<div style="font-size:11px;color:#64748b;margin-bottom:4px;">${escapeHtml(sr.label)}</div>
+<div style="font-size:18px;font-weight:700;color:${safeCssColor(sr.color, "#0f172a")};">${escapeHtml(sr.value)}</div>
 </div>
 `,
   )
@@ -107,8 +110,8 @@ ${config.summaryRows
 ${config.columns
   .map(
     (col) => `
-<td style="padding:8px 12px;font-size:12px;color:#334155;text-align:${col.align || "left"};border-bottom:1px solid #f1f5f9;">
-${formatCellValue(col, row)}
+<td style="padding:8px 12px;font-size:12px;color:#334155;text-align:${safeAlign(col.align)};border-bottom:1px solid #f1f5f9;">
+${escapeHtml(formatCellValue(col, row))}
 </td>
 `,
   )
@@ -122,7 +125,7 @@ ${formatCellValue(col, row)}
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>${config.title}</title>
+<title>${escapeHtml(config.title)}</title>
 <style>
 @page { margin: 20mm 15mm; size: A4 landscape; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -138,14 +141,14 @@ body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;padding-bottom:16px;border-bottom:2px solid #4f46e5;">
 <div>
 <div style="font-size:10px;font-weight:700;color:#4f46e5;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:4px;">suitee Imobiliario</div>
-<h1 style="font-size:22px;font-weight:800;color:#0f172a;margin-bottom:4px;">${config.title}</h1>
-${config.subtitle ? `<p style="font-size:12px;color:#64748b;">${config.subtitle}</p>` : ""}
-${config.filterDescription ? `<p style="font-size:11px;color:#94a3b8;margin-top:4px;">Filtros: ${config.filterDescription}</p>` : ""}
+<h1 style="font-size:22px;font-weight:800;color:#0f172a;margin-bottom:4px;">${escapeHtml(config.title)}</h1>
+${config.subtitle ? `<p style="font-size:12px;color:#64748b;">${escapeHtml(config.subtitle)}</p>` : ""}
+${config.filterDescription ? `<p style="font-size:11px;color:#94a3b8;margin-top:4px;">Filtros: ${escapeHtml(config.filterDescription)}</p>` : ""}
 </div>
 <div style="text-align:right;">
 <div style="font-size:11px;color:#64748b;">Gerado em</div>
-<div style="font-size:13px;font-weight:600;color:#334155;">${dateStr}</div>
-<div style="font-size:11px;color:#94a3b8;">${timeStr}</div>
+<div style="font-size:13px;font-weight:600;color:#334155;">${escapeHtml(dateStr)}</div>
+<div style="font-size:11px;color:#94a3b8;">${escapeHtml(timeStr)}</div>
 </div>
 </div>
 ${summaryHTML}
@@ -156,8 +159,8 @@ ${summaryHTML}
 ${config.columns
   .map(
     (col) => `
-<th style="padding:10px 12px;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;text-align:${col.align || "left"};border-bottom:2px solid #e2e8f0;">
-${col.label}
+<th style="padding:10px 12px;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;text-align:${safeAlign(col.align)};border-bottom:2px solid #e2e8f0;">
+${escapeHtml(col.label)}
 </th>
 `,
   )
@@ -171,7 +174,7 @@ ${tableRows}
 </div>
 <div style="margin-top:24px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
 <div style="font-size:10px;color:#94a3b8;">Total de registros: ${config.data.length}</div>
-<div style="font-size:10px;color:#94a3b8;">Documento gerado automaticamente pelo suitee - ${dateStr}</div>
+<div style="font-size:10px;color:#94a3b8;">Documento gerado automaticamente pelo suitee - ${escapeHtml(dateStr)}</div>
 </div>
 <div class="no-print" style="margin-top:32px;text-align:center;">
 <button onclick="window.print()" style="padding:12px 32px;background:#4f46e5;color:white;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">
@@ -248,19 +251,8 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
       return;
     }
 
-    // window.open precisa acontecer no MESMO gesto do clique: dentro do
-    // setTimeout anterior o navegador bloqueava como popup e a exportação
-    // "não fazia nada".
     const html = generatePDFHTML(effectiveConfig);
-    const win = window.open("", "_blank");
-    if (win) {
-      win.document.write(html);
-      win.document.close();
-    } else {
-      // Popup bloqueado: imprime o relatório num iframe oculto; o usuário
-      // escolhe "Salvar como PDF" na caixa nativa.
-      printHtml(html);
-    }
+    printHtml(html);
     finish();
   };
 

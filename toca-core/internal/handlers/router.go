@@ -1,17 +1,21 @@
 package handlers
 
 import (
+	"os"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/middleware"
 	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/apidocs"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 
 	_ "github.com/oginoino/toca-core/docs"
@@ -30,7 +34,7 @@ func SetupRouter(
 	// degrades gracefully — the property is still persisted).
 	eventBus events.EventBus,
 ) *gin.Engine {
-	if cfg.AppMode == "release" {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
@@ -38,7 +42,7 @@ func SetupRouter(
 
 	// Initialize JWKS for Supabase JWT validation
 	if err := pkgAuth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
 
 	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
@@ -53,6 +57,7 @@ func SetupRouter(
 	// intentionally NOT applied here — the gateway terminates CORS for
 	// the whole platform.
 	r.Use(pkgmw.Setup(pkgmw.StackConfig{})...)
+	r.Use(tracing.Middleware("toca-core"))
 	r.Use(pkgmw.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
 	r.Use(metrics.GinMiddleware("toca-core"))
 

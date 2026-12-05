@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/company"
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
+	"github.com/oginoino/toca-auth/internal/domain/user"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 )
 
@@ -103,5 +104,47 @@ func TestAcceptPublicInvitation_ValidatesRegisterRequestOnSignUp(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "SignUp must not be called") {
 		t.Fatalf("SignUp was invoked despite invalid RegisterRequest: %v", err)
+	}
+}
+
+func TestAcceptInvitation_RejectsCorruptCompanyAccountWithoutPanic(t *testing.T) {
+	token := "corrupt-company-token"
+	inv := newPendingInvite(token, "user@example.com", "company-corrupt", "corretor", 24*time.Hour)
+	invRepo := &fakeInvitationRepo{byToken: map[string]*invitation.Invitation{token: inv}}
+	invSvcRepo := &fakeInvitationServiceRepo{fakeInvitationRepo: invRepo}
+
+	accRepo := &fakeAccountRepo{byID: map[string]*account.Account{
+		"user-1": {
+			ID:         "user-1",
+			Type:       account.AccountTypeIndividual,
+			Individual: &user.User{ID: "user-1", Email: "user@example.com"},
+		},
+		"company-corrupt": {
+			ID:      "company-corrupt",
+			Type:    account.AccountTypeCompany,
+			Company: nil, // corrupt metadata must fail gracefully, never panic
+		},
+	}}
+	svc := buildInvitationService(invSvcRepo, accRepo, &fakeCredentialServiceRepo{}, &fakeSupabaseForInvite{})
+
+	err := svc.AcceptInvitation(context.Background(), "user-1", &invitation.AcceptInvitationRequest{Token: token})
+	if err == nil || !strings.Contains(err.Error(), "company not found") {
+		t.Fatalf("expected 'company not found' error without panic, got: %v", err)
+	}
+}
+
+func TestAddUserToCompany_OwnerCannotGrantOwnerProfile(t *testing.T) {
+	svc, _, comp := p0CompanyFixture()
+
+	_, err := svc.AddUserToCompany(context.Background(), "company-1", "owner-1", &auth.AddUserRequest{
+		AccountID: "user-9",
+		Profile:   "owner",
+		Role:      "corretor",
+	})
+	if err == nil || !strings.Contains(err.Error(), "owner profile cannot be assigned") {
+		t.Fatalf("expected owner profile rejection, got: %v", err)
+	}
+	if len(comp.Company.Members) != 3 {
+		t.Fatalf("expected members slice unchanged, got %d", len(comp.Company.Members))
 	}
 }

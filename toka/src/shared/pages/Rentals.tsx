@@ -118,7 +118,7 @@ export function Rentals() {
  // (leads/properties) and legacy transactions, not as the source of truth.
  const { data: contractsRaw = [], isLoading: contractsLoading } = useContractsListQuery();
  const { data: tenantFinancialSettings } = useQuery({
-   queryKey: ["financial-settings"],
+   queryKey: ["financial-settings", tenantId ?? "no-tenant"],
    queryFn: () => tenantFinancialSettingsService.get(),
    staleTime: 5 * 60_000,
    retry: false,

@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,19 +17,21 @@ import (
 	"github.com/oginoino/toca/pkg/apidocs"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService storage.Service, eventBus events.EventBus) *gin.Engine {
-	if cfg.AppMode == "release" {
+	if err := os.Getenv("APP_ENV"); config.IsReleaseEnv(err, cfg.AppMode) {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
@@ -36,7 +39,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 
 	// Initialize JWKS for Supabase JWT validation
 	if err := pkgAuth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
 
 	r := gin.New()
@@ -47,6 +50,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	// intentionally NOT applied here — the gateway terminates CORS for
 	// the whole platform.
 	r.Use(pkgmw.Setup(pkgmw.StackConfig{})...)
+	r.Use(tracing.Middleware("toca-auth"))
 	r.Use(pkgmw.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
 	r.Use(metrics.GinMiddleware("toca-auth"))
 
@@ -87,7 +91,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 
 	supabaseClient, err := supabase.NewAuthClientFromEnv()
 	if err != nil {
-		logger.Error("Failed to initialize Supabase Auth client", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize Supabase Auth client", "error", err.Error())
 		panic(err)
 	}
 
@@ -105,14 +109,16 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	// conta/credencial de OUTROS membros — o que a RLS nega ao pool de aplicação
 	// (`id = auth.uid()`). Essas leituras passam pela pool de serviço.
 	groupService := service.NewGroupService(groupRepo, accountRepo).
-		WithAccountServiceRepo(accountServiceRepo)
+		WithAccountServiceRepo(accountServiceRepo).
+		WithDB(pgDB)
 
 	companyService := service.NewCompanyService(
 		accountRepo,
 		credentialRepo,
 		groupRepo,
 		groupService,
-	).WithServiceRepos(accountServiceRepo, credentialServiceRepo)
+	).WithServiceRepos(accountServiceRepo, credentialServiceRepo).
+		WithDB(pgDB)
 
 	invitationService := service.NewInvitationService(
 		accountRepo,

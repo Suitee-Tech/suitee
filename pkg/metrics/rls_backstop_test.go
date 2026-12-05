@@ -35,3 +35,36 @@ func TestRLSBackstopGaugeIsExported(t *testing.T) {
 		t.Fatal("métrica sem declaração de tipo (gauge)")
 	}
 }
+
+func TestAuthRedisMetricOnlyExportedAfterRegistration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.GET("/metrics", Handler())
+
+	prevRegistered := authRedisRegistered.Swap(false)
+	prevUp := authRedisUp.Load()
+	t.Cleanup(func() {
+		authRedisRegistered.Store(prevRegistered)
+		authRedisUp.Store(prevUp)
+	})
+
+	scrape := func() string {
+		recorder := httptest.NewRecorder()
+		engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		return recorder.Body.String()
+	}
+
+	if body := scrape(); strings.Contains(body, "toca_auth_redis_up") {
+		t.Fatalf("non-auth services must not export toca_auth_redis_up before registration")
+	}
+
+	SetAuthRedisUp(true)
+	if body := scrape(); !strings.Contains(body, "toca_auth_redis_up 1") {
+		t.Fatalf("expected toca_auth_redis_up 1 after SetAuthRedisUp(true), got:\n%.300s", body)
+	}
+
+	IncOutboxUnrouted("deal.party.due_diligence.updated")
+	if body := scrape(); !strings.Contains(body, `events_outbox_unrouted_total{event="deal.party.due_diligence.updated"}`) {
+		t.Fatalf("expected events_outbox_unrouted_total metric to be exported")
+	}
+}

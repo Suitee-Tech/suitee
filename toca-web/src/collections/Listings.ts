@@ -1,5 +1,6 @@
 import type { CollectionConfig } from 'payload'
 import {
+  exactListingAddressReadAccess,
   internalCreateAccess,
   internalUpdateAccess,
   publishedTenantReadAccess,
@@ -7,6 +8,7 @@ import {
 } from '@/access'
 import {
   forceTenantFromInternal,
+  redactPrivateListingAddress,
   setListingPublishedAt,
   validateSeoSlug,
   validateUuid,
@@ -52,6 +54,7 @@ export const Listings: CollectionConfig = {
   },
   hooks: {
     beforeValidate: [forceTenantFromInternal, setListingPublishedAt],
+    afterRead: [redactPrivateListingAddress],
   },
   indexes: [
     { unique: true, fields: ['tenant', 'propertyId'] },
@@ -149,9 +152,27 @@ export const Listings: CollectionConfig = {
         {
           type: 'row',
           fields: [
-            { name: 'street', label: 'Logradouro', type: 'text', admin: { width: '60%' } },
-            { name: 'number', label: 'Número', type: 'text', admin: { width: '20%' } },
-            { name: 'complement', label: 'Complemento', type: 'text', admin: { width: '20%' } },
+            {
+              name: 'street',
+              label: 'Logradouro',
+              type: 'text',
+              access: { read: exactListingAddressReadAccess },
+              admin: { width: '60%' },
+            },
+            {
+              name: 'number',
+              label: 'Número',
+              type: 'text',
+              access: { read: exactListingAddressReadAccess },
+              admin: { width: '20%' },
+            },
+            {
+              name: 'complement',
+              label: 'Complemento',
+              type: 'text',
+              access: { read: exactListingAddressReadAccess },
+              admin: { width: '20%' },
+            },
           ],
         },
         {
@@ -160,7 +181,13 @@ export const Listings: CollectionConfig = {
             { name: 'neighborhood', label: 'Bairro', type: 'text', admin: { width: '40%' } },
             { name: 'city', label: 'Cidade', type: 'text', index: true, admin: { width: '30%' } },
             { name: 'state', label: 'UF', type: 'text', maxLength: 2, admin: { width: '10%' } },
-            { name: 'postalCode', label: 'CEP', type: 'text', admin: { width: '20%' } },
+            {
+              name: 'postalCode',
+              label: 'CEP',
+              type: 'text',
+              access: { read: exactListingAddressReadAccess },
+              admin: { width: '20%' },
+            },
           ],
         },
         {

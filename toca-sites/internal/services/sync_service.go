@@ -202,7 +202,6 @@ func (s *SyncService) publish(ctx context.Context, siteRec *site.Site, property 
 			break
 		}
 		if errors.Is(err, site.ErrSlugTaken) && (existing == nil || existing.SeoSlug == "") && attempt < 5 {
-			seoSlug = ""
 			seoSlug, err = s.uniqueSeoSlug(ctx, siteRec.TenantID, property.ID, property.Title)
 			if err != nil {
 				return err

@@ -321,8 +321,9 @@ func (r *chargePostgresRepository) ListByLeadIDs(ctx context.Context, tenantID s
 	if limit <= 0 {
 		limit = 20
 	}
-	if limit > 100 {
-		limit = 100
+	// Multi-agency portal queries pass merged window (offset + limit <= 1000).
+	if limit > 1000 {
+		limit = 1000
 	}
 	if offset < 0 {
 		offset = 0

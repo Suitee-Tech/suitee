@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -25,7 +24,7 @@ func (r *roulettePostgresRepository) GetConfig(ctx context.Context, tenantID str
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.roulette_configs WHERE tenant_id = $1 AND deleted_at IS NULL", tenantID).Scan(&metadata)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if database.IsNoRows(err) {
 			// Fallback defaults (não configurado ainda)
 			return &lead.RouletteConfig{
 				TenantID:      tenantID,

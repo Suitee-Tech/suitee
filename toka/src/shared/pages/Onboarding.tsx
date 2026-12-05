@@ -128,7 +128,6 @@ export function Onboarding() {
       await refreshUserData();
       navigate("/");
     } catch (err: any) {
-      console.error(err);
       if (err instanceof z.ZodError) {
         setError(err.issues[0].message);
         return;
@@ -136,6 +135,10 @@ export function Onboarding() {
       const status: number | undefined = err?.response?.status;
       const backendMessage: string | undefined = err?.response?.data?.message;
       const isNetworkError = !err?.response || err?.code === "ERR_NETWORK";
+
+      if (status !== 409 && status !== 403) {
+        console.error(err);
+      }
 
       if (status === 409) {
         setError("Já existe uma empresa cadastrada com esse CNPJ. Se essa empresa é sua, solicite acesso ao administrador.");

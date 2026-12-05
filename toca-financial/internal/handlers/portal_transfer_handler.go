@@ -152,9 +152,14 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 		return
 	}
 
+	window := normOffset + normLimit
+	if window > maxPortalMergeWindow {
+		response.ValidationError(c, "paginação combinada limitada a 1000 itens; refine os filtros")
+		return
+	}
 	subFilter := filter
 	subFilter.Offset = 0
-	subFilter.Limit = normOffset + normLimit
+	subFilter.Limit = window
 	var (
 		all   []*transfer.OwnerTransfer
 		total int64

@@ -315,8 +315,12 @@ api.interceptors.response.use(
     }
 
     const status = error?.response?.status;
-    const url = String(error?.response?.config?.url ?? "");
-    const shouldLog = !(status === 400 && /\/auth\/refresh\b/i.test(url));
+    const url = String(error?.response?.config?.url ?? originalRequest.url ?? "");
+    const ignoredStatuses = originalRequest._ignoreDiagnosticStatuses;
+    const isSilent =
+      Boolean(originalRequest._silent) ||
+      (typeof status === "number" && Array.isArray(ignoredStatuses) && ignoredStatuses.includes(status));
+    const shouldLog = !isSilent && !(status === 400 && /\/auth\/refresh\b/i.test(url));
     if (shouldLog && typeof status === "number" && status >= 400 && status !== 401) {
       reportClientError(error);
     }

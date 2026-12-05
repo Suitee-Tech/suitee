@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useDeferredValue, useId } from "react";
 import { downloadCsv } from "../../shared/utils/csvExport";
+import { escapeCsvCell, openSafeExternalUrl } from "../../shared/utils/sanitizeHtmlUrl";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -159,14 +160,14 @@ export function Leads() {
     for (const lead of filteredLeads) {
       const row = [
         lead.displayId || lead.id.substring(0, 8),
-        `"${lead.name}"`,
-        `"${lead.email}"`,
-        `"${lead.phone}"`,
-        `"${lead.property}"`,
+        lead.name,
+        lead.email,
+        lead.phone,
+        lead.property,
         lead.budget,
-        `"${lead.status}"`,
-        `"${lead.date}"`,
-      ];
+        lead.status,
+        lead.date,
+      ].map((cell) => escapeCsvCell(cell));
       csvRows.push(row.join(","));
     }
 
@@ -187,8 +188,7 @@ export function Leads() {
         toast.error(`Falha no export: ${done.error_message || "erro desconhecido"}`);
         return;
       }
-      if (done.result_url) {
-        window.open(done.result_url, "_blank");
+      if (done.result_url && openSafeExternalUrl(done.result_url, { allowBlob: true })) {
         toast.success(`Pronto! ${done.row_count ?? 0} leads exportados.`);
       }
     } catch (err) {

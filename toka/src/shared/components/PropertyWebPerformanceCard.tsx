@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Eye, Globe2, Loader2, Users } from "lucide-react";
 import { Link } from "react-router";
 
+import { useOptionalAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { siteService } from "../services/site.service";
+import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
 
@@ -16,23 +18,25 @@ import { Card, CardContent } from "../ui/card";
  */
 export function PropertySiteLink({ propertyId }: { propertyId: string }) {
   const { can } = usePermissionsContext();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   // A URL é pública e o link mora no detalhe do imóvel: a leitura acompanha
   // `properties:read`, não a gestão da vitrine.
   const canReadProperty = can("properties:read");
 
   const { data } = useQuery({
-    queryKey: ["site", "listing-url", propertyId],
+    queryKey: ["site", "listing-url", tenantId ?? "no-tenant", propertyId],
     queryFn: () => siteService.listingUrl(propertyId),
     enabled: canReadProperty && Boolean(propertyId),
     staleTime: 60_000,
     retry: false,
   });
 
-  if (!data?.published || !data.public_url) return null;
+  const safePublicUrl = safeExternalUrl(data?.public_url, { allowRelative: false });
+  if (!data?.published || !safePublicUrl) return null;
 
   return (
     <Button variant="outline" asChild>
-      <a href={data.public_url} target="_blank" rel="noreferrer">
+      <a href={safePublicUrl} target="_blank" rel="noopener noreferrer">
         <ExternalLink className="size-4" aria-hidden="true" />
         Ver no site
       </a>
@@ -57,10 +61,11 @@ export function PropertyWebPerformanceCard({
   propertyStatus?: string;
 }) {
   const { can } = usePermissionsContext();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   const canReadSite = can("sites:read");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["site", "listing-stats", propertyId],
+    queryKey: ["site", "listing-stats", tenantId ?? "no-tenant", propertyId],
     queryFn: () => siteService.listingStats(propertyId),
     enabled: canReadSite && Boolean(propertyId),
     staleTime: 60_000,
@@ -69,7 +74,8 @@ export function PropertyWebPerformanceCard({
 
   if (!canReadSite) return null;
 
-  const published = Boolean(data?.public_url);
+  const safePublicUrl = safeExternalUrl(data?.public_url, { allowRelative: false });
+  const published = Boolean(safePublicUrl);
   const pendingSite =
     !published &&
     publicationStatus === "published" &&
@@ -123,9 +129,9 @@ export function PropertyWebPerformanceCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {data?.public_url ? (
+          {safePublicUrl ? (
             <Button variant="secondary" size="sm" asChild>
-              <a href={data.public_url} target="_blank" rel="noreferrer">
+              <a href={safePublicUrl} target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="size-4" aria-hidden="true" />
                 Abrir anúncio no site
               </a>

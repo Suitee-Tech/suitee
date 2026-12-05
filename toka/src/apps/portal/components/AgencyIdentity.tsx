@@ -1,4 +1,5 @@
 import { Building2, ExternalLink } from "lucide-react";
+import { safeExternalUrl } from "../../../shared/utils/sanitizeHtmlUrl";
 import { useAgencyInfo } from "../hooks/useAgencyInfo";
 
 interface AgencyIdentityProps {
@@ -33,11 +34,11 @@ export function AgencyIdentity({
           <span className="block text-caption text-muted-foreground">Imobiliária responsável</span>
         )}
       </span>
-      {showSiteLink && agency.publicUrl ? (
+      {showSiteLink && safeExternalUrl(agency.publicUrl, { allowRelative: false }) ? (
         <a
-          href={agency.publicUrl}
+          href={safeExternalUrl(agency.publicUrl, { allowRelative: false })}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="ml-1 inline-flex min-h-8 shrink-0 items-center gap-1 rounded-xl px-2 text-caption font-semibold text-primary-700 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           aria-label={`Abrir site de ${name}`}
         >

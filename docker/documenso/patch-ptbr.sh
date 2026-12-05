@@ -43,7 +43,7 @@ fi
 if [ -n "$SERVER_BUILD" ] && [ -f "$SERVER_BUILD" ]; then
   node -e "
 const fs = require('fs');
-const path = '$SERVER_BUILD';
+const path = process.argv[1];
 let c = fs.readFileSync(path, 'utf8');
 let changed = false;
 
@@ -83,7 +83,7 @@ if (changed) {
 } else {
   console.log('[pt-BR patch] ✓ server-build already up to date');
 }
-"
+" "$SERVER_BUILD"
 fi
 
 echo "[pt-BR patch] ✅ Done."
@@ -106,7 +106,7 @@ if (c.includes(old)) {
 } else {
   console.log('[pt-BR patch] ✓ constants/app.js: internal URL already patched');
 }
-  " \"\$APP_CONSTANTS\"
+  " "$APP_CONSTANTS"
 fi
 
 # 4. Patch middleware.js — reset 'lang=en' cookie to force pt-BR on browsers with old cookie
@@ -168,7 +168,7 @@ if [ -f "$SUITEE_LOGO_SRC" ]; then
 const fs   = require('fs');
 const { Client } = require('pg');
 
-const logoB64 = fs.readFileSync('$SUITEE_LOGO_SRC').toString('base64');
+const logoB64 = fs.readFileSync(process.argv[1]).toString('base64');
 const payload  = JSON.stringify({ type: 'BYTES_64', data: logoB64 });
 
 const dbUrl = process.env.NEXT_PRIVATE_DATABASE_URL || process.env.NEXT_PRIVATE_DIRECT_DATABASE_URL;
@@ -200,7 +200,7 @@ client.connect().then(async () => {
   }
   await client.end();
 }).catch(e => console.error('[branding patch] DB error:', e.message));
-"
+" "$SUITEE_LOGO_SRC"
   echo "[pt-BR patch] ✅ Suitee branding configured."
 else
   echo "[pt-BR patch] ⚠ suitee-logo.png not found — branding skipped."

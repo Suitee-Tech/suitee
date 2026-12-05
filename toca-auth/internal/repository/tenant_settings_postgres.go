@@ -4,10 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/oginoino/toca-auth/internal/domain/tenantsettings"
 	"github.com/oginoino/toca/pkg/database"
 )
@@ -32,7 +30,7 @@ func (r *tenantSettingsPostgresRepository) GetByTenantID(ctx context.Context, te
 		LIMIT 1
 	`, tenantID).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return map[string]interface{}{}, nil
 		}
 		return map[string]interface{}{}, nil
@@ -57,7 +55,7 @@ func (r *tenantSettingsPostgresRepository) GetDefaultRole(ctx context.Context, t
 		LIMIT 1
 	`, tenantID).Scan(&role)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return defaultFallbackRole, nil
 		}
 		return defaultFallbackRole, nil
@@ -91,7 +89,7 @@ func (r *tenantSettingsPostgresRepository) GetAccessProfileBaseRole(ctx context.
 		LIMIT 1
 	`, tenantID, profileID).Scan(&base)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return "", nil
 		}
 		return "", nil
@@ -113,7 +111,7 @@ func (r *tenantSettingsPostgresRepository) GetApprovalPolicy(ctx context.Context
 		WHERE tenant_id = $1::uuid AND deleted_at IS NULL
 	`, tenantID).Scan(&raw)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return tenantsettings.ApprovalPolicy{}, false, nil
 		}
 		return tenantsettings.ApprovalPolicy{}, false, fmt.Errorf("get approval policy: %w", err)

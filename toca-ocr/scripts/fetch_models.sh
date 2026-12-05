@@ -48,20 +48,23 @@ retry() {
   done
 }
 
+DOCLING_CACHE_DIR="${DOCLING_ARTIFACTS_PATH:-/home/app/.cache/docling}"
+mkdir -p "$DOCLING_CACHE_DIR"
+
 # 1) Conjunto padrão do docling (layout, tableformer, OCR artifacts...).
 retry "docling download_models" \
   python -c "from docling.utils.model_downloader import download_models; download_models()"
 
 # 2) Artefatos que o download_models() não garante por si só.
 retry "layout tableformer" \
-  docling-tools models download layout tableformer -o /root/.cache/docling
+  docling-tools models download layout tableformer -o "$DOCLING_CACHE_DIR"
 retry "docling-layout-heron" \
-  docling-tools models download-hf-repo docling-project/docling-layout-heron -o /root/.cache/docling
+  docling-tools models download-hf-repo docling-project/docling-layout-heron -o "$DOCLING_CACHE_DIR"
 
 # 3) Atalhos esperados pelo docling para o tableformer.
-ln -sfn /root/.cache/docling/models/docling-project--docling-models/model_artifacts/tableformer/accurate /root/.cache/docling/accurate
-ln -sfn /root/.cache/docling/models/docling-project--docling-models/model_artifacts/tableformer/fast /root/.cache/docling/fast
+ln -sfn "$DOCLING_CACHE_DIR/models/docling-project--docling-models/model_artifacts/tableformer/accurate" "$DOCLING_CACHE_DIR/accurate"
+ln -sfn "$DOCLING_CACHE_DIR/models/docling-project--docling-models/model_artifacts/tableformer/fast" "$DOCLING_CACHE_DIR/fast"
 
 # 4) RapidOCR (torch + onnxruntime) — sem ele o /ocr/parse falha em runtime.
 retry "rapidocr" \
-  docling-tools models download rapidocr -o /root/.cache/docling
+  docling-tools models download rapidocr -o "$DOCLING_CACHE_DIR"

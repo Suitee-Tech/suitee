@@ -1,4 +1,5 @@
 import { useParams, useNavigate, useSearchParams } from "react-router";
+import { openSafeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../ui/breadcrumb";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -450,7 +451,7 @@ export function ContractDetails() {
         toast.error("O PDF assinado fica disponível após a conclusão da assinatura.");
         return;
       }
-      window.open(signed.url, "_blank", "noopener");
+      openSafeExternalUrl(signed.url, { allowBlob: true });
     } catch {
       toast.error("Não foi possível exportar o PDF do contrato.");
     }

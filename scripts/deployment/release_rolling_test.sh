@@ -255,4 +255,82 @@ if grep -Fq "container_name: toca-gateway" "$DEPLOY_STATE_DIR/rolling-${sha}.yml
   fail "o gêmeo manteve o container_name do serviço canônico"
 fi
 
+# 6. Pre-rolling de toca-web-migrate e skip de gêmeo no toca-ocr.
+work2="$tmp_dir/work2"
+mkdir -p "$work2"
+cat > "$work2/docker-compose.prod.yml" <<YML
+name: suitee-rolling-mig-test
+networks:
+  toca-network:
+    driver: bridge
+services:
+  toca-web-migrate:
+    image: ghcr.io/${repo}/toca-web-migrator:${sha}
+    container_name: toca-web-migrate
+    restart: "no"
+    networks:
+      toca-network: null
+  toca-ocr:
+    image: ghcr.io/${repo}/toca-ocr:${sha}
+    container_name: toca-ocr
+    expose:
+      - "5001"
+    networks:
+      toca-network: null
+  toca-web:
+    image: ghcr.io/${repo}/toca-web:${sha}
+    container_name: toca-web
+    environment:
+      - PORT=3000
+    expose:
+      - "3000"
+    networks:
+      toca-network: null
+    restart: unless-stopped
+YML
+cat > "$tmp_dir/resolved2.json" <<JSON
+{"name":"suitee-rolling-mig-test","services":{
+ "toca-web-migrate":{"image":"ghcr.io/${repo}/toca-web-migrator:${sha}"},
+ "toca-ocr":{"image":"ghcr.io/${repo}/toca-ocr:${sha}","expose":["5001"]},
+ "toca-web":{"image":"ghcr.io/${repo}/toca-web:${sha}","expose":["3000"],"environment":{"PORT":"3000"}}}}
+JSON
+: > "$DOCKER_CALL_LOG"
+printf '127.0.0.15 200\n' >> "$PROBE_CODES"
+RESOLVED_JSON="$tmp_dir/resolved2.json"
+docker() {
+  printf '%s|%s\n' "${IMAGE_TAG:-none}" "$*" >> "$DOCKER_CALL_LOG"
+  if [[ "${1:-}" == "compose" ]]; then
+    case "$*" in
+      *"config --format json"*) cat "$RESOLVED_JSON" ;;
+      *"config --services"*) printf 'toca-web-migrate\ntoca-ocr\ntoca-web\n' ;;
+      *"config --quiet"*) : ;;
+      *"ps -a -q"*|*"ps -q"*) printf '%s\n' "$(printf '%s' "$*" | awk '{print $NF}')" ;;
+      *) : ;;
+    esac
+  elif [[ "${1:-}" == "inspect" ]]; then
+    name="$(printf '%s' "$*" | awk '{print $NF}')"
+    case "$*" in
+      *"HostConfig.NetworkMode"*) printf 'bridge\n' ;;
+      *"NetworkSettings.Networks"*) printf '127.0.0.15\n' ;;
+      *".State.Running"*) [[ "$name" == "toca-web-migrate" ]] && printf 'false\n' || printf 'true\n' ;;
+      *".State.ExitCode"*) printf '0\n' ;;
+      *".State.Health"*) printf 'none\n' ;;
+      *) printf 'healthy\n' ;;
+    esac
+  fi
+}
+export -f docker
+COMPOSE_FILE="$work2/docker-compose.prod.yml" \
+DEPLOY_STATE_DIR="$work2/.deploy" \
+  COMPOSE_ENV_FILE="$tmp_dir/prod.env" COMPOSE_ENV_SOURCE_FILE="$tmp_dir/prod.env" \
+  "$script_dir/release.sh" deploy "$sha" > "$tmp_dir/release2.log" 2>&1
+
+mig_up="$(line_of "up -d --no-deps --no-build toca-web-migrate")"
+web_twin_up="$(line_of "up -d --no-deps --no-build toca-web-next")"
+[[ -n "$mig_up" && -n "$web_twin_up" && "$mig_up" -lt "$web_twin_up" ]] || \
+  fail "toca-web-migrate nao executou antes do rolling de toca-web"
+grep -Fq "toca-ocr-next" "$DOCKER_CALL_LOG" && \
+  fail "toca-ocr nao deveria subir gemeo"
+grep -Fq -- "toca-ocr" "$DOCKER_CALL_LOG" || fail "toca-ocr nao foi recriado no fim do rolling"
+
 printf 'release_rolling_test: OK\n'

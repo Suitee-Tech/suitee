@@ -630,8 +630,9 @@ func (r *transferPostgresRepository) ListByOwnerLeadIDs(ctx context.Context, ten
 	if limit <= 0 {
 		limit = 20
 	}
-	if limit > 100 {
-		limit = 100
+	// Multi-agency portal queries pass merged window (offset + limit <= 1000).
+	if limit > 1000 {
+		limit = 1000
 	}
 	offset := filter.Offset
 	if offset < 0 {

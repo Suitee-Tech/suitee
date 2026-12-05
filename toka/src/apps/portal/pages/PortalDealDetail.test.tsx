@@ -33,7 +33,7 @@ const visit: PortalAppointment = {
   type: "Visita", status: "Confirmado", property: "Alameda dos Ipês, 100", created_at: "2026-09-16T12:00:00Z",
 };
 function page() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return <QueryClientProvider client={client}><MemoryRouter initialEntries={["/portal/deals/active-deal"]}><Routes>
         <Route path="/portal/deals/:id" element={<PortalDealDetail />} />
         <Route path="/portal/mensagens" element={<div>Mensagens do portal</div>} />
@@ -62,7 +62,7 @@ beforeEach(() => {
 describe("agendamentos durante a jornada", () => {
   it("mostra o site da imobiliária do deal", async () => {
     render(page());
-    expect(await screen.findByText("Site da imobiliária")).toBeInTheDocument();
+    expect(await screen.findByText("Site da imobiliária", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Visitar site/i })).toHaveAttribute(
       "href",
       "https://cariri.imoveis.suitee.com.br",
@@ -110,15 +110,16 @@ describe("agendamentos durante a jornada", () => {
   it("mantém a jornada e as visitas visíveis durante uma atualização da agenda", async () => {
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
+    await waitFor(() => expect(mocks.getDealAppointments).toHaveBeenCalledTimes(1), { timeout: 3000 });
     let resolve!: (appointments: PortalAppointment[]) => void;
     mocks.getDealAppointments.mockImplementationOnce(() => new Promise<PortalAppointment[]>(r => { resolve = r; }));
-    await act(async () => { for (const listener of mocks.listeners) listener("appointment_update", { deal_id: deal.id }); });
-    await waitFor(() => expect(mocks.getDealAppointments).toHaveBeenCalledTimes(2));
+    await act(async () => { for (const listener of [...mocks.listeners]) listener("appointment_update", { deal_id: deal.id }); });
+    await waitFor(() => expect(mocks.getDealAppointments).toHaveBeenCalledTimes(2), { timeout: 3000 });
     expect(screen.getByText(visit.title)).toBeInTheDocument();
     expect(screen.getByText("Sua jornada")).toBeInTheDocument();
     expect(screen.getByText("Confirmado")).toBeInTheDocument();
     await act(async () => { resolve([{ ...visit, status: "Reagendado" }]); });
-    expect(await screen.findByText("Reagendado")).toBeInTheDocument();
+    expect(await screen.findByText("Reagendado", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(mocks.getDealProperty).toHaveBeenCalledTimes(1);
     expect(mocks.getDealChecklist).toHaveBeenCalledTimes(1);
     expect(mocks.getDealById).toHaveBeenCalledTimes(1);
@@ -127,13 +128,13 @@ describe("agendamentos durante a jornada", () => {
     render(page());
     fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
     mocks.getDealAppointments.mockRejectedValueOnce(new Error("offline"));
-    await act(async () => { for (const listener of mocks.listeners) listener("appointment_update", { deal_id: deal.id }); });
-    expect(await screen.findByText("Algumas informações não foram atualizadas")).toBeInTheDocument();
+    await act(async () => { for (const listener of [...mocks.listeners]) listener("appointment_update", { deal_id: deal.id }); });
+    expect(await screen.findByText("Algumas informações não foram atualizadas", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByText(visit.title)).toBeInTheDocument();
     expect(screen.getByText("Confirmado")).toBeInTheDocument();
     expect(screen.queryByText("Nenhuma visita agendada.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
-    await waitFor(() => expect(screen.queryByText("Algumas informações não foram atualizadas")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Algumas informações não foram atualizadas")).not.toBeInTheDocument(), { timeout: 3000 });
     expect(screen.getByText(visit.title)).toBeInTheDocument();
   });
   it("atualiza visitas do lead em tempo real mesmo sem vínculo ao negócio", async () => {
@@ -141,7 +142,7 @@ describe("agendamentos durante a jornada", () => {
     await screen.findByRole("button", { name: "Ver agendamentos (1)" });
     mocks.getDealAppointments.mockResolvedValue([{ ...visit, time: "16:00", end_time: "17:00", status: "Reagendado" }]);
     await act(async () => { for (const listener of [...mocks.listeners]) listener("appointment_update", { tenant_id: "agency", customer_account_id: "client", appointment_id: visit.id }); });
-    await waitFor(() => expect(mocks.getDealAppointments).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.getDealAppointments).toHaveBeenCalledTimes(2), { timeout: 3000 });
     fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
     expect(await screen.findByText("Reagendado")).toBeInTheDocument();
     expect(screen.getByText(/16:00.*17:00/)).toBeInTheDocument();

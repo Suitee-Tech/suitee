@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -43,7 +42,7 @@ func (r *integrationPostgresRepository) GetByID(ctx context.Context, tenantID, i
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, integration.ErrNotFound
 		}
 		return nil, fmt.Errorf("load integration: %w", err)
@@ -52,13 +51,13 @@ func (r *integrationPostgresRepository) GetByID(ctx context.Context, tenantID, i
 }
 
 // GetByIDAnyTenant é a escotilha explícita do webhook público (C5): o endpoint
-// não tem tenant no contexto e o tenant sai do próprio registro. Não usar em
-// rota autenticada — ali o correto é GetByID(tenantID, id).
+// não tem tenant no contexto e o tenant sai do próprio registro. Usa o pool
+// de serviço para não depender de JWT claims antes do lookup do tenant.
 func (r *integrationPostgresRepository) GetByIDAnyTenant(ctx context.Context, id string) (*integration.PortalIntegration, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, integration.ErrNotFound
 		}
 		return nil, fmt.Errorf("load integration: %w", err)
@@ -127,7 +126,7 @@ func (r *integrationPostgresRepository) ListByTenant(ctx context.Context, tenant
 }
 
 func (r *integrationPostgresRepository) ListActive(ctx context.Context) ([]*integration.PortalIntegration, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM portal.integrations
 		WHERE deleted_at IS NULL AND (metadata->>'status') = 'active'
@@ -159,7 +158,7 @@ func (r *integrationPostgresRepository) ListActive(ctx context.Context) ([]*inte
 func (r *integrationPostgresRepository) GetByFeedToken(ctx context.Context, token string) (*integration.PortalIntegration, error) {
 	var metadata []byte
 	tokenHash := credentialHash(token)
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryServiceRow(ctx, `
 		SELECT metadata
 		FROM portal.integrations
 		WHERE deleted_at IS NULL
@@ -167,7 +166,7 @@ func (r *integrationPostgresRepository) GetByFeedToken(ctx context.Context, toke
 		LIMIT 1
 	`, token, tokenHash).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, integration.ErrNotFound
 		}
 		return nil, fmt.Errorf("load integration by feed token: %w", err)
@@ -189,7 +188,7 @@ func (r *integrationPostgresRepository) GetByTenantAndPortal(ctx context.Context
 		LIMIT 1
 	`, tenantID, string(portal)).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("load integration by tenant and portal: %w", err)
@@ -253,7 +252,7 @@ func (r *syncPostgresRepository) GetLatestByIntegrationID(ctx context.Context, t
 		LIMIT 1
 	`, tenantID, integrationID).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, integration.ErrNotFound
 		}
 		return nil, fmt.Errorf("load latest sync: %w", err)
@@ -345,22 +344,29 @@ func (r *portalLeadPostgresRepository) Update(ctx context.Context, pl *lead.Port
 	return err
 }
 
-func (r *portalLeadPostgresRepository) GetByPortalAndContact(ctx context.Context, portalID, email, phone string) (*lead.PortalLead, error) {
+func (r *portalLeadPostgresRepository) GetByPortalAndContact(ctx context.Context, tenantID, portalID, email, phone string) (*lead.PortalLead, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, nil
+	}
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM portal.leads
-		WHERE deleted_at IS NULL
-		  AND (metadata->>'integration_id') = $1
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'integration_id') = $2
 		  AND (
-		    (metadata->>'email') = $2
-		    OR (metadata->>'phone') = $3
+		    (metadata->>'email') = $3
+		    OR (metadata->>'phone') = $4
 		  )
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, portalID, email, phone).Scan(&metadata)
+	`, tenantID, portalID, email, phone).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("lead not found: %w", err)
+		if database.IsNoRows(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("load portal lead by contact: %w", err)
 	}
 	var pl lead.PortalLead
 	if err := json.Unmarshal(metadata, &pl); err != nil {
@@ -446,7 +452,7 @@ func (r *portalLeadPostgresRepository) FindDuplicate(ctx context.Context, tenant
 		ORDER BY created_at DESC
 		LIMIT 1
 	`, tenantID, portalID, propertyID, email, phone).Scan(&metadata)
-	if errors.Is(err, sql.ErrNoRows) {
+	if database.IsNoRows(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -474,7 +480,7 @@ func (r *portalLeadPostgresRepository) FindByOriginLeadID(ctx context.Context, t
 		ORDER BY created_at DESC
 		LIMIT 1
 	`, tenantID, integrationID, originLeadID).Scan(&metadata)
-	if errors.Is(err, sql.ErrNoRows) {
+	if database.IsNoRows(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -534,12 +540,12 @@ func NewFeedCachePostgresRepository(db *database.PostgresDB) integration.FeedCac
 
 func (r *feedCachePostgresRepository) Get(ctx context.Context, integrationID string) (*integration.FeedCache, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryServiceRow(ctx, `
 		SELECT metadata
 		FROM portal.feed_cache
 		WHERE id = $1 AND deleted_at IS NULL
 	`, integrationID).Scan(&metadata)
-	if errors.Is(err, sql.ErrNoRows) {
+	if database.IsNoRows(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -583,9 +589,9 @@ func (r *feedCachePostgresRepository) Set(ctx context.Context, cache *integratio
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `
+	err = r.db.ExecService(ctx, `
 		INSERT INTO portal.feed_cache (id, tenant_id, metadata)
-		VALUES ($1, NULLIF($2, ''), $3)
+		VALUES ($1, NULLIF($2, '')::uuid, $3)
 		ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, metadata = EXCLUDED.metadata, updated_at = NOW(), deleted_at = NULL
 	`, cache.IntegrationID, cache.TenantID, string(metadata))
 	return err
