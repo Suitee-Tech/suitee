@@ -149,22 +149,37 @@ func TestResolveTenantID_NilRepo_ReturnsEmpty(t *testing.T) {
 	}
 }
 
-// TestResolveTenantID_SessionNameTakesPriority — sessionName tem prioridade sobre DB lookup.
-func TestResolveTenantID_SessionNameTakesPriority(t *testing.T) {
+// TestResolveTenantID_SessionRepoTakesPriorityOverSessionName — DB lookup prevalece sobre sessionName.
+func TestResolveTenantID_SessionRepoTakesPriorityOverSessionName(t *testing.T) {
 	t.Parallel()
 	repo := &mockSessionRepo{
 		tenantsByUUID: map[string]string{
-			"uuid-xyz": "tenant-from-db", // nunca deve ser consultado
+			"uuid-xyz": "tenant-from-db",
 		},
 	}
 	h := newHandlerWithRepo(repo)
 	event := openWAWebhookEvent{
 		SessionID:   "uuid-xyz",
-		SessionName: "tenant-name-wins",
+		SessionName: "tenant-spoofed-name",
 	}
 	got := h.resolveTenantID(context.Background(), event)
-	if got != "tenant-name-wins" {
-		t.Errorf("resolveTenantID = %q, want sessionName to take priority over DB lookup", got)
+	if got != "tenant-from-db" {
+		t.Errorf("resolveTenantID = %q, want DB mapping %q", got, "tenant-from-db")
+	}
+}
+
+// TestResolveTenantID_UnknownUUIDIgnoresSpoofedSessionName — UUID desconhecido descarta mesmo com sessionName.
+func TestResolveTenantID_UnknownUUIDIgnoresSpoofedSessionName(t *testing.T) {
+	t.Parallel()
+	repo := &mockSessionRepo{tenantsByUUID: map[string]string{}}
+	h := newHandlerWithRepo(repo)
+	event := openWAWebhookEvent{
+		SessionID:   "unknown-uuid",
+		SessionName: "tenant-spoofed-name",
+	}
+	got := h.resolveTenantID(context.Background(), event)
+	if got != "" {
+		t.Errorf("resolveTenantID = %q, want empty string for unknown UUID", got)
 	}
 }
 

@@ -59,7 +59,7 @@ export function BillCard({ bill }: BillCardProps) {
         </span>
       </div>
 
-      <p className="text-[18px] font-bold text-foreground mb-4">
+      <p className="text-lg font-bold text-foreground mb-4">
         {formatCurrencyBRL(bill.total_amount || bill.amount)}
       </p>
 

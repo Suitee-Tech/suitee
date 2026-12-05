@@ -519,7 +519,8 @@ func (s *DealService) authorizeCrossTenantLead(ctx context.Context, leadID, call
 type CreateDealOption func(*createDealOptions)
 
 type createDealOptions struct {
-	idempotencyKey string
+	idempotencyKey       string
+	brokerParticipations []deal.BrokerParticipation
 }
 
 // WithIdempotencyKey identifica a INTENÇÃO de criação: o mesmo formulário
@@ -527,6 +528,16 @@ type createDealOptions struct {
 // o negócio já criado em vez de um duplicado.
 func WithIdempotencyKey(key string) CreateDealOption {
 	return func(o *createDealOptions) { o.idempotencyKey = strings.TrimSpace(key) }
+}
+
+// WithBrokerParticipations validates and attaches initial broker participations
+// atomically as part of deal creation before inserting the deal or emitting events.
+func WithBrokerParticipations(participations []deal.BrokerParticipation) CreateDealOption {
+	return func(o *createDealOptions) {
+		if len(participations) > 0 {
+			o.brokerParticipations = append([]deal.BrokerParticipation{}, participations...)
+		}
+	}
 }
 
 func resolveCreateDealOptions(opts []CreateDealOption) createDealOptions {
@@ -818,6 +829,11 @@ func (s *DealService) Create(
 	ensureSignersFromParties(d)
 
 	d.IdempotencyKey = o.idempotencyKey
+	if len(o.brokerParticipations) > 0 {
+		if _, _, err := s.validateAndPrepareBrokerParticipations(ctx, tenantID, brokerID, d, nil, o.brokerParticipations, false); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.repo.Create(ctx, d); err != nil {
 		if errors.Is(err, deal.ErrIdempotencyConflict) {
 			if winner, rerr := s.resolveIdempotentConflict(ctx, o, tenantID, propertyID, customerID, dealType, value); rerr != nil || winner != nil {
@@ -1127,6 +1143,11 @@ func (s *DealService) CreateWithParties(
 	}
 
 	d.SyncLegacyIDsFromParties()
+	if len(o.brokerParticipations) > 0 {
+		if _, _, err := s.validateAndPrepareBrokerParticipations(ctx, tenantID, brokerID, d, nil, o.brokerParticipations, false); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := s.repo.Create(ctx, d); err != nil {
 		if errors.Is(err, deal.ErrIdempotencyConflict) {

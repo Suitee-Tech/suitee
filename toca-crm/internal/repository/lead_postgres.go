@@ -1098,19 +1098,56 @@ func (r *leadPostgresRepository) ListSharedForPartner(ctx context.Context, owner
 	if ownerTenantID == "" {
 		return nil, fmt.Errorf("owner tenant_id required")
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	const q = `
 		SELECT metadata
 		FROM crm.leads
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
 		  AND (metadata->>'partnership_shared') = 'true'
 		ORDER BY created_at DESC
-	`, ownerTenantID)
-	if err != nil {
-		return nil, err
+		LIMIT 500
+	`
+	var rows interface {
+		Next() bool
+		Scan(dest ...any) error
+		Err() error
+		Close()
 	}
-	defer rows.Close()
+	if r.db.ServicePool != nil || r.db.GetPool() != nil {
+		pgxRows, err := r.db.QueryServiceRows(ctx, q, ownerTenantID)
+		if err != nil {
+			return nil, err
+		}
+		defer pgxRows.Close()
+		rows = pgxRows
+	} else {
+		sqlRows, err := r.db.QueryContext(ctx, q, ownerTenantID)
+		if err != nil {
+			return nil, err
+		}
+		defer sqlRows.Close()
+		return scanSharedLeadsSQL(sqlRows, ownerTenantID)
+	}
 
+	out := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		if l.TenantID == "" {
+			l.TenantID = ownerTenantID
+		}
+		out = append(out, &l)
+	}
+	return out, rows.Err()
+}
+
+func scanSharedLeadsSQL(rows *sql.Rows, ownerTenantID string) ([]*lead.Lead, error) {
 	out := make([]*lead.Lead, 0)
 	for rows.Next() {
 		var metadata []byte
@@ -1200,40 +1237,64 @@ func (r *leadPostgresRepository) ListUnassigned(ctx context.Context, tenantID st
 	return out, nil
 }
 
-// Worker-only cross-tenant scan; each operation is then scoped to its tenant.
+// Worker-only cross-tenant scan on service pool (single query avoids N+1 and RLS misses).
 func (r *leadPostgresRepository) ListPendingVisitOperations(ctx context.Context, limit int) ([]*lead.Lead, error) {
-	rows, err := r.db.QueryServiceRows(ctx, `SELECT id, tenant_id FROM crm.leads WHERE deleted_at IS NULL
+	const where = `WHERE deleted_at IS NULL
  AND metadata->'visit_operation' IS NOT NULL AND metadata->'visit_operation' <> 'null'::jsonb
  AND COALESCE((metadata->'visit_operation'->>'lease_until')::timestamptz,'epoch'::timestamptz)<=NOW()
- ORDER BY updated_at, id LIMIT $1`, limit)
+ ORDER BY updated_at, id LIMIT $1`
+
+	if !r.updateSeqMissing.Load() {
+		rows, err := r.db.QueryServiceRows(ctx, "SELECT tenant_id, metadata, updated_at, updated_seq FROM crm.leads "+where, limit)
+		if err == nil {
+			result, scanErr := scanPendingVisitRows(rows, true)
+			if !isMissingUpdatedSeq(scanErr) {
+				return result, scanErr
+			}
+			r.updateSeqMissing.Store(true)
+		} else if !isMissingUpdatedSeq(err) {
+			return nil, err
+		} else {
+			r.updateSeqMissing.Store(true)
+		}
+	}
+
+	rows, err := r.db.QueryServiceRows(ctx, "SELECT tenant_id, metadata, updated_at FROM crm.leads "+where, limit)
 	if err != nil {
 		return nil, err
 	}
-	type scopedID struct{ id, tenant string }
-	var ids []scopedID
+	return scanPendingVisitRows(rows, false)
+}
+
+func scanPendingVisitRows(rows pgx.Rows, withSeq bool) ([]*lead.Lead, error) {
+	defer rows.Close()
+	result := make([]*lead.Lead, 0)
 	for rows.Next() {
-		var id scopedID
-		if err := rows.Scan(&id.id, &id.tenant); err != nil {
-			rows.Close()
+		var tenantID string
+		var metadata []byte
+		var updatedAt time.Time
+		var updatedSeq int64
+		var scanErr error
+		if withSeq {
+			scanErr = rows.Scan(&tenantID, &metadata, &updatedAt, &updatedSeq)
+		} else {
+			scanErr = rows.Scan(&tenantID, &metadata, &updatedAt)
+		}
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	result := make([]*lead.Lead, 0, len(ids))
-	for _, id := range ids {
-		// O tenant de cada linha é explícito aqui: este caminho é o agregado
-		// cross-tenant de parcerias (ListSharedForPartner), que já é protegido
-		// por permissão no serviço de parcerias.
-		l, err := r.GetByID(ctx, id.tenant, id.id)
-		if err != nil {
-			return nil, err
+		if l.TenantID == "" {
+			l.TenantID = tenantID
 		}
-		result = append(result, l)
+		l.UpdatedAt = updatedAt
+		if withSeq {
+			l.UpdatedSeq = updatedSeq
+		}
+		result = append(result, &l)
 	}
-	return result, nil
+	return result, rows.Err()
 }

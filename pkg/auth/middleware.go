@@ -400,6 +400,10 @@ func Middleware(cfg Config) gin.HandlerFunc {
 func isPublicEndpoint(path string) bool {
 	publicEndpoints := []string{
 		"/health",
+		"/live",
+		"/ready",
+		"/health/live",
+		"/health/ready",
 		"/metrics",
 		"/api/v1/health",
 		// Add other public endpoints here
@@ -922,7 +926,12 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			c.Abort()
 			return
 		}
-		tenantID := tenantIDVal.(string)
+		tenantID, ok := tenantIDVal.(string)
+		if !ok || strings.TrimSpace(tenantID) == "" {
+			denyAuthz(c, "tenant not found", requiredPermission)
+			c.Abort()
+			return
+		}
 
 		userProfileVal, exists := c.Get("permission")
 		if !exists {
@@ -1061,7 +1070,7 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 			return
 		}
 		tenantID, ok := tenantIDVal.(string)
-		if !ok {
+		if !ok || strings.TrimSpace(tenantID) == "" {
 			denyAuthz(c, "invalid tenant claim", strings.Join(perms, "|"))
 			c.Abort()
 			return

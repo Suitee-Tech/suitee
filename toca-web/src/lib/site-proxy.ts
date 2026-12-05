@@ -55,7 +55,7 @@ export async function proxyPublicSiteRequest(
   }
 
   const rawBody = await request.text()
-  if (rawBody.length > MAX_BODY_BYTES) {
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
     return jsonResponse(413, { error: 'payload_too_large' })
   }
 

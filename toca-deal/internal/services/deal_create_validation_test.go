@@ -183,3 +183,37 @@ func TestCreate_NilReposSkipValidation(t *testing.T) {
 		t.Fatalf("expected nil-repo path to skip validation, got: %v", err)
 	}
 }
+
+type countingDealRepo struct {
+	*mockDealRepo
+	createCalls int
+}
+
+func (r *countingDealRepo) Create(ctx context.Context, d *deal.Deal) error {
+	r.createCalls++
+	return r.mockDealRepo.Create(ctx, d)
+}
+
+func TestCreate_RejectsInvalidBrokerParticipationsBeforeInsert(t *testing.T) {
+	dealRepo := &countingDealRepo{mockDealRepo: &mockDealRepo{}}
+	svc := service.NewDealService(dealRepo, nil, nil, &mockEventBus{}, nil)
+
+	_, err := svc.Create(
+		context.Background(),
+		deal.TypeSale,
+		"prop-1", "owner-1", "buyer-1", "broker-1", "",
+		250000, "tenant-1",
+		"", "", "", "",
+		service.PartyProfileHints{},
+		false,
+		service.WithBrokerParticipations([]deal.BrokerParticipation{
+			{BrokerID: "broker-1", Role: deal.BrokerRoleCaptador, Percentage: 40},
+		}),
+	)
+	if !errors.Is(err, service.ErrInvalidSplitSum) {
+		t.Fatalf("expected ErrInvalidSplitSum, got %v", err)
+	}
+	if dealRepo.createCalls != 0 {
+		t.Fatalf("deal should not be inserted when broker participations fail validation; createCalls=%d", dealRepo.createCalls)
+	}
+}

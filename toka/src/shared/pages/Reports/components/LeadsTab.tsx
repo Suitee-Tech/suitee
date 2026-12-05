@@ -60,7 +60,7 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
                 value={String(analytics.convertedLeads)}
                 change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)}
                 icon={CheckCircle2}
-                iconBg="bg-teal-50"
+                iconBg="bg-status-info-soft"
                 iconColor="text-status-info"
                 delay={0.1}
               />
@@ -180,9 +180,10 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
           data={Object.entries(analytics.leadsByStatus).map(([status, count]: [string, any]) => ({ status, count }))}
           getRowKey={(row) => row.status}
           columns={[
-            { header: "Status", cell: (row) => <span className="font-bold text-foreground">{row.status}</span> },
-            { header: "Quantidade", cell: (row) => <span className="text-foreground">{row.count}</span> },
+            { key: "status", header: "Status", cell: (row) => <span className="font-bold text-foreground">{row.status}</span> },
+            { key: "count", header: "Quantidade", cell: (row) => <span className="text-foreground">{row.count}</span> },
             {
+              key: "pct",
               header: "% do Total",
               cell: (row) => {
                 const pctVal = analytics.totalLeads > 0 ? (row.count / analytics.totalLeads) * 100 : 0;
@@ -190,6 +191,7 @@ export function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelD
               },
             },
             {
+              key: "distribution",
               header: "Distribuição",
               cell: (row) => {
                 const pctVal = analytics.totalLeads > 0 ? (row.count / analytics.totalLeads) * 100 : 0;

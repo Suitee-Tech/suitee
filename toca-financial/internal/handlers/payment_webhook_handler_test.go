@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	chargedomain "github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/providers"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
@@ -268,5 +269,51 @@ func TestPaymentWebhookHandler_UnrecognizedEvent_Returns202(t *testing.T) {
 
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("unrecognized event: expected 202, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}
+
+type tenantRecordingWebhookRepo struct {
+	webhookMockRepo
+	seenCtxTenantID string
+}
+
+func (r *tenantRecordingWebhookRepo) GetByID(ctx context.Context, tenantID, id string) (*chargedomain.Charge, error) {
+	if tid, err := pkgcontext.GetTenantID(ctx); err == nil {
+		r.seenCtxTenantID = tid
+	}
+	return r.webhookMockRepo.GetByID(ctx, tenantID, id)
+}
+
+func TestPaymentWebhookHandler_ConfirmedEventSetsTenantContext(t *testing.T) {
+	confirmedEvt := &providers.GatewayWebhookEvent{
+		EventType:   providers.GatewayEventPaymentConfirmed,
+		ChargeID:    "chg-open",
+		ExternalID:  "ext-1",
+		AmountCents: 1000,
+		PaidAt:      time.Now().UTC(),
+		Provider:    "stripe",
+	}
+	gw := &mockGateway{providerName: "stripe", parseResult: confirmedEvt}
+	ch, _ := chargedomain.New("c-1", "t-1", "o-1", "p-1", "tenant-123", chargedomain.TypeRent, "Aluguel", "2026-01", 1000, time.Now().Add(24*time.Hour))
+	ch.ID = "chg-open"
+
+	repo := &tenantRecordingWebhookRepo{
+		webhookMockRepo: webhookMockRepo{
+			mockChargeRepo:   mockChargeRepo{charges: map[string]*chargedomain.Charge{"chg-open": ch}},
+			tenantByChargeID: "tenant-123",
+		},
+	}
+	svc := service.NewChargeService(repo, nil)
+	r := newWebhookRouter(gw, svc, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/payment", bytes.NewReader([]byte(`{}`)))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	if repo.seenCtxTenantID != "tenant-123" {
+		t.Fatalf("expected WithTenantID(ctx, \"tenant-123\") before MarkPaidIdempotent, got %q", repo.seenCtxTenantID)
 	}
 }

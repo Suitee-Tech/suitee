@@ -74,15 +74,8 @@ func (h *RentalHandler) List(c *gin.Context) {
 		return
 	}
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
-	if limit <= 0 {
-		limit = 50
-	} else if limit > 200 {
-		limit = 200
-	}
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	if offset < 0 {
-		offset = 0
-	}
+	limit, offset, page := normalizePaging(limit, offset)
 	items, err := h.service.ListByPropertyID(c.Request.Context(), tenantID, propertyID)
 	if err != nil {
 		respondInternalError(c, err)
@@ -102,7 +95,6 @@ func (h *RentalHandler) List(c *gin.Context) {
 	if int(limit) < len(items) {
 		items = items[:limit]
 	}
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Rentals retrieved successfully", items, page, int(limit), total)
 }
 

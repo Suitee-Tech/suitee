@@ -43,10 +43,14 @@ const SESSION_DISCONNECTED = { status: 'DISCONNECTED' };
 // Canal WhatsApp openwa para teste de /mensagens
 const CHANNEL_OPENWA = {
   id: 'chan-wa-openwa-1',
-  channel_type: 'whatsapp',
+  name: 'WhatsApp QA',
+  type: 'whatsapp',
+  status: 'open',
   external_provider: 'openwa',
   external_phone: '5511920897534',
   lead_id: 'lead-wa-1',
+  participants: [],
+  created_by: USER.id,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 };
@@ -191,38 +195,51 @@ test.describe('WhatsApp Session Guard — /mensagens', () => {
 
     // Mock canal openwa ativo
     await page.route('**/api/v1/comm/channels*', async route => {
-      await route.fulfill({ json: { success: true, statusCode: 200, data: [CHANNEL_OPENWA], meta: { total: 1 } } });
+      await route.fulfill({
+        json: {
+          success: true,
+          statusCode: 200,
+          data: [{ ...CHANNEL_OPENWA, session_status: 'CONNECTED' }],
+          meta: { total: 1 },
+        },
+      });
     });
 
     await page.goto('/mensagens');
 
-    // Banner de alerta NÃO deve estar visível
-    const disconnectBanner = page.locator('[data-testid="whatsapp-disconnected-banner"]')
-      .or(page.getByText(/sessão WhatsApp.*desconectada/i))
-      .or(page.getByText(/reconecte/i));
-    await expect(disconnectBanner.first()).not.toBeVisible({ timeout: 5000 }).catch(() => {
-      // Se não encontrar o locator, o banner de fato não existe — OK
-    });
+    const channelButton = page.getByRole('button', { name: /WhatsApp QA/i }).first();
+    await expect(channelButton).toBeVisible({ timeout: 5000 });
+    await channelButton.click();
+
+    await expect(page.getByPlaceholder(/Digite sua mensagem/i).first()).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/Sessão WhatsApp desconectada/i)).toBeHidden();
   });
 
   test('5. Session DISCONNECTED → banner AlertTriangle visível em /mensagens', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+
     await setupRoutes(page, SESSION_DISCONNECTED);
 
-    // Mock canal openwa
+    // Mock canal openwa desconectado
     await page.route('**/api/v1/comm/channels*', async route => {
-      await route.fulfill({ json: { success: true, statusCode: 200, data: [CHANNEL_OPENWA], meta: { total: 1 } } });
+      await route.fulfill({
+        json: {
+          success: true,
+          statusCode: 200,
+          data: [{ ...CHANNEL_OPENWA, session_status: 'DISCONNECTED' }],
+          meta: { total: 1 },
+        },
+      });
     });
 
     await page.goto('/mensagens');
 
-    // O canal openwa deve aparecer na sidebar
-    // E ao selecionar, o banner de desconexão deve surgir
-    // (o guard é exibido na área de composição quando session_status !== CONNECTED)
-    // Verifica se a página carregou sem erros JS críticos
-    const errors: string[] = [];
-    page.on('pageerror', e => errors.push(e.message));
+    const channelButton = page.getByRole('button', { name: /WhatsApp QA/i }).first();
+    await expect(channelButton).toBeVisible({ timeout: 5000 });
+    await channelButton.click();
 
-    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+    await expect(page.getByText(/Sessão WhatsApp desconectada/i)).toBeVisible({ timeout: 5000 });
 
     // Sem erros críticos de JS
     const criticalErrors = errors.filter(e =>

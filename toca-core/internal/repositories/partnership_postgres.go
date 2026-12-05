@@ -47,6 +47,94 @@ func enqueuePartnership(ctx context.Context, db *database.PostgresDB, tx *sqlx.T
 	_, err := events.EnqueueOutboxInTxService(ctx, tx, db, contracts.PartnershipChangedEvent{ID: uuid.NewString(), Data: map[string]interface{}{"partnership_id": p.ID, "requester_id": p.RequesterID, "target_id": p.TargetID, "version": p.Version}})
 	return err
 }
+func (r *partnershipPostgresRepository) countActiveCompanyAccounts(ctx context.Context, tx *sqlx.Tx, requesterID, targetID string) (int, error) {
+	const q = `SELECT count(*) FROM toca_auth.accounts WHERE id::text IN ($1,$2) AND metadata->>'Type'='company' AND metadata#>>'{Company,IsActive}'='true'`
+	var count int
+	var err error
+	if r.db.ServicePool != nil || r.db.GetPool() != nil {
+		err = r.db.QueryServiceRow(ctx, q, requesterID, targetID).Scan(&count)
+	} else {
+		err = tx.QueryRowContext(ctx, q, requesterID, targetID).Scan(&count)
+	}
+	return count, err
+}
+
+func (r *partnershipPostgresRepository) hydratePartnerCompanies(ctx context.Context, items ...*partnership.Partnership) error {
+	if len(items) == 0 || (r.db.ServicePool == nil && r.db.GetPool() == nil) {
+		return nil
+	}
+	missingSet := make(map[string]struct{})
+	for _, p := range items {
+		if p == nil {
+			continue
+		}
+		for _, id := range []string{p.RequesterID, p.TargetID} {
+			if id == "" {
+				continue
+			}
+			if c, ok := p.Companies[id]; !ok || c.ID == "" {
+				missingSet[id] = struct{}{}
+			}
+		}
+	}
+	if len(missingSet) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(missingSet))
+	for id := range missingSet {
+		ids = append(ids, id)
+	}
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT a.id::text,
+		       jsonb_build_object(
+		           'id', a.id::text,
+		           'name', a.metadata#>>'{Company,Name}',
+		           'tax_id', a.metadata#>>'{Company,TaxID}',
+		           'city', a.metadata#>>'{Company,Address,city}',
+		           'state', a.metadata#>>'{Company,Address,state}',
+		           'active', a.metadata#>'{Company,IsActive}'
+		       )
+		FROM toca_auth.accounts a
+		WHERE a.id::text = ANY($1)
+	`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	resolved := make(map[string]partnership.Company, len(ids))
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return err
+		}
+		var comp partnership.Company
+		if err := json.Unmarshal(raw, &comp); err == nil && comp.ID != "" {
+			resolved[id] = comp
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, p := range items {
+		if p == nil {
+			continue
+		}
+		if p.Companies == nil {
+			p.Companies = make(map[string]partnership.Company, 2)
+		}
+		for _, id := range []string{p.RequesterID, p.TargetID} {
+			if comp, ok := resolved[id]; ok {
+				if existing, has := p.Companies[id]; !has || existing.ID == "" {
+					p.Companies[id] = comp
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (r *partnershipPostgresRepository) Create(ctx context.Context, p *partnership.Partnership) error {
 	metadata, err := json.Marshal(p)
 	if err != nil {
@@ -57,8 +145,8 @@ func (r *partnershipPostgresRepository) Create(ctx context.Context, p *partnersh
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(LEAST($1::text,$2::text)||':'||GREATEST($1::text,$2::text),0))`, p.RequesterID, p.TargetID); err != nil {
 			return err
 		}
-		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM toca_auth.accounts WHERE id::text IN ($1,$2) AND metadata->>'Type'='company' AND metadata#>>'{Company,IsActive}'='true'`, p.RequesterID, p.TargetID).Scan(&count); err != nil {
+		count, err := r.countActiveCompanyAccounts(ctx, tx, p.RequesterID, p.TargetID)
+		if err != nil {
 			return err
 		}
 		if count != 2 {
@@ -90,6 +178,9 @@ func (r *partnershipPostgresRepository) GetByID(ctx context.Context, id string) 
 	if err := json.Unmarshal(metadata, &p); err != nil {
 		return nil, err
 	}
+	if err := r.hydratePartnerCompanies(ctx, &p); err != nil {
+		return nil, err
+	}
 	return &p, nil
 }
 
@@ -99,6 +190,7 @@ func (r *partnershipPostgresRepository) GetByRequesterID(ctx context.Context, re
 		FROM core.partnerships
 		WHERE requester_id = $1 AND deleted_at IS NULL
 		ORDER BY created_at DESC
+		LIMIT 500
 	`, requesterID)
 	if err != nil {
 		return nil, err
@@ -120,6 +212,9 @@ func (r *partnershipPostgresRepository) GetByRequesterID(ctx context.Context, re
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if err := r.hydratePartnerCompanies(ctx, out...); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -129,6 +224,7 @@ func (r *partnershipPostgresRepository) GetByTargetID(ctx context.Context, targe
 		FROM core.partnerships
 		WHERE target_id = $1 AND deleted_at IS NULL
 		ORDER BY created_at DESC
+		LIMIT 500
 	`, targetID)
 	if err != nil {
 		return nil, err
@@ -148,6 +244,9 @@ func (r *partnershipPostgresRepository) GetByTargetID(ctx context.Context, targe
 		out = append(out, &p)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := r.hydratePartnerCompanies(ctx, out...); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -173,7 +272,7 @@ func (r *partnershipPostgresRepository) List(ctx context.Context, filter map[str
 		args = append(args, v)
 	}
 
-	rows, err := r.db.QueryContext(ctx, "SELECT "+partnershipProjection+" FROM core.partnerships "+where+" ORDER BY created_at DESC", args...)
+	rows, err := r.db.QueryContext(ctx, "SELECT "+partnershipProjection+" FROM core.partnerships "+where+" ORDER BY created_at DESC LIMIT 500", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -194,6 +293,9 @@ func (r *partnershipPostgresRepository) List(ctx context.Context, filter map[str
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if err := r.hydratePartnerCompanies(ctx, out...); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -211,8 +313,8 @@ func (r *partnershipPostgresRepository) Update(ctx context.Context, actor string
 	}
 	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
 		if p.EventAction == "accepted" {
-			var count int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM toca_auth.accounts WHERE id::text IN ($1,$2) AND metadata->>'Type'='company' AND metadata#>>'{Company,IsActive}'='true'`, p.RequesterID, p.TargetID).Scan(&count); err != nil {
+			count, err := r.countActiveCompanyAccounts(ctx, tx, p.RequesterID, p.TargetID)
+			if err != nil {
 				return err
 			}
 			if count != 2 {

@@ -2,9 +2,7 @@ package repositories
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -41,7 +39,7 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 		          RETURNING created_at`
 		row := r.db.QueryRow(ctx, query, c.ID, c.TenantID, string(metadata))
 		if err := row.Scan(&c.CreatedAt); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if database.IsNoRows(err) {
 				return charge.ErrChargeAlreadyExists
 			}
 			return err
@@ -71,7 +69,7 @@ func (r *chargePostgresRepository) getByID(ctx context.Context, tenantID, id str
 	}
 	err := r.db.QueryRow(ctx, query, id, tenantID).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, charge.ErrNotFound
 		}
 		return nil, fmt.Errorf("charge not found: %w", err)
@@ -97,7 +95,7 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 		tenantID, sourceEventID,
 	).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("charge lookup by source_event_id failed: %w", err)
@@ -111,15 +109,17 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 
 // GetTenantByChargeID retorna o tenant_id de uma cobrança pelo seu UUID,
 // sem requerer o tenant (usado pelo webhook de gateway de pagamento).
+// Roda no pool de serviço (QueryServiceRow) porque webhooks chegam sem JWT
+// de usuário e a RLS de financial.charges bloquearia a leitura no pool de app.
 func (r *chargePostgresRepository) GetTenantByChargeID(ctx context.Context, chargeID string) (string, error) {
 	var tenantID string
-	err := r.db.QueryRow(
+	err := r.db.QueryServiceRow(
 		ctx,
 		"SELECT tenant_id::text FROM financial.charges WHERE id = $1 AND deleted_at IS NULL LIMIT 1",
 		chargeID,
 	).Scan(&tenantID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if database.IsNoRows(err) {
 			return "", charge.ErrNotFound
 		}
 		return "", err

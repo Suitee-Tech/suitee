@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValidateWithMIMEReturnsDetectedImageType(t *testing.T) {
 	t.Parallel()
@@ -46,5 +49,29 @@ func TestValidateKeepsExtensionOnlyCompatibility(t *testing.T) {
 	}
 	if ext != ".jpg" && ext != ".jpeg" {
 		t.Fatalf("extension = %q, want JPEG extension", ext)
+	}
+}
+
+func TestValidateSafeSVGRejectsActivePayloads(t *testing.T) {
+	t.Parallel()
+
+	clean := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>`
+	if _, _, err := ValidateWithMIME("toca-logos", "logo.svg", int64(len(clean)), []byte(clean)); err != nil {
+		t.Fatalf("expected clean SVG header to pass, got %v", err)
+	}
+	if _, err := ValidateSafeSVG(strings.NewReader(clean)); err != nil {
+		t.Fatalf("expected clean SVG body to pass, got %v", err)
+	}
+
+	maliciousCases := []string{
+		`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+		`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect/></svg>`,
+		`<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect/></a></svg>`,
+		`<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div>xss</div></foreignObject></svg>`,
+	}
+	for _, payload := range maliciousCases {
+		if _, err := ValidateSafeSVG(strings.NewReader(payload)); err == nil {
+			t.Fatalf("expected unsafe SVG to fail: %s", payload)
+		}
 	}
 }

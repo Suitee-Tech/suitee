@@ -6,8 +6,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
@@ -37,7 +35,7 @@ func (r *clicksignCredentialsPostgresRepository) GetByTenant(ctx context.Context
 		&row.WebhookSecretEncrypted, &row.Environment, &row.AuthScheme,
 		&row.Revision, &row.UpdatedAt,
 	)
-	if errors.Is(err, sql.ErrNoRows) {
+	if database.IsNoRows(err) {
 		return nil, credential.ErrCredentialTenantNotFound
 	}
 	if err != nil {

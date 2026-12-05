@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -446,8 +448,13 @@ func (h *DocumentHandler) GetContentInternal(c *gin.Context) {
 		filename += ".pdf"
 	}
 
+	filename = strings.NewReplacer("\r", "", "\n", "", "/", "_", "\\", "_").Replace(filepath.Base(filename))
+	if filename == "" || filename == "." {
+		filename = id + ".pdf"
+	}
+
 	c.Header("Content-Type", "application/pdf")
-	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	c.Data(http.StatusOK, "application/pdf", content)
 }
 
@@ -671,6 +678,7 @@ func (h *DocumentHandler) List(c *gin.Context) {
 	// Full list with filters
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 50, 200)
 
 	filters := document.ListFilters{
 		ContractID: contractID,
@@ -713,7 +721,6 @@ func (h *DocumentHandler) List(c *gin.Context) {
 	docs, total, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Documents retrieved successfully", []*document.Document{}, page, int(limit), 0)
 			return
 		}
@@ -721,7 +728,6 @@ func (h *DocumentHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Documents retrieved successfully", docs, page, int(limit), total)
 }
 
@@ -761,6 +767,7 @@ func (h *DocumentHandler) Search(c *gin.Context) {
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 50, 200)
 
 	docs, total, err := h.service.Search(c.Request.Context(), tenantID, query, limit, offset)
 	if err != nil {
@@ -768,7 +775,6 @@ func (h *DocumentHandler) Search(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Documents found", docs, page, int(limit), total)
 }
 
@@ -835,7 +841,12 @@ func (h *DocumentHandler) ListByContract(c *gin.Context) {
 	// P1/A25: documentos de um contrato são lidos no escopo do chamador — um
 	// corretor não lê documento de contrato de outro corretor.
 	if h.contractScope != nil {
-		if err := h.contractScope.ContractInBrokerScope(c.Request.Context(), tenantID, contractID, callerBrokerScope(c)); err != nil {
+		scope := callerBrokerScope(c)
+		if scope == missingAccountScopeSentinel {
+			response.NotFound(c, "contract not found")
+			return
+		}
+		if err := h.contractScope.ContractInBrokerScope(c.Request.Context(), tenantID, contractID, scope); err != nil {
 			response.NotFound(c, "contract not found")
 			return
 		}

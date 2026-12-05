@@ -125,3 +125,28 @@ func (r *credentialPostgresRepository) GetByAccountIDService(ctx context.Context
 	_ = json.Unmarshal(metadata, &cred)
 	return &cred, nil
 }
+
+// GetByAccountIDsService fetches credentials for multiple account IDs in a
+// single query on the service pool to avoid N+1 round-trips in member lists.
+func (r *credentialPostgresRepository) GetByAccountIDsService(ctx context.Context, accountIDs []string) (map[string]*auth.Credential, error) {
+	out := make(map[string]*auth.Credential, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.db.QueryServiceRows(ctx, "SELECT account_id::text, metadata FROM toca_auth.credentials WHERE account_id::text = ANY($1)", accountIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var accountID string
+		var metadata []byte
+		if err := rows.Scan(&accountID, &metadata); err != nil {
+			return nil, err
+		}
+		var cred auth.Credential
+		_ = json.Unmarshal(metadata, &cred)
+		out[accountID] = &cred
+	}
+	return out, rows.Err()
+}

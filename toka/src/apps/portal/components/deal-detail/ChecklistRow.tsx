@@ -219,10 +219,11 @@ export function ChecklistRow({
           </div>
           {fullNameField && (
             <div className="space-y-1">
-              <label className="text-xs font-bold text-foreground">
+              <label htmlFor={`checklist-${item.id}-full-name`} className="text-xs font-bold text-foreground">
                 Nome completo<RequiredMark on={requiresField(fullNameField)} />
               </label>
               <input
+                id={`checklist-${item.id}-full-name`}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 className={inputClass(!!fieldErrors.full_name)}
@@ -235,10 +236,11 @@ export function ChecklistRow({
           )}
           {cpfField && (
             <div className="space-y-1">
-              <label className="text-xs font-bold text-foreground">
+              <label htmlFor={`checklist-${item.id}-cpf`} className="text-xs font-bold text-foreground">
                 {cpfField.label || "CPF"}<RequiredMark on={requiresField(cpfField)} />
               </label>
               <DocumentInput
+                id={`checklist-${item.id}-cpf`}
                 value={cpf}
                 onChange={setCpf}
                 className={inputClass(!!fieldErrors.cpf || cpfInvalid)}
@@ -251,10 +253,11 @@ export function ChecklistRow({
           )}
           {birthField && (
             <div className="space-y-1">
-              <label className="text-xs font-bold text-foreground">
+              <label htmlFor={`checklist-${item.id}-birth-date`} className="text-xs font-bold text-foreground">
                 Data de nascimento<RequiredMark on={requiresField(birthField)} />
               </label>
               <input
+                id={`checklist-${item.id}-birth-date`}
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
@@ -267,10 +270,11 @@ export function ChecklistRow({
           )}
           {phoneField && (
             <div className="space-y-1">
-              <label className="text-xs font-bold text-foreground">
+              <label htmlFor={`checklist-${item.id}-phone`} className="text-xs font-bold text-foreground">
                 {phoneField.label || "Telefone/WhatsApp"}<RequiredMark on={requiresField(phoneField)} />
               </label>
               <input
+                id={`checklist-${item.id}-phone`}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 className={inputClass(!!fieldErrors.phone)}

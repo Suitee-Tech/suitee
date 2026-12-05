@@ -173,9 +173,10 @@ export function HistoryTab({
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
+              <label htmlFor="roulette-audit-action" className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
                 Ação
                 <NativeSelect
+                  id="roulette-audit-action"
                   value={auditAction}
                   onChange={(e) => setAuditAction(e.target.value)}
                   className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors"

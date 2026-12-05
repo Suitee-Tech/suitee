@@ -97,3 +97,10 @@ func TestCallerBrokerScope_AcceptsProfileAxisVariants(t *testing.T) {
 		t.Fatalf("eixo de papel com caixa/espaços deveria ser reconhecido, veio %q", scope)
 	}
 }
+
+func TestCallerBrokerScope_MissingAccountFailsClosed(t *testing.T) {
+	c := scopedRequest("member", "corretor", "")
+	if scope := callerBrokerScope(c); scope != missingAccountScopeSentinel {
+		t.Fatalf("corretor sem account_id deveria falhar fechado com %q, veio %q", missingAccountScopeSentinel, scope)
+	}
+}

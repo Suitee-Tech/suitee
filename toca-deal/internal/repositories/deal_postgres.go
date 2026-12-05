@@ -108,7 +108,7 @@ func (r *dealPostgresRepository) FindRecentDuplicate(ctx context.Context, tenant
 
 func (r *dealPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM deal.deals WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM deal.deals WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("deal not found: %w", err)
 	}
@@ -128,7 +128,7 @@ func (r *dealPostgresRepository) GetByIDInTx(ctx context.Context, tx *sqlx.Tx, t
 		return nil, fmt.Errorf("transaction is nil; use GetByID for non-tx callers")
 	}
 	var metadata []byte
-	err := tx.QueryRowxContext(ctx, "SELECT metadata FROM deal.deals WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := tx.QueryRowxContext(ctx, "SELECT metadata FROM deal.deals WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("deal not found: %w", err)
 	}
@@ -143,7 +143,7 @@ func (r *dealPostgresRepository) Update(ctx context.Context, d *deal.Deal) error
 	// B12: `AND tenant_id` como defesa em profundidade — um agregado montado a
 	// partir de corpo de requisição (sem leitura prévia) não pode sobrescrever a
 	// linha de outro tenant.
-	res, err := r.db.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), d.ID, d.TenantID)
+	res, err := r.db.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), d.ID, d.TenantID)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (r *dealPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, d 
 	}
 	d.UpdatedAt = time.Now()
 	metadata, _ := marshalStoredDeal(d)
-	res, err := tx.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), d.ID, d.TenantID)
+	res, err := tx.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), d.ID, d.TenantID)
 	if err != nil {
 		return err
 	}
@@ -361,6 +361,8 @@ func (r *dealPostgresRepository) FindBySignerEmail(ctx context.Context, email st
 		FROM deal.deals
 		WHERE deleted_at IS NULL
 		  AND (metadata->'signers') @> jsonb_build_array(jsonb_build_object('email', $1::text))
+		ORDER BY created_at DESC, id
+		LIMIT 500
 	`, email)
 	if err != nil {
 		return nil, err
@@ -434,7 +436,7 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 		return []*deal.Deal{}, nil
 	}
 
-	query := "SELECT metadata FROM deal.deals WHERE deleted_at IS NULL AND (" + strings.Join(clauses, " OR ") + ") ORDER BY created_at DESC, id"
+	query := "SELECT metadata FROM deal.deals WHERE deleted_at IS NULL AND (" + strings.Join(clauses, " OR ") + ") ORDER BY created_at DESC, id LIMIT 500"
 
 	// POOL DE SERVIÇO (BYPASSRLS) explícito: o portal do cliente é cross-tenant
 	// por definição (o tenant do token é a conta local do cliente, o negócio é
@@ -549,6 +551,8 @@ func (r *dealPostgresRepository) FindByPartyAccountID(ctx context.Context, accou
 		    (metadata->'parties') @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
 		    OR (metadata->'signers') @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
 		  )
+		ORDER BY created_at DESC, id
+		LIMIT 500
 	`, accountID)
 	if err != nil {
 		return nil, err

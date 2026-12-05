@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -54,8 +55,14 @@ func NewSMSWebhookHandler() *SMSWebhookHandler {
 // sempre que possível para evitar retry loop. Audit per-status para
 // forensics + reaction futura.
 func (h *SMSWebhookHandler) Receive(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.Status(http.StatusRequestEntityTooLarge)
+			return
+		}
 		logger.WarnContext(c.Request.Context(), "sms webhook: failed to read body", "error", err.Error())
 		c.Status(http.StatusOK)
 		return

@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -81,7 +80,7 @@ func (r *whatsAppSessionPostgresRepository) GetByTenantID(ctx context.Context, t
 		&sess.CreatedAt,
 		&sess.UpdatedAt,
 	)
-	if errors.Is(err, sql.ErrNoRows) {
+	if database.IsNoRows(err) {
 		return nil, ErrWhatsAppSessionNotFound
 	}
 	if err != nil {
@@ -135,16 +134,18 @@ func (r *whatsAppSessionPostgresRepository) Upsert(ctx context.Context, sess *me
 // GetTenantIDBySessionUUID resolve o UUID interno do OpenWA para o tenantID do sistema.
 // O OpenWA envia sessionId = UUID interno nos eventos webhook; esta query
 // converte para o tenantID que o sistema usa como chave de roteamento.
+// Roda no pool de serviço (QueryServiceRow) porque webhooks chegam sem JWT e a
+// política RLS de comm.whatsapp_sessions exige claim de tenant no pool de app.
 func (r *whatsAppSessionPostgresRepository) GetTenantIDBySessionUUID(ctx context.Context, sessionUUID string) (string, error) {
 	const q = `
-		SELECT tenant_id
+		SELECT tenant_id::text
 		FROM comm.whatsapp_sessions
 		WHERE session_uuid = $1
 		LIMIT 1`
 
 	var tenantID string
-	err := r.db.QueryRowContext(ctx, q, sessionUUID).Scan(&tenantID)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := r.db.QueryServiceRow(ctx, q, sessionUUID).Scan(&tenantID)
+	if database.IsNoRows(err) {
 		return "", ErrWhatsAppSessionNotFound
 	}
 	if err != nil {

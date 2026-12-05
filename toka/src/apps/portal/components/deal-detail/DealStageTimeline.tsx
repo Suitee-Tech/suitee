@@ -8,7 +8,8 @@ import {
 } from "../../pages/PortalDealDetail.presentation";
 import { StageDetails } from "./StageDetails";
 import { usePortalDealDetail } from "../../hooks/usePortalDealDetail";
-import type { PortalAppointment, PortalSignatureView } from "../../services/portal.service";
+import type { PortalAppointment, PortalPartyFieldsUpdateRequest, PortalSignatureView } from "../../services/portal.service";
+import type { PortalVisitCopy } from "../../lib/portalPersona";
 
 type DealDetailReturn = ReturnType<typeof usePortalDealDetail>;
 type PortalDeal = NonNullable<DealDetailReturn["deal"]>;
@@ -28,21 +29,21 @@ export interface DealStageTimelineProps {
   busyAppointmentId: string | null;
   chatLoadingDeal: boolean;
   isSubmittingProposal: boolean;
-  signatureRealtimeNonce: string | null;
+  signatureRealtimeNonce?: number;
   signatureView: PortalSignatureView | null;
   appointmentPropertyLabel: string;
-  visitsCopy: string;
+  visitsCopy: PortalVisitCopy;
   userEmail: string | undefined;
   onToggleStage: (index: number | null) => void;
   onRetry: () => void;
   onUpload: (stageKey: string, file: File) => void;
-  onUpdatePartyFields: (fields: Record<string, string>) => void;
+  onUpdatePartyFields: (id: string, req: PortalPartyFieldsUpdateRequest) => Promise<void>;
   onCreateAppointment: () => void;
   onRescheduleAppointment: (appointment: PortalAppointment) => void;
   onCancelAppointment: (appointment: PortalAppointment) => void;
   onOpenChat: () => void;
-  onAcceptProposal: () => void;
-  onRejectProposal: () => void;
+  onAcceptProposal: (proposalId: string) => Promise<void>;
+  onRejectProposal: (proposalId: string) => void;
 }
 
 export function DealStageTimeline({
@@ -205,7 +206,7 @@ export function DealStageTimeline({
                   <StageDetails
                     stageKey={stage.key}
                     deal={deal}
-                    checklist={checklist}
+                    checklist={checklist ?? []}
                     appointments={appointments}
                     checklistError={resourceErrors.checklist && !checklistQuery.data}
                     appointmentsError={

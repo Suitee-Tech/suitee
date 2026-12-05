@@ -197,7 +197,7 @@ export function ChannelDetailsPanel({
           <ChannelInfoSection
             title="Lead WhatsApp"
             sections={activeChannel.info?.sections}
-            linkColorClass="bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/30"
+            linkColorClass="bg-status-ok-soft text-status-ok hover:bg-status-ok-soft/80"
             emptyText="As informações do lead serão carregadas automaticamente."
             linkLabel={(link) => (link.startsWith("/leads/") ? "Ver lead" : "Abrir")}
           />

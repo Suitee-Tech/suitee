@@ -1,11 +1,7 @@
-interface JourneyStep {
-  key: string;
-  label: string;
-  state: "done" | "current" | "pending";
-}
+import type { LeadJourneyStep } from "../../lib/portalRelationship";
 
 interface Props {
-  journey: JourneyStep[];
+  journey: LeadJourneyStep[];
 }
 
 export function LeadStepperSection({ journey }: Props) {
@@ -26,7 +22,7 @@ export function LeadStepperSection({ journey }: Props) {
                 ? "border-primary bg-background shadow-[0_0_0_3px] shadow-primary/20"
                 : "border-border bg-background");
           const labelClass =
-            "mt-1.5 block text-center text-[10px] font-semibold leading-tight px-0.5 " +
+            "mt-1.5 block text-center text-caption font-semibold leading-tight px-0.5 " +
             (isDone || isCurrent ? "text-primary" : "text-muted-foreground/50");
 
           return (
@@ -37,7 +33,7 @@ export function LeadStepperSection({ journey }: Props) {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                 ) : (
-                  <span className={"text-[10px] font-bold " + (isCurrent ? "text-primary" : "text-muted-foreground/50")}>
+                  <span className={"text-caption font-bold " + (isCurrent ? "text-primary" : "text-muted-foreground/50")}>
                     {idx + 1}
                   </span>
                 )}

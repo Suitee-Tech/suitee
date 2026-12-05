@@ -392,6 +392,7 @@ function EsteiraBoard() {
    caption="Lista de negócios na esteira digital"
    columns={[
      {
+       key: "deal",
        header: "Negócio",
        cell: (deal) => (
          <div className="flex items-center gap-3">
@@ -416,6 +417,7 @@ function EsteiraBoard() {
        ),
      },
      {
+       key: "client",
        header: "Cliente",
        cell: (deal) => (
          <div className="flex items-center gap-3">
@@ -431,6 +433,7 @@ function EsteiraBoard() {
        ),
      },
      {
+       key: "stage",
        header: "Estágio",
        cell: (deal) => {
          const stageInfo = ALL_STAGES.find(s => s.id === deal.stage);
@@ -449,12 +452,14 @@ function EsteiraBoard() {
        },
      },
      {
+       key: "value",
        header: "Valor",
        cell: (deal) => (
          <div className="font-bold text-foreground">{deal.type === 'Locação' ? `${formatCurrency(deal.value)}/mês` : formatCurrency(deal.value)}</div>
        ),
      },
      {
+       key: "actions",
        header: "Ações",
        cell: (deal) => (
          <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>

@@ -103,7 +103,7 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
     } finally {
       setLoading(false);
     }
-  }, [api, onImport]);
+  }, [onImport]);
 
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -185,7 +185,7 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
 
         {/* Erro */}
         {error && (
-          <div className="mt-4 flex items-start gap-2 rounded-lg bg-red-50 border border-red-200 p-3 text-red-700">
+          <div className="mt-4 flex items-start gap-2 rounded-lg bg-status-critical-soft border border-status-critical/30 p-3 text-status-critical">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
             <div>
               <p className="text-label font-medium">Erro ao importar</p>
@@ -198,13 +198,13 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
         {statement && (
           <div className="mt-2 space-y-4">
             {/* Cabeçalho do extrato */}
-            <div className="flex items-start gap-3 rounded-lg bg-green-50 border border-green-200 p-3">
-              <CheckCircle2 className="w-5 h-5 text-green-600 mt-0.5 shrink-0" />
+            <div className="flex items-start gap-3 rounded-lg bg-status-ok-soft border border-status-ok/30 p-3">
+              <CheckCircle2 className="w-5 h-5 text-status-ok mt-0.5 shrink-0" />
               <div className="flex-1 min-w-0">
-                <p className="text-label font-semibold text-green-800">
+                <p className="text-label font-semibold text-status-ok">
                   {statement.entries?.length ?? 0} lançamento(s) importado(s)
                 </p>
-                <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-caption text-green-700">
+                <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-caption text-status-ok">
                   {statement.bank_name && <span>Banco: <strong>{statement.bank_name}</strong></span>}
                   {statement.account_number && <span>Conta: <strong>{statement.account_number}</strong></span>}
                   {statement.period[0] && (
@@ -219,7 +219,7 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
               <button
                 onClick={reset}
                 aria-label="Importar outro arquivo"
-                className="text-green-700 hover:text-green-900 transition-colors"
+                className="text-status-ok hover:text-status-ok/80 transition-colors"
               >
                 <FileText className="w-4 h-4" />
               </button>
@@ -248,7 +248,7 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
                         </td>
                         <td className={[
                           "px-3 py-2 text-right font-medium tabular-nums whitespace-nowrap",
-                          entry.amount > 0 ? "text-green-700" : "text-red-700",
+                          entry.amount > 0 ? "text-status-ok" : "text-status-critical",
                         ].join(" ")}>
                           {formatCurrencyBRL(entry.amount)}
                         </td>
@@ -256,9 +256,9 @@ export function BankStatementImportDrawer({ open, onClose, onImport }: BankState
                           <span className={[
                             "inline-flex items-center rounded-full px-2 py-0.5 text-caption font-medium",
                             entry.transaction_type === "credit"
-                              ? "bg-green-100 text-green-700"
+                              ? "bg-status-ok-soft text-status-ok"
                               : entry.transaction_type === "debit"
-                              ? "bg-red-100 text-red-700"
+                              ? "bg-status-critical-soft text-status-critical"
                               : "bg-muted text-muted-foreground",
                           ].join(" ")}>
                             {entry.transaction_type === "credit" ? "Crédito" : entry.transaction_type === "debit" ? "Débito" : "—"}

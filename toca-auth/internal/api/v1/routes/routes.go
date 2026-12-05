@@ -126,7 +126,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		accountServiceRepo,
 		credentialServiceRepo,
 		invitationServiceRepo,
-	)
+	).WithDB(pgDB)
 
 	prefsService := service.NewPreferencesService(
 		preferencesRepo,
@@ -143,7 +143,6 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	authHandler := handlers.NewAuthHandler(authService, regService, companyService, invitationService, prefsService, passwordService, cfg)
 	settingsHandler := handlers.NewSettingsHandler(authService, prefsService, passwordService)
 	groupHandler := handlers.NewGroupHandler(groupService)
-	customerHandler := handlers.NewCustomerHandler()
 	auditHandler := handlers.NewAuditHandler()
 	approvalPolicyHandler := handlers.NewApprovalPolicyHandler(approvalPolicyService)
 	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
@@ -315,12 +314,6 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			settings.PATCH("/preferences", settingsHandler.UpdatePreferences)
 			settings.GET("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.GetCurrent)
 			settings.PUT("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.UpdateCurrent)
-		}
-
-		customers := v1.Group("/customers")
-		customers.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
-		{
-			customers.GET("/:accountId/summary", customerHandler.GetSummary)
 		}
 	}
 

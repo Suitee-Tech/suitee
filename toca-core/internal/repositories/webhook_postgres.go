@@ -116,9 +116,31 @@ func (r *webhookPostgresRepository) ListByTenantID(ctx context.Context, tenantID
 }
 
 func (r *webhookPostgresRepository) Update(ctx context.Context, w *settings.WebhookEndpoint) error {
-	metadata, _ := json.Marshal(toWebhookMetadata(w))
-	_, err := r.db.ExecContext(ctx, "UPDATE core.webhooks SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), w.ID, w.TenantID)
-	return err
+	metadata, err := json.Marshal(toWebhookMetadata(w))
+	if err != nil {
+		return err
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE core.webhooks
+		SET metadata = CASE
+			WHEN NULLIF($4, '') IS NULL
+				THEN ($1::jsonb || jsonb_build_object('secret', COALESCE(metadata->>'secret', '')))
+			ELSE $1::jsonb
+		END,
+		updated_at = NOW()
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+	`, string(metadata), w.ID, w.TenantID, w.Secret)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // Delete faz o soft delete somente dentro do tenant do chamador: o tenant_id

@@ -1,11 +1,17 @@
 package middleware
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -49,5 +55,131 @@ func TestRedisCacheBypassesAuthenticatedAndInternalReads(t *testing.T) {
 				t.Fatalf("authenticated read contacted Redis %d times", calls.Load())
 			}
 		})
+	}
+}
+
+func startFakeRESPServer(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	var mu sync.Mutex
+	store := map[string]string{}
+
+	readArray := func(r *bufio.Reader) ([]string, error) {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		if !strings.HasPrefix(line, "*") {
+			return nil, fmt.Errorf("unexpected RESP prefix: %q", line)
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(line[1:]))
+		if err != nil {
+			return nil, err
+		}
+		parts := make([]string, n)
+		for i := 0; i < n; i++ {
+			hdr, err := r.ReadString('\n')
+			if err != nil {
+				return nil, err
+			}
+			sz, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(hdr, "$")))
+			if err != nil {
+				return nil, err
+			}
+			buf := make([]byte, sz+2)
+			if _, err := io.ReadFull(r, buf); err != nil {
+				return nil, err
+			}
+			parts[i] = string(buf[:sz])
+		}
+		return parts, nil
+	}
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				r := bufio.NewReader(c)
+				for {
+					args, err := readArray(r)
+					if err != nil {
+						return
+					}
+					if len(args) == 0 {
+						continue
+					}
+					switch strings.ToUpper(args[0]) {
+					case "PING":
+						_, _ = io.WriteString(c, "+PONG\r\n")
+					case "HELLO":
+						_, _ = io.WriteString(c, "-ERR unknown command 'HELLO'\r\n")
+					case "CLIENT":
+						_, _ = io.WriteString(c, "+OK\r\n")
+					case "GET":
+						mu.Lock()
+						v, ok := store[args[1]]
+						mu.Unlock()
+						if !ok {
+							_, _ = io.WriteString(c, "$-1\r\n")
+						} else {
+							_, _ = fmt.Fprintf(c, "$%d\r\n%s\r\n", len(v), v)
+						}
+					case "SET":
+						mu.Lock()
+						store[args[1]] = args[2]
+						mu.Unlock()
+						_, _ = io.WriteString(c, "+OK\r\n")
+					default:
+						t.Logf("unexpected RESP cmd: %#v", args)
+						_, _ = io.WriteString(c, "+OK\r\n")
+					}
+				}
+			}(conn)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func TestRedisCachePreservesContentTypeOnHit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	addr := startFakeRESPServer(t)
+	rdb := redis.NewClient(&redis.Options{Addr: addr, Protocol: 2, DisableIdentity: true})
+	t.Cleanup(func() { _ = rdb.Close() })
+
+	r := gin.New()
+	r.Use(RedisCache(rdb))
+	hits := 0
+	r.GET("/api/v1/calendar/public/appointments/1/calendar.ics", func(c *gin.Context) {
+		hits++
+		c.Data(http.StatusOK, "text/calendar; charset=utf-8", []byte("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"))
+	})
+
+	req1 := httptest.NewRequest(http.MethodGet, "/api/v1/calendar/public/appointments/1/calendar.ics", nil)
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK || !strings.Contains(w1.Header().Get("Content-Type"), "text/calendar") {
+		t.Fatalf("first miss failed: %d ct=%q body=%q", w1.Code, w1.Header().Get("Content-Type"), w1.Body.String())
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/calendar/public/appointments/1/calendar.ics", nil)
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK || w2.Header().Get("X-Cache") != "HIT" {
+		t.Fatalf("second request expected cache HIT, got status=%d X-Cache=%q", w2.Code, w2.Header().Get("X-Cache"))
+	}
+	if !strings.Contains(w2.Header().Get("Content-Type"), "text/calendar") {
+		t.Fatalf("cache HIT overwrote Content-Type: got %q", w2.Header().Get("Content-Type"))
+	}
+	if hits != 1 {
+		t.Fatalf("expected 1 upstream execution, got %d", hits)
 	}
 }

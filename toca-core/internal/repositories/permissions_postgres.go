@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca/pkg/database"
@@ -20,20 +22,28 @@ func (r *permissionsPostgresRepository) GetByTenantID(ctx context.Context, tenan
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM core.role_permissions WHERE tenant_id = $1", tenantID).Scan(&metadata)
 	if err != nil {
-		return nil, nil
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var s settings.RolePermissions
-	_ = json.Unmarshal(metadata, &s)
+	if err := json.Unmarshal(metadata, &s); err != nil {
+		return nil, err
+	}
 	return &s, nil
 }
 
 func (r *permissionsPostgresRepository) Upsert(ctx context.Context, s *settings.RolePermissions) error {
-	metadata, _ := json.Marshal(s)
+	metadata, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
 	query := `
 		INSERT INTO core.role_permissions (tenant_id, metadata) 
 		VALUES ($1, $2)
 		ON CONFLICT (tenant_id) DO UPDATE SET metadata = EXCLUDED.metadata
 	`
-	_, err := r.db.ExecContext(ctx, query, s.TenantID, string(metadata))
+	_, err = r.db.ExecContext(ctx, query, s.TenantID, string(metadata))
 	return err
 }

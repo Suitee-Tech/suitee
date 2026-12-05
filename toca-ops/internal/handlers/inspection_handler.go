@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
@@ -384,6 +385,7 @@ func (h *InspectionHandler) GetTemplate(c *gin.Context) {
 func (h *InspectionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 50, 200)
 	propertyID := c.Query("property_id")
 	contractID := c.Query("contract_id")
 	status := c.Query("status")
@@ -406,7 +408,6 @@ func (h *InspectionHandler) List(c *gin.Context) {
 	})
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Inspections retrieved successfully", []*inspection.Inspection{}, page, int(limit), 0)
 			return
 		}
@@ -414,7 +415,6 @@ func (h *InspectionHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Inspections retrieved successfully", inspections, page, int(limit), total)
 }
 

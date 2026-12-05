@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   User,
   Company,
@@ -255,44 +255,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     })();
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const fetchUserDataRef = useRef(fetchUserData);
+  fetchUserDataRef.current = fetchUserData;
+
+  const login = useCallback(async (email: string, password: string) => {
     setIsLoading(true);
     try {
       const { access_token } = await apiLogin(email, password);
       setAccessToken(access_token);
       clearAuthRestoreFailure();
-      await fetchUserData();
+      await fetchUserDataRef.current();
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     await apiLogout();
     authChannel?.postMessage('logout');
     clearAuthRestoreFailure();
     performLogout();
-  };
+  }, [performLogout]);
 
-  const register = async (data: RegisterRequest) => {
+  const register = useCallback(async (data: RegisterRequest) => {
     setIsLoading(true);
     try {
       const { access_token } = await apiRegister(data);
       setAccessToken(access_token);
-      await fetchUserData();
+      await fetchUserDataRef.current();
     } catch (error) {
       console.error('Registration failed:', error);
       throw error;
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  const refreshUserData = async () => {
-    await fetchUserData();
-  };
+  const refreshUserData = useCallback(async () => {
+    await fetchUserDataRef.current();
+  }, []);
 
-  const selectCompany = async (companyId: string) => {
+  const selectCompany = useCallback(async (companyId: string) => {
     setIsLoading(true);
     try {
       const { access_token } = await switchContext(companyId);
@@ -304,21 +307,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       settingsService.updatePreferences({ last_company_id: companyId }).catch(() => {
       });
 
-      if (user) {
-        setUser({ ...user, current_company_id: companyId });
-      }
+      setUser((prev) => (prev ? { ...prev, current_company_id: companyId } : prev));
 
-      await fetchUserData();
+      await fetchUserDataRef.current();
     } catch (error) {
       console.error('Failed to switch context:', error);
       throw error;
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ user, companies, isAuthenticated, isLoading, login, logout, register, refreshUserData, selectCompany }),
+    [user, companies, isAuthenticated, isLoading, login, logout, register, refreshUserData, selectCompany],
+  );
 
   return (
-    <AuthContext.Provider value={{ user, companies, isAuthenticated, isLoading, login, logout, register, refreshUserData, selectCompany }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

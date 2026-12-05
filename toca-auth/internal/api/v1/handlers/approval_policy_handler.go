@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/tenantsettings"
 	"github.com/oginoino/toca-auth/internal/service"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -29,7 +31,18 @@ type updateApprovalPolicyRequest struct {
 // by toca-deal. Tenant scope comes from the path because internal-key calls do
 // not carry an end-user JWT.
 func (h *ApprovalPolicyHandler) GetInternal(c *gin.Context) {
-	tenantID := c.Param("tenant_id")
+	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Param("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
 	if _, err := uuid.Parse(tenantID); err != nil {
 		response.ValidationError(c, "valid tenant_id is required")
 		return

@@ -162,3 +162,23 @@ func TestLeadMutation_SemTenantNoContexto404(t *testing.T) {
 		t.Fatalf("sem tenant no contexto: HTTP %d, want 404 (fail-closed)", w.Code)
 	}
 }
+
+func TestLeadCreate_RequiresReassignForOtherBroker(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &mutatingLeadRepo{}
+	svc := service.NewLeadService(repo, nil, nil, nil, nil, nil)
+	h := NewLeadHandler(svc, nil, nil).WithPermissionProvider(brokerProvider)
+
+	r := gin.New()
+	r.Use(authMiddlewareForTest("corretor-1", "corretor"))
+	r.POST("/leads", h.Create)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/leads", strings.NewReader(`{"name":"Teste","email":"teste@example.com","phone":"11999998888","source":"site","assigned_broker_id":"corretor-2"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403 ao atribuir lead para outro corretor sem leads:reassign, veio %d: %s", w.Code, w.Body.String())
+	}
+}

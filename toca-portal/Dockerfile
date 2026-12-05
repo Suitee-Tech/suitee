@@ -35,9 +35,12 @@ FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc
 
 WORKDIR /app
 
+RUN addgroup -S app && adduser -S -G app app
+
 COPY --from=builder /server ./server
-COPY --from=builder /app/toca-portal/migrations ./migrations
 
 EXPOSE 8089
+
+USER app
 
 ENTRYPOINT ["/app/server"]

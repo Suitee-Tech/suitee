@@ -372,17 +372,18 @@ export function LancamentosTab({
                     }
                     transition={{ duration: 0.4 }}
                   >
-                    <label className="block text-sm font-medium text-foreground mb-1.5">
+                    <label htmlFor="lanc-recv-contract" className="block text-sm font-medium text-foreground mb-1.5">
                       Contrato / Imóvel <span className="text-status-critical">*</span>
                     </label>
                     <NativeSelect
+                      id="lanc-recv-contract"
                       value={selectedContractId}
                       onChange={handleContractChange}
                       onBlur={() => markTouched("contractId")}
                       className={clsx(
                         "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                         formTouched.contractId && formErrors.contractId
-                          ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                          ? "border-status-critical/40 focus:ring-status-critical/20 focus:border-status-critical"
                           : "border-border focus:ring-primary-600/20 focus:border-primary-600",
                       )}
                     >
@@ -401,10 +402,11 @@ export function LancamentosTab({
                     )}
                   </motion.div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1.5">
+                    <label htmlFor="lanc-recv-payer" className="block text-sm font-medium text-foreground mb-1.5">
                       Cliente Pagador
                     </label>
                     <input
+                      id="lanc-recv-payer"
                       type="text"
                       className="w-full px-3 py-2.5 bg-muted border border-border rounded-xl text-sm text-muted-foreground"
                       disabled
@@ -424,10 +426,11 @@ export function LancamentosTab({
                     }
                     transition={{ duration: 0.4 }}
                   >
-                    <label className="block text-sm font-medium text-foreground mb-1.5">
+                    <label htmlFor="lanc-recv-amount" className="block text-sm font-medium text-foreground mb-1.5">
                       Valor Total (R$) <span className="text-status-critical">*</span>
                     </label>
                     <MoneyInput
+                      id="lanc-recv-amount"
                       value={typeof baseValue === "number" ? baseValue : undefined}
                       onChange={(v) => draftDispatch({ type: "SET_BASE_VALUE", value: v ?? 0 })}
                       onBlur={() => markTouched("baseValue")}
@@ -435,7 +438,7 @@ export function LancamentosTab({
                       className={clsx(
                         "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                         formTouched.baseValue && formErrors.baseValue
-                          ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                          ? "border-status-critical/40 focus:ring-status-critical/20 focus:border-status-critical"
                           : "border-border focus:ring-primary-600/20 focus:border-primary-600",
                       )}
                     />
@@ -446,10 +449,11 @@ export function LancamentosTab({
                     )}
                   </motion.div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1.5">
+                    <label htmlFor="lanc-recv-plan" className="block text-sm font-medium text-foreground mb-1.5">
                       {lancamentoOrigem === "venda" ? "Parcelas" : "Recorrencia"}
                     </label>
                     <NativeSelect
+                      id="lanc-recv-plan"
                       value={paymentPlanLabel}
                       onChange={(e) => draftDispatch({ type: "SET_PAYMENT_PLAN", label: e.target.value })}
                       className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
@@ -472,10 +476,11 @@ export function LancamentosTab({
                     </NativeSelect>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1.5">
+                    <label htmlFor="lanc-recv-due-date" className="block text-sm font-medium text-foreground mb-1.5">
                       1o Vencimento
                     </label>
                     <input
+                      id="lanc-recv-due-date"
                       type="date"
                       value={firstDueDate}
                       onChange={(e) => draftDispatch({ type: "SET_FIRST_DUE_DATE", value: e.target.value })}
@@ -485,10 +490,10 @@ export function LancamentosTab({
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <label htmlFor="lanc-recv-category" className="block text-sm font-medium text-foreground mb-1.5">
                     Categoria / Conta
                   </label>
-                  <NativeSelect>
+                  <NativeSelect id="lanc-recv-category">
                     <option>Receitas com Vendas</option>
                     <option>Receitas com Locação</option>
                     <option>Taxas Administrativas</option>
@@ -584,11 +589,12 @@ export function LancamentosTab({
 
                         <div className="grid grid-cols-2 gap-4">
                           <div>
-                            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                            <label htmlFor="lanc-recv-comm-pct" className="block text-xs font-medium text-muted-foreground mb-1.5">
                               Comissão Total (%)
                             </label>
                             <div className="relative">
                               <PercentInput
+                                id="lanc-recv-comm-pct"
                                 value={commissionPercent}
                                 onChange={(v) =>
                                   draftDispatch({ type: "SET_COMMISSION_PERCENT", value: v ?? 0 })
@@ -601,9 +607,9 @@ export function LancamentosTab({
                             </div>
                           </div>
                           <div>
-                            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                            <p className="block text-xs font-medium text-muted-foreground mb-1.5">
                               Valor a Distribuir
-                            </label>
+                            </p>
                             <div className="w-full px-3 py-2.5 bg-primary-50 border border-primary-200 rounded-xl text-sm font-bold text-primary-900 text-right">
                               {formatCurrency(totalCommissionValue)}
                             </div>
@@ -707,17 +713,18 @@ export function LancamentosTab({
                   }
                   transition={{ duration: 0.4 }}
                 >
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <label htmlFor="lanc-comm-contract" className="block text-sm font-medium text-foreground mb-1.5">
                     Contrato de Origem <span className="text-status-critical">*</span>
                   </label>
                   <NativeSelect
+                    id="lanc-comm-contract"
                     value={selectedContractId}
                     onChange={handleContractChange}
                     onBlur={() => markTouched("contractId")}
                     className={clsx(
                       "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                       formTouched.contractId && formErrors.contractId
-                        ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                        ? "border-status-critical/40 focus:ring-status-critical/20 focus:border-status-critical"
                         : "border-border focus:ring-primary-600/20 focus:border-primary-600",
                     )}
                   >
@@ -744,17 +751,18 @@ export function LancamentosTab({
                   }
                   transition={{ duration: 0.4 }}
                 >
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <label htmlFor="lanc-comm-beneficiary" className="block text-sm font-medium text-foreground mb-1.5">
                     Corretor / Parceiro <span className="text-status-critical">*</span>
                   </label>
                   <NativeSelect
+                    id="lanc-comm-beneficiary"
                     value={selectedBeneficiaryId}
                     onChange={handleBeneficiaryChange}
                     onBlur={() => markTouched("beneficiary")}
                     className={clsx(
                       "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                       formTouched.beneficiary && formErrors.beneficiary
-                        ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                        ? "border-status-critical/40 focus:ring-status-critical/20 focus:border-status-critical"
                         : "border-border focus:ring-primary-600/20 focus:border-primary-600",
                     )}
                   >
@@ -813,10 +821,11 @@ export function LancamentosTab({
                   }
                   transition={{ duration: 0.4 }}
                 >
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <label htmlFor="lanc-comm-base" className="block text-sm font-medium text-foreground mb-1.5">
                     Base de Calculo (R$) <span className="text-status-critical">*</span>
                   </label>
                   <MoneyInput
+                    id="lanc-comm-base"
                     value={typeof baseValue === "number" ? baseValue : undefined}
                     onChange={(v) => draftDispatch({ type: "SET_BASE_VALUE", value: v ?? 0 })}
                     onBlur={() => markTouched("baseValue")}
@@ -824,7 +833,7 @@ export function LancamentosTab({
                     className={clsx(
                       "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                       formTouched.baseValue && formErrors.baseValue
-                        ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                        ? "border-status-critical/40 focus:ring-status-critical/20 focus:border-status-critical"
                         : "border-border focus:ring-primary-600/20 focus:border-primary-600",
                     )}
                   />
@@ -835,11 +844,12 @@ export function LancamentosTab({
                   )}
                 </motion.div>
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <label htmlFor="lanc-comm-pct" className="block text-sm font-medium text-foreground mb-1.5">
                     % Comissão {selectedBeneficiaryId ? "" : ""}
                   </label>
                   <div className="relative">
                     <PercentInput
+                      id="lanc-comm-pct"
                       value={commissionPercent}
                       onChange={(v) => {
                         draftDispatch({ type: "SET_COMMISSION_PERCENT", value: v ?? 0 });
@@ -848,7 +858,7 @@ export function LancamentosTab({
                       className={clsx(
                         "w-full pl-3 pr-8 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
                         formTouched.commissionPercent && formErrors.commissionPercent
-                          ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                          ? "border-status-critical/40 focus:ring-status-critical/20 focus:border-status-critical"
                           : "border-border focus:ring-primary-600/20 focus:border-primary-600",
                       )}
                     />
@@ -863,9 +873,9 @@ export function LancamentosTab({
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <p className="block text-sm font-medium text-foreground mb-1.5">
                     Valor a Pagar (R$)
-                  </label>
+                  </p>
                   <div className="w-full px-3 py-2.5 bg-status-ok-soft border border-status-ok/30 rounded-xl text-sm font-bold text-status-ok text-right">
                     {formatCurrency(totalCommissionValue)}
                   </div>
@@ -887,19 +897,20 @@ export function LancamentosTab({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <label htmlFor="lanc-comm-condition" className="block text-sm font-medium text-foreground mb-1.5">
                     Condicao de Pagamento
                   </label>
-                  <NativeSelect>
+                  <NativeSelect id="lanc-comm-condition">
                     <option>A vista (Ato do recebimento)</option>
                     <option>Parcelado (Conforme cliente pagar)</option>
                   </NativeSelect>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                  <label htmlFor="lanc-comm-due-date" className="block text-sm font-medium text-foreground mb-1.5">
                     Data Prevista de Pgto
                   </label>
                   <input
+                    id="lanc-comm-due-date"
                     type="date"
                     className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
                   />

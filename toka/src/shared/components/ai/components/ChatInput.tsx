@@ -16,7 +16,7 @@ interface ChatInputProps {
   slashQuery: string;
   slashCommands: SlashCommand[];
   slashActiveIndex: number;
-  inputRef: RefObject<HTMLTextAreaElement>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
   onInputChange: (value: string) => void;
   onSend: () => void;
   onAbort: () => void;

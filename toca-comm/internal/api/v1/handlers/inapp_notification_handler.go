@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
@@ -81,17 +82,15 @@ func (h *InAppNotificationHandler) List(c *gin.Context) {
 	limitStr := c.DefaultQuery("limit", "20")
 	offsetStr := c.DefaultQuery("offset", "0")
 
-	limit, _ := strconv.Atoi(limitStr)
-	offset, _ := strconv.Atoi(offsetStr)
-
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
+	rawLimit, _ := strconv.ParseInt(limitStr, 10, 64)
+	rawOffset, _ := strconv.ParseInt(offsetStr, 10, 64)
+	normLimit, normOffset, page := pagination.NormalizeOffsetLimit(rawLimit, rawOffset, 20, 100)
+	limit := int(normLimit)
+	offset := int(normOffset)
 
 	notifications, total, err := h.service.List(c.Request.Context(), tenantID, userID, limit, offset)
 	if err != nil {
 		if isNotImplemented(err) {
-			page := (offset / limit) + 1
 			response.Paginated(c, "Notifications retrieved", []*notification.InAppNotification{}, page, limit, 0)
 			return
 		}
@@ -99,7 +98,6 @@ func (h *InAppNotificationHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := (offset / limit) + 1
 	response.Paginated(c, "Notifications retrieved", notifications, page, limit, int64(total))
 }
 

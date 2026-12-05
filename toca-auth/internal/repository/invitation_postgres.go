@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -52,7 +53,13 @@ func (r *invitationPostgresRepository) GetByToken(ctx context.Context, token str
 // link público de convite, que não tem JWT de tenant.
 func (r *invitationPostgresRepository) GetByTokenService(ctx context.Context, token string) (*invitation.Invitation, error) {
 	var metadata []byte
-	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM toca_auth.invitations WHERE token = $1 AND deleted_at IS NULL", token).Scan(&metadata)
+	var err error
+	const q = "SELECT metadata FROM toca_auth.invitations WHERE token = $1 AND deleted_at IS NULL"
+	if database.ServiceTxFromCtx(ctx) {
+		err = r.db.QueryRowContext(ctx, q, token).Scan(&metadata)
+	} else {
+		err = r.db.QueryServiceRow(ctx, q, token).Scan(&metadata)
+	}
 	if err != nil {
 		return nil, nil
 	}
@@ -88,7 +95,44 @@ func (r *invitationPostgresRepository) UpdateStatusService(ctx context.Context, 
 	if companyID == "" {
 		return fmt.Errorf("invitation not found: tenant context required")
 	}
-	return r.db.ExecService(ctx, "UPDATE toca_auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND company_id = $3 AND deleted_at IS NULL", status, id, companyID)
+	const q = "UPDATE toca_auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND company_id = $3 AND deleted_at IS NULL"
+	if database.ServiceTxFromCtx(ctx) {
+		_, err := r.db.ExecContext(ctx, q, status, id, companyID)
+		return err
+	}
+	return r.db.ExecService(ctx, q, status, id, companyID)
+}
+
+// AcceptPendingService atomically transitions an invitation from pending to
+// accepted so concurrent accept requests cannot both succeed.
+func (r *invitationPostgresRepository) AcceptPendingService(ctx context.Context, companyID, id string) error {
+	companyID = strings.TrimSpace(companyID)
+	if companyID == "" {
+		return fmt.Errorf("invitation not found: tenant context required")
+	}
+	const q = `UPDATE toca_auth.invitations
+		SET status = 'accepted',
+		    metadata = jsonb_set(metadata, '{status}', '"accepted"'::jsonb),
+		    updated_at = NOW()
+		WHERE id = $1 AND company_id = $2 AND status = 'pending' AND deleted_at IS NULL`
+	if database.ServiceTxFromCtx(ctx) {
+		res, err := r.db.ExecContext(ctx, q, id, companyID)
+		if err != nil {
+			return err
+		}
+		if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
+			return errors.New("invitation is not pending")
+		}
+		return nil
+	}
+	tag, err := r.db.ExecServiceRows(ctx, q, id, companyID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errors.New("invitation is not pending")
+	}
+	return nil
 }
 
 func (r *invitationPostgresRepository) ListByCompany(ctx context.Context, companyID string) ([]*invitation.Invitation, error) {

@@ -64,7 +64,7 @@ func Run() {
 	maxIterations := config.GetEnvInt("AI_MAX_ITERATIONS", 5)
 	timeoutSeconds := config.GetEnvInt("AI_REQUEST_TIMEOUT_SECONDS", 120)
 
-	if cfg.AppMode == "release" {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), cfg.AppMode) {
 		if deepseekAPIKey == "" {
 			logger.Error("missing required env var", "key", "DEEPSEEK_API_KEY")
 			os.Exit(1)

@@ -135,6 +135,8 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = 10
+	} else if limit > 500 {
+		limit = 500
 	}
 	offset := filter.Offset
 	if offset < 0 {
@@ -423,14 +425,30 @@ func (r *propertyPostgresRepository) ListSharedForPartner(ctx context.Context, o
 	}
 
 	query := "SELECT id, metadata FROM core.properties WHERE " +
-		strings.Join(where, " AND ") + " ORDER BY created_at DESC"
+		strings.Join(where, " AND ") + " ORDER BY created_at DESC LIMIT 500"
 
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	if r.db.ServicePool == nil && r.db.GetPool() == nil {
+		rows, err := r.db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanSharedProperties(rows, ownerTenantID)
+	}
+
+	rows, err := r.db.QueryServiceRows(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanSharedProperties(rows, ownerTenantID)
+}
 
+func scanSharedProperties(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}, ownerTenantID string) ([]*property.Property, error) {
 	result := make([]*property.Property, 0)
 	for rows.Next() {
 		var dbID string

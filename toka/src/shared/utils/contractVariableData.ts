@@ -133,8 +133,8 @@ export function buildContractVariableData({
 
   const buyerParty = isRentalDeal ? primaryTenant : primaryBuyer;
   const sellerParty = primaryOwner;
-  const sellerRoles = parties.filter((p) => p.role === "seller");
-  const landlordRoles = parties.filter((p) => p.role === "landlord");
+  const sellerRoles = parties.filter((p) => String(p.role) === "seller");
+  const landlordRoles = parties.filter((p) => String(p.role) === "landlord");
   const sellerList = sellerRoles.length > 0 ? sellerRoles : sellerParty ? [sellerParty] : [];
   const landlordList = landlordRoles.length > 0 ? landlordRoles : isRentalDeal ? owners : [];
   const primarySeller = sellerRoles.find((p) => p.is_primary) || sellerRoles[0] || sellerParty;
