@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -74,8 +75,14 @@ func (h *WhatsAppWebhookHandler) Verify(c *gin.Context) {
 // reenfileirará indefinidamente, criando ruído. Erros internos do
 // processamento são absorvidos via audit + log; Meta não precisa saber.
 func (h *WhatsAppWebhookHandler) Receive(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.Status(http.StatusRequestEntityTooLarge)
+			return
+		}
 		logger.WarnContext(c.Request.Context(), "whatsapp webhook: failed to read body", "error", err.Error())
 		c.Status(http.StatusOK) // ack mesmo assim para evitar retry loop
 		return

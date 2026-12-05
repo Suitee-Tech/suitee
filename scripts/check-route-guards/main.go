@@ -115,6 +115,7 @@ var routeFiles = map[string][]string{
 	"toca-financial": {"toca-financial/internal/handlers/router.go"},
 	"toca-calendar":  {"toca-calendar/internal/handlers/router.go"},
 	"toca-ai":        {"toca-ai/internal/handlers/router.go"},
+	"toca-sites":     {"toca-sites/internal/api/routes/routes.go"},
 	"toca-mcp":       {},
 	"toca-ocr":       {},
 }
@@ -1008,7 +1009,7 @@ var internalErrorLeakRe = regexp.MustCompile(`InternalServerError\(c,\s*[^)]*\.E
 // e mensagem do driver vazam para o cliente.
 func checkInternalErrorLeaks(root string) []violation {
 	var out []violation
-	modules := []string{"gateway", "toca-auth", "toca-core", "toca-crm", "toca-deal", "toca-comm", "toca-financial", "toca-signature", "toca-ops", "toca-calendar", "toca-portal", "toca-ai", "toca-mcp"}
+	modules := []string{"gateway", "toca-auth", "toca-core", "toca-crm", "toca-deal", "toca-comm", "toca-financial", "toca-signature", "toca-ops", "toca-calendar", "toca-portal", "toca-ai", "toca-mcp", "toca-sites"}
 	for _, module := range modules {
 		base := filepath.Join(root, module)
 		_ = filepath.Walk(base, func(path string, info os.FileInfo, err error) error {

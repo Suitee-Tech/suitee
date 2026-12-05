@@ -111,6 +111,30 @@ func (r *accountPostgresRepository) GetCompanyByTaxIDOrEmail(ctx context.Context
 	return &acc, nil
 }
 
+// GetCompanyByTaxIDOrEmailService queries toca_auth.accounts on the service-role
+// pool (BYPASSRLS) for duplicate-CNPJ checks and partner lookups across tenants.
+func (r *accountPostgresRepository) GetCompanyByTaxIDOrEmailService(ctx context.Context, taxID, email string) (*account.Account, error) {
+	if r.db.ServicePool == nil && r.db.GetPool() == nil {
+		return r.GetCompanyByTaxIDOrEmail(ctx, taxID, email)
+	}
+	var metadata []byte
+	err := r.db.QueryServiceRow(ctx, `
+		SELECT metadata
+		FROM toca_auth.accounts
+		WHERE metadata->>'Type' = 'company'
+		  AND (
+				regexp_replace(metadata->'Company'->>'TaxID', '\D', '', 'g') = $1
+		  )
+		LIMIT 1
+	`, taxID).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var acc account.Account
+	_ = json.Unmarshal(metadata, &acc)
+	return &acc, nil
+}
+
 func (r *accountPostgresRepository) GetByIndividualEmail(ctx context.Context, email string) (*account.Account, error) {
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
@@ -166,13 +190,62 @@ func (r *accountPostgresRepository) CreateService(ctx context.Context, acc *acco
 
 func (r *accountPostgresRepository) GetByIDService(ctx context.Context, id string) (*account.Account, error) {
 	var metadata []byte
-	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM toca_auth.accounts WHERE id = $1", id).Scan(&metadata)
+	var err error
+	if database.ServiceTxFromCtx(ctx) {
+		err = r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.accounts WHERE id = $1", id).Scan(&metadata)
+	} else {
+		err = r.db.QueryServiceRow(ctx, "SELECT metadata FROM toca_auth.accounts WHERE id = $1", id).Scan(&metadata)
+	}
 	if err != nil {
 		return nil, nil
 	}
 	var acc account.Account
 	_ = json.Unmarshal(metadata, &acc)
 	return &acc, nil
+}
+
+// GetByIDsService fetches multiple accounts in a single service-pool query to
+// avoid N+1 fan-outs when rendering company members and user groups.
+func (r *accountPostgresRepository) GetByIDsService(ctx context.Context, ids []string) (map[string]*account.Account, error) {
+	out := make(map[string]*account.Account, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	const q = "SELECT id::text, metadata FROM toca_auth.accounts WHERE id::text = ANY($1)"
+	if database.ServiceTxFromCtx(ctx) || (r.db.ServicePool == nil && r.db.GetPool() == nil) {
+		rows, err := r.db.QueryContext(ctx, q, ids)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var metadata []byte
+			if err := rows.Scan(&id, &metadata); err != nil {
+				return nil, err
+			}
+			var acc account.Account
+			_ = json.Unmarshal(metadata, &acc)
+			out[id] = &acc
+		}
+		return out, rows.Err()
+	}
+	rows, err := r.db.QueryServiceRows(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var metadata []byte
+		if err := rows.Scan(&id, &metadata); err != nil {
+			return nil, err
+		}
+		var acc account.Account
+		_ = json.Unmarshal(metadata, &acc)
+		out[id] = &acc
+	}
+	return out, rows.Err()
 }
 
 func (r *accountPostgresRepository) GetByIndividualEmailService(ctx context.Context, email string) (*account.Account, error) {
@@ -212,7 +285,12 @@ func (r *accountPostgresRepository) GetByIndividualPhoneService(ctx context.Cont
 func (r *accountPostgresRepository) UpdateService(ctx context.Context, acc *account.Account) error {
 	acc.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(acc)
-	return r.db.ExecService(ctx, "UPDATE toca_auth.accounts SET metadata = $1 WHERE id = $2", string(metadata), acc.ID)
+	const q = "UPDATE toca_auth.accounts SET metadata = $1 WHERE id = $2"
+	if database.ServiceTxFromCtx(ctx) {
+		_, err := r.db.ExecContext(ctx, q, string(metadata), acc.ID)
+		return err
+	}
+	return r.db.ExecService(ctx, q, string(metadata), acc.ID)
 }
 
 func (r *accountPostgresRepository) DeleteService(ctx context.Context, id string) error {

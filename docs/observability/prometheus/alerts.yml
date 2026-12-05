@@ -15,7 +15,7 @@ groups:
           description: "The application database pool connects with a role that bypasses RLS (BYPASSRLS/SUPERUSER), so tenant isolation depends only on hand-written WHERE tenant_id predicates. Provision a non-bypass role for DATABASE_URI and move pre-auth lookups to the service pool."
 
       - alert: SuiteeServiceUnavailable
-        expr: up{job=~"gateway|toca-(auth|core|crm|deal|comm|financial|signature|ops|calendar|portal)"} == 0
+        expr: up{job=~"gateway|toca-(auth|core|crm|deal|comm|financial|signature|ops|calendar|portal|sites)"} == 0
         for: 2m
         labels:
           severity: critical

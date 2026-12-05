@@ -136,6 +136,7 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePagingWithDefault(limit, offset, 10)
 
 	parseTime := func(v string) (*time.Time, error) {
 		v = strings.TrimSpace(v)
@@ -209,7 +210,6 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Invoices retrieved successfully", invoices, page, int(limit), total)
 }
 

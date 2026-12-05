@@ -43,6 +43,8 @@ const BASE_INSPECTION: Inspection = {
   scheduled_date: "2026-12-03T14:00:00Z",
   inspector_id: "supp-1",
   inspector_name: "Carlos Vistoriador",
+  tenant_id: "tenant-1",
+  updated_at: "2026-12-03T14:00:00Z",
   notes: "Anotação inicial",
   findings: [
     {

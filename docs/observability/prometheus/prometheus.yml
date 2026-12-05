@@ -56,6 +56,14 @@ scrape_configs:
     static_configs:
       - targets: ["toca-ai:8092"]
 
+  - job_name: toca-signature
+    static_configs:
+      - targets: ["toca-signature:8093"]
+
+  - job_name: toca-sites
+    static_configs:
+      - targets: ["toca-sites:9091"]
+
   - job_name: toca-ocr
     static_configs:
       - targets: ["toca-ocr:5001"]

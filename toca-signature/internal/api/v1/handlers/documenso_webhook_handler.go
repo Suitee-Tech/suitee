@@ -16,6 +16,7 @@ package handlers
 //   - 401: X-Documenso-Secret ausente ou inválido
 
 import (
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -51,8 +52,14 @@ func NewDocumensoWebhookHandler(svc *service.WebhookService, secret string) *Doc
 // @Failure      401  {object}  response.Response
 // @Router       /webhooks/documenso [post]
 func (h *DocumensoWebhookHandler) Receive(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			response.Error(c, http.StatusRequestEntityTooLarge, "payload too large")
+			return
+		}
 		response.ValidationError(c, "failed to read body")
 		return
 	}

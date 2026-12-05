@@ -1,9 +1,13 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 )
 
 // N7 (reauditoria de 2026-09-20): a superfície legada `/uploads` é pública e o
@@ -35,6 +39,7 @@ func TestProtectedUploadFSBlocksFinancialProofs(t *testing.T) {
 func TestProtectedUploadFSBlocksBucketsOutsideAllowlist(t *testing.T) {
 	root := t.TempDir()
 	for _, rel := range []string{
+		"toca-documents/tenant-a/ticket-1/attachment.png",
 		"toca-message-attachments/tenant-a/chat/segredo.png",
 		"bucket-futuro/tenant-a/arquivo.pdf", // bucket que ainda não existe
 	} {
@@ -43,6 +48,7 @@ func TestProtectedUploadFSBlocksBucketsOutsideAllowlist(t *testing.T) {
 
 	fs := newProtectedUploadFS(root)
 	for _, path := range []string{
+		"/toca-documents/tenant-a/ticket-1/attachment.png",
 		"/toca-message-attachments/tenant-a/chat/segredo.png",
 		"/bucket-futuro/tenant-a/arquivo.pdf",
 	} {
@@ -74,7 +80,6 @@ func TestProtectedUploadFSKeepsLegacyPublicBucketsAvailable(t *testing.T) {
 		"toca-avatars/tenant-a/avatar.webp",
 		"toca-logos/tenant-a/banner.webp",
 		"toca-property-images/tenant-a/foto.jpg",
-		"toca-documents/tenant-a/ticket-1/attachment.png",
 	}
 	for _, rel := range paths {
 		writeUpload(t, root, rel)
@@ -87,5 +92,28 @@ func TestProtectedUploadFSKeepsLegacyPublicBucketsAvailable(t *testing.T) {
 			t.Fatalf("mídia pública legada %s deveria continuar disponível: %v", path, err)
 		}
 		_ = file.Close()
+	}
+}
+
+func TestProtectedUploadsRouteSandboxesSVG(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	root := t.TempDir()
+	writeUpload(t, root, "toca-logos/tenant-a/logo.svg")
+
+	r := gin.New()
+	registerProtectedUploadsRoute(r, root)
+
+	req := httptest.NewRequest(http.MethodGet, "/uploads/toca-logos/tenant-a/logo.svg", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); csp != "sandbox" {
+		t.Fatalf("expected Content-Security-Policy=sandbox for SVG upload, got %q", csp)
+	}
+	if nosniff := w.Header().Get("X-Content-Type-Options"); nosniff != "nosniff" {
+		t.Fatalf("expected X-Content-Type-Options=nosniff, got %q", nosniff)
 	}
 }

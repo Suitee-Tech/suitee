@@ -50,6 +50,30 @@ func (s *GroupService) WithAccountServiceRepo(repo account.ServiceRepository) *G
 	return s
 }
 
+type accountBatchServiceRepository interface {
+	GetByIDsService(ctx context.Context, ids []string) (map[string]*account.Account, error)
+}
+
+// memberAccounts loads member account details in one batch when supported,
+// falling back to individual reads for test stubs.
+func (s *GroupService) memberAccounts(ctx context.Context, ids []string) map[string]*account.Account {
+	if len(ids) == 0 {
+		return map[string]*account.Account{}
+	}
+	if batchRepo, ok := s.accountServiceRepo.(accountBatchServiceRepository); ok {
+		if byID, err := batchRepo.GetByIDsService(ctx, ids); err == nil {
+			return byID
+		}
+	}
+	byID := make(map[string]*account.Account, len(ids))
+	for _, id := range ids {
+		if acc, err := s.memberAccount(ctx, id); err == nil && acc != nil {
+			byID[id] = acc
+		}
+	}
+	return byID
+}
+
 // memberAccount lê a conta de um membro da empresa pela pool de serviço (RLS
 // não permite ao pool de aplicação ler a conta de terceiros).
 func (s *GroupService) memberAccount(ctx context.Context, accountID string) (*account.Account, error) {
@@ -134,7 +158,7 @@ func (s *GroupService) syncCompanyMemberRole(ctx context.Context, companyID, acc
 	}
 
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil || compAcc == nil {
+	if err != nil || compAcc == nil || compAcc.Company == nil {
 		return errors.New("company not found")
 	}
 
@@ -357,23 +381,35 @@ func (s *GroupService) DeleteGroup(ctx context.Context, requestorID, companyID, 
 		return errors.New("cannot delete a default profile group")
 	}
 
-	// Reassign members to "corretor" role
+	// Reassign non-owner members to "corretor" role and invalidate their tokens.
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err == nil && compAcc != nil {
-		changed := false
+	if err != nil {
+		return err
+	}
+	var reassignedIDs []string
+	if compAcc != nil && compAcc.Company != nil {
 		for i, m := range compAcc.Company.Members {
+			if m.AccountID == compAcc.Company.OwnerID {
+				continue
+			}
 			if m.FunctionalRole == g.RoleID {
 				compAcc.Company.Members[i].FunctionalRole = "corretor"
-				changed = true
+				reassignedIDs = append(reassignedIDs, m.AccountID)
 			}
 		}
-		if changed {
-			_ = s.accountRepo.Update(ctx, compAcc)
+		if len(reassignedIDs) > 0 {
+			if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+				return err
+			}
 		}
 	}
 
 	if err := s.groupRepo.Delete(ctx, companyID, groupID); err != nil {
 		return err
+	}
+
+	for _, memberID := range reassignedIDs {
+		revokeMembershipMark(ctx, s.membershipRevoker, companyID, memberID)
 	}
 
 	// Achado M5 (P2): apagar grupo rebaixa os membros dele para "corretor" —
@@ -412,14 +448,18 @@ func (s *GroupService) ListGroups(ctx context.Context, requestorID, companyID st
 			roleMembers[role] = append(roleMembers[role], m.AccountID)
 		}
 
-		// Fetch user details efficiently
+		memberIDs := make([]string, 0, len(compAcc.Company.Members))
+		for _, m := range compAcc.Company.Members {
+			memberIDs = append(memberIDs, m.AccountID)
+		}
+		accountsByID := s.memberAccounts(ctx, memberIDs)
+
 		userDetails := make(map[string]struct {
 			Name      string
 			AvatarURL string
 		})
-
 		for _, m := range compAcc.Company.Members {
-			if acc, err := s.memberAccount(ctx, m.AccountID); err == nil && acc != nil && acc.Individual != nil {
+			if acc := accountsByID[m.AccountID]; acc != nil && acc.Individual != nil {
 				userDetails[m.AccountID] = struct {
 					Name      string
 					AvatarURL string
@@ -498,25 +538,30 @@ func (s *GroupService) GetGroup(ctx context.Context, requestorID, companyID, gro
 
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err == nil && compAcc != nil {
+		var targetIDs []string
 		for _, m := range compAcc.Company.Members {
 			role := m.FunctionalRole
 			if role == "" {
 				role = "corretor"
 			}
 			if role == g.RoleID {
-				userAcc, err := s.memberAccount(ctx, m.AccountID)
-				if err != nil || userAcc == nil || userAcc.Individual == nil {
-					continue
-				}
-				detail.Members = append(detail.Members, GroupMemberDetail{
-					AccountID: m.AccountID,
-					AddedAt:   time.Now(),
-					AddedBy:   "system",
-					Name:      userAcc.Individual.FullName,
-					Email:     userAcc.Individual.Email,
-					AvatarURL: userAcc.Individual.AvatarURL,
-				})
+				targetIDs = append(targetIDs, m.AccountID)
 			}
+		}
+		accountsByID := s.memberAccounts(ctx, targetIDs)
+		for _, accID := range targetIDs {
+			userAcc := accountsByID[accID]
+			if userAcc == nil || userAcc.Individual == nil {
+				continue
+			}
+			detail.Members = append(detail.Members, GroupMemberDetail{
+				AccountID: accID,
+				AddedAt:   time.Now(),
+				AddedBy:   "system",
+				Name:      userAcc.Individual.FullName,
+				Email:     userAcc.Individual.Email,
+				AvatarURL: userAcc.Individual.AvatarURL,
+			})
 		}
 	}
 
@@ -565,7 +610,7 @@ func (s *GroupService) EnsureDefaultGroupForMember(ctx context.Context, companyI
 	_ = s.EnsureDefaultGroups(ctx, companyID)
 
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil || compAcc == nil {
+	if err != nil || compAcc == nil || compAcc.Company == nil {
 		return errors.New("company not found")
 	}
 

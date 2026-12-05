@@ -65,8 +65,9 @@ func (h *PayoutOrderHandler) List(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
-	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	rawLimit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	rawOffset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, _ := normalizePaging(rawLimit, rawOffset)
 	filter := payout_order.ListFilter{
 		Status:        c.Query("status"),
 		SourceType:    c.Query("source_type"),

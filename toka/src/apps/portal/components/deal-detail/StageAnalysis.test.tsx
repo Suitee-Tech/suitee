@@ -191,10 +191,15 @@ describe("StageAnalysis e tracking no Portal do Cliente", () => {
           busyAppointmentId={null}
           chatLoadingDeal={false}
           isSubmittingProposal={false}
-          signatureRealtimeNonce={null}
+          signatureRealtimeNonce={undefined}
           signatureView={null}
           appointmentPropertyLabel="Imóvel Teste"
-          visitsCopy="Agendar"
+          visitsCopy={{
+            canSchedule: true,
+            sectionIntro: "",
+            notScheduled: { title: "Agendar", description: "", label: "Agendar" },
+            scheduled: { title: "Agendada", description: "", label: "Ver" },
+          }}
           userEmail="ana@example.com"
           onToggleStage={vi.fn()}
           onRetry={vi.fn()}

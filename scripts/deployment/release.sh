@@ -326,51 +326,61 @@ http_status() {
 # sem curl): para estes binários o listener só abre depois do boot completo.
 tcp_open() {
   local host="${1%%:*}" port="${1##*:}"
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 1 bash -c "exec 3<>\"/dev/tcp/${host}/${port}\"" >/dev/null 2>&1
+    return $?
+  fi
+  if command -v nc >/dev/null 2>&1; then
+    nc -z -w 1 "$host" "$port" >/dev/null 2>&1
+    return $?
+  fi
   (exec 3<>"/dev/tcp/${host}/${port}") >/dev/null 2>&1
 }
 
 # container_ready aceita o container como pronto quando:
-#   1. /ready responde 200 — prontidão real (Postgres/RabbitMQ do serviço);
-#   2. /ready (ou /live) responde 401/403 — o health está atrás do middleware de
-#      autenticação (toca-core). Responder HTTP já PROVA que o processo subiu e
-#      montou as rotas: o binário só chega a escutar depois de conectar no
-#      Postgres, cuja falha é fatal no boot. Sem isto o gêmeo do toca-core
-#      esperava 120s por um /ready que nunca retornaria 200 sem token;
-#   3. / responde 200 — nginx do frontend (sem /ready);
-#   4. a porta aceita TCP;
-#   5. o healthcheck do próprio container está healthy (última alternativa).
+#   1. o healthcheck do container já está healthy;
+#   2. /ready responde 200 (Postgres/RabbitMQ prontos; 401/403/503 NÃO contam);
+#   3. fallback para /api/health, /live ou / (200) apenas se /ready não existir (404);
+#   4. tcp_open apenas quando o serviço não declara healthcheck nem servidor HTTP.
 container_ready() {
-  local cid="$1" ports="$2" port path target code health
+  local cid="$1" ports="$2" port path target code ready_code health saw_http
   [[ -n "$cid" ]] || return 1
-  for port in $ports; do
-    target="$(probe_target "$cid" "$port" || true)"
-    [[ -n "$target" ]] || continue
-    for path in /ready /live /; do
-      code="$(http_status "$target" "$path" || true)"
-      case "$code" in
-        200)
-          ROLLING_READY_REASON="${path} respondeu 200 em ${target}"
-          return 0
-          ;;
-        401|403)
-          if [[ "$path" == "/" ]]; then
-            continue
-          fi
-          ROLLING_READY_REASON="${path} respondeu ${code} (health autenticado) em ${target}"
-          return 0
-          ;;
-      esac
-    done
-    if tcp_open "$target"; then
-      ROLLING_READY_REASON="porta ${target} aceitando conexao"
-      return 0
-    fi
-  done
   health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || true)"
   if [[ "$health" == "healthy" ]]; then
     ROLLING_READY_REASON="healthcheck do container healthy"
     return 0
   fi
+  for port in $ports; do
+    target="$(probe_target "$cid" "$port" || true)"
+    [[ -n "$target" ]] || continue
+    saw_http=""
+    ready_code="$(http_status "$target" /ready || true)"
+    if [[ "$ready_code" == "200" ]]; then
+      ROLLING_READY_REASON="/ready respondeu 200 em ${target}"
+      return 0
+    fi
+    if [[ -n "$ready_code" && "$ready_code" != "000" && "$ready_code" != "404" ]]; then
+      # /ready existe mas falhou (ex.: 503 not_ready ou 401/403) — nunca promover nem cair em /live ou tcp_open.
+      continue
+    fi
+    if [[ "$ready_code" == "404" ]]; then
+      saw_http=1
+      for path in /api/health /live /; do
+        code="$(http_status "$target" "$path" || true)"
+        if [[ -n "$code" && "$code" != "000" ]]; then
+          saw_http=1
+        fi
+        if [[ "$code" == "200" ]]; then
+          ROLLING_READY_REASON="${path} respondeu 200 em ${target}"
+          return 0
+        fi
+      done
+    fi
+    if [[ "$health" == "none" && -z "$saw_http" ]] && tcp_open "$target"; then
+      ROLLING_READY_REASON="porta ${target} aceitando conexao"
+      return 0
+    fi
+  done
   return 1
 }
 

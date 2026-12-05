@@ -108,6 +108,11 @@ func (r *recordingTicketRepo) Update(_ context.Context, t *ticket.Ticket) error 
 	return nil
 }
 
+func (r *recordingTicketRepo) List(_ context.Context, tenantID string, _ ticket.ListFilters) ([]*ticket.Ticket, int64, error) {
+	r.record(tenantID)
+	return []*ticket.Ticket{}, 0, nil
+}
+
 func (r *recordingTicketRepo) ListByRequester(_ context.Context, tenantID, _ string) ([]*ticket.Ticket, error) {
 	r.record(tenantID)
 	return []*ticket.Ticket{}, nil
@@ -511,4 +516,38 @@ func TestInternalMaintenance_ListByProperty_TenantIsEnforced(t *testing.T) {
 			"serviço sem tenant explícito deveria ser recusado como validação, veio %d", w.Code)
 		assert.Empty(t, maint.seen())
 	})
+}
+
+func TestSecuredTickets_RejectsQueryTenantBypass(t *testing.T) {
+	core := &permissionsServer{}
+	coreSrv := core.start(t)
+	defer coreSrv.Close()
+	core.set("tickets:read", "rentals:inspect")
+	t.Setenv("CORE_SERVICE_URL", coreSrv.URL)
+	t.Setenv("REDIS_URI", "")
+
+	jwks := newTestJWKS(t)
+	defer jwks.server.Close()
+
+	insp, tkt, maint := newOpsFakes()
+	r := opsRouter(t, jwks.server.URL, insp, tkt, maint)
+	key := withNamedServiceKey(t, "toca-deal", "key-deal", "tenant-a")
+
+	// Permissioned user routes reject internal service keys before reaching the handler.
+	wService := doInternalRequest(t, r, http.MethodGet, "/api/v1/tickets/tkt-1?tenant_id=tenant-vitima", "",
+		map[string]string{"X-Internal-Key": key, "X-Tenant-Id": "tenant-a"})
+	assert.Equal(t, http.StatusForbidden, wService.Code)
+	assert.Empty(t, tkt.seen())
+
+	// Authenticated JWT user passing ?tenant_id=tenant-vitima must stay scoped to token tenant (tenant-a).
+	token := jwks.token(t, "tenant-a", "operacoes")
+	wTicket := doInternalRequest(t, r, http.MethodGet, "/api/v1/tickets/tkt-1?tenant_id=tenant-vitima", "",
+		map[string]string{"Authorization": "Bearer " + token})
+	assert.Equal(t, http.StatusOK, wTicket.Code, "unexpected status: %s", wTicket.Body.String())
+	assert.Equal(t, []string{"tenant-a"}, tkt.seen())
+
+	wList := doInternalRequest(t, r, http.MethodGet, "/api/v1/tickets?tenant_id=tenant-vitima", "",
+		map[string]string{"Authorization": "Bearer " + token})
+	assert.Equal(t, http.StatusOK, wList.Code, "unexpected status: %s", wList.Body.String())
+	assert.NotContains(t, tkt.seen(), "tenant-vitima")
 }

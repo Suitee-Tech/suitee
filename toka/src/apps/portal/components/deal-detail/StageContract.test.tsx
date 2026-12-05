@@ -44,7 +44,6 @@ const finishedDeal: DealDTO = {
       email: "lucas.comprador@teste.com",
       role: "buyer",
       status: "SIGNED",
-      required: true,
     },
     {
       id: "sig-owner",
@@ -52,7 +51,6 @@ const finishedDeal: DealDTO = {
       email: "marcelo@teste.com",
       role: "owner",
       status: "SIGNED",
-      required: true,
     },
   ],
 };
@@ -90,6 +88,7 @@ describe("StageContract", () => {
           envelope_status: "FINISHED",
           signed_count: 2,
           total_count: 2,
+          other_signers: [],
         }}
       />,
     );

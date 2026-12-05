@@ -102,22 +102,12 @@ func (h *OwnerStatementHandler) GetAdmin(c *gin.Context) {
 // @Router       /client-portal/owner-statements [get]
 func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 	ctx := c.Request.Context()
-	tenantID, err := context.GetTenantID(ctx)
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
-		return
-	}
 	accountID, _ := context.GetAccountID(ctx)
-	if accountID == "" {
-		response.Forbidden(c, "account context required")
+	scopes, ok := resolvePortalScopes(c, h.crossRepo, 403)
+	if !ok {
 		return
 	}
-	leadIDs, err := h.crossRepo.LeadIDsForAccount(ctx, tenantID, accountID)
-	if err != nil {
-		respondInternalError(c, err)
-		return
-	}
-	if len(leadIDs) == 0 {
+	if len(scopes) == 0 {
 		// LGPD: sem leads vinculados ao account → 200 com statement vazio
 		// para não vazar a existência (ou não) de owner-id no tenant.
 		response.Success(c, "No owner leads found for this account", []any{})
@@ -128,37 +118,40 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 		response.ValidationError(c, err.Error())
 		return
 	}
-	// Quando o account tem múltiplos leads (raro mas possível: investidor
-	// com várias entidades cadastradas), agregamos todos os statements
-	// num único response somando os totais.
-	first, err := h.service.GenerateMonthly(ctx, tenantID, leadIDs[0], year, month)
-	if err != nil {
-		respondInternalError(c, err)
-		return
-	}
-	for _, lid := range leadIDs[1:] {
-		extra, err := h.service.GenerateMonthly(ctx, tenantID, lid, year, month)
-		if err != nil {
-			respondInternalError(c, err)
-			return
+	var first *service.MonthlyStatement
+	for _, sc := range scopes {
+		for _, lid := range sc.LeadIDs {
+			stmt, err := h.service.GenerateMonthly(ctx, sc.TenantID, lid, year, month)
+			if err != nil {
+				respondInternalError(c, err)
+				return
+			}
+			if first == nil {
+				first = stmt
+				continue
+			}
+			first.GrossRent += stmt.GrossRent
+			first.AdminFeeAmount += stmt.AdminFeeAmount
+			first.MaintenanceDeductions += stmt.MaintenanceDeductions
+			first.OtherDeductions += stmt.OtherDeductions
+			first.NetAmount += stmt.NetAmount
+			first.OwnerBalanceTotal += stmt.OwnerBalanceTotal
+			first.ReservedAmount += stmt.ReservedAmount
+			first.BlockedAmount += stmt.BlockedAmount
+			first.AvailableAmount += stmt.AvailableAmount
+			first.BalanceCoveredCount += stmt.BalanceCoveredCount
+			first.ManagedBillsTotal += stmt.ManagedBillsTotal
+			first.ManagedBills = append(first.ManagedBills, stmt.ManagedBills...)
+			first.JournalTotals.Revenue += stmt.JournalTotals.Revenue
+			first.JournalTotals.OwnerPayable += stmt.JournalTotals.OwnerPayable
+			first.JournalTotals.AccountsReceivable += stmt.JournalTotals.AccountsReceivable
+			first.JournalTotals.Cash += stmt.JournalTotals.Cash
+			first.Transfers = append(first.Transfers, stmt.Transfers...)
 		}
-		first.GrossRent += extra.GrossRent
-		first.AdminFeeAmount += extra.AdminFeeAmount
-		first.MaintenanceDeductions += extra.MaintenanceDeductions
-		first.OtherDeductions += extra.OtherDeductions
-		first.NetAmount += extra.NetAmount
-		first.OwnerBalanceTotal += extra.OwnerBalanceTotal
-		first.ReservedAmount += extra.ReservedAmount
-		first.BlockedAmount += extra.BlockedAmount
-		first.AvailableAmount += extra.AvailableAmount
-		first.BalanceCoveredCount += extra.BalanceCoveredCount
-		first.ManagedBillsTotal += extra.ManagedBillsTotal
-		first.ManagedBills = append(first.ManagedBills, extra.ManagedBills...)
-		first.JournalTotals.Revenue += extra.JournalTotals.Revenue
-		first.JournalTotals.OwnerPayable += extra.JournalTotals.OwnerPayable
-		first.JournalTotals.AccountsReceivable += extra.JournalTotals.AccountsReceivable
-		first.JournalTotals.Cash += extra.JournalTotals.Cash
-		first.Transfers = append(first.Transfers, extra.Transfers...)
+	}
+	if first == nil {
+		response.Success(c, "No owner leads found for this account", []any{})
+		return
 	}
 	first.RebuildFlowSummaries()
 	// OwnerLeadID na resposta agregada vira o do account (não há um

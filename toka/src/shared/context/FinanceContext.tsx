@@ -87,7 +87,7 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 const normalizeTransactionStatus = (status: TransactionDTO["status"]): Transaction["status"] => {
-  switch (status.trim().toUpperCase()) {
+  switch (String(status ?? "").trim().toUpperCase()) {
     case "PAID":
     case "PAGO":
       return "Pago";

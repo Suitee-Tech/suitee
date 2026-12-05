@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useOptionalAuth } from "../context/AuthContext";
 import { toast } from "sonner";
 import { notifyApiError } from "../services/errorToast";
 import { contractService } from "../services/contract.service";
@@ -47,16 +48,18 @@ function replaceById<T extends { id: string }>(
 }
 
 export function useContractsListQuery() {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: contractsKeys.list(),
+    queryKey: contractsKeys.list(tenantId),
     queryFn: fetchContractsList,
     staleTime: 30_000,
   });
 }
 
 export function useContractChargesQuery(contractId: string | null | undefined) {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: contractsKeys.charges(contractId ?? ""),
+    queryKey: contractsKeys.charges(contractId ?? "", tenantId),
     queryFn: () => fetchContractCharges(contractId!),
     enabled: Boolean(contractId),
     staleTime: 30_000,
@@ -64,8 +67,9 @@ export function useContractChargesQuery(contractId: string | null | undefined) {
 }
 
 export function useContractTransfersQuery(contractId: string | null | undefined) {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: contractsKeys.transfers(contractId ?? ""),
+    queryKey: contractsKeys.transfers(contractId ?? "", tenantId),
     queryFn: () => fetchContractTransfers(contractId!),
     enabled: Boolean(contractId),
     staleTime: 30_000,
@@ -93,16 +97,17 @@ export function useNotifyChargeMutation() {
 
 export function useMarkChargePaidMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: ({ chargeId, data }: { chargeId: string; data: MarkPaidDTO }) => chargeService.markPaid(chargeId, data),
     onSuccess: () => {
       if (contractId) {
-        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
-        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
       }
-      qc.invalidateQueries({ queryKey: lancamentosKeys.charges() });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.commissions() });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.charges(tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.commissions(tenantId) });
       toast.success("Pagamento registrado");
     },
     onError: (error: any) => {
@@ -138,18 +143,19 @@ export function useRepairRentalAllocationsEligibilityQuery(
  */
 export function useRepairRentalAllocationsMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: ({ chargeId, reason }: { chargeId: string; reason: string }) =>
       chargeService.repairRentalAllocations(chargeId, reason),
     onSuccess: (response) => {
       if (contractId) {
-        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
-        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
       }
-      qc.invalidateQueries({ queryKey: lancamentosKeys.charges() });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.commissions() });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.payouts() });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.charges(tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.commissions(tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.payouts(tenantId) });
 
       const result = unwrapApiData<RepairRentalAllocationsResult>(response);
       if (result?.warnings?.length) {
@@ -175,10 +181,11 @@ export function useRepairRentalAllocationsMutation(contractId: string | null | u
 
 export function useCreateChargeMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (data: CreateChargeDTO) => chargeService.create(data),
     onSuccess: (_res, vars) => {
-      qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id) });
+      qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id, tenantId) });
       toast.success("Cobrança criada com sucesso");
     },
     onError: (error: any) => {
@@ -189,11 +196,12 @@ export function useCreateChargeMutation() {
 
 export function useCreateTransferMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (data: CreateTransferDTO) => transferService.create(data),
     onSuccess: (_res, vars) => {
-      qc.invalidateQueries({ queryKey: contractsKeys.transfers(vars.contract_id) });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
+      qc.invalidateQueries({ queryKey: contractsKeys.transfers(vars.contract_id, tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
       toast.success("Repasse gerado com sucesso");
     },
     onError: (error: any) => {
@@ -204,11 +212,12 @@ export function useCreateTransferMutation() {
 
 export function useApproveTransferMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (transferId: string) => transferService.approve(transferId),
     onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
+      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
       toast.success("Repasse aprovado");
     },
     onError: (error: any) => {
@@ -219,6 +228,7 @@ export function useApproveTransferMutation(contractId: string | null | undefined
 
 export function useProcessTransferMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (
       input:
@@ -233,8 +243,8 @@ export function useProcessTransferMutation(contractId: string | null | undefined
       return transferService.process(transferId, evidence);
     },
     onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
-      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
+      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
       toast.success("Repasse processado");
     },
     onError: (error: any) => {
@@ -243,11 +253,13 @@ export function useProcessTransferMutation(contractId: string | null | undefined
   });
 }
 
-export const rentalChargeConfigKey = (contractId: string) => ["contracts", contractId, "rental-charge-config"] as const;
+export const rentalChargeConfigKey = (contractId: string, tenantId?: string | null) =>
+  ["contracts", tenantId ?? "no-tenant", contractId, "rental-charge-config"] as const;
 
 export function useRentalChargeConfigQuery(contractId: string | null | undefined) {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: rentalChargeConfigKey(contractId ?? ""),
+    queryKey: rentalChargeConfigKey(contractId ?? "", tenantId),
     queryFn: () => rentalChargeConfigService.getByContractId(contractId!),
     enabled: Boolean(contractId),
     staleTime: 30_000,
@@ -256,12 +268,13 @@ export function useRentalChargeConfigQuery(contractId: string | null | undefined
 
 export function useCreateRentalChargeConfigMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (data: CreateRentalChargeConfigDTO) => rentalChargeConfigService.create(data),
     onSuccess: (res, vars) => {
-      qc.setQueryData(rentalChargeConfigKey(vars.contract_id), res.config);
-      qc.invalidateQueries({ queryKey: rentalChargeConfigKey(vars.contract_id) });
-      qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id) });
+      qc.setQueryData(rentalChargeConfigKey(vars.contract_id, tenantId), res.config);
+      qc.invalidateQueries({ queryKey: rentalChargeConfigKey(vars.contract_id, tenantId) });
+      qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id, tenantId) });
       toast.success("Plano-base salvo. Revise a composição e emita as cobranças quando estiver pronto.");
     },
     onError: (error: any) => {
@@ -272,13 +285,14 @@ export function useCreateRentalChargeConfigMutation() {
 
 export function useUpdateRentalChargeConfigMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateRentalChargeConfigDTO }) => rentalChargeConfigService.update(id, data),
     onSuccess: (updated) => {
       if (contractId) {
-        qc.setQueryData(rentalChargeConfigKey(contractId), updated);
-        qc.invalidateQueries({ queryKey: rentalChargeConfigKey(contractId) });
-        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
+        qc.setQueryData(rentalChargeConfigKey(contractId, tenantId), updated);
+        qc.invalidateQueries({ queryKey: rentalChargeConfigKey(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
       }
       toast.success("Configuração atualizada");
     },
@@ -295,10 +309,11 @@ export function useUpdateRentalChargeConfigMutation(contractId: string | null | 
 
 export function useGenerateRentalChargesMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (configId: string) => rentalChargeConfigService.generateCharges(configId),
     onSuccess: (res) => {
-      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
+      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
       if (res.charges_created > 0) {
         toast.success(`${res.charges_created} cobranças emitidas`);
       } else {
@@ -477,10 +492,11 @@ export function useRunReminderRulesNowMutation() {
 
 export function useTerminateContractMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation<Contract, Error, { id: string; reason?: string }>({
     mutationFn: ({ id }) => contractService.update(id, { status: "TERMINATED" } as any),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: contractsKeys.list() });
+      qc.invalidateQueries({ queryKey: contractsKeys.list(tenantId) });
       toast.success("Contrato encerrado");
     },
     onError: (error: any) => {
@@ -502,6 +518,7 @@ interface AdjustContractMutationContext {
 
 export function useAdjustContractMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation<
     Contract,
     Error,
@@ -518,7 +535,7 @@ export function useAdjustContractMutation() {
         } as any,
       ),
     onMutate: async ({ id, data }) => {
-      const queryKey = contractsKeys.list();
+      const queryKey = contractsKeys.list(tenantId);
       await qc.cancelQueries({ queryKey });
       const previous = qc.getQueryData<Contract[]>(queryKey);
       qc.setQueryData<Contract[]>(queryKey, (current = []) =>
@@ -530,7 +547,7 @@ export function useAdjustContractMutation() {
     },
     onSuccess: (updated) => {
       qc.setQueryData<Contract[]>(
-        contractsKeys.list(),
+        contractsKeys.list(tenantId),
         (current) => replaceById(current, updated),
       );
       toast.success("Reajuste aplicado com sucesso");
@@ -542,7 +559,7 @@ export function useAdjustContractMutation() {
       notifyApiError(error, { context: "Aplicar reajuste" });
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: contractsKeys.list() });
+      qc.invalidateQueries({ queryKey: contractsKeys.list(tenantId) });
     },
   });
 }

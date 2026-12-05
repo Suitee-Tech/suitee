@@ -4,8 +4,6 @@ import { Navigate } from "react-router";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
 import { RouteLoading } from "../../shared/components/RouteLoading";
 import { PortalProtectedRoute } from "./components/PortalProtectedRoute";
-import { PortalRoot } from "./PortalRoot";
-import { PortalLayout } from "./shell/PortalLayout";
 
 const routeError = <RouteErrorFallback />;
 
@@ -19,6 +17,8 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
   };
 };
 
+const PortalRoot = withSuspense(lazy(() => import("./PortalRoot").then((m) => ({ default: m.PortalRoot }))));
+const PortalLayout = withSuspense(lazy(() => import("./shell/PortalLayout").then((m) => ({ default: m.PortalLayout }))));
 const PortalLoginPage = withSuspense(lazy(() => import("./pages/PortalLogin").then((m) => ({ default: m.PortalLogin }))));
 const PortalDashboardPage = withSuspense(lazy(() => import("./pages/PortalDashboard").then((m) => ({ default: m.PortalDashboard }))));
 const PortalDealDetailPage = withSuspense(lazy(() => import("./pages/PortalDealDetail").then((m) => ({ default: m.PortalDealDetail }))));

@@ -456,16 +456,17 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
               <>
                 <div className="p-6 space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Nome completo</label>
-                    <SettingsInput value={inviteName} onChange={setInviteName} placeholder="Ex.: Mariana Souza" />
+                    <label htmlFor="team-invite-name" className="text-xs font-bold text-muted-foreground uppercase">Nome completo</label>
+                    <SettingsInput id="team-invite-name" value={inviteName} onChange={setInviteName} placeholder="Ex.: Mariana Souza" />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">E-mail do usuário</label>
-                    <SettingsInput value={inviteEmail} onChange={setInviteEmail} placeholder="exemplo@imobiliaria.com" type="email" />
+                    <label htmlFor="team-invite-email" className="text-xs font-bold text-muted-foreground uppercase">E-mail do usuário</label>
+                    <SettingsInput id="team-invite-email" value={inviteEmail} onChange={setInviteEmail} placeholder="exemplo@imobiliaria.com" type="email" />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-muted-foreground uppercase">Perfil de Acesso</label>
+                    <label htmlFor="team-invite-role" className="text-xs font-bold text-muted-foreground uppercase">Perfil de Acesso</label>
                     <SettingsSelect
+                      id="team-invite-role"
                       value={inviteRole}
                       onChange={setInviteRole}
                       options={[
@@ -506,8 +507,9 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
           </div>
           <div className="p-6 space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase">Selecione o novo Grupo/Perfil</label>
+              <label htmlFor="team-move-group" className="text-xs font-bold text-muted-foreground uppercase">Selecione o novo Grupo/Perfil</label>
               <SettingsSelect
+                id="team-move-group"
                 value={targetGroupId}
                 onChange={setTargetGroupId}
                 options={[{ value: "", label: "Selecione um grupo..." }, ...groups.map((g) => ({ value: g.id, label: g.name }))]}

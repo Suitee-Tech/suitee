@@ -2,9 +2,7 @@ package events
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -13,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/database"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -230,7 +229,7 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 			// Erro de SQL NÃO é "não encontrado": foi exatamente essa confusão
 			// (received_at inexistente → 404) que fez o replay parecer que a
 			// mensagem não estava na tabela.
-			if errors.Is(err, sql.ErrNoRows) {
+			if database.IsNoRows(err) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "dlq event not found"})
 				return
 			}

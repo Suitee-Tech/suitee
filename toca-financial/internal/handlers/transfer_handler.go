@@ -171,6 +171,7 @@ func (h *TransferHandler) Create(c *gin.Context) {
 func (h *TransferHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePaging(limit, offset)
 	contractID := c.Query("contract_id")
 	ownerID := c.Query("owner_id")
 	status := c.Query("status")
@@ -254,7 +255,6 @@ func (h *TransferHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Transfers retrieved successfully", transfers, page, int(limit), total)
 }
 

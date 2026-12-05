@@ -497,3 +497,55 @@ func TestWebhook_MalformedBody_Returns400(t *testing.T) {
 		t.Errorf("status = %d, want 400", w.Code)
 	}
 }
+
+type perTenantCreds struct{}
+
+func (perTenantCreds) Get(_ context.Context, tenantID string) (*credential.Credentials, error) {
+	if tenantID == "tenant-custom" {
+		return &credential.Credentials{
+			BaseURL:       "https://sandbox.clicksign.com",
+			AccessToken:   "tok-custom",
+			WebhookSecret: "custom-tenant-secret",
+			Environment:   "sandbox",
+		}, nil
+	}
+	return &credential.Credentials{
+		BaseURL:       "https://sandbox.clicksign.com",
+		AccessToken:   "tok-global",
+		WebhookSecret: testSecret,
+		Environment:   "sandbox",
+	}, nil
+}
+
+func TestWebhook_UsesPerTenantWebhookSecret(t *testing.T) {
+	env := envelopeWithSigners("cs-env-1", "cs-sig-1", "cs-sig-2")
+	env.TenantID = "tenant-custom"
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{
+		"cs-env-1": env,
+	}}
+	bus := &stubBus{}
+	svc := service.NewWebhookService(repo, bus)
+	h := handlers.NewWebhookHandler(svc, perTenantCreds{}, nil)
+	r := gin.New()
+	r.POST("/webhooks/clicksign", h.Receive)
+
+	body := loadFixture(t, "sign.json")
+
+	// Global secret must be rejected for a tenant that configured its own secret.
+	reqGlobal := httptest.NewRequest(http.MethodPost, "/webhooks/clicksign", bytes.NewReader(body))
+	reqGlobal.Header.Set("Content-Hmac", clicksign.SignBody(body, testSecret))
+	wGlobal := httptest.NewRecorder()
+	r.ServeHTTP(wGlobal, reqGlobal)
+	if wGlobal.Code != http.StatusUnauthorized {
+		t.Fatalf("expected global secret to be rejected when tenant has custom secret, got %d", wGlobal.Code)
+	}
+
+	// Tenant custom secret succeeds.
+	reqTenant := httptest.NewRequest(http.MethodPost, "/webhooks/clicksign", bytes.NewReader(body))
+	reqTenant.Header.Set("Content-Hmac", clicksign.SignBody(body, "custom-tenant-secret"))
+	wTenant := httptest.NewRecorder()
+	r.ServeHTTP(wTenant, reqTenant)
+	if wTenant.Code != http.StatusOK {
+		t.Fatalf("expected per-tenant secret to succeed, got %d: %s", wTenant.Code, wTenant.Body.String())
+	}
+}

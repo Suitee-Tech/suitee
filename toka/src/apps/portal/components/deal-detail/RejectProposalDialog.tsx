@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Button } from "../../../../shared/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../../shared/ui/dialog";
 import { Textarea } from "../../../../shared/ui/textarea";
@@ -24,6 +25,7 @@ export function RejectProposalDialog({
   isSubmitting,
   onConfirm,
 }: RejectProposalDialogProps) {
+  const counterId = useId();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -32,10 +34,11 @@ export function RejectProposalDialog({
         </DialogHeader>
         <div className="py-4">
           <div className="mb-3">
-            <label className="text-xs font-bold text-foreground/80">
+            <label htmlFor={counterId} className="text-xs font-bold text-foreground/80">
               Valor da contraproposta (opcional)
             </label>
             <MoneyInput
+              id={counterId}
               withSymbol
               value={rejectCounterValue ?? undefined}
               onChange={(v) => onCounterValueChange(v ?? null)}

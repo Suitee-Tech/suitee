@@ -243,6 +243,7 @@ func (h *FiscalHandler) ListNfse(c *gin.Context) {
 	status := c.Query("status")
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePagingWithDefault(limit, offset, 20)
 
 	nfses, total, err := h.service.ListNfse(c.Request.Context(), tenantID, month, status, limit, offset)
 	if err != nil {
@@ -250,7 +251,6 @@ func (h *FiscalHandler) ListNfse(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "NFS-e retrieved successfully", nfses, page, int(limit), total)
 }
 
@@ -422,6 +422,7 @@ func (h *FiscalHandler) ListReports(c *gin.Context) {
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePagingWithDefault(limit, offset, 20)
 	// Filtros opcionais do gerenciador de relatórios: tipo e ano-calendário.
 	year, _ := strconv.Atoi(c.Query("year"))
 
@@ -436,7 +437,6 @@ func (h *FiscalHandler) ListReports(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Reports retrieved successfully", reports, page, int(limit), total)
 }
 

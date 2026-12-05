@@ -21,6 +21,9 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
 	};
 };
 
+const AdminSessionRootPage = withSuspense(
+  lazy(() => import("../apps/admin/AdminSessionRoot").then((m) => ({ default: m.AdminSessionRoot }))),
+);
 const LoginPage = withSuspense(lazy(() => import("./pages/Login").then((m) => ({ default: m.Login }))));
 const NotRegisteredPage = withSuspense(lazy(() => import("./pages/NotRegistered").then((m) => ({ default: m.NotRegistered }))));
 const ForgotPasswordPage = withSuspense(lazy(() => import("./pages/ForgotPassword").then((m) => ({ default: m.ForgotPassword }))));
@@ -59,20 +62,26 @@ export const router = createBrowserRouter([
         element: <ProtectedRoute />,
         errorElement: routeError,
         children: [
-          // P2/M19 — a rota declara a permissão que o servidor exige (`ai:use`).
-          // A página já mostrava "acesso restrito" desde o P1/A8; declarar aqui
-          // impede que a URL abra a casca do app para quem não tem a capacidade.
           {
-            path: "inteligencia",
-            element: (
-              <RequirePermission permission="ai:use">
-                <InteligenciaPage />
-              </RequirePermission>
-            ),
+            Component: AdminSessionRootPage,
             errorElement: routeError,
+            children: [
+              // P2/M19 — a rota declara a permissão que o servidor exige (`ai:use`).
+              // A página já mostrava "acesso restrito" desde o P1/A8; declarar aqui
+              // impede que a URL abra a casca do app para quem não tem a capacidade.
+              {
+                path: "inteligencia",
+                element: (
+                  <RequirePermission permission="ai:use">
+                    <InteligenciaPage />
+                  </RequirePermission>
+                ),
+                errorElement: routeError,
+              },
+              getAdminLayoutRouteObject(),
+              { path: "*", Component: NotFoundRoute, errorElement: routeError },
+            ],
           },
-          getAdminLayoutRouteObject(),
-          { path: "*", Component: NotFoundRoute, errorElement: routeError },
         ],
       },
     ],

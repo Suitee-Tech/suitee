@@ -270,17 +270,22 @@ export function CalendarProvider({
 
   useEffect(() => {
     if (appointments.length === 0 || leads.length === 0) return;
-    setLeads((prev) =>
-      prev.map((lead) => {
+    setLeads((prev) => {
+      let changed = false;
+      const next = prev.map((lead) => {
         if (lead.status === "Novo" || lead.status === "Em Atendimento" || lead.status === "Qualificado") {
           const hasVisit = appointments.some(
             (a) => a.leadId === lead.id && a.type === "Visita" && (a.status === "Confirmado" || (!a.requestedByClient && a.status === "Agendado")),
           );
-          if (hasVisit) return { ...lead, status: "Visita Agendada" as LeadStatus };
+          if (hasVisit) {
+            changed = true;
+            return { ...lead, status: "Visita Agendada" as LeadStatus };
+          }
         }
         return lead;
-      }),
-    );
+      });
+      return changed ? next : prev;
+    });
   }, [appointments, leads.length, setLeads]);
 
   const addAppointment = useCallback(

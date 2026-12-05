@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	chargedomain "github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -232,6 +233,10 @@ func (h *PaymentWebhookHandler) processPaymentConfirmed(c *gin.Context, evt *pro
 		response.Error(c, http.StatusInternalServerError, "internal error processing webhook")
 		return err
 	}
+
+	// Propaga o tenant resolvido para o contexto antes da transação de baixa
+	// (applyJWTClaimsHook exige tenant_id no ctx para a política de RLS do pool).
+	ctx = pkgcontext.WithTenantID(ctx, tenantID)
 
 	amountFloat := float64(evt.AmountCents) / 100.0
 	paidAt := evt.PaidAt

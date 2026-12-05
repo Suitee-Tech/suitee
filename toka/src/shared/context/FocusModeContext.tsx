@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from "react";
 import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
 
@@ -50,8 +50,10 @@ export function FocusModeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const value = useMemo(() => ({ focusMode, toggleFocusMode }), [focusMode, toggleFocusMode]);
+
   return (
-    <FocusModeContext.Provider value={{ focusMode, toggleFocusMode }}>
+    <FocusModeContext.Provider value={value}>
       {children}
     </FocusModeContext.Provider>
   );
