@@ -282,7 +282,7 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 			l.UpdatedSeq = newSeq
 			return nil
 		}
-		if err == sql.ErrNoRows {
+		if database.IsNoRows(err) {
 			return nil
 		}
 		if !isMissingUpdatedSeq(err) {

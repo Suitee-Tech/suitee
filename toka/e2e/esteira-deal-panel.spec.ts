@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { waitForSettledUi } from './fixtures/waitForSettledUi';
 
 // Painel lateral de um item da Esteira no celular.
 //
@@ -135,8 +136,9 @@ async function openDealPanel(page: Page) {
   await page.goto('/esteira');
   await expect(page.getByText('Diego Santos').first()).toBeVisible();
   await page.getByText('Diego Santos').first().click();
-  await expect(page.locator('[role="dialog"]')).toBeVisible();
-  await page.waitForTimeout(400);
+  const dialog = page.locator('[role="dialog"]');
+  await expect(dialog).toBeVisible();
+  await waitForSettledUi(page, dialog);
 }
 
 for (const viewport of [

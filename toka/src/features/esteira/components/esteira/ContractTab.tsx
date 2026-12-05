@@ -202,10 +202,11 @@ export function ContractTab({
   useEffect(() => {
     refreshBillingDraft();
   }, [refreshBillingDraft]);
+  const tenantId = auth?.user?.current_company_id ?? dealDetails?.tenant_id ?? "no-tenant";
   const todayDate = new Date().toISOString().split("T")[0];
   const rentalPlanCacheKey = useMemo(
-    () => buildRentalPlanCacheKey(dealDetails?.id),
-    [dealDetails?.id],
+    () => buildRentalPlanCacheKey(dealDetails?.id, tenantId),
+    [dealDetails?.id, tenantId],
   );
   const cachedRentalPlan = dealDetails?.id
     ? queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey)
@@ -239,7 +240,7 @@ export function ContractTab({
   );
 
   const financialSettingsQuery = useQuery({
-    queryKey: ["financial-settings"],
+    queryKey: ["financial-settings", tenantId],
     queryFn: () => tenantFinancialSettingsService.get(),
     // Sem acesso financeiro a consulta nem sai: o servidor responderia 403 e a
     // tela ficaria com um erro de rede que o usuário não pode resolver.
@@ -1778,7 +1779,7 @@ export function ContractTab({
           onClose={() => setShowBillingDraftWizard(false)}
           onSaved={() => {
             refreshBillingDraft();
-            queryClient.invalidateQueries({ queryKey: ["financial-preview"] });
+            queryClient.invalidateQueries({ queryKey: ["financial-preview", tenantId] });
             setShowBillingDraftWizard(false);
           }}
         />

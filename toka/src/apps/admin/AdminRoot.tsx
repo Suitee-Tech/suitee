@@ -1,6 +1,6 @@
 import { Outlet } from "react-router";
 import { RouteTitle } from "../../shared/components/RouteTitle";
-import { AdminAuthProviders } from "./AdminProviders";
+import { AdminAuthProviders } from "./AdminAuthProviders";
 
 export function AdminRoot() {
   return (

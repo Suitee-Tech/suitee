@@ -115,10 +115,6 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(workerCtx, cfg, pgDB, eventBus, storageService)
-	// RequestID, Logger, RequestTimeout and Recovery are now part of
-	// the base stack applied inside SetupRouter via pkgmw.Setup.
-	// Tracing stays here because it needs the service name.
-	r.Use(tracing.Middleware("toca-crm"))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewDynamicRabbitMQChecker(rb))

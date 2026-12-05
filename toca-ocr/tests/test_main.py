@@ -100,3 +100,56 @@ def test_parse_validation_and_success(client, monkeypatch):
     assert resp_ok.status_code == 200
     assert resp_ok.json()["text"] == "Contrato de Locação"
     assert resp_ok.json()["pages"] == 1
+
+
+def test_internal_key_fails_closed_when_unset(monkeypatch):
+    monkeypatch.setattr(ocr_main, "get_converter", lambda: SimpleNamespace())
+    monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
+    with TestClient(ocr_main.app) as c:
+        resp = c.post(
+            "/ocr/parse",
+            files={"file": ("doc.pdf", b"%PDF-1.4\nfake", "application/pdf")},
+        )
+        assert resp.status_code == 401
+
+
+def test_source_url_ssrf_and_size_caps(client, monkeypatch):
+    headers = {"X-Internal-Key": "test-internal-secret"}
+
+    for bad_url in (
+        "file:///etc/passwd",
+        "http://127.0.0.1:8080/secret",
+        "http://169.254.169.254/latest/meta-data/",
+        "https://user:pass@example.com/a.pdf",
+    ):
+        resp = client.post("/ocr/parse", headers=headers, json={"source_url": bad_url})
+        assert resp.status_code == 400, f"expected 400 for {bad_url}, got {resp.status_code}"
+
+    monkeypatch.setattr(ocr_main, "MAX_DOCUMENT_BYTES", 8)
+    resp_big = client.post(
+        "/ocr/parse",
+        headers=headers,
+        files={"file": ("big.pdf", b"0123456789", "application/pdf")},
+    )
+    assert resp_big.status_code == 413
+
+
+def test_ensure_writable_cache_dirs_redirects_unwritable_empty_paths(tmp_path, monkeypatch):
+    readonly_dir = tmp_path / "readonly-cache"
+    readonly_dir.mkdir()
+    monkeypatch.setenv("HF_HOME", str(readonly_dir / "hf"))
+    monkeypatch.setenv("DOCLING_ARTIFACTS_PATH", str(readonly_dir / "docling"))
+    monkeypatch.setenv("EASYOCR_MODULE_PATH", str(readonly_dir / "easyocr"))
+    monkeypatch.setattr(
+        ocr_main,
+        "_dir_is_writable",
+        lambda path: str(fallback_root) in str(path),
+    )
+
+    fallback_root = tmp_path / "fallback-cache"
+    resolved = ocr_main._ensure_writable_cache_dirs(fallback_root=fallback_root)
+
+    assert resolved["HF_HOME"] == str(fallback_root / "huggingface")
+    assert resolved["DOCLING_ARTIFACTS_PATH"] == str(fallback_root / "docling")
+    assert resolved["EASYOCR_MODULE_PATH"] == str(fallback_root / "easyocr")
+    assert (fallback_root / "docling").is_dir()

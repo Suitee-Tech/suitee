@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -39,6 +40,11 @@ const (
 	deliveryHandlerTimeout = 5 * time.Minute
 	publishConfirmTimeout  = 15 * time.Second
 )
+
+// ErrUnroutableMessage indicates RabbitMQ confirmed the exchange received the
+// publish with mandatory=true, but no queue binding matched the routing key
+// (AMQP 312 NO_ROUTE).
+var ErrUnroutableMessage = errors.New("rabbitmq returned unroutable message")
 
 // subscription holds info needed to re-subscribe after reconnect
 type subscription struct {
@@ -412,8 +418,8 @@ func awaitPublishOutcome(ctx context.Context, confirmations <-chan amqp.Confirma
 				returns = nil
 				continue
 			}
-			return fmt.Errorf("rabbitmq returned unroutable message: code=%d text=%s exchange=%s routing_key=%s",
-				returned.ReplyCode, returned.ReplyText, returned.Exchange, returned.RoutingKey)
+			return fmt.Errorf("%w: code=%d text=%s exchange=%s routing_key=%s",
+				ErrUnroutableMessage, returned.ReplyCode, returned.ReplyText, returned.Exchange, returned.RoutingKey)
 		case confirmation, ok := <-confirmations:
 			if !ok {
 				return fmt.Errorf("rabbitmq publisher confirmation channel closed")
@@ -428,8 +434,8 @@ func awaitPublishOutcome(ctx context.Context, confirmations <-chan amqp.Confirma
 			select {
 			case returned, ok := <-returns:
 				if ok {
-					return fmt.Errorf("rabbitmq returned unroutable message: code=%d text=%s exchange=%s routing_key=%s",
-						returned.ReplyCode, returned.ReplyText, returned.Exchange, returned.RoutingKey)
+					return fmt.Errorf("%w: code=%d text=%s exchange=%s routing_key=%s",
+						ErrUnroutableMessage, returned.ReplyCode, returned.ReplyText, returned.Exchange, returned.RoutingKey)
 				}
 			default:
 			}

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
+import { useOptionalAuth } from "../../../../shared/context/AuthContext";
 import { AlertCircle, CheckCircle2, FileBarChart2, FileText, FolderCheck, Loader2, Paperclip, PenTool, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ANALYSIS_CRITERIA, PartyDueDiligenceCard, type AnalysisEvidenceByCriterion } from "../../../../shared/components/PartyDueDiligenceCard";
@@ -125,6 +126,7 @@ export function MultiPartyAnalysis({
   ) => Promise<void>;
   onGoToTab?: (tab: "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro") => void;
 }) {
+  const analysisTenantId = useOptionalAuth()?.user?.current_company_id ?? dealDetails.tenant_id ?? "no-tenant";
   const relevantParties = useMemo(
     () => (dealDetails.parties ?? []).filter((party) => party.role !== "witness"),
     [dealDetails.parties],
@@ -304,7 +306,7 @@ export function MultiPartyAnalysis({
       } else {
         await loadDocuments();
       }
-      await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", dealDetails.id] });
+      await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", analysisTenantId, dealDetails.id] });
       setDocumentsError(false);
       toast.success(scope ? `Evidência de ${criterionMeta?.label} anexada.` : "Documento geral anexado à análise.");
     } catch (error) {
@@ -346,7 +348,7 @@ export function MultiPartyAnalysis({
       await documentService.delete(document.id);
       if (!isCurrent()) return;
       setDocuments((current) => current.filter((item) => item.id !== document.id));
-      await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", dealDetails.id] });
+      await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", analysisTenantId, dealDetails.id] });
       toast.success("Comprovante removido.");
     } catch {
       if (isCurrent()) toast.error("Não foi possível remover o comprovante.");

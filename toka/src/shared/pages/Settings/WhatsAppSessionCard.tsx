@@ -25,6 +25,7 @@ import {
   type WhatsAppSessionEvent,
 } from "../../services/whatsapp-session.service";
 import { useWsSubscription } from "../../ws/useWsSubscription";
+import { safeQrCodeSrc } from "../../utils/sanitizeHtmlUrl";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -451,46 +452,28 @@ export function WhatsAppSessionCard() {
         </div>
 
         {/* QR Code */}
-        {isQrPending && session?.qr_code && (
-          <div className="flex flex-col items-center gap-3 py-4">
-            <div className="p-3 bg-white rounded-2xl border border-border shadow-sm">
-              {session.qr_code.startsWith("data:") ? (
-                /* já vem com prefixo data URI */
-                <img src={session.qr_code} alt="QR Code WhatsApp" className="w-48 h-48 object-contain" />
-              ) : session.qr_code.startsWith("<svg") || session.qr_code.startsWith("<?xml") ? (
-                /* SVG em texto bruto */
-                <div
-                  className="w-48 h-48"
-                  dangerouslySetInnerHTML={{ __html: session.qr_code }}
-                />
-              ) : (
-                /* base64 PNG (formato mais comum do OpenWA) */
-                <img
-                  src={`data:image/png;base64,${session.qr_code}`}
-                  alt="QR Code WhatsApp"
-                  className="w-48 h-48 object-contain"
-                  onError={(e) => {
-                    // Fallback: tentar como SVG se PNG falhar
-                    const img = e.currentTarget;
-                    img.onerror = null;
-                    img.src = `data:image/svg+xml;base64,${session.qr_code}`;
-                  }}
-                />
-              )}
+        {isQrPending && session?.qr_code && (() => {
+          const qrSrc = safeQrCodeSrc(session.qr_code);
+          if (!qrSrc) return null;
+          return (
+            <div className="flex flex-col items-center gap-3 py-4">
+              <div className="p-3 bg-white rounded-2xl border border-border shadow-sm">
+                <img src={qrSrc} alt="QR Code WhatsApp" className="w-48 h-48 object-contain" />
+              </div>
+              <p className="text-xs text-muted-foreground text-center max-w-xs">
+                Abra o WhatsApp → Configurações → Aparelhos conectados → Conectar
+                um aparelho → escaneie o código acima.
+              </p>
+              <p className="text-caption text-muted-foreground">
+                {qrSecondsLeft !== null
+                  ? qrSecondsLeft > 0
+                    ? `QR expira em ${qrSecondsLeft}s — atualizando automaticamente`
+                    : "QR expirado — gerando novo código…"
+                  : "Atualizando automaticamente a cada 3 segundos…"}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground text-center max-w-xs">
-              Abra o WhatsApp → Configurações → Aparelhos conectados → Conectar
-              um aparelho → escaneie o código acima.
-            </p>
-            <p className="text-caption text-muted-foreground">
-              {qrSecondsLeft !== null
-                ? qrSecondsLeft > 0
-                  ? `QR expira em ${qrSecondsLeft}s — atualizando automaticamente`
-                  : "QR expirado — gerando novo código…"
-                : "Atualizando automaticamente a cada 3 segundos…"}
-            </p>
-          </div>
-        )}
+          );
+        })()}
 
         {/* QR pending but no image yet */}
         {isQrPending && !session?.qr_code && (

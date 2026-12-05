@@ -80,6 +80,7 @@ var (
 	dlqMessagesTotal    sync.Map
 	outboxPublishErrors sync.Map      // event_name -> *atomic.Uint64
 	outboxFailedTotal   sync.Map      // event_name -> *atomic.Uint64 (events that hit MaxOutboxAttempts)
+	outboxUnroutedTotal sync.Map      // event_name -> *atomic.Uint64 (events with no RabbitMQ consumer binding)
 	outboxPendingGauge  atomic.Int64  // current pending rows in events.outbox_events
 	outboxFailedGauge   atomic.Int64  // current FAILED rows in events.outbox_events
 	dlqPendingGauge     atomic.Int64  // current rows in events.dlq_events without replayed_at
@@ -94,10 +95,11 @@ var (
 
 	// P2-REVOCATION — Redis availability in toca-auth. 1 = up, 0 = down.
 	// Updated by the boot check and the 30-second health-check goroutine.
-	// When 0 for >2 min the TocaAuthRedisDown alert fires: revoked tokens
-	// and OTPs remain accepted (fail-open) until Redis recovers.
-	authRedisUp     atomic.Int64  // 1 up / 0 down
-	authRedisErrors sync.Map      // operation -&gt; *atomic.Uint64
+	// Only exported by services that register Redis health (toca-auth),
+	// preventing non-auth services from triggering false TocaAuthRedisDown alerts.
+	authRedisRegistered atomic.Bool
+	authRedisUp         atomic.Int64 // 1 up / 0 down
+	authRedisErrors     sync.Map     // operation -> *atomic.Uint64
 
 	// Audit P1 — signer drift detection counter, keyed by tenant only
 	// (deal_id would explode cardinality). Incremented every time a
@@ -316,6 +318,15 @@ func Handler() gin.HandlerFunc {
 			return true
 		})
 
+		_, _ = c.Writer.WriteString("# HELP events_outbox_unrouted_total Total outbox events archived as UNROUTED after exhausting retries with no bound RabbitMQ subscriber (312 NO_ROUTE).\n")
+		_, _ = c.Writer.WriteString("# TYPE events_outbox_unrouted_total counter\n")
+		outboxUnroutedTotal.Range(func(k, v interface{}) bool {
+			event := k.(string)
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("events_outbox_unrouted_total{event=\"%s\"} %d\n", escapeLabelValue(event), n))
+			return true
+		})
+
 		_, _ = c.Writer.WriteString("# HELP database_rls_backstop_active 1 when the application pool is subject to RLS policies, 0 when its role bypasses RLS (policies are inert).\n")
 		_, _ = c.Writer.WriteString("# TYPE database_rls_backstop_active gauge\n")
 		_, _ = c.Writer.WriteString(fmt.Sprintf("database_rls_backstop_active %d\n", rlsBackstopActive.Load()))
@@ -348,19 +359,21 @@ func Handler() gin.HandlerFunc {
 		_, _ = c.Writer.WriteString("# TYPE dangling_lead_refs gauge\n")
 		_, _ = c.Writer.WriteString(fmt.Sprintf("dangling_lead_refs %d\n", danglingLeadRefs.Load()))
 
-		// P2-REVOCATION — toca-auth Redis availability.
-		_, _ = c.Writer.WriteString("# HELP toca_auth_redis_up 1 se o Redis está acessível em toca-auth, 0 se indisponível (fail-open para revogação de tokens e OTP).\n")
-		_, _ = c.Writer.WriteString("# TYPE toca_auth_redis_up gauge\n")
-		_, _ = c.Writer.WriteString(fmt.Sprintf("toca_auth_redis_up %d\n", authRedisUp.Load()))
+		if authRedisRegistered.Load() {
+			// P2-REVOCATION — toca-auth Redis availability.
+			_, _ = c.Writer.WriteString("# HELP toca_auth_redis_up 1 se o Redis está acessível em toca-auth, 0 se indisponível (fail-open para revogação de tokens e OTP).\n")
+			_, _ = c.Writer.WriteString("# TYPE toca_auth_redis_up gauge\n")
+			_, _ = c.Writer.WriteString(fmt.Sprintf("toca_auth_redis_up %d\n", authRedisUp.Load()))
 
-		_, _ = c.Writer.WriteString("# HELP toca_auth_redis_errors_total Total de erros de operação Redis em toca-auth, por tipo de operação.\n")
-		_, _ = c.Writer.WriteString("# TYPE toca_auth_redis_errors_total counter\n")
-		authRedisErrors.Range(func(k, v interface{}) bool {
-			op := k.(string)
-			n := v.(*atomic.Uint64).Load()
-			_, _ = c.Writer.WriteString(fmt.Sprintf("toca_auth_redis_errors_total{operation=\"%s\"} %d\n", escapeLabelValue(op), n))
-			return true
-		})
+			_, _ = c.Writer.WriteString("# HELP toca_auth_redis_errors_total Total de erros de operação Redis em toca-auth, por tipo de operação.\n")
+			_, _ = c.Writer.WriteString("# TYPE toca_auth_redis_errors_total counter\n")
+			authRedisErrors.Range(func(k, v interface{}) bool {
+				op := k.(string)
+				n := v.(*atomic.Uint64).Load()
+				_, _ = c.Writer.WriteString(fmt.Sprintf("toca_auth_redis_errors_total{operation=\"%s\"} %d\n", escapeLabelValue(op), n))
+				return true
+			})
+		}
 
 		_, _ = c.Writer.WriteString("# HELP signer_projection_drift_total Times the deal signer projection was found stale against the source envelope and re-synced.\n")
 		_, _ = c.Writer.WriteString("# TYPE signer_projection_drift_total counter\n")
@@ -588,10 +601,17 @@ func IncOutboxFailed(event string) {
 	incEventCounter(&outboxFailedTotal, event)
 }
 
-// SetAuthRedisUp updates the toca_auth_redis_up gauge.
+// IncOutboxUnrouted increments the per-event counter of outbox events that had
+// no matching subscriber queue on RabbitMQ after exhausting retry backoff.
+func IncOutboxUnrouted(event string) {
+	incEventCounter(&outboxUnroutedTotal, event)
+}
+
+// SetAuthRedisUp updates the toca_auth_redis_up gauge and marks it exported.
 // 1 = Redis reachable, 0 = unreachable (fail-open: revoked tokens remain valid).
 // Called by toca-auth on boot and from its 30-second health-check goroutine.
 func SetAuthRedisUp(up bool) {
+	authRedisRegistered.Store(true)
 	if up {
 		authRedisUp.Store(1)
 	} else {

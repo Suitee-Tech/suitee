@@ -258,10 +258,10 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		return nil, ErrRLSBackstopRequired
 	}
 
-	logger.Info("Successfully connected to Postgres Database", map[string]interface{}{
-		"max_conns": poolConfig.MaxConns,
-		"min_conns": poolConfig.MinConns,
-	})
+	logger.Info("Successfully connected to Postgres Database",
+		"max_conns", poolConfig.MaxConns,
+		"min_conns", poolConfig.MinConns,
+	)
 
 	return &PostgresDB{
 		DB:                     sqlxDB,
@@ -322,7 +322,11 @@ func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 		if err == nil {
 			_, err = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', $1, false)", string(claimsJSON))
 			if err != nil {
-				logger.Error("Failed to set request.jwt.claims", map[string]interface{}{"error": err.Error()})
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					logger.Debug("Context ended while setting request.jwt.claims", "error", err.Error())
+				} else {
+					logger.Error("Failed to set request.jwt.claims", "error", err.Error())
+				}
 				return false
 			}
 		}
@@ -331,7 +335,11 @@ func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 	}
 	_, err := conn.Exec(ctx, "SELECT set_config('statement_timeout', $1, false)", statementTimeout)
 	if err != nil {
-		logger.Error("Failed to set statement_timeout", map[string]interface{}{"error": err.Error()})
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			logger.Debug("Context ended while setting statement_timeout", "error", err.Error())
+		} else {
+			logger.Error("Failed to set statement_timeout", "error", err.Error())
+		}
 		return false
 	}
 	return true
@@ -356,7 +364,11 @@ func applyServiceTimeoutsHook(ctx context.Context, conn *pgx.Conn) bool {
 	statementTimeout, lockTimeout := serviceTimeoutValues(ctx, time.Now())
 	_, err := conn.Exec(ctx, serviceTimeoutConfigSQL, statementTimeout, lockTimeout)
 	if err != nil {
-		logger.Error("Failed to set service-role database timeouts", map[string]interface{}{"error": err.Error()})
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			logger.Debug("Context ended while setting service-role database timeouts", "error", err.Error())
+		} else {
+			logger.Error("Failed to set service-role database timeouts", "error", err.Error())
+		}
 		return false
 	}
 	return true
@@ -480,6 +492,21 @@ func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) er
 		return fn(tx)
 	}
 	return runInSQLXTx(ctx, p.DB, fn)
+}
+
+// RunInTxContext executes fn inside a tenant-scoped transaction and stores it
+// on the context passed to fn so repositories using QueryContext/ExecContext
+// participate automatically. Reuses any transaction already attached to ctx.
+func (p *PostgresDB) RunInTxContext(ctx context.Context, fn func(context.Context) error) error {
+	if fn == nil {
+		return fmt.Errorf("transaction callback is nil")
+	}
+	if TxFromCtx(ctx) != nil {
+		return fn(ctx)
+	}
+	return p.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		return fn(WithTx(ctx, tx))
+	})
 }
 
 func runInSQLXTx(ctx context.Context, db *sqlx.DB, fn func(tx *sqlx.Tx) error) error {

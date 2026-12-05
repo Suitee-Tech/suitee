@@ -4,8 +4,8 @@ import { getImgproxyUrl } from "./imgproxy";
 const STORAGE_PATH_PREFIX = "/storage/v1/";
 const AUTHENTICATED_OBJECT_PREFIX = "/storage/v1/object/authenticated/";
 const ABSOLUTE_SCHEME = /^[a-z][a-z\d+.-]*:/i;
-const SAFE_INLINE_MEDIA = /^(blob:|data:image\/)/i;
-const UNSAFE_MEDIA_SCHEME = /^(javascript:|vbscript:|file:|data:(?!image\/))/i;
+const SAFE_INLINE_MEDIA = /^(?:blob:|data:image\/(?:png|jpe?g|gif|webp|avif|bmp|ico);base64,)/i;
+const UNSAFE_MEDIA_SCHEME = /^(?:javascript:|vbscript:|file:|data:(?!image\/(?:png|jpe?g|gif|webp|avif|bmp|ico);base64,))/i;
 
 const browserOrigin = () =>
   typeof window !== "undefined" && window.location?.origin

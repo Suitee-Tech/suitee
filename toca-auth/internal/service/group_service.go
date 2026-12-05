@@ -13,12 +13,14 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
 type GroupService struct {
 	groupRepo   group.Repository
 	accountRepo account.Repository
+	db          *database.PostgresDB
 	// accountServiceRepo é a superfície de serviço (BYPASSRLS) usada para ler a
 	// conta de OUTROS membros da empresa. O pool de aplicação (toca_app) é
 	// RLS-restrito a `id = auth.uid()` em `toca_auth.accounts`, então ler um
@@ -47,6 +49,13 @@ func (s *GroupService) WithMembershipRevoker(revoker pkgAuth.MembershipRevoker) 
 // outros membros. Sem ela o serviço cai no pool de aplicação (testes).
 func (s *GroupService) WithAccountServiceRepo(repo account.ServiceRepository) *GroupService {
 	s.accountServiceRepo = repo
+	return s
+}
+
+// WithDB attaches the Postgres handle used for transactional FOR UPDATE locks on
+// concurrent Company.Members updates.
+func (s *GroupService) WithDB(db *database.PostgresDB) *GroupService {
+	s.db = db
 	return s
 }
 
@@ -157,27 +166,32 @@ func (s *GroupService) syncCompanyMemberRole(ctx context.Context, companyID, acc
 		return fmt.Errorf("group has no catalog functional role or access profile (%q): configure o papel do grupo antes de usá-lo", newRoleID)
 	}
 
-	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil || compAcc == nil || compAcc.Company == nil {
-		return errors.New("company not found")
-	}
-
-	found := false
 	previousRole := ""
-	for i, m := range compAcc.Company.Members {
-		if m.AccountID == accountID {
-			previousRole = m.FunctionalRole
-			compAcc.Company.Members[i].FunctionalRole = newRoleID
-			found = true
-			break
+	if err := runInAccountTx(ctx, s.db, func(txCtx context.Context) error {
+		compAcc, err := getAccountForUpdate(txCtx, s.accountRepo, companyID)
+		if err != nil {
+			return err
 		}
-	}
+		if compAcc == nil || compAcc.Company == nil {
+			return errors.New("company not found")
+		}
 
-	if !found {
-		return errors.New("member not found in company")
-	}
+		found := false
+		for i, m := range compAcc.Company.Members {
+			if m.AccountID == accountID {
+				previousRole = m.FunctionalRole
+				compAcc.Company.Members[i].FunctionalRole = newRoleID
+				found = true
+				break
+			}
+		}
 
-	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		if !found {
+			return errors.New("member not found in company")
+		}
+
+		return s.accountRepo.Update(txCtx, compAcc)
+	}); err != nil {
 		return err
 	}
 
@@ -381,30 +395,32 @@ func (s *GroupService) DeleteGroup(ctx context.Context, requestorID, companyID, 
 		return errors.New("cannot delete a default profile group")
 	}
 
-	// Reassign non-owner members to "corretor" role and invalidate their tokens.
-	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil {
-		return err
-	}
 	var reassignedIDs []string
-	if compAcc != nil && compAcc.Company != nil {
-		for i, m := range compAcc.Company.Members {
-			if m.AccountID == compAcc.Company.OwnerID {
-				continue
+	if err := runInAccountTx(ctx, s.db, func(txCtx context.Context) error {
+		// Reassign non-owner members to "corretor" role and invalidate their tokens.
+		compAcc, err := getAccountForUpdate(txCtx, s.accountRepo, companyID)
+		if err != nil {
+			return err
+		}
+		if compAcc != nil && compAcc.Company != nil {
+			for i, m := range compAcc.Company.Members {
+				if m.AccountID == compAcc.Company.OwnerID {
+					continue
+				}
+				if m.FunctionalRole == g.RoleID {
+					compAcc.Company.Members[i].FunctionalRole = "corretor"
+					reassignedIDs = append(reassignedIDs, m.AccountID)
+				}
 			}
-			if m.FunctionalRole == g.RoleID {
-				compAcc.Company.Members[i].FunctionalRole = "corretor"
-				reassignedIDs = append(reassignedIDs, m.AccountID)
+			if len(reassignedIDs) > 0 {
+				if err := s.accountRepo.Update(txCtx, compAcc); err != nil {
+					return err
+				}
 			}
 		}
-		if len(reassignedIDs) > 0 {
-			if err := s.accountRepo.Update(ctx, compAcc); err != nil {
-				return err
-			}
-		}
-	}
 
-	if err := s.groupRepo.Delete(ctx, companyID, groupID); err != nil {
+		return s.groupRepo.Delete(txCtx, companyID, groupID)
+	}); err != nil {
 		return err
 	}
 
@@ -607,33 +623,40 @@ func (s *GroupService) MoveMemberBetweenGroups(ctx context.Context, requestorID,
 }
 
 func (s *GroupService) EnsureDefaultGroupForMember(ctx context.Context, companyID, memberAccountID string) error {
-	_ = s.EnsureDefaultGroups(ctx, companyID)
-
-	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil || compAcc == nil || compAcc.Company == nil {
-		return errors.New("company not found")
-	}
-
-	found := false
-	changed := false
-	for i, m := range compAcc.Company.Members {
-		if m.AccountID == memberAccountID {
-			found = true
-			if m.FunctionalRole == "" {
-				compAcc.Company.Members[i].FunctionalRole = "corretor"
-				changed = true
-			}
-			break
+	return runInAccountTx(ctx, s.db, func(txCtx context.Context) error {
+		if err := s.EnsureDefaultGroups(txCtx, companyID); err != nil {
+			logger.Warn("Failed to ensure default groups for company", "companyID", companyID, "error", err)
 		}
-	}
 
-	if !found {
-		return errors.New("member not found in company")
-	}
+		compAcc, err := getAccountForUpdate(txCtx, s.accountRepo, companyID)
+		if err != nil {
+			return err
+		}
+		if compAcc == nil || compAcc.Company == nil {
+			return errors.New("company not found")
+		}
 
-	if changed {
-		return s.accountRepo.Update(ctx, compAcc)
-	}
+		found := false
+		changed := false
+		for i, m := range compAcc.Company.Members {
+			if m.AccountID == memberAccountID {
+				found = true
+				if m.FunctionalRole == "" {
+					compAcc.Company.Members[i].FunctionalRole = "corretor"
+					changed = true
+				}
+				break
+			}
+		}
 
-	return nil
+		if !found {
+			return errors.New("member not found in company")
+		}
+
+		if changed {
+			return s.accountRepo.Update(txCtx, compAcc)
+		}
+
+		return nil
+	})
 }

@@ -130,8 +130,8 @@ O prompt resume tools por domínio em vez de listar nomes ("Você tem 7 tools de
 
 ### B1. ACL por role no listing
 
-- Em [toca-mcp/main.go](toca-mcp/main.go), cada `mcp.NewTool(...)` ganha metadata custom: `tool.Annotations["x-min-role"] = "broker"` (ou `admin`/`owner`/`user`) e `tool.Annotations["x-domain"] = "financial"`.
-- O contexto SSE já recebe headers ([toca-mcp/main.go:44-49](toca-mcp/main.go:44)). Adicionar extração do `user_role` do JWT e armazenar no context.
+- Em [toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go), cada `mcp.NewTool(...)` ganha metadata custom: `tool.Annotations["x-min-role"] = "broker"` (ou `admin`/`owner`/`user`) e `tool.Annotations["x-domain"] = "financial"`.
+- O contexto SSE já recebe headers ([toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go)). Adicionar extração do `user_role` do JWT e armazenar no context.
 - Em `ListTools` handler do MCP server, filtrar tools cuja `x-min-role` exija role superior à do usuário.
 - `MCPClient.ListTools` ([mcp_client.go:117-149](toca-ai/internal/service/mcp_client.go:117)) recebe a lista já filtrada. Nenhuma mudança no AI service além de propagar o JWT (já propaga).
 
@@ -139,11 +139,11 @@ O prompt resume tools por domínio em vez de listar nomes ("Você tem 7 tools de
 
 ### B2. Annotations explícitas read/write/destructive
 
-- Cada tool em [toca-mcp/main.go](toca-mcp/main.go) declara `mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: ptrBool(true)})` ou `DestructiveHint: ptrBool(true)`. SDK `mark3labs/mcp-go` já suporta nativamente.
+- Cada tool em [toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go) declara `mcp.WithToolAnnotation(mcp.ToolAnnotation{ReadOnlyHint: ptrBool(true)})` ou `DestructiveHint: ptrBool(true)`. SDK `mark3labs/mcp-go` já suporta nativamente.
 - [chat_service.go:444-460](toca-ai/internal/service/chat_service.go:444): `toolIsReadOnly` e `requiresConfirmation` passam a ler a annotation que vem no `ListTools` response, não o nome.
 - Adicionar campo `ReadOnly bool` em `DeepseekTool` (não vai pro modelo, é metadata interna do AI service) populado no [mcp_client.go:128-148](toca-ai/internal/service/mcp_client.go:128).
 
-**Por quê**: `add_lead_note` ([toca-mcp/main.go](toca-mcp/main.go)) é write mas escapa do `toolIsReadOnly` por não bater prefixo. Nome ≠ contrato. Annotation = contrato.
+**Por quê**: `add_lead_note` ([toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go)) é write mas escapa do `toolIsReadOnly` por não bater prefixo. Nome ≠ contrato. Annotation = contrato.
 
 ### B3. dry_run em writes
 
@@ -162,7 +162,7 @@ O prompt resume tools por domínio em vez de listar nomes ("Você tem 7 tools de
 
 ### B5. Permission scoping no MCP server
 
-- Cada handler em [toca-mcp/main.go](toca-mcp/main.go) (especialmente os de write) valida `user_role` + `user_permission` do contexto **antes** de chamar o gateway. Hoje delega 100% — defense-in-depth quebra.
+- Cada handler em [toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go) (especialmente os de write) valida `user_role` + `user_permission` do contexto **antes** de chamar o gateway. Hoje delega 100% — defense-in-depth quebra.
 - Helper em [pkg/context/context.go](pkg/context/context.go) para asserções comuns: `RequireMinRole(ctx, "broker")`.
 
 ---
@@ -246,7 +246,7 @@ O prompt resume tools por domínio em vez de listar nomes ("Você tem 7 tools de
 - migration nova: `ai.tool_invocations` com RLS (B4).
 
 ### MCP (toca-mcp)
-- [main.go](toca-mcp/main.go) — annotations `ReadOnlyHint`/`DestructiveHint` em todas as tools (B2), `x-min-role`/`x-domain` (B1), arg `dry_run` em writes (B3), permission scoping nos handlers (B5).
+- [toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go) — annotations `ReadOnlyHint`/`DestructiveHint` em todas as tools (B2), `x-min-role`/`x-domain` (B1), arg `dry_run` em writes (B3), permission scoping nos handlers (B5).
 
 ### Frontend (toka)
 - [src/app/components/ai/AIChat.tsx](toka/src/app/components/ai/AIChat.tsx) — streaming render (C1), remoção do `stripBoilerplate` (A3), sugestões dinâmicas (C6), conversation sidebar em modo expandido (C5), botão pra full-screen (C8), atalho Cmd+K (C4 via Layout), slash menu (C3).

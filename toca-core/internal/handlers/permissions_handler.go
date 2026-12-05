@@ -34,7 +34,7 @@ func (h *PermissionsHandler) GetMyPermissions(c *gin.Context) {
 
 	permissions, err := h.settingsService.GetEffectivePermissions(ctx, tenantID, functionalRole)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -46,7 +46,7 @@ func (h *PermissionsHandler) GetMyPermissions(c *gin.Context) {
 	// 2026-09-21).
 	baseRole, err := h.settingsService.GetAccessProfileBaseRole(ctx, tenantID, functionalRole)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

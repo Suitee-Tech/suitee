@@ -198,9 +198,9 @@ Sem alterações em RLS — políticas atuais (`tenant_id = auth.jwt()->'app_met
 
 ## Phase 3 — MCP: Novas Tools Especializadas
 
-**Arquivo único:** [toca-mcp/main.go](toca-mcp/main.go) — adicionar tools no bloco `READ TOOLS` (linha 264+) seguindo o padrão `toolWithMeta(...)` (linha 185).
+**Arquivo único:** [toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go) — adicionar tools no bloco `READ TOOLS` seguindo o padrão `toolWithMeta(...)`.
 
-Reutilizar helpers existentes: `makeGatewayRequest` (linha 36), `applyDryRun` (linha 108), `requireMinRole` (linha 137), `toolWithMeta` (linha 185).
+Reutilizar helpers existentes: `makeGatewayRequest`, `applyDryRun`, `requireMinRole`, `toolWithMeta`.
 
 **Novas tools (read-only, `minRole="user"`, propagam JWT/tenant via `makeGatewayRequest`):**
 

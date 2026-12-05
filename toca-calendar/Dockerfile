@@ -18,25 +18,26 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # Copy source code
 WORKDIR /app
-COPY pkg/ ../pkg/
-COPY toca-calendar/ .
+COPY pkg/ ./pkg/
+COPY toca-calendar/ ./toca-calendar/
 
 # Build with optimizations
+WORKDIR /app/toca-calendar
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     GOWORK=off CGO_ENABLED=0 GOOS=linux go build -mod=readonly \
     -ldflags="-w -s" \
     -o /server ./cmd/server
 
-# Runtime stage - minimal scratch image
+# Runtime stage
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 
 WORKDIR /app
 
-RUN addgroup -S app && adduser -S -G app app
+RUN apk --no-cache add ca-certificates tzdata && addgroup -S app && adduser -S -G app app
 
 COPY --from=builder /server ./server
-COPY --from=builder /app/migrations ./migrations
+COPY --from=builder /app/toca-calendar/migrations ./migrations
 
 EXPOSE 8088
 

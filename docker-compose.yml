@@ -1061,7 +1061,7 @@ services:
       dockerfile: Dockerfile
       args:
         # 1 = imagem sem os modelos do Docling (dev local com o volume
-        # docling_models já populado). O build normal baixa e embute os modelos.
+        # docling_app_models já populado). O build normal baixa e embute os modelos.
         SKIP_MODEL_DOWNLOAD: ${SKIP_MODEL_DOWNLOAD:-0}
     # A base do Dockerfile é pinada por digest em linux/amd64 (ver comentário no
     # toca-ocr/Dockerfile), então em Apple Silicon esta imagem roda por
@@ -1073,7 +1073,7 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
     volumes:
-      - docling_models:/root/.cache
+      - docling_app_models:/home/app/.cache
     mem_limit: ${OCR_MEMORY_LIMIT:-4g}
     cpus: "${OCR_CPU_LIMIT:-2.0}"
     healthcheck:
@@ -1149,6 +1149,12 @@ services:
       - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
     depends_on:
       gateway:
         condition: service_healthy
@@ -1292,7 +1298,7 @@ volumes:
   prometheus_data:
   grafana_data:
   loki_data:
-  docling_models:
+  docling_app_models:
   clamav_db:
   documenso_data:
   openwa_data:

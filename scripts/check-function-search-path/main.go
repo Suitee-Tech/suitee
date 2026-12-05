@@ -232,9 +232,9 @@ func coletar(files []string) (map[string]function, []string, map[string]bool, er
 			}
 			f := function{Schema: schema, Name: nome, File: filepath.Base(file)}
 			stmt := statementAt(src, m[0])
-			if searchPathClauseRe.MatchString(stmt) {
-				pinadas[f.FullName()] = true
-			}
+			// CREATE OR REPLACE FUNCTION replaces proconfig unless SET search_path is
+			// explicitly kept on the replacement statement.
+			pinadas[f.FullName()] = searchPathClauseRe.MatchString(stmt)
 			if _, ok := criadas[f.FullName()]; !ok {
 				ordem = append(ordem, f.FullName())
 			}

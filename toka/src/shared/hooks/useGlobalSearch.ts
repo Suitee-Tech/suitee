@@ -1,4 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
+import { useOptionalAuth } from "../context/AuthContext";
 import { useDebouncedValue } from "./useDebouncedValue";
 import {
   searchLeads,
@@ -28,31 +29,32 @@ const DEBOUNCE_MS = 250;
 const STALE_TIME_MS = 30_000;
 
 export function useGlobalSearch(term: string): UseGlobalSearchResult {
+  const tenantId = useOptionalAuth()?.user?.current_company_id ?? "no-tenant";
   const debouncedTerm = useDebouncedValue(term.trim(), DEBOUNCE_MS);
   const enabled = debouncedTerm.length >= MIN_TERM_LENGTH;
 
   const queries = useQueries({
     queries: [
       {
-        queryKey: ["search", "leads", debouncedTerm] as const,
+        queryKey: ["search", tenantId, "leads", debouncedTerm] as const,
         queryFn: ({ signal }: { signal?: AbortSignal }) => searchLeads(debouncedTerm, signal),
         enabled,
         staleTime: STALE_TIME_MS,
       },
       {
-        queryKey: ["search", "properties", debouncedTerm] as const,
+        queryKey: ["search", tenantId, "properties", debouncedTerm] as const,
         queryFn: ({ signal }: { signal?: AbortSignal }) => searchProperties(debouncedTerm, signal),
         enabled,
         staleTime: STALE_TIME_MS,
       },
       {
-        queryKey: ["search", "brokers", debouncedTerm] as const,
+        queryKey: ["search", tenantId, "brokers", debouncedTerm] as const,
         queryFn: ({ signal }: { signal?: AbortSignal }) => searchBrokers(debouncedTerm, signal),
         enabled,
         staleTime: STALE_TIME_MS,
       },
       {
-        queryKey: ["search", "deals", debouncedTerm] as const,
+        queryKey: ["search", tenantId, "deals", debouncedTerm] as const,
         queryFn: ({ signal }: { signal?: AbortSignal }) => searchDeals(debouncedTerm, signal),
         enabled,
         staleTime: STALE_TIME_MS,

@@ -4,7 +4,6 @@ import { RequirePermission } from "../../shared/components/RequirePermission";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
 import { AdminRouteLoading } from "../../shared/components/AdminRouteLoading";
 import { RequirePlanFeature } from "../../shared/components/RequirePlanFeature";
-import { EsteiraRouteProviders } from "./EsteiraRouteProviders";
 
 const routeError = <RouteErrorFallback />;
 
@@ -19,6 +18,9 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
 };
 
 const AdminLayout = withSuspense(lazy(() => import("./Layout").then((m) => ({ default: m.Layout }))));
+const EsteiraRouteProviders = withSuspense(
+  lazy(() => import("./EsteiraRouteProviders").then((m) => ({ default: m.EsteiraRouteProviders }))),
+);
 const DashboardPage = withSuspense(lazy(() => import("./Dashboard").then((m) => ({ default: m.Dashboard }))));
 const LeadsPage = withSuspense(lazy(() => import("./Leads").then((m) => ({ default: m.Leads }))));
 const LeadDetailsPage = withSuspense(lazy(() => import("./LeadDetails").then((m) => ({ default: m.LeadDetails }))));

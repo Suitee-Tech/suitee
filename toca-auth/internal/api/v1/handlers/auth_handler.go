@@ -123,7 +123,7 @@ func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
 
 	accID, err := h.authService.EnsureClientAccount(c.Request.Context(), req.Email, req.Name, req.Phone)
 	if err != nil {
-		response.Error(c, http.StatusInternalServerError, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

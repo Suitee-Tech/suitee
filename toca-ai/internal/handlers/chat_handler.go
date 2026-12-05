@@ -4,10 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"runtime/debug"
 	"strings"
+	"sync"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/config"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	domain "github.com/oginoino/toca/toca-ai/internal/domain"
@@ -39,21 +40,6 @@ func NewChatHandler(chat *services.ChatService, mcp *services.MCPClient) *ChatHa
 // @Security     BearerAuth
 func (h *ChatHandler) Chat(c *gin.Context) {
 	ctx := c.Request.Context()
-
-	// Vigia o cancelamento do request e registra QUEM cancelou.
-	//
-	// O sintoma e sempre o mesmo: o stream fecha em ~1,3s com "context
-	// canceled", sem erro no servidor e sem abort no frontend (instrumentado).
-	// Como `context canceled` e igual para "o cliente desconectou" e "alguem
-	// cancelou aqui dentro", o log sozinho nao distingue — e a pilha de quem
-	// chamou o cancel e a unica evidencia que separa os dois.
-	go func() {
-		<-ctx.Done()
-		logger.Warn("contexto do request de chat terminou",
-			"erro", ctx.Err().Error(),
-			"stack", string(debug.Stack()),
-		)
-	}()
 
 	var req domain.ChatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -93,11 +79,14 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		return
 	}
 
+	var emitMu sync.Mutex
 	emit := func(eventType string, payload any) error {
 		b, err := json.Marshal(payload)
 		if err != nil {
 			return err
 		}
+		emitMu.Lock()
+		defer emitMu.Unlock()
 		_, _ = c.Writer.Write([]byte("event: " + eventType + "\n"))
 		_, _ = c.Writer.Write([]byte("data: " + string(b) + "\n\n"))
 		flusher.Flush()
@@ -134,7 +123,7 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 			"has_confirm", req.Confirm != nil,
 		)
 
-		isRelease := strings.ToLower(strings.TrimSpace(os.Getenv("APP_MODE"))) == "release"
+		isRelease := config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE"))
 		debugRequested := strings.TrimSpace(c.GetHeader("X-Debug")) == "1" || strings.TrimSpace(c.Query("debug")) == "1"
 		exposeDebug := !isRelease
 		if isRelease && debugRequested {
@@ -199,12 +188,13 @@ func (h *ChatHandler) Tools(c *gin.Context) {
 	endpoint, _ := h.mcp.ResolveSSEEndpoint()
 	session, err := h.mcp.Connect(ctx, tenantID, authToken)
 	if err != nil {
+		logger.Error("MCP tools connect failed", "error", err.Error(), "tenant_id", tenantID)
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"mcp_connected":       false,
 			"tools":               []any{},
 			"mcp_endpoint":        endpoint,
 			"mcp_server_url_used": h.mcp.SanitizedServerURL(),
-			"error":               err.Error(),
+			"error":               "Serviço MCP temporariamente indisponível.",
 		})
 		return
 	}
@@ -212,12 +202,13 @@ func (h *ChatHandler) Tools(c *gin.Context) {
 
 	tools, err := h.mcp.ListTools(ctx, session)
 	if err != nil {
+		logger.Error("MCP list tools failed", "error", err.Error(), "tenant_id", tenantID)
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"mcp_connected":       false,
 			"tools":               []any{},
 			"mcp_endpoint":        endpoint,
 			"mcp_server_url_used": h.mcp.SanitizedServerURL(),
-			"error":               err.Error(),
+			"error":               "Não foi possível listar ferramentas MCP.",
 		})
 		return
 	}

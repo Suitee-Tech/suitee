@@ -208,11 +208,15 @@ func (c *RedisDeepChecker) Check(ctx context.Context) error {
 // Usado no /health/deep para garantir que o canal WhatsApp está operacional.
 type OpenWAChecker struct {
 	baseURL string
+	client  *http.Client
 }
 
 // NewOpenWAChecker cria um checker para a URL base do OpenWA (ex.: "http://openwa:2785").
 func NewOpenWAChecker(baseURL string) *OpenWAChecker {
-	return &OpenWAChecker{baseURL: baseURL}
+	return &OpenWAChecker{
+		baseURL: baseURL,
+		client:  &http.Client{Timeout: 5 * time.Second},
+	}
 }
 
 func (c *OpenWAChecker) Name() string { return "openwa" }
@@ -225,7 +229,11 @@ func (c *OpenWAChecker) Check(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("openwa health request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	client := c.client
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("openwa unreachable: %w", err)
 	}

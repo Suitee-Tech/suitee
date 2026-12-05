@@ -80,14 +80,14 @@ var (
 // InitJWKS initializes the JWKS fetcher (should be called on app startup)
 func InitJWKS(jwksURL string) error {
 	if jwksURL == "" {
-		logger.Warn("JWKS URL is empty, Supabase JWT validation will fail", nil)
+		logger.Warn("JWKS URL is empty, Supabase JWT validation will fail")
 		return nil
 	}
 
 	options := keyfunc.Options{
 		RefreshInterval: time.Hour, // Refresh the JWKS every hour
 		RefreshErrorHandler: func(err error) {
-			logger.Error("Failed to refresh JWKS", map[string]interface{}{"error": err.Error()})
+			logger.Error("Failed to refresh JWKS", "error", err.Error())
 		},
 	}
 
@@ -97,7 +97,7 @@ func InitJWKS(jwksURL string) error {
 		return fmt.Errorf("failed to get JWKS from %s: %w", jwksURL, err)
 	}
 
-	logger.Info("JWKS initialized successfully", map[string]interface{}{"url": jwksURL})
+	logger.Info("JWKS initialized successfully", "url", jwksURL)
 	return nil
 }
 
@@ -150,21 +150,21 @@ func Middleware(cfg Config) gin.HandlerFunc {
 					if len(redacted) > 8 {
 						redacted = redacted[:8] + "..."
 					}
-					logger.Warn("WebSocket auth via ?token= is deprecated, use Sec-WebSocket-Protocol: Bearer.<jwt>", map[string]interface{}{
-						"path":         path,
-						"client_ip":    c.ClientIP(),
-						"token_prefix": redacted,
-					})
+					logger.Warn("WebSocket auth via ?token= is deprecated, use Sec-WebSocket-Protocol: Bearer.<jwt>",
+						"path", path,
+						"client_ip", c.ClientIP(),
+						"token_prefix", redacted,
+					)
 				}
 			}
 		}
 
 		if tokenString == "" {
-			logger.Warn("Unauthorized access attempt: missing token", map[string]interface{}{
-				"ip":     c.ClientIP(),
-				"path":   path,
-				"method": c.Request.Method,
-			})
+			logger.Warn("Unauthorized access attempt: missing token",
+				"ip", c.ClientIP(),
+				"path", path,
+				"method", c.Request.Method,
+			)
 			response.Unauthorized(c, "authorization token is required")
 			c.Abort()
 			return
@@ -190,12 +190,12 @@ func Middleware(cfg Config) gin.HandlerFunc {
 		})
 
 		if err != nil {
-			logger.Warn("Unauthorized access attempt: invalid token", map[string]interface{}{
-				"ip":     c.ClientIP(),
-				"path":   path,
-				"method": c.Request.Method,
-				"error":  err.Error(),
-			})
+			logger.Warn("Unauthorized access attempt: invalid token",
+				"ip", c.ClientIP(),
+				"path", path,
+				"method", c.Request.Method,
+				"error", err.Error(),
+			)
 			response.Unauthorized(c, "invalid token: "+err.Error())
 			c.Abort()
 			return
@@ -203,11 +203,11 @@ func Middleware(cfg Config) gin.HandlerFunc {
 
 		if claims, ok := token.Claims.(*Claims); ok && token.Valid {
 			if claims.TokenType == TokenTypeRefresh {
-				logger.Warn("Refresh token used as access token", map[string]interface{}{
-					"ip":         c.ClientIP(),
-					"path":       path,
-					"account_id": claims.AccountID,
-				})
+				logger.Warn("Refresh token used as access token",
+					"ip", c.ClientIP(),
+					"path", path,
+					"account_id", claims.AccountID,
+				)
 				response.Unauthorized(c, "refresh tokens cannot be used for API access")
 				c.Abort()
 				return
@@ -252,20 +252,20 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				// Demoted from Warn→Debug so the transition path no longer pollutes
 				// boot/runtime logs. Remove this entire else-if branch when confident
 				// no old-format tokens remain in the wild.
-				logger.Debug("auth.legacy_cliente_account_claim", map[string]interface{}{
-					"event":      "auth.legacy_cliente_account_claim",
-					"account_id": accountID,
-					"path":       path,
-					"hint":       "token emitido antes do P2/M9: a identidade vinha de app_metadata.tenant_id; expira em até 1h",
-				})
+				logger.Debug("auth.legacy_cliente_account_claim",
+					"event", "auth.legacy_cliente_account_claim",
+					"account_id", accountID,
+					"path", path,
+					"hint", "token emitido antes do P2/M9: a identidade vinha de app_metadata.tenant_id; expira em até 1h",
+				)
 			}
 
 			if strings.TrimSpace(accountID) == "" {
-				logger.Warn("Unauthorized access attempt: empty account_id", map[string]interface{}{
-					"ip":     c.ClientIP(),
-					"path":   path,
-					"method": c.Request.Method,
-				})
+				logger.Warn("Unauthorized access attempt: empty account_id",
+					"ip", c.ClientIP(),
+					"path", path,
+					"method", c.Request.Method,
+				)
 				response.Unauthorized(c, "invalid token: missing account_id")
 				c.Abort()
 				return
@@ -315,19 +315,19 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				}
 				revoked, rerr := isRevokedForToken(c.Request.Context(), checker, tenantID, accountID, issuedAt)
 				if rerr != nil {
-					logger.Warn("auth.revocation_check_failed", map[string]interface{}{
-						"event":      "auth.revocation_check_failed",
-						"tenant_id":  tenantID,
-						"account_id": accountID,
-						"error":      rerr.Error(),
-					})
+					logger.Warn("auth.revocation_check_failed",
+						"event", "auth.revocation_check_failed",
+						"tenant_id", tenantID,
+						"account_id", accountID,
+						"error", rerr.Error(),
+					)
 				} else if revoked {
-					logger.Warn("auth.membership_revoked", map[string]interface{}{
-						"event":      "auth.membership_revoked",
-						"tenant_id":  tenantID,
-						"account_id": accountID,
-						"path":       path,
-					})
+					logger.Warn("auth.membership_revoked",
+						"event", "auth.membership_revoked",
+						"tenant_id", tenantID,
+						"account_id", accountID,
+						"path", path,
+					)
 					response.Unauthorized(c, "membership revoked: sign in again")
 					c.Abort()
 					return
@@ -376,11 +376,11 @@ func Middleware(cfg Config) gin.HandlerFunc {
 
 			c.Next()
 		} else {
-			logger.Warn("Unauthorized access attempt: invalid token claims", map[string]interface{}{
-				"ip":     c.ClientIP(),
-				"path":   path,
-				"method": c.Request.Method,
-			})
+			logger.Warn("Unauthorized access attempt: invalid token claims",
+				"ip", c.ClientIP(),
+				"path", path,
+				"method", c.Request.Method,
+			)
 			response.Unauthorized(c, "invalid token claims")
 			c.Abort()
 			return
@@ -523,12 +523,12 @@ func RequireInternalKey() gin.HandlerFunc {
 		method := c.Request.Method
 
 		if !getAdminLimiter().allow(ip) {
-			logger.Warn("admin.access_rate_limited", map[string]interface{}{
-				"event":  "admin.access_rate_limited",
-				"ip":     ip,
-				"path":   path,
-				"method": method,
-			})
+			logger.Warn("admin.access_rate_limited",
+				"event", "admin.access_rate_limited",
+				"ip", ip,
+				"path", path,
+				"method", method,
+			)
 			c.Header("Retry-After", "60")
 			response.Forbidden(c, "rate limit exceeded for admin endpoint")
 			c.Abort()
@@ -550,28 +550,28 @@ func RequireInternalKey() gin.HandlerFunc {
 			(expected != "" && subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1)
 
 		if !valid {
-			logger.Warn("admin.access_denied", map[string]interface{}{
-				"event":               "admin.access_denied",
-				"ip":                  ip,
-				"path":                path,
-				"method":              method,
-				"key_fingerprint":     internalKeyFingerprint(provided),
-				"expected_configured": expected != "",
-			})
+			logger.Warn("admin.access_denied",
+				"event", "admin.access_denied",
+				"ip", ip,
+				"path", path,
+				"method", method,
+				"key_fingerprint", internalKeyFingerprint(provided),
+				"expected_configured", expected != "",
+			)
 			response.Unauthorized(c, "unauthorized internal access")
 			c.Abort()
 			return
 		}
 
-		logger.Info("admin.access", map[string]interface{}{
-			"event":           "admin.access",
-			"ip":              ip,
-			"path":            path,
-			"method":          method,
-			"service":         identity.Name,
-			"legacy_key":      identity.Legacy,
-			"key_fingerprint": internalKeyFingerprint(provided),
-		})
+		logger.Info("admin.access",
+			"event", "admin.access",
+			"ip", ip,
+			"path", path,
+			"method", method,
+			"service", identity.Name,
+			"legacy_key", identity.Legacy,
+			"key_fingerprint", internalKeyFingerprint(provided),
+		)
 
 		// Registra a identidade para que handlers internos possam resolver o
 		// tenant pelo credencial (auth.ResolveTenantForInternalRequest).
@@ -939,12 +939,23 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			c.Abort()
 			return
 		}
-		userProfile := userProfileVal.(string)
+		userProfile, ok := userProfileVal.(string)
+		if !ok {
+			denyAuthz(c, "invalid profile claim", requiredPermission)
+			c.Abort()
+			return
+		}
 
 		functionalRoleVal, _ := c.Get("functional_role")
 		functionalRole := ""
 		if functionalRoleVal != nil {
-			functionalRole = functionalRoleVal.(string)
+			role, ok := functionalRoleVal.(string)
+			if !ok {
+				denyAuthz(c, "invalid functional role claim", requiredPermission)
+				c.Abort()
+				return
+			}
+			functionalRole = role
 		}
 
 		// Root profile bypass. Owner/admin profiles are granted blanket
@@ -1104,6 +1115,12 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		if IsRootProfile(userProfile) {
 			auditRootBypass(c.Request.Context(), tenantID, userProfile, joinPerms(perms))
 			c.Next()
+			return
+		}
+
+		if userProfile == "service" {
+			denyAuthz(c, "internal service callers cannot use user permission routes", joinPerms(perms))
+			c.Abort()
 			return
 		}
 
