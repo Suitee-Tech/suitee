@@ -4,6 +4,7 @@ import { Briefcase, Loader2, Pencil, Phone, Plus, UserRoundCheck } from "lucide-
 import { toast } from "sonner";
 
 import { collectPages } from "../../services/collectPages";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { Button } from "../../ui/button";
 import { Input, inputClassNames } from "../../ui/input";
 import { PhoneInput } from "../../ui/phone-input";
@@ -285,6 +286,7 @@ export function SupplierPicker({
   onSupplierSelected?: (supplier: Supplier | undefined) => void;
 }) {
   const queryClient = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id ?? "no-tenant";
   const selectId = useId();
   const [form, setForm] = useState<SupplierFormState>(EMPTY_FORM);
   const [editing, setEditing] = useState<Supplier | null>(null);
@@ -292,7 +294,7 @@ export function SupplierPicker({
   const [submitted, setSubmitted] = useState(false);
 
   const suppliersQuery = useQuery({
-    queryKey: [SUPPLIER_QUERY_KEY, "list"],
+    queryKey: [SUPPLIER_QUERY_KEY, tenantId, "list"],
     queryFn: async () => {
       return collectPages<Supplier>((paging) => supplierService.getAll(paging));
     },
@@ -300,7 +302,7 @@ export function SupplierPicker({
   });
 
   const serviceTypesQuery = useQuery({
-    queryKey: [SUPPLIER_QUERY_KEY, "service-types"],
+    queryKey: [SUPPLIER_QUERY_KEY, tenantId, "service-types"],
     queryFn: async () => (await supplierService.getServiceTypes())?.data ?? [],
     staleTime: 60_000,
   });
@@ -344,13 +346,13 @@ export function SupplierPicker({
       editing ? supplierService.update(editing.id, payload) : supplierService.create(payload),
     onSuccess: (response) => {
       const saved = response?.data as Supplier | undefined;
-      queryClient.invalidateQueries({ queryKey: [SUPPLIER_QUERY_KEY] });
+      queryClient.invalidateQueries({ queryKey: [SUPPLIER_QUERY_KEY, tenantId] });
       if (inspectorsOnly && saved && (!saved.active || !isInspectorService(saved.service_type))) {
         toast.error("Este contato já pertence a um profissional inativo ou de outro serviço. Atualize o cadastro antes de selecioná-lo como vistoriador.");
         return;
       }
       if (saved?.id && (!inspectorsOnly || (saved.active && isInspectorService(saved.service_type)))) {
-        queryClient.setQueryData<Supplier[]>([SUPPLIER_QUERY_KEY, "list"], (current = []) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+        queryClient.setQueryData<Supplier[]>([SUPPLIER_QUERY_KEY, tenantId, "list"], (current = []) => [saved, ...current.filter((item) => item.id !== saved.id)]);
         onChange(saved.id);
         onSupplierSelected?.(saved);
       }
@@ -365,7 +367,7 @@ export function SupplierPicker({
   const deactivateMutation = useMutation({
     mutationFn: async (supplier: Supplier) => supplierService.deactivate(supplier.id),
     onSuccess: (_response, supplier) => {
-      queryClient.invalidateQueries({ queryKey: [SUPPLIER_QUERY_KEY] });
+      queryClient.invalidateQueries({ queryKey: [SUPPLIER_QUERY_KEY, tenantId] });
       if (supplier.id === value) onChange("");
       toast.success("Profissional desativado e fora da seleção.");
     },

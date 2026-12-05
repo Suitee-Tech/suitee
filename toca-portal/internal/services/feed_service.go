@@ -153,7 +153,7 @@ func (s *FeedService) fetchProperties(ctx context.Context, integ *integration.Po
 			} `json:"meta"`
 		}
 		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 			resp.Body.Close()
 			return nil, fmt.Errorf("toca-core returned status %d: %s", resp.StatusCode, string(body))
 		}

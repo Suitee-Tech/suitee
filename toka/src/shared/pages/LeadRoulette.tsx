@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router";
 import { downloadCsv } from "../utils/csvExport";
+import { escapeCsvCell } from "../utils/sanitizeHtmlUrl";
 import { brokerService } from "../services/broker.service";
 import { leadService, type QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
 import { Button } from "../ui/button";
@@ -218,13 +219,10 @@ export function LeadRoulette() {
     const items = auditQuery.data?.items ?? [];
     if (items.length === 0) return;
     const header = ["created_at", "action", "actor_id", "actor_email", "target_id", "diff"];
-    const escapeCSV = (v: unknown) => {
-      const s = v == null ? "" : typeof v === "string" ? v : JSON.stringify(v);
-      if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-      return s;
-    };
     const rows = items.map((e) =>
-      [new Date(e.created_at).toISOString(), e.action, e.actor_id, e.actor_email ?? "", e.target_id ?? "", e.diff ?? {}].map(escapeCSV).join(","),
+      [new Date(e.created_at).toISOString(), e.action, e.actor_id, e.actor_email ?? "", e.target_id ?? "", e.diff == null ? "" : JSON.stringify(e.diff)]
+        .map((v) => escapeCsvCell(v))
+        .join(","),
     );
     const csv = [header.join(","), ...rows].join("\n");
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");

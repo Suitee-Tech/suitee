@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, RefreshCw, ShieldAlert } from "lucide-react";
 
 import { Button } from "../../ui/button";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { formatMoneyBR } from "../../utils/format";
 import {
   financialReportService,
@@ -131,8 +132,9 @@ function FindingRow({ finding }: { finding: ReconciliationFinding }) {
  * não altera registros.
  */
 export function ReconciliationReportSection() {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   const query = useQuery({
-    queryKey: ["reconciliation-report"],
+    queryKey: ["reconciliation-report", tenantId ?? "no-tenant"],
     queryFn: () => financialReportService.reconciliation(),
     staleTime: 0,
     retry: false,

@@ -53,13 +53,14 @@ SUPABASE = HOME=$(SUPABASE_HOME) SUPABASE_DISABLE_TELEMETRY=1 supabase
 GO_MODULES := pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-sites toca-mcp toca-ai gateway
 COVERAGE_BASELINES ?= scripts/coverage-baselines.tsv
 TOOLS_BIN ?= $(CURDIR)/.tools/bin
-GOLANGCI_LINT_VERSION ?= v2.12.2
+GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT_PACKAGE ?= github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 GOLANGCI_LINT_DIR := $(TOOLS_BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
+GOLANGCI_LINT_STAMP := $(GOLANGCI_LINT_DIR)/.go-version
 
 .PHONY: \
-	help tools doctor config build up down status ps logs restart deploy reset clean \
+	help tools ensure-golangci-lint doctor config build up down status ps logs restart deploy reset clean \
 	check check-compose check-shell check-rls check-function-search-path ci \
 	test test-go test-backend lint-go lint-backend test-stack test-e2e test-e2e-isolated \
 	test-release test-migration-gate test-deployment-pipeline test-deploy-wrapper test-deployment \
@@ -288,11 +289,19 @@ docs-guide-pdf:
 
 ## Go tests and lint ----------------------------------------------------------
 
-tools: $(GOLANGCI_LINT)
+tools: ensure-golangci-lint
 
-$(GOLANGCI_LINT):
+ensure-golangci-lint:
 	@mkdir -p "$(GOLANGCI_LINT_DIR)"
-	GOBIN="$(GOLANGCI_LINT_DIR)" go install $(GOLANGCI_LINT_PACKAGE)@$(GOLANGCI_LINT_VERSION)
+	@current_go="$$(go env GOVERSION)"; \
+	saved_go="$$(cat "$(GOLANGCI_LINT_STAMP)" 2>/dev/null || true)"; \
+	if [[ ! -x "$(GOLANGCI_LINT)" || "$$saved_go" != "$$current_go" ]]; then \
+		rm -f "$(GOLANGCI_LINT)" "$(GOLANGCI_LINT_STAMP)"; \
+		GOBIN="$(GOLANGCI_LINT_DIR)" go install $(GOLANGCI_LINT_PACKAGE)@$(GOLANGCI_LINT_VERSION); \
+		printf '%s\n' "$$current_go" > "$(GOLANGCI_LINT_STAMP)"; \
+	fi
+
+$(GOLANGCI_LINT): ensure-golangci-lint
 
 test-go:
 	@MODULE="$(MODULE)" bash scripts/stack.sh test-go
@@ -301,7 +310,7 @@ test-backend:
 	@bash scripts/stack.sh test-backend
 
 # Kept per-module so CI can provision golangci-lint once and fan out safely.
-lint-go: $(GOLANGCI_LINT)
+lint-go: ensure-golangci-lint
 	@PATH="$(GOLANGCI_LINT_DIR):$$PATH" MODULE="$(MODULE)" \
 		GOLANGCI_TIMEOUT="$${GOLANGCI_TIMEOUT:-5m}" bash scripts/stack.sh lint-go
 
@@ -572,21 +581,31 @@ comm-logs: ## Logs do container toca-comm (FOLLOW=0 para não seguir)
 # Use quando o container openwa morreu ou a sessão foi perdida.
 comm-openwa-reset: ## Reinicia openwa preservando a API key e recria toca-comm
 	@printf '[comm] Salvando API key atual do OpenWA...\n'
-	@_key=$$(docker exec toca-openwa-1 cat /app/data/.api-key 2>/dev/null || echo ""); \
+	@_key=$$(docker compose -f docker-compose.yml --env-file .env exec -T openwa cat /app/data/.api-key 2>/dev/null || echo ""); \
 	if [[ -z "$$_key" ]]; then \
 		printf '[comm] ⚠️  Container openwa não está rodando ou .api-key não encontrado\n'; \
 		printf '[comm] Iniciando openwa do zero...\n'; \
 	else \
 		printf '[comm] API key salva: %s\n' "$$_key"; \
-		sed -i.bak "s|^OPENWA_API_KEY=.*|OPENWA_API_KEY=$$_key|" .env && rm -f .env.bak; \
+		if grep -q '^OPENWA_API_KEY=' .env 2>/dev/null; then \
+			sed -i.bak "s|^OPENWA_API_KEY=.*|OPENWA_API_KEY=$$_key|" .env && rm -f .env.bak; \
+		else \
+			printf '\nOPENWA_API_KEY=%s\n' "$$_key" >> .env; \
+		fi; \
 		printf '[comm] .env atualizado com a API key\n'; \
 	fi
 	@printf '[comm] Recriando container openwa...\n'
 	@docker compose -f docker-compose.yml --env-file .env --profile openwa up openwa -d --force-recreate
 	@printf '[comm] Aguardando openwa ficar healthy (60s)...\n'
-	@timeout 60 bash -c 'until curl -sf http://localhost:2785/api/health >/dev/null; do sleep 2; done' \
-		&& printf '[comm] ✅ openwa healthy\n' \
-		|| { printf '[comm] ❌ openwa não ficou healthy — verifique: make openwa-logs\n'; exit 1; }
+	@deadline=$$((SECONDS + 60)); \
+	until curl -sf http://localhost:2785/api/health >/dev/null; do \
+		if (( SECONDS >= deadline )); then \
+			printf '[comm] ❌ openwa não ficou healthy — verifique: make openwa-logs\n'; \
+			exit 1; \
+		fi; \
+		sleep 2; \
+	done; \
+	printf '[comm] ✅ openwa healthy\n'
 	@printf '[comm] Recriando toca-comm para reconectar...\n'
 	@docker compose -f docker-compose.yml --env-file .env up toca-comm -d --no-build --force-recreate
 	@printf '[comm] ✅ Reinicialização completa. Acesse /configuracoes para escanear QR.\n'

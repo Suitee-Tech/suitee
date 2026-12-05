@@ -50,11 +50,14 @@ RUN pnpm build
 # `toca-web-migrate` uses this target.
 # ---------------------------------------------------------------------------
 FROM base AS migrator
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+RUN addgroup --system --gid 1001 nodejs \
+  && adduser --system --uid 1001 nextjs
+COPY --from=deps --chown=nextjs:nodejs /app/node_modules ./node_modules
+COPY --chown=nextjs:nodejs . .
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PAYLOAD_DB_PUSH=false
+USER nextjs
 CMD ["pnpm", "payload", "migrate"]
 
 # ---------------------------------------------------------------------------

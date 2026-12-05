@@ -1,0 +1,96 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
+)
+
+func TestRequestArgsAndRequireStringArg(t *testing.T) {
+	t.Run("nil or non-map arguments never panic and return empty mutable map", func(t *testing.T) {
+		for _, raw := range []any{nil, "invalid", 42} {
+			args := requestArgs(mcp.CallToolRequest{
+				Params: mcp.CallToolParams{Arguments: raw},
+			})
+			if args == nil {
+				t.Fatalf("expected non-nil map for %#v", raw)
+			}
+			args["dry_run"] = true
+			delete(args, "dry_run")
+		}
+	})
+
+	t.Run("clones map so handler mutations do not alter caller map", func(t *testing.T) {
+		src := map[string]any{"lead_id": "  lead-123  ", "dry_run": true}
+		cloned := requestArgs(mcp.CallToolRequest{
+			Params: mcp.CallToolParams{Arguments: src},
+		})
+		delete(cloned, "dry_run")
+		if _, exists := src["dry_run"]; !exists {
+			t.Fatal("mutating cloned args unexpectedly mutated caller map")
+		}
+		val, errRes := requireStringArg(cloned, "lead_id")
+		if errRes != nil || val != "lead-123" {
+			t.Fatalf("expected trimmed 'lead-123', got val=%q errRes=%+v", val, errRes)
+		}
+		if _, missErr := requireStringArg(cloned, "missing_key"); missErr == nil || !missErr.IsError {
+			t.Fatalf("expected tool error for missing key, got %+v", missErr)
+		}
+	})
+}
+
+func TestReadBoundedBodyAndURLHelpers(t *testing.T) {
+	data, err := readBoundedBody(strings.NewReader("hello"), 5)
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("expected exact-limit read to succeed, got data=%q err=%v", data, err)
+	}
+
+	if _, err := readBoundedBody(strings.NewReader("hello!"), 5); !errors.Is(err, errBodyTooLarge) {
+		t.Fatalf("expected errBodyTooLarge, got %v", err)
+	}
+
+	args := map[string]any{
+		"limit":  float64(999),
+		"offset": float64(-10),
+		"q":      "apto / centro?a=1",
+		"active": false,
+	}
+	lim, off := boundedPagination(args, 10, 50)
+	if lim != 50 || off != 0 {
+		t.Fatalf("expected clamped lim=50 off=0, got lim=%v off=%v", lim, off)
+	}
+
+	endpoint := appendQueryParams("/api/v1/leads?limit=50&offset=0", args, []string{"q"}, nil, []string{"active"})
+	if !strings.Contains(endpoint, "q="+url.QueryEscape("apto / centro?a=1")) || !strings.Contains(endpoint, "active=false") {
+		t.Fatalf("unexpected encoded query string: %s", endpoint)
+	}
+}
+
+func TestMCPMessagesRejectsOversizedBodyWith413(t *testing.T) {
+	assinador := iniciarJWKSDeTeste(t)
+	srv := novoServidorDeTeste(t, server.NewMCPServer("toca-mcp-test", "1.0.0"))
+
+	oversized := bytes.Repeat([]byte("a"), int(maxMCPRequestBodyBytes)+64)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/mcp/messages?sessionId=test", bytes.NewReader(oversized))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+assinador.token(t, nil))
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST /mcp/messages: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 Request Entity Too Large, got %d", resp.StatusCode)
+	}
+}

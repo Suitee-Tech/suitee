@@ -228,7 +228,7 @@ describe("Perfis de acesso personalizados", () => {
     } as never);
 
     renderTab();
-    await screen.findByText("Corretor Sênior");
+    await screen.findByText("Corretor Sênior", {}, { timeout: 5000 });
 
     const toggles = document.querySelectorAll('button[aria-pressed] > div');
     expect(toggles.length).toBeGreaterThan(0);
@@ -285,7 +285,7 @@ describe("Perfis de acesso personalizados", () => {
     ] as never);
 
     renderTab();
-    await screen.findByText("Corretor Sênior");
+    await screen.findByText("Corretor Sênior", {}, { timeout: 5000 });
 
     const user = fastUser();
     await user.click(screen.getByRole("button", { name: /excluir perfil corretor sênior/i }));

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { waitForSettledUi } from './fixtures/waitForSettledUi';
 
 // Painel "Alterar horário da visita" (portal do cliente).
 //
@@ -78,7 +79,7 @@ async function openRescheduleDialog(page: Page, options: { theme?: Record<string
   const dialog = page.getByRole('dialog', { name: 'Alterar horário da visita' });
   await expect(dialog).toBeVisible();
   // Espera a animação de entrada: durante ela as cores ainda interpolam.
-  await page.waitForTimeout(400);
+  await waitForSettledUi(page, dialog);
   await dialog.evaluate((el) => el.setAttribute('data-appointment-dialog', ''));
   return dialog;
 }

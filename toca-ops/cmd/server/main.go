@@ -16,7 +16,6 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/handlers"
@@ -113,9 +112,6 @@ func main() {
 
 	// Setup Router
 	r := handlers.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService, supplierService)
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-ops"))
-	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewDynamicRabbitMQChecker(rb))

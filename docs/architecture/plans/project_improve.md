@@ -396,7 +396,7 @@ Setup: `vitest` + `@testing-library/react`. Escopo:
 - [pkg/validation/](pkg/validation) (novo) — Onda 3.7
 - [pkg/database/migrate.go](pkg/database/migrate.go) (novo) — Onda 3.3
 - [gateway/Dockerfile](gateway/Dockerfile), [toca-auth/Dockerfile](toca-auth/Dockerfile), [toca-mcp/Dockerfile](toca-mcp/Dockerfile) — Onda 1.6
-- [toca-mcp/main.go](toca-mcp/main.go) — Onda 1.8, 2.6
+- [toca-mcp/cmd/toca-mcp/main.go](toca-mcp/cmd/toca-mcp/main.go) — Onda 1.8, 2.6
 
 ### Frontend
 - [toka/src/app/routes.tsx](toka/src/app/routes.tsx) — Onda 4.1

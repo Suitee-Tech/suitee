@@ -10,6 +10,7 @@ import {
   rentalPlanCacheKey,
 } from "../../../../shared/lib/finance/preContractPlanCache";
 import { useSessionRecovery } from "../../../../shared/context/SessionRecoveryContext";
+import { useOptionalAuth } from "../../../../shared/context/AuthContext";
 
 interface FinancialPreviewCardProps {
  dealId: string;
@@ -59,6 +60,7 @@ function getHttpStatus(error: unknown) {
 }
 
 export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCardProps) {
+ const tenantId = useOptionalAuth()?.user?.current_company_id ?? "no-tenant";
  const [showAllCharges, setShowAllCharges] = useState(false);
  const { isRecovering } = useSessionRecovery();
  const queryClient = useQueryClient();
@@ -68,12 +70,12 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  // último mês calculado sobre uma data que o operador não escolheu.
  const plannedDates = useMemo(() => {
    if (contractId || !dealId) return undefined;
-   const cached = queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey(dealId));
+   const cached = queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey(dealId, tenantId));
    if (!cached?.startDate || !cached?.endDate) return undefined;
    return { startDate: cached.startDate, endDate: cached.endDate };
- }, [contractId, dealId, queryClient]);
+ }, [contractId, dealId, queryClient, tenantId]);
  const { data, isLoading, isError, error, isFetching, refetch } = useQuery<FinancialPreview>({
- queryKey: ["financial-preview", contractId ? { contractId } : { dealId, ...plannedDates }],
+ queryKey: ["financial-preview", tenantId, contractId ? { contractId } : { dealId, ...plannedDates }],
  queryFn: () => (contractId
  ? financialPreviewService.getByContract(contractId)
  : financialPreviewService.getByDeal(dealId, plannedDates)),

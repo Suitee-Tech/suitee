@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 )
@@ -70,7 +71,8 @@ func (s *ExtractionService) Extract(ctx context.Context, req domain.ExtractDocum
 	// 1. OCR
 	ocrRes, err := s.ocr.Parse(ctx, req.DocumentURL)
 	if err != nil {
-		return finish(domain.ExtractionStatusFailed, "ocr: "+err.Error()), nil
+		logger.Error("Document extraction OCR failed", "error", err.Error(), "document_id", req.DocumentID)
+		return finish(domain.ExtractionStatusFailed, "Falha ao processar o documento no OCR."), nil
 	}
 	result.OCRConfidence = ocrRes.OCRConfidence
 
@@ -86,13 +88,15 @@ func (s *ExtractionService) Extract(ctx context.Context, req domain.ExtractDocum
 	messages := s.prompts.Build(req.DocumentType, req.Context, req.TargetFields, source)
 	msg, _, err := s.deepseek.ChatJSON(ctx, messages, s.maxTok)
 	if err != nil {
-		return finish(domain.ExtractionStatusFailed, "llm: "+err.Error()), nil
+		logger.Error("Document extraction LLM failed", "error", err.Error(), "document_id", req.DocumentID)
+		return finish(domain.ExtractionStatusFailed, "Falha ao analisar o conteúdo do documento."), nil
 	}
 
 	// 3. Parse defensivo
 	raw, perr := extParseFields(msg.Content)
 	if perr != nil {
-		return finish(domain.ExtractionStatusFailed, "parse: "+perr.Error()), nil
+		logger.Error("Document extraction response parse failed", "error", perr.Error(), "document_id", req.DocumentID)
+		return finish(domain.ExtractionStatusFailed, "Não foi possível interpretar os campos extraídos."), nil
 	}
 	rawByName := make(map[string]extLLMField, len(raw))
 	for _, f := range raw {

@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   PENDING_APPEARANCE_KEY,
+  clearAllPendingAppearance,
   clearPendingAppearance,
   hasPendingAppearance,
   mergeServerAppearance,
+  pendingAppearanceStorageKey,
   readPendingAppearance,
   writePendingAppearance,
 } from "./pendingAppearance";
@@ -52,6 +54,19 @@ describe("rascunho local da aparência", () => {
 
     window.localStorage.setItem(PENDING_APPEARANCE_KEY, "null");
     expect(readPendingAppearance()).toBeNull();
+  });
+
+  it("isola rascunho por tenant e limpa todos os rascunhos ao trocar ou encerrar sessão", () => {
+    writePendingAppearance({ theme: "dark" }, "tenant-a");
+    expect(pendingAppearanceStorageKey("tenant-a")).toBe(`${PENDING_APPEARANCE_KEY}:tenant-a`);
+    expect(hasPendingAppearance("tenant-a")).toBe(true);
+    expect(hasPendingAppearance("tenant-b")).toBe(false);
+    expect(readPendingAppearance("tenant-b")).toBeNull();
+
+    writePendingAppearance({ theme: "light" }, "tenant-b");
+    clearAllPendingAppearance();
+    expect(readPendingAppearance("tenant-a")).toBeNull();
+    expect(readPendingAppearance("tenant-b")).toBeNull();
   });
 });
 

@@ -31,7 +31,7 @@ export const Media: CollectionConfig = {
   },
   upload: {
     staticDir: path.resolve(/* turbopackIgnore: true */ process.cwd(), getMediaDirectory()),
-    mimeTypes: ['image/*'],
+    mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/avif', 'image/gif'],
     focalPoint: true,
     adminThumbnail: 'thumbnail',
     imageSizes: [

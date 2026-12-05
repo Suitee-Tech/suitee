@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useOptionalAuth } from "../../../../../shared/context/AuthContext";
 import { ChevronDown, Clock, FileText, XCircle } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -156,11 +157,12 @@ export function ChecklistLibraryPickerPanel({
 
 /** Lista os anexos espelhados, documentos da análise e contratos vinculados ao negócio na Central de Documentos. */
 export function DealDocumentsSection({ dealId }: { dealId: string }) {
+  const tenantId = useOptionalAuth()?.user?.current_company_id ?? "no-tenant";
   const [open, setOpen] = useState(false);
   const [viewer, setViewer] = useState<{ url: string; title: string; mime?: string } | null>(null);
 
   const { data: docs = null, isFetching: loading } = useQuery<DocumentDTO[] | null>({
-    queryKey: ["deal-all-documents", dealId],
+    queryKey: ["deal-all-documents", tenantId, dealId],
     queryFn: async () => {
       const res = await documentService.getAllByDeal(dealId);
       return res?.data ?? [];

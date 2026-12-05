@@ -160,8 +160,23 @@ export function truncateMeta(text: string | null | undefined, max = 160): string
   return `${singleLine.slice(0, Math.max(0, max - 1)).trimEnd()}…`
 }
 
-function isAbsoluteUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value) || value.startsWith('data:')
+const CONTROL_CHARS_OR_WHITESPACE_RE = /[\u0000-\u001F\u007F\s]/
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/
+const URI_SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/
+const SAFE_RASTER_DATA_URI_RE =
+  /^data:image\/(?:png|jpe?g|webp|gif|avif|ico);base64,[A-Za-z0-9+/=]+$/i
+
+function parseSafeHttpUrl(value: string): string | null {
+  if (CONTROL_CHARS_OR_WHITESPACE_RE.test(value)) {
+    return null
+  }
+
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? value : null
+  } catch {
+    return null
+  }
 }
 
 export function resolveSiteAssetUrl(
@@ -173,12 +188,22 @@ export function resolveSiteAssetUrl(
   }
 
   const value = rawUrl.trim()
-  if (!value) {
+  if (!value || CONTROL_CHARS_RE.test(value)) {
     return null
   }
 
-  if (isAbsoluteUrl(value)) {
+  if (SAFE_RASTER_DATA_URI_RE.test(value)) {
     return value
+  }
+
+  const httpUrl = parseSafeHttpUrl(value)
+  if (httpUrl) {
+    return httpUrl
+  }
+
+  // Reject protocol-relative URLs and non-http(s) schemes (javascript:, data:text/html, image/svg+xml, etc.).
+  if (value.startsWith('//') || URI_SCHEME_PREFIX_RE.test(value)) {
+    return null
   }
 
   return absoluteSiteUrl(origin, value.startsWith('/') ? value : `/${value}`)

@@ -16,6 +16,7 @@ import { useSubscriptionAccess } from "../../../../shared/context/SubscriptionAc
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
 import type { ContractSignatureEnvelopeController } from "./useContractSignatureEnvelope";
+import { openSafeExternalUrl, safeExternalUrl } from "../../../../shared/utils/sanitizeHtmlUrl";
 
 const SIGNER_ROLE_LABEL: Record<string, string> = {
   comprador: "Comprador",
@@ -594,12 +595,12 @@ export function ContractSignatureSection({
                                 <SignatureStatusBadge kind="signer" status={status} size="sm" />
                               </div>
                               <div className="flex gap-2">
-                                {signatureUrl && (
+                                {safeExternalUrl(signatureUrl, { allowRelative: false }) && (
                                   <Button
                                     type="button"
                                     variant="secondary"
                                     size="sm"
-                                    onClick={() => window.open(signatureUrl, "_blank")}
+                                    onClick={() => openSafeExternalUrl(signatureUrl, { allowRelative: false })}
                                     className="text-xs font-bold"
                                   >
                                     {isDocumenso ? "Assinar" : "Abrir"}

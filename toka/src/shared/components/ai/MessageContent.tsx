@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { JsonTable } from './JsonTable';
 import { MarkdownTable } from './MarkdownTable';
 import { normalizeAiPath } from '../../utils/aiPaths';
+import { safeExternalUrl } from '../../utils/sanitizeHtmlUrl';
 
 function extractTextFromChildren(children: React.ReactNode): string {
   let text = '';
@@ -41,7 +42,9 @@ export function MessageContent({ content }: { content: string }) {
             if (normalized.startsWith("/") && !normalized.startsWith("//")) {
               return <Link to={normalized} className="font-medium text-primary underline underline-offset-2">{children}</Link>;
             }
-            return <a href={href} target="_blank" rel="noreferrer" className="font-medium text-primary underline underline-offset-2">{children}</a>;
+            const safeHref = safeExternalUrl(href);
+            if (!safeHref) return <span className="font-medium text-muted-foreground">{children}</span>;
+            return <a href={safeHref} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">{children}</a>;
           },
           p: ({ children }) => <p className="my-3 text-sm leading-relaxed text-foreground">{children}</p>,
           strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,

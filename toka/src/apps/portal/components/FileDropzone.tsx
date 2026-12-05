@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { AlertCircle, UploadCloud, CheckCircle2, Loader2 } from "lucide-react";
 import { cn } from "../../../shared/ui/utils";
+import { safeExternalUrl } from "../../../shared/utils/sanitizeHtmlUrl";
 
 interface FileDropzoneProps {
   accept?: string;
@@ -116,16 +117,16 @@ export function FileDropzone({
               >
                 Ver arquivo
               </button>
-            ) : (
+            ) : safeExternalUrl(currentFile.url, { allowBlob: true }) ? (
               <a
-                href={currentFile.url}
+                href={safeExternalUrl(currentFile.url, { allowBlob: true })}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-status-ok hover:underline"
               >
                 (Ver arquivo)
               </a>
-            )}
+            ) : null}
           </div>
           {!disabled && (
             <button

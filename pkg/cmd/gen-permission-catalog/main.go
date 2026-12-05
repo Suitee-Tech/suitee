@@ -92,19 +92,21 @@ func run(out string, check bool) error {
 	return nil
 }
 
-// repoRoot sobe diretórios a partir do CWD até encontrar o go.work do monorepo.
+// repoRoot sobe diretórios a partir do CWD até encontrar os módulos raiz do monorepo.
 func repoRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
+		_, pkgErr := os.Stat(filepath.Join(dir, "pkg", "go.mod"))
+		_, gwErr := os.Stat(filepath.Join(dir, "gateway", "go.mod"))
+		if pkgErr == nil && gwErr == nil {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", fmt.Errorf("raiz do repo não encontrada (nenhum go.work acima de %s)", dir)
+			return "", fmt.Errorf("raiz do repo não encontrada (pkg/go.mod + gateway/go.mod ausentes acima de %s)", dir)
 		}
 		dir = parent
 	}

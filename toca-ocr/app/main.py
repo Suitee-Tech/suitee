@@ -23,10 +23,15 @@ Autenticação: header `X-Internal-Key` validado contra a env `INTERNAL_API_KEY`
 from __future__ import annotations
 
 import asyncio
+import hmac
 import io
+import ipaddress
 import logging
 import os
+import socket
+import tempfile
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse
 
@@ -42,9 +47,66 @@ _converter: Any = None
 _converter_error: Optional[str] = None
 
 
+_CACHE_ENV_DEFAULTS: dict[str, str] = {
+    "HF_HOME": "huggingface",
+    "DOCLING_ARTIFACTS_PATH": "docling",
+    "EASYOCR_MODULE_PATH": "easyocr",
+}
+
+
+def _dir_is_writable(path: Path) -> bool:
+    """Retorna True se `path` existir e for gravável ou puder ser criado pelo usuário atual."""
+    probe = path
+    while not probe.exists():
+        parent = probe.parent
+        if parent == probe:
+            return False
+        probe = parent
+    return os.access(probe, os.W_OK | os.X_OK)
+
+
+def _ensure_writable_cache_dirs(fallback_root: Optional[Path] = None) -> dict[str, str]:
+    """Garante caminhos graváveis de cache antes do Docling/HF tentarem gravar pesos ou locks."""
+    resolved: dict[str, str] = {}
+    root = fallback_root or Path(tempfile.gettempdir()) / "toca-ocr-cache"
+    home_cache = Path(os.path.expanduser("~")) / ".cache"
+
+    for env_name, subdir in _CACHE_ENV_DEFAULTS.items():
+        configured = Path(os.getenv(env_name, "").strip() or (home_cache / subdir))
+        if _dir_is_writable(configured):
+            try:
+                configured.mkdir(parents=True, exist_ok=True)
+                os.environ[env_name] = str(configured)
+                resolved[env_name] = str(configured)
+                continue
+            except OSError:
+                pass
+
+        # Se o volume montado pertencer a outro UID (ex.: volume legado root:root),
+        # usa cache temporário gravável pelo usuário app caso não haja artefatos prontos.
+        if configured.exists() and any(configured.iterdir()):
+            os.environ[env_name] = str(configured)
+            resolved[env_name] = str(configured)
+            continue
+
+        fallback = root / subdir
+        fallback.mkdir(parents=True, exist_ok=True)
+        os.environ[env_name] = str(fallback)
+        resolved[env_name] = str(fallback)
+        logger.warning(
+            "cache dir %s=%s sem permissão de escrita; usando fallback gravável %s",
+            env_name,
+            configured,
+            fallback,
+        )
+
+    return resolved
+
+
 def get_converter() -> Any:
     global _converter
     if _converter is None:
+        _ensure_writable_cache_dirs()
         from docling.document_converter import DocumentConverter
 
         _converter = DocumentConverter()
@@ -75,16 +137,81 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="toca-ocr", version="1.0.0", lifespan=lifespan)
 
 
+MAX_DOCUMENT_BYTES = int(os.getenv("OCR_MAX_DOCUMENT_BYTES", str(50 * 1024 * 1024)))
+
+
+def _is_release_env() -> bool:
+    env = os.getenv("APP_ENV", "").strip().lower()
+    mode = os.getenv("APP_MODE", "").strip().lower()
+    return env in {"prod", "production", "beta"} or mode == "release"
+
+
+def _allowed_source_hosts() -> set[str]:
+    hosts: set[str] = set()
+    raw_list = os.getenv("OCR_ALLOWED_SOURCE_HOSTS", "")
+    for item in raw_list.split(","):
+        candidate = item.strip().lower()
+        if candidate:
+            hosts.add(candidate)
+    for env_key in ("MINIO_ENDPOINT", "MINIO_PUBLIC_URL", "SUPABASE_URL", "STORAGE_PUBLIC_URL"):
+        val = os.getenv(env_key, "").strip()
+        if not val:
+            continue
+        parsed = urlparse(val if "://" in val else f"http://{val}")
+        if parsed.hostname:
+            hosts.add(parsed.hostname.lower())
+    return hosts
+
+
+def _validate_source_url(url: str) -> str:
+    parsed = urlparse(url.strip())
+    scheme = parsed.scheme.lower()
+    allowed_schemes = {"https"} if _is_release_env() else {"http", "https"}
+    host = (parsed.hostname or "").lower()
+    allowed_hosts = _allowed_source_hosts()
+
+    if parsed.username or parsed.password:
+        raise HTTPException(status_code=400, detail="source_url inválida")
+    if not host:
+        raise HTTPException(status_code=400, detail="source_url inválida")
+    if scheme not in allowed_schemes and not (scheme == "http" and host in allowed_hosts):
+        raise HTTPException(status_code=400, detail="esquema de source_url não permitido")
+
+    if host in allowed_hosts:
+        return url.strip()
+
+    try:
+        addr_infos = socket.getaddrinfo(host, parsed.port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="host de source_url não resolvido") from exc
+
+    if not addr_infos:
+        raise HTTPException(status_code=400, detail="host de source_url não resolvido")
+
+    for _, _, _, _, sockaddr in addr_infos:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            raise HTTPException(status_code=400, detail="host de source_url não permitido")
+
+    return url.strip()
+
+
 # --------------------------------------------------------------------------- #
 # Auth interna
 # --------------------------------------------------------------------------- #
 def _check_internal_key(provided: Optional[str]) -> None:
-    expected = os.getenv("INTERNAL_API_KEY", "")
+    expected = os.getenv("INTERNAL_API_KEY", "").strip()
     if expected == "":
-        # Dev: sem chave configurada, libera mas avisa. Em produção a env é setada.
-        logger.warning("INTERNAL_API_KEY ausente; liberando requisição (modo dev)")
-        return
-    if provided != expected:
+        logger.error("INTERNAL_API_KEY ausente; recusando requisição (fail-closed)")
+        raise HTTPException(status_code=401, detail="X-Internal-Key inválida ou ausente")
+    if not provided or not hmac.compare_digest(provided.strip(), expected):
         raise HTTPException(status_code=401, detail="X-Internal-Key inválida ou ausente")
 
 
@@ -97,10 +224,23 @@ def _filename_from_url(url: str) -> str:
 
 
 async def _download(url: str) -> bytes:
-    async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
-        resp = await client.get(url)
-        resp.raise_for_status()
-        return resp.content
+    validated_url = _validate_source_url(url)
+    async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client:
+        async with client.stream("GET", validated_url) as resp:
+            if 300 <= resp.status_code < 400:
+                raise HTTPException(status_code=400, detail="redirecionamento não permitido em source_url")
+            resp.raise_for_status()
+            content_length = resp.headers.get("content-length")
+            if content_length and content_length.isdigit() and int(content_length) > MAX_DOCUMENT_BYTES:
+                raise HTTPException(status_code=413, detail="documento excede o limite máximo permitido")
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in resp.aiter_bytes():
+                total += len(chunk)
+                if total > MAX_DOCUMENT_BYTES:
+                    raise HTTPException(status_code=413, detail="documento excede o limite máximo permitido")
+                chunks.append(chunk)
+            return b"".join(chunks)
 
 
 def _num(v: Any) -> Optional[float]:
@@ -313,20 +453,25 @@ async def parse(
         upload = form.get("file")
         if upload is None or not hasattr(upload, "read"):
             raise HTTPException(status_code=400, detail="campo 'file' ausente no form")
-        content = await upload.read()
+        content = await upload.read(MAX_DOCUMENT_BYTES + 1)
+        if len(content) > MAX_DOCUMENT_BYTES:
+            raise HTTPException(status_code=413, detail="documento excede o limite máximo permitido")
         filename = getattr(upload, "filename", None) or "document"
     elif ctype.startswith("application/json"):
         body = await request.json()
         source_url = (body or {}).get("source_url")
-        if not source_url:
+        if not isinstance(source_url, str) or not source_url.strip():
             raise HTTPException(status_code=400, detail="'source_url' ausente no corpo JSON")
         filename = (body or {}).get("filename") or _filename_from_url(source_url)
         try:
             content = await _download(source_url)
+        except HTTPException:
+            raise
         except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail=f"falha ao baixar source_url: {exc}") from exc
+            logger.warning("falha ao baixar source_url: %s", exc)
+            raise HTTPException(status_code=502, detail="falha ao baixar source_url") from exc
     else:
-        raise HTTPException(status_code=415, detail=f"content-type não suportado: {ctype}")
+        raise HTTPException(status_code=415, detail="content-type não suportado")
 
     if not content:
         raise HTTPException(status_code=400, detail="documento vazio")
@@ -335,6 +480,6 @@ async def parse(
         out = await asyncio.to_thread(_convert_bytes, content, filename)
     except Exception as exc:  # noqa: BLE001
         logger.exception("falha na conversão OCR")
-        raise HTTPException(status_code=502, detail=f"falha no OCR: {exc}") from exc
+        raise HTTPException(status_code=502, detail="falha no processamento OCR") from exc
 
     return JSONResponse(out)

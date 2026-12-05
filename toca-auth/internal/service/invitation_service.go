@@ -609,11 +609,11 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 			}
 		}
 
-		compAcc, err := s.accountServiceRepo.GetByIDService(workCtx, invite.CompanyID)
+		compAcc, err := getAccountForUpdateService(workCtx, s.accountServiceRepo, invite.CompanyID)
 		if err != nil {
 			return err
 		}
-		if compAcc == nil {
+		if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
 			return errors.New("company not found")
 		}
 
@@ -657,6 +657,12 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 			}
 		}
 
+		if s.groupService != nil {
+			if err := s.groupService.EnsureDefaultGroupForMember(workCtx, invite.CompanyID, userID); err != nil {
+				logger.Warn("Failed to ensure default group for member upon invitation acceptance", "companyID", invite.CompanyID, "userID", userID, "error", err)
+			}
+		}
+
 		return nil
 	}
 
@@ -670,13 +676,7 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		}
 	}
 
-	if s.groupService != nil {
-		if invite, err := s.invitationServiceRepo.GetByTokenService(ctx, req.Token); err == nil && invite != nil {
-			if err := s.groupService.EnsureDefaultGroupForMember(ctx, invite.CompanyID, userID); err != nil {
-				logger.Warn("Failed to ensure default group for member upon invitation acceptance", "companyID", invite.CompanyID, "userID", userID, "error", err)
-			}
-		}
-	}
+	// Reload invite once only for event payload / metadata below (group assignment already ran inside acceptFn)
 
 	return nil
 }

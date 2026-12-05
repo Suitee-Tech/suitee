@@ -95,6 +95,10 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 	}
 
 	window := offset + limit
+	if window > maxPortalMergeWindow {
+		response.ValidationError(c, "paginação combinada limitada a 1000 itens; refine os filtros")
+		return
+	}
 	var (
 		all   []*charge.Charge
 		total int64

@@ -12,6 +12,7 @@ import {
   switchContext,
 } from '../services/auth.service';
 import { clearAgentsCache } from '../lib/agentsCache';
+import { clearAllPendingAppearance } from '../lib/pendingAppearance';
 import {
   clearAuthRestoreFailure,
   getAccessToken,
@@ -59,6 +60,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthenticated(false);
     localStorage.removeItem('current_company_id');
     clearAgentsCache();
+    clearAllPendingAppearance();
     wsManager.disconnect();
     logoutInProgress.current = false;
     window.location.href = '/login';
@@ -167,6 +169,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsAuthenticated(false);
           localStorage.removeItem('current_company_id');
           clearAgentsCache();
+          clearAllPendingAppearance();
           wsManager.disconnect();
           return;
         }
@@ -302,6 +305,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAccessToken(access_token);
       localStorage.setItem('current_company_id', companyId);
       clearAgentsCache();
+      clearAllPendingAppearance();
       publishTenantChange(companyId);
       wsManager.reconnect();
       settingsService.updatePreferences({ last_company_id: companyId }).catch(() => {

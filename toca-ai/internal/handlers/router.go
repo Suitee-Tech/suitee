@@ -12,12 +12,14 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 )
 
 func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *ConversationHandler, suggestionsHandler *SuggestionsHandler, extractionHandler *ExtractionHandler) *gin.Engine {
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
 
 	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
@@ -27,8 +29,11 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 	_ = validation.InitGin()
 
 	r := gin.New()
+	r.Use(pkgmw.RequestID())
+	r.Use(tracing.Middleware("toca-ai"))
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
+	r.Use(pkgmw.RequestTimeout(0))
 
 	appEnv := os.Getenv("APP_ENV")
 	appMode := os.Getenv("APP_MODE")
@@ -115,14 +120,7 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 		_, ok := allowedSet[origin]
 		return ok
 	}
-	corsMW := cors.New(corsConfig)
-	r.Use(func(c *gin.Context) {
-		if c.GetHeader("X-Forwarded-Host") != "" || c.GetHeader("X-Forwarded-For") != "" {
-			c.Next()
-			return
-		}
-		corsMW(c)
-	})
+	r.Use(cors.New(corsConfig))
 
 	r.Use(metrics.GinMiddleware("toca-ai"))
 	r.GET("/metrics", metrics.Handler())

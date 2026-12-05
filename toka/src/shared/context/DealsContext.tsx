@@ -189,11 +189,11 @@ export function DealsProvider({
       const res = await dealService.updateDeal(id, dto);
       const deal = unwrapApiData<DealDTO>(res);
       await upsertDeal(deal);
-      await queryClient.invalidateQueries({ queryKey: ["financial-preview"] });
-      await queryClient.invalidateQueries({ queryKey: ["sale-billing-plan-draft", id] });
+      await queryClient.invalidateQueries({ queryKey: ["financial-preview", companyId ?? "no-tenant"] });
+      await queryClient.invalidateQueries({ queryKey: ["sale-billing-plan-draft", companyId ?? "no-tenant", id] });
       return deal;
     },
-    [queryClient, upsertDeal],
+    [companyId, queryClient, upsertDeal],
   );
 
   const addProposal = useCallback(

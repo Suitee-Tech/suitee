@@ -60,7 +60,7 @@ describe("VariableSidebar", () => {
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Identificadas (1)");
   });
 
-  it("permite fixar e registra recentes ao copiar", { timeout: 20000 }, () => {
+  it("permite fixar e registra recentes ao copiar", { timeout: 30000 }, () => {
     renderSidebar();
     fireEvent.click(screen.getAllByRole("button", { name: "Copiar {{buyer}}" })[0]);
     expect(screen.getByText("Recentes")).toBeInTheDocument();

@@ -6,6 +6,7 @@ import { BookOpen, ChevronDown, Search, Sparkles } from "lucide-react";
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { cn } from "../../../shared/ui/utils";
+import { safeExternalUrl } from "../../../shared/utils/sanitizeHtmlUrl";
 import {
   getHelpTopic,
   helpIndexBody,
@@ -49,11 +50,13 @@ const mdComponents: ComponentProps<typeof ReactMarkdown>["components"] = {
         </Link>
       );
     }
+    const safeHref = safeExternalUrl(href);
+    if (!safeHref) return <span className="font-medium text-muted-foreground" {...props}>{children}</span>;
     return (
       <a
-        href={href}
+        href={safeHref}
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
         className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
         {...props}
       >

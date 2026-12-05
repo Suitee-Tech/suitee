@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	service "github.com/oginoino/toca/toca-portal/internal/services"
 )
@@ -81,7 +82,7 @@ func (s *Scheduler) checkAndSync() {
 			// with multiple replicas should add a DB lease around this guard.
 			go func(tenantID, id string) {
 				defer s.finish(id)
-				syncCtx, syncCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				syncCtx, syncCancel := context.WithTimeout(appCtx.WithTenantID(context.Background(), tenantID), 5*time.Minute)
 				defer syncCancel()
 
 				_, err := s.syncService.TriggerSync(syncCtx, tenantID, id)

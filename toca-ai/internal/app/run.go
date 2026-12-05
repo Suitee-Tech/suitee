@@ -27,7 +27,6 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-ai/internal/handlers"
 	"github.com/oginoino/toca/toca-ai/internal/repositories"
@@ -98,9 +97,6 @@ func Run() {
 	suggestionsHandler := handlers.NewSuggestionsHandler(deepseek, mcpClient)
 	extractionHandler := handlers.NewExtractionHandler(extractionSvc)
 	r := handlers.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler, extractionHandler)
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-ai"))
-	r.Use(pkgmw.RequestTimeout(0))
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	health.RegisterGin(r, "toca-ai", readiness)

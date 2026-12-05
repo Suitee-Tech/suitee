@@ -74,3 +74,12 @@ func TestAlterEstaticoCobre(t *testing.T) {
 		t.Fatalf("esperava 0 pendências, veio %d", n)
 	}
 }
+
+func TestCreateOrReplaceWithoutSearchPathResetsPinnedState(t *testing.T) {
+	if n := checar(t, map[string]string{
+		"1.sql": `CREATE OR REPLACE FUNCTION financial.f() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, financial AS $$ BEGIN RETURN NEW; END $$;`,
+		"2.sql": `CREATE OR REPLACE FUNCTION financial.f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;`,
+	}); n != 1 {
+		t.Fatalf("esperava 1 pendência quando CREATE OR REPLACE remove search_path, veio %d", n)
+	}
+}

@@ -14,6 +14,7 @@ import {
 import { Button } from "../ui/button";
 import { cn } from "../ui/utils";
 import { fetchPrivateContent, getGatewayOrigin, toGatewayUrl } from "../services/api";
+import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import {
   DocumentErrorState,
@@ -725,18 +726,20 @@ export function DocumentViewerDialog({
               </ToolbarGroup>
             )}
 
-            <ToolbarGroup label="Arquivo">
-              <Button variant="ghost" size="icon" asChild aria-label="Abrir em nova aba" title="Abrir em nova aba">
-                <a href={displayUrl || effectiveUrl} target="_blank" rel="noreferrer">
-                  <ExternalLink />
-                </a>
-              </Button>
-              <Button variant="ghost" size="icon" asChild aria-label="Baixar arquivo" title="Baixar arquivo">
-                <a href={displayUrl || effectiveUrl} target="_blank" rel="noreferrer" download>
-                  <Download />
-                </a>
-              </Button>
-            </ToolbarGroup>
+            {safeExternalUrl(displayUrl || effectiveUrl, { allowBlob: true }) && (
+              <ToolbarGroup label="Arquivo">
+                <Button variant="ghost" size="icon" asChild aria-label="Abrir em nova aba" title="Abrir em nova aba">
+                  <a href={safeExternalUrl(displayUrl || effectiveUrl, { allowBlob: true })} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink />
+                  </a>
+                </Button>
+                <Button variant="ghost" size="icon" asChild aria-label="Baixar arquivo" title="Baixar arquivo">
+                  <a href={safeExternalUrl(displayUrl || effectiveUrl, { allowBlob: true })} target="_blank" rel="noopener noreferrer" download>
+                    <Download />
+                  </a>
+                </Button>
+              </ToolbarGroup>
+            )}
 
             <div className="ml-auto">
               <Button

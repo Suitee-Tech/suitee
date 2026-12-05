@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
@@ -23,6 +24,7 @@ type CompanyService struct {
 	credentialRepo auth.Repository
 	groupRepo      group.Repository
 	groupService   *GroupService
+	db             *database.PostgresDB
 	// Superfícies de serviço (BYPASSRLS) para ler o detalhe de OUTROS membros:
 	// `toca_auth.accounts`/`credentials` só permitem ao pool de aplicação
 	// (toca_app) a própria linha (`id = auth.uid()`), então a lista de equipe
@@ -32,6 +34,42 @@ type CompanyService struct {
 	// membershipRevoker grava a marca de revogação do vínculo (P1/A15). Nil cai
 	// para o Redis do ambiente.
 	membershipRevoker pkgAuth.MembershipRevoker
+}
+
+type accountForUpdateRepository interface {
+	GetByIDForUpdate(ctx context.Context, id string) (*account.Account, error)
+}
+
+type accountForUpdateServiceRepository interface {
+	GetByIDForUpdateService(ctx context.Context, id string) (*account.Account, error)
+}
+
+func runInAccountTx(ctx context.Context, db *database.PostgresDB, fn func(context.Context) error) error {
+	if db == nil {
+		return fn(ctx)
+	}
+	return db.RunInTxContext(ctx, fn)
+}
+
+func getAccountForUpdate(ctx context.Context, repo account.Repository, id string) (*account.Account, error) {
+	if locker, ok := repo.(accountForUpdateRepository); ok {
+		return locker.GetByIDForUpdate(ctx, id)
+	}
+	return repo.GetByID(ctx, id)
+}
+
+func getAccountForUpdateService(ctx context.Context, repo account.ServiceRepository, id string) (*account.Account, error) {
+	if locker, ok := repo.(accountForUpdateServiceRepository); ok {
+		return locker.GetByIDForUpdateService(ctx, id)
+	}
+	return repo.GetByIDService(ctx, id)
+}
+
+// WithDB attaches the Postgres handle used for transactional FOR UPDATE locks on
+// concurrent company membership mutations.
+func (s *CompanyService) WithDB(db *database.PostgresDB) *CompanyService {
+	s.db = db
+	return s
 }
 
 // WithServiceRepos injeta as superfícies de serviço para leitura do detalhe de
@@ -444,57 +482,62 @@ func (s *CompanyService) ListCompanyMembersInternal(ctx context.Context, company
 }
 
 func (s *CompanyService) RemoveMemberFromCompany(ctx context.Context, requestorID, companyID, memberID string) error {
-	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil {
-		return err
-	}
-	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
-		return errors.New("company not found")
-	}
+	if err := runInAccountTx(ctx, s.db, func(txCtx context.Context) error {
+		compAcc, err := getAccountForUpdate(txCtx, s.accountRepo, companyID)
+		if err != nil {
+			return err
+		}
+		if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
+			return errors.New("company not found")
+		}
 
-	isAdmin := false
-	if compAcc.Company.OwnerID == requestorID {
-		isAdmin = true
-	} else {
-		for _, m := range compAcc.Company.Members {
-			if m.AccountID == requestorID && m.Profile == "admin" {
-				isAdmin = true
-				break
+		isAdmin := false
+		if compAcc.Company.OwnerID == requestorID {
+			isAdmin = true
+		} else {
+			for _, m := range compAcc.Company.Members {
+				if m.AccountID == requestorID && m.Profile == "admin" {
+					isAdmin = true
+					break
+				}
 			}
 		}
-	}
-	if !isAdmin {
-		return errors.New("unauthorized")
-	}
-
-	if requestorID == memberID {
-		return errors.New("cannot remove yourself")
-	}
-
-	var newMembers []company.CompanyMember
-	found := false
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == memberID {
-			found = true
-			continue
+		if !isAdmin {
+			return errors.New("unauthorized")
 		}
-		newMembers = append(newMembers, m)
-	}
 
-	if !found {
-		return errors.New("member not found in company")
-	}
+		if requestorID == memberID {
+			return errors.New("cannot remove yourself")
+		}
 
-	compAcc.Company.Members = newMembers
-	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		var newMembers []company.CompanyMember
+		found := false
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == memberID {
+				found = true
+				continue
+			}
+			newMembers = append(newMembers, m)
+		}
+
+		if !found {
+			return errors.New("member not found in company")
+		}
+
+		compAcc.Company.Members = newMembers
+		if err := s.accountRepo.Update(txCtx, compAcc); err != nil {
+			return err
+		}
+
+		// Remove member from all groups in the company
+		if s.groupRepo != nil {
+			if err := s.groupRepo.RemoveMemberFromAllGroups(txCtx, companyID, memberID); err != nil {
+				logger.Warn("Failed to remove member from groups", "companyID", companyID, "memberID", memberID, "error", err)
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
-	}
-
-	// Remove member from all groups in the company
-	if s.groupRepo != nil {
-		if err := s.groupRepo.RemoveMemberFromAllGroups(ctx, companyID, memberID); err != nil {
-			logger.Warn("Failed to remove member from groups", "companyID", companyID, "memberID", memberID, "error", err)
-		}
 	}
 
 	// Achado M5 (P2): remoção de vínculo é evento de controle de acesso — sem
@@ -547,97 +590,111 @@ func (s *CompanyService) UpdateCompanyMember(ctx context.Context, requestorID, c
 		req = &auth.UpdateMemberRequest{}
 	}
 
-	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil {
+	var (
+		updated       company.CompanyMember
+		deactivating  bool
+		reactivating  bool
+		beforeRole    string
+		beforeProfile string
+		changed       bool
+	)
+	if err := runInAccountTx(ctx, s.db, func(txCtx context.Context) error {
+		compAcc, err := getAccountForUpdate(txCtx, s.accountRepo, companyID)
+		if err != nil {
+			return err
+		}
+		if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
+			return errors.New("company not found")
+		}
+
+		if !s.callerIsCompanyAdmin(requestorID, compAcc) {
+			return errors.New("unauthorized")
+		}
+
+		if memberID == requestorID {
+			return errors.New("cannot change your own membership")
+		}
+		if compAcc.Company.OwnerID == memberID {
+			return errors.New("cannot change the company owner")
+		}
+
+		index := -1
+		for i, m := range compAcc.Company.Members {
+			if m.AccountID == memberID {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			return errors.New("member not found in company")
+		}
+
+		member := compAcc.Company.Members[index]
+
+		// ── Papel funcional (catálogo) ────────────────────────────────────────────
+		newRole := strings.ToLower(strings.TrimSpace(req.FunctionalRole))
+		if newRole != "" {
+			if !pkgAuth.IsAssignableRole(newRole) {
+				return fmt.Errorf("invalid functional role: %q", req.FunctionalRole)
+			}
+		}
+
+		// ── Perfil de acesso na empresa ───────────────────────────────────────────
+		newProfile := strings.ToLower(strings.TrimSpace(req.Profile))
+		switch newProfile {
+		case "":
+			// não mexe
+		case "member", "viewer":
+			// perfis sem poder de administração: qualquer admin da empresa concede
+		case "admin":
+			if compAcc.Company.OwnerID != requestorID {
+				return errors.New("only the company owner can grant admin profile")
+			}
+		case "owner":
+			// o dono é Company.OwnerID; promover a "owner" criaria dois donos e um
+			// segundo bypass de root (achado C3).
+			return errors.New("owner profile cannot be assigned")
+		default:
+			return fmt.Errorf("invalid profile: %q", req.Profile)
+		}
+
+		// ── Ativação (M7) ─────────────────────────────────────────────────────────
+		deactivating = req.IsActive != nil && !*req.IsActive && member.Active()
+		reactivating = req.IsActive != nil && *req.IsActive && !member.Active()
+
+		beforeRole, beforeProfile = member.FunctionalRole, member.Profile
+		beforeActive := member.Active()
+
+		if newRole != "" {
+			compAcc.Company.Members[index].FunctionalRole = newRole
+		}
+		if newProfile != "" {
+			compAcc.Company.Members[index].Profile = newProfile
+		}
+		if req.IsActive != nil {
+			active := *req.IsActive
+			compAcc.Company.Members[index].IsActive = &active
+			if active {
+				compAcc.Company.Members[index].DeactivatedAt = nil
+			} else {
+				now := time.Now()
+				compAcc.Company.Members[index].DeactivatedAt = &now
+			}
+		}
+
+		updated = compAcc.Company.Members[index]
+		if beforeRole == updated.FunctionalRole && beforeProfile == updated.Profile && beforeActive == updated.Active() {
+			// Nada mudou: não escreve, não audita ruído e não derruba o token de
+			// quem não foi alterado.
+			return nil
+		}
+		changed = true
+		return s.accountRepo.Update(txCtx, compAcc)
+	}); err != nil {
 		return nil, err
 	}
-	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
-		return nil, errors.New("company not found")
-	}
-
-	if !s.callerIsCompanyAdmin(requestorID, compAcc) {
-		return nil, errors.New("unauthorized")
-	}
-
-	if memberID == requestorID {
-		return nil, errors.New("cannot change your own membership")
-	}
-	if compAcc.Company.OwnerID == memberID {
-		return nil, errors.New("cannot change the company owner")
-	}
-
-	index := -1
-	for i, m := range compAcc.Company.Members {
-		if m.AccountID == memberID {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
-		return nil, errors.New("member not found in company")
-	}
-
-	member := compAcc.Company.Members[index]
-
-	// ── Papel funcional (catálogo) ────────────────────────────────────────────
-	newRole := strings.ToLower(strings.TrimSpace(req.FunctionalRole))
-	if newRole != "" {
-		if !pkgAuth.IsAssignableRole(newRole) {
-			return nil, fmt.Errorf("invalid functional role: %q", req.FunctionalRole)
-		}
-	}
-
-	// ── Perfil de acesso na empresa ───────────────────────────────────────────
-	newProfile := strings.ToLower(strings.TrimSpace(req.Profile))
-	switch newProfile {
-	case "":
-		// não mexe
-	case "member", "viewer":
-		// perfis sem poder de administração: qualquer admin da empresa concede
-	case "admin":
-		if compAcc.Company.OwnerID != requestorID {
-			return nil, errors.New("only the company owner can grant admin profile")
-		}
-	case "owner":
-		// o dono é Company.OwnerID; promover a "owner" criaria dois donos e um
-		// segundo bypass de root (achado C3).
-		return nil, errors.New("owner profile cannot be assigned")
-	default:
-		return nil, fmt.Errorf("invalid profile: %q", req.Profile)
-	}
-
-	// ── Ativação (M7) ─────────────────────────────────────────────────────────
-	deactivating := req.IsActive != nil && !*req.IsActive && member.Active()
-	reactivating := req.IsActive != nil && *req.IsActive && !member.Active()
-
-	beforeRole, beforeProfile, beforeActive := member.FunctionalRole, member.Profile, member.Active()
-
-	if newRole != "" {
-		compAcc.Company.Members[index].FunctionalRole = newRole
-	}
-	if newProfile != "" {
-		compAcc.Company.Members[index].Profile = newProfile
-	}
-	if req.IsActive != nil {
-		active := *req.IsActive
-		compAcc.Company.Members[index].IsActive = &active
-		if active {
-			compAcc.Company.Members[index].DeactivatedAt = nil
-		} else {
-			now := time.Now()
-			compAcc.Company.Members[index].DeactivatedAt = &now
-		}
-	}
-
-	updated := compAcc.Company.Members[index]
-	if beforeRole == updated.FunctionalRole && beforeProfile == updated.Profile && beforeActive == updated.Active() {
-		// Nada mudou: não escreve, não audita ruído e não derruba o token de
-		// quem não foi alterado.
+	if !changed {
 		return s.memberDetail(ctx, companyID, updated), nil
-	}
-
-	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
-		return nil, err
 	}
 
 	if deactivating {
@@ -739,60 +796,15 @@ func (s *CompanyService) GetUserCompanies(ctx context.Context, userID string) ([
 }
 
 func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string, userID string, req *auth.AddUserRequest) (*account.Account, error) {
-	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil {
-		return nil, err
-	}
-	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
-		return nil, errors.New("company not found")
-	}
-
-	isAdmin := false
-	if compAcc.Company.OwnerID == userID {
-		isAdmin = true
-	} else {
-		for _, m := range compAcc.Company.Members {
-			if m.AccountID == userID && (m.Profile == "admin" || m.Profile == "owner") {
-				isAdmin = true
-				break
-			}
-		}
-	}
-	if !isAdmin {
-		return nil, errors.New("unauthorized")
-	}
-
-	// Ensure user exists
+	// Ensure user exists before taking row lock on company account
 	userAcc, err := s.memberAccount(ctx, req.AccountID)
 	if err != nil || userAcc == nil {
 		return nil, errors.New("user not found")
 	}
 
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == req.AccountID {
-			return nil, errors.New("user is already a member")
-		}
-	}
-
-	// SECURITY (achado C3): `profile` e `role` vinham crus do corpo e eram
-	// gravados literalmente. `profile` é promovido a `app_metadata.permission`
-	// no próximo switch-context, e `IsRootProfile` trata owner/admin como bypass
-	// total do catálogo — ou seja, um admin de empresa fabricava novos
-	// principais root (inclusive para conta de terceiro). Agora há allowlist e
-	// exigência de autoridade para conceder admin/owner.
 	profile := strings.ToLower(strings.TrimSpace(req.Profile))
 	if profile == "" {
 		profile = "member"
-	}
-	switch profile {
-	case "member", "viewer":
-		// perfis sem poder de administração: qualquer admin pode conceder
-	case "admin", "owner":
-		if compAcc.Company.OwnerID != userID {
-			return nil, errors.New("only the company owner can grant admin or owner profile")
-		}
-	default:
-		return nil, fmt.Errorf("invalid profile: %q", req.Profile)
 	}
 
 	functionalRole := strings.ToLower(strings.TrimSpace(req.Role))
@@ -800,26 +812,78 @@ func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string,
 		functionalRole = "corretor"
 	}
 	if !pkgAuth.IsAssignableRole(functionalRole) {
-		// Mesma validação já aplicada no convite (invitation_service.go) — o
-		// cadastro direto era o caminho inconsistente.
 		return nil, fmt.Errorf("invalid functional role: %q", req.Role)
 	}
 
-	compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
-		AccountID:      req.AccountID,
-		Profile:        profile,
-		FunctionalRole: functionalRole,
-	})
-
-	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
-		return nil, err
-	}
-
-	// Add to default group
-	if s.groupService != nil {
-		if err := s.groupService.EnsureDefaultGroupForMember(ctx, companyID, req.AccountID); err != nil {
-			logger.Warn("Failed to ensure default group for member", "companyID", companyID, "memberID", req.AccountID, "error", err)
+	if err := runInAccountTx(ctx, s.db, func(txCtx context.Context) error {
+		compAcc, err := getAccountForUpdate(txCtx, s.accountRepo, companyID)
+		if err != nil {
+			return err
 		}
+		if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
+			return errors.New("company not found")
+		}
+
+		isAdmin := false
+		if compAcc.Company.OwnerID == userID {
+			isAdmin = true
+		} else {
+			for _, m := range compAcc.Company.Members {
+				if m.AccountID == userID && (m.Profile == "admin" || m.Profile == "owner") {
+					isAdmin = true
+					break
+				}
+			}
+		}
+		if !isAdmin {
+			return errors.New("unauthorized")
+		}
+
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == req.AccountID {
+				return errors.New("user is already a member")
+			}
+		}
+
+		// SECURITY (achado C3): `profile` e `role` vinham crus do corpo e eram
+		// gravados literalmente. `profile` é promovido a `app_metadata.permission`
+		// no próximo switch-context, e `IsRootProfile` trata owner/admin como bypass
+		// total do catálogo — ou seja, um admin de empresa fabricava novos
+		// principais root (inclusive para conta de terceiro). Agora há allowlist,
+		// `owner` não pode ser atribuído (existe apenas o Company.OwnerID), e
+		// apenas o dono pode conceder `admin`.
+		switch profile {
+		case "member", "viewer":
+			// perfis sem poder de administração: qualquer admin pode conceder
+		case "admin":
+			if compAcc.Company.OwnerID != userID {
+				return errors.New("only the company owner can grant admin or owner profile")
+			}
+		case "owner":
+			return errors.New("owner profile cannot be assigned")
+		default:
+			return fmt.Errorf("invalid profile: %q", req.Profile)
+		}
+
+		compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
+			AccountID:      req.AccountID,
+			Profile:        profile,
+			FunctionalRole: functionalRole,
+		})
+
+		if err := s.accountRepo.Update(txCtx, compAcc); err != nil {
+			return err
+		}
+
+		// Add to default group inside the transaction when present
+		if s.groupService != nil {
+			if err := s.groupService.EnsureDefaultGroupForMember(txCtx, companyID, req.AccountID); err != nil {
+				logger.Warn("Failed to ensure default group for member", "companyID", companyID, "memberID", req.AccountID, "error", err)
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 
 	// Achado M5: mudanças de vínculo/papel não eram auditadas — não havia como

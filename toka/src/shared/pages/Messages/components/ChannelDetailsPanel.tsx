@@ -18,6 +18,7 @@ import { getMediaUrl } from "../../../media";
 import { Avatar, AvatarImage, AvatarFallback } from "../../../ui/avatar";
 import { Button } from "../../../ui/button";
 import { CHANNEL_TYPE_META, avatarColor, getInitials } from "../presentation";
+import { safeExternalUrl } from "../../../utils/sanitizeHtmlUrl";
 
 interface ChannelDetailsPanelProps {
   activeChannel: Channel;
@@ -249,9 +250,9 @@ function ChannelInfoSection({ title, sections, linkColorClass, emptyText, linkLa
                         <div className="text-micro text-muted-foreground truncate mt-0.5">{item.value}</div>
                       )}
                     </div>
-                    {item.link && (
+                    {item.link && safeExternalUrl(item.link) && (
                       <a
-                        href={item.link}
+                        href={safeExternalUrl(item.link)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className={clsx("shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-micro font-medium transition-colors", linkColorClass)}

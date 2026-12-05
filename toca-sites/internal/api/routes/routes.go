@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 
 	"github.com/oginoino/toca/toca-sites/internal/api/handlers"
@@ -34,15 +35,18 @@ type Deps struct {
 // permissões `sites:read`/`sites:write`.
 func SetupRouter(deps Deps) *gin.Engine {
 	if err := auth.InitJWKS(deps.Cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
 	auth.LogServiceKeyRollout()
 	_ = validation.InitGin()
 
 	r := gin.New()
+	r.Use(pkgmw.RequestID())
+	r.Use(tracing.Middleware("toca-sites"))
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-sites"))
+	r.Use(pkgmw.RequestTimeout(0))
 
 	// CORS: a zona pública tem origem por tenant, então a lista aceita o
 	// padrão com wildcard (`https://*.imoveis.suitee.com.br`). O gateway
