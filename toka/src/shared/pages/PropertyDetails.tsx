@@ -615,8 +615,8 @@ export function PropertyDetails() {
                             if (!updated) return;
                             if (s === "Anunciado") {
                               await siteService.resync(property.id).catch(() => {});
-                              await queryClient.invalidateQueries({ queryKey: ["site", "listing-stats", property.id] });
-                              await queryClient.invalidateQueries({ queryKey: ["site", "listing-url", property.id] });
+                              await queryClient.invalidateQueries({ queryKey: ["site", "listing-stats", tenantId ?? "no-tenant", property.id] });
+                              await queryClient.invalidateQueries({ queryKey: ["site", "listing-url", tenantId ?? "no-tenant", property.id] });
                             }
                             setStatusOpen(false);
                             toast.success(
@@ -675,8 +675,8 @@ export function PropertyDetails() {
                             await siteService.resync(property.id).catch(() => {});
                             // Invalida o cache do site para que o card "Performance Web"
                             // reflita imediatamente o novo status de publicação (P1-E2E-1)
-                            queryClient.invalidateQueries({ queryKey: ["site", "listing-stats", property.id] });
-                            queryClient.invalidateQueries({ queryKey: ["site", "listing-url", property.id] });
+                            queryClient.invalidateQueries({ queryKey: ["site", "listing-stats", tenantId ?? "no-tenant", property.id] });
+                            queryClient.invalidateQueries({ queryKey: ["site", "listing-url", tenantId ?? "no-tenant", property.id] });
                             toast.success(
                               checked ? "Imóvel publicado no site" : "Imóvel removido do site",
                             );

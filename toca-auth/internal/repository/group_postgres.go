@@ -33,10 +33,15 @@ func (r *groupPostgresRepository) GetByID(ctx context.Context, id string) (*grou
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.groups WHERE id = $1", id).Scan(&metadata)
 	if err != nil {
-		return nil, nil
+		if database.IsNoRows(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var g group.Group
-	_ = json.Unmarshal(metadata, &g)
+	if err := json.Unmarshal(metadata, &g); err != nil {
+		return nil, err
+	}
 	return &g, nil
 }
 

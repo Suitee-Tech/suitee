@@ -4,6 +4,7 @@ import axios, { type AxiosError, type AxiosInstance, type AxiosRequestConfig } f
 export type RetryableAxiosRequestConfig = AxiosRequestConfig & {
   _retry?: boolean;
   _silent?: boolean;
+  _ignoreDiagnosticStatuses?: number[];
 };
 
 export function unwrapData<T>(input: any): T {

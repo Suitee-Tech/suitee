@@ -61,6 +61,9 @@ var createTableRe = regexp.MustCompile(`(?i)create\s+table\s+(?:if\s+not\s+exist
 // the table is in the tenant-scoped club.
 var hasTenantIDColumnRe = regexp.MustCompile(`(?i)\btenant_id\b\s+[a-z]`)
 
+// alterAddTenantRe matches "ALTER TABLE [IF EXISTS] [schema.]table ... ADD COLUMN [IF NOT EXISTS] tenant_id".
+var alterAddTenantRe = regexp.MustCompile(`(?is)alter\s+table\s+(?:if\s+exists\s+)?(?:([a-z_][a-z0-9_]*)\.)?([a-z_][a-z0-9_]*)\s+add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?tenant_id\b`)
+
 // enableRLSRe matches a literal "ALTER TABLE [IF EXISTS] schema.table
 // ... ENABLE ROW LEVEL SECURITY" — the placeholder %I.%I form (used in
 // DO blocks) is handled separately by dynamicCoversTable.
@@ -348,6 +351,14 @@ func extractTenantTables(files []string) ([]table, error) {
 			if !hasTenantIDColumnRe.MatchString(columns) {
 				continue
 			}
+			out = append(out, table{Schema: schema, Name: name, File: f, Offset: idx[0]})
+		}
+		for _, idx := range alterAddTenantRe.FindAllStringSubmatchIndex(body, -1) {
+			schema := "public"
+			if idx[2] >= 0 && idx[3] >= 0 {
+				schema = strings.ToLower(body[idx[2]:idx[3]])
+			}
+			name := strings.ToLower(body[idx[4]:idx[5]])
 			out = append(out, table{Schema: schema, Name: name, File: f, Offset: idx[0]})
 		}
 	}

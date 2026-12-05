@@ -19,7 +19,7 @@ function withNoindex(response: NextResponse): NextResponse {
   return response
 }
 
-export function middleware(request: NextRequest): NextResponse {
+export function proxy(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl
 
   // Never expose the internal route shape as a public duplicate URL.

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchPrivateContent, normalizeStorageUrl, setAccessToken, toGatewayUrl } from "./api";
+import type { AxiosHeaders } from "axios";
+import api, { fetchPrivateContent, normalizeStorageUrl, setAccessToken, toGatewayUrl } from "./api";
+import type { RetryableAxiosRequestConfig } from "./httpClient";
 
 type RuntimeEnvGlobal = typeof globalThis & {
   __TOCA_ENV__?: Record<string, string | undefined>;
@@ -158,5 +160,53 @@ describe("fetchPrivateContent", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403 }));
 
     await expect(fetchPrivateContent("/api/v1/proofs/content/abc")).rejects.toThrow(/403/);
+  });
+});
+
+describe("api error diagnostics suppression", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function stubStatusAdapter(status: number) {
+    return vi.fn(async (config: RetryableAxiosRequestConfig) => {
+      throw {
+        isAxiosError: true,
+        config,
+        response: {
+          status,
+          statusText: "Error",
+          headers: {} as AxiosHeaders,
+          config,
+          data: {},
+        },
+      };
+    });
+  }
+
+  it("ignores statuses listed in _ignoreDiagnosticStatuses and _silent requests while reporting 500", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const adapter409 = stubStatusAdapter(409);
+    await expect(
+      api.post("/companies", {}, { adapter: adapter409, _ignoreDiagnosticStatuses: [409] } as RetryableAxiosRequestConfig),
+    ).rejects.toBeTruthy();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(
+      api.post("/companies", {}, { adapter: adapter409, _silent: true } as RetryableAxiosRequestConfig),
+    ).rejects.toBeTruthy();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+
+    const adapter500 = stubStatusAdapter(500);
+    await expect(
+      api.post("/companies", {}, { adapter: adapter500, _ignoreDiagnosticStatuses: [409] } as RetryableAxiosRequestConfig),
+    ).rejects.toBeTruthy();
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

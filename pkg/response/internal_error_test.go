@@ -1,6 +1,7 @@
 package response
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -81,4 +82,26 @@ func TestInternalErrorLogsDetail(t *testing.T) {
 	if !strings.Contains(line, "/boom") {
 		t.Fatalf("log sem o caminho da requisição: %s", line)
 	}
+}
+
+func TestInternalErrorMapsTimeoutAndClientCancellation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("deadline exceeded returns 504", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		InternalError(c, errors.Join(errors.New("db query failed"), context.DeadlineExceeded))
+		if recorder.Code != http.StatusGatewayTimeout {
+			t.Fatalf("status = %d, want 504", recorder.Code)
+		}
+	})
+
+	t.Run("client cancel returns 499", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		InternalError(c, errors.Join(errors.New("pgx acquire"), context.Canceled))
+		if recorder.Code != statusClientClosedRequest {
+			t.Fatalf("status = %d, want 499", recorder.Code)
+		}
+	})
 }

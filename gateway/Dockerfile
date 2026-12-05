@@ -29,10 +29,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -ldflags="-w -s" \
     -o /server ./cmd/gateway
 
-# Runtime stage - minimal scratch image for true minimal size
+# Runtime stage
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 
-RUN addgroup -S app && adduser -S -G app app
+RUN apk --no-cache add ca-certificates tzdata && addgroup -S app && adduser -S -G app app
 
 COPY --from=builder /server /server
 

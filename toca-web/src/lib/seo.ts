@@ -238,7 +238,7 @@ export function buildListingJsonLd(
               : {}),
             ...(addressLocality ? { addressLocality } : {}),
             ...(addressRegion ? { addressRegion } : {}),
-            ...(address.postalCode ? { postalCode: address.postalCode } : {}),
+            ...(address.showExactAddress && address.postalCode ? { postalCode: address.postalCode } : {}),
           },
         }
       : {}),

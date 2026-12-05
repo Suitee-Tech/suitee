@@ -1,4 +1,5 @@
 import api, { setAccessToken } from './api';
+import type { RetryableAxiosRequestConfig } from './httpClient';
 import { runSessionRefresh } from './sessionRefresh';
 import { clearAgentsCache } from '../lib/agentsCache';
 
@@ -299,7 +300,10 @@ export interface CreateCompanyRequest {
 }
 
 export const createCompany = async (data: CreateCompanyRequest): Promise<Company> => {
- const response = await api.post<any>('/companies', data);
+ const requestConfig: RetryableAxiosRequestConfig = {
+ _ignoreDiagnosticStatuses: [409],
+ };
+ const response = await api.post<any>('/companies', data, requestConfig);
  const acc = extractData<AccountResponse>(response);
 
  if (acc.type === 'company' && acc.company) {

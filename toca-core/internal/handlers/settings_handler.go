@@ -39,7 +39,7 @@ func (h *SettingsHandler) GetCompanySettings(c *gin.Context) {
 	tenantID := getTenantID(c)
 	res, err := h.settingsService.GetCompanySettings(c.Request.Context(), tenantID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, res)
@@ -60,7 +60,7 @@ func (h *SettingsHandler) GetTenantTimezoneInternal(c *gin.Context) {
 	}
 	timezone, err := h.settingsService.TenantTimezone(c.Request.Context(), tenantID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"tenant_id": tenantID, "timezone": timezone})
@@ -77,7 +77,7 @@ func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "company settings updated"})
@@ -124,7 +124,7 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 
 	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 
@@ -176,7 +176,7 @@ func (h *SettingsHandler) UploadLoginBanner(c *gin.Context) {
 
 	bannerURL, err := h.settingsService.UploadLoginBanner(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 
@@ -188,7 +188,7 @@ func (h *SettingsHandler) GetAppearance(c *gin.Context) {
 	tenantID := getTenantID(c)
 	res, err := h.settingsService.GetAppearance(c.Request.Context(), tenantID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, res)
@@ -206,7 +206,7 @@ func (h *SettingsHandler) UpdateAppearance(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "appearance updated"})
@@ -217,7 +217,7 @@ func (h *SettingsHandler) GetPermissions(c *gin.Context) {
 	tenantID := getTenantID(c)
 	res, err := h.settingsService.GetPermissions(c.Request.Context(), tenantID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, res)
@@ -242,7 +242,7 @@ func (h *SettingsHandler) UpdatePermissions(c *gin.Context) {
 			})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "permissions updated"})
@@ -280,7 +280,7 @@ func mapAccessProfileError(c *gin.Context, err error) {
 		})
 		return
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	response.InternalError(c, err)
 }
 
 func (h *SettingsHandler) ListAccessProfiles(c *gin.Context) {
@@ -331,7 +331,7 @@ func (h *SettingsHandler) GetNotifications(c *gin.Context) {
 	tenantID := getTenantID(c)
 	res, err := h.settingsService.GetNotificationSettings(c.Request.Context(), tenantID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, res)
@@ -344,7 +344,7 @@ func (h *SettingsHandler) UpdateNotifications(c *gin.Context) {
 		return
 	}
 	if err := h.settingsService.UpdateNotificationSettings(c.Request.Context(), tenantID, &req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "notification settings updated"})
@@ -385,7 +385,7 @@ func (h *SettingsHandler) CreateWebhook(c *gin.Context) {
 		return
 	}
 	if err := h.settingsService.CreateWebhook(c.Request.Context(), tenantID, &req); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, newWebhookEndpointCreated(&req))
@@ -399,7 +399,7 @@ func (h *SettingsHandler) ListWebhooks(c *gin.Context) {
 			c.JSON(http.StatusOK, []settings.WebhookEndpoint{})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, res)
@@ -417,7 +417,7 @@ func (h *SettingsHandler) UpdateWebhook(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "webhook not found"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "webhook updated"})
@@ -435,7 +435,7 @@ func (h *SettingsHandler) DeleteWebhook(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "webhook not found"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "webhook deleted"})
@@ -451,7 +451,7 @@ func (h *SettingsHandler) CreateAPIKey(c *gin.Context) {
 
 	rawKey, err := h.settingsService.GenerateAPIKey(c.Request.Context(), tenantID, &req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 
@@ -469,7 +469,7 @@ func (h *SettingsHandler) ListAPIKeys(c *gin.Context) {
 			c.JSON(http.StatusOK, []settings.APIKey{})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, res)
@@ -485,7 +485,7 @@ func (h *SettingsHandler) RevokeAPIKey(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "api key not found"})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "api key revoked"})

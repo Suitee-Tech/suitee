@@ -11,6 +11,54 @@ type ProxyResource = 'views' | 'leads'
 const MAX_BODY_BYTES = 32 * 1024
 const ALLOWED_RESOURCES: ReadonlySet<ProxyResource> = new Set(['views', 'leads'])
 
+export async function readBoundedUtf8Body(
+  request: Request,
+  maxBytes: number,
+): Promise<{ body: string; tooLarge: false } | { tooLarge: true }> {
+  const declaredLength = request.headers.get('content-length')?.trim()
+  if (declaredLength) {
+    const parsedLength = Number(declaredLength)
+    if (!/^\d+$/.test(declaredLength) || !Number.isSafeInteger(parsedLength) || parsedLength > maxBytes) {
+      return { tooLarge: true }
+    }
+  }
+
+  if (!request.body) {
+    const raw = await request.text()
+    if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+      return { tooLarge: true }
+    }
+    return { body: raw, tooLarge: false }
+  }
+
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let totalBytes = 0
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) {
+      break
+    }
+    if (!value) {
+      continue
+    }
+
+    totalBytes += value.byteLength
+    if (totalBytes > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      return { tooLarge: true }
+    }
+
+    chunks.push(value)
+  }
+
+  return {
+    body: Buffer.concat(chunks, totalBytes).toString('utf8'),
+    tooLarge: false,
+  }
+}
+
 function jsonResponse(status: number, body: Record<string, unknown>): Response {
   return Response.json(body, {
     status,
@@ -54,10 +102,11 @@ export async function proxyPublicSiteRequest(
     return jsonResponse(404, { error: 'not_found' })
   }
 
-  const rawBody = await request.text()
-  if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
+  const bodyResult = await readBoundedUtf8Body(request, MAX_BODY_BYTES)
+  if (bodyResult.tooLarge) {
     return jsonResponse(413, { error: 'payload_too_large' })
   }
+  const rawBody = bodyResult.body
 
   let parsed: unknown
   try {
@@ -76,10 +125,6 @@ export async function proxyPublicSiteRequest(
     Accept: 'application/json',
     'X-Site-Host': hostnameFromHost(host),
   })
-  const forwardedFor = request.headers.get('x-forwarded-for')
-  if (forwardedFor) {
-    headers.set('X-Forwarded-For', forwardedFor)
-  }
 
   try {
     const upstream = await fetch(target, {
@@ -90,12 +135,27 @@ export async function proxyPublicSiteRequest(
       signal: AbortSignal.timeout(10_000),
     })
 
+    if (upstream.status === 204) {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Cache-Control': 'no-store',
+        },
+      })
+    }
+
     const upstreamBody = await upstream.text()
-    const contentType = upstream.headers.get('content-type') || 'application/json'
+    const contentType = (upstream.headers.get('content-type') || '').toLowerCase()
+    if (!contentType.includes('application/json')) {
+      return jsonResponse(upstream.status >= 400 ? upstream.status : 502, {
+        error: 'upstream_invalid_response',
+      })
+    }
+
     return new Response(upstreamBody, {
       status: upstream.status,
       headers: {
-        'Content-Type': contentType,
+        'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
       },
     })

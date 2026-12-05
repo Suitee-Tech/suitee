@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { waitForSettledUi } from './fixtures/waitForSettledUi';
 
 test.describe('Cadastro - Passo 1 (UI)', () => {
   test.beforeEach(async ({ page }) => {
@@ -38,7 +39,8 @@ test.describe('Cadastro - Passo 1 (UI)', () => {
 
     await page.getByPlaceholder('nome@suaimobiliaria.com.br').fill('ja-existe@example.com');
     await page.getByPlaceholder('(00) 00000-0000').fill('11999998888');
-    await page.waitForTimeout(600);
+    await page.getByPlaceholder('(00) 00000-0000').blur();
+    await waitForSettledUi(page);
 
     expect(availabilityChecked).toBe(false);
     await expect(page.getByText('E-mail já está sendo utilizado')).toBeHidden();

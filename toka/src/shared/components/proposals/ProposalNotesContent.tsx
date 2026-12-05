@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { clsx } from "clsx";
 import { normalizeProposalMarkdown } from "./proposalNotes";
+import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 
 const MARKDOWN_COMPONENTS: Components = {
   h1: ({ children }) => (
@@ -41,16 +42,20 @@ const MARKDOWN_COMPONENTS: Components = {
       {children}
     </blockquote>
   ),
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="text-primary underline underline-offset-2 hover:text-primary/80 break-words"
-    >
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    const safeHref = safeExternalUrl(href);
+    if (!safeHref) return <span className="text-muted-foreground break-words">{children}</span>;
+    return (
+      <a
+        href={safeHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-primary underline underline-offset-2 hover:text-primary/80 break-words"
+      >
+        {children}
+      </a>
+    );
+  },
   hr: () => <hr className="border-border my-3" />,
 };
 

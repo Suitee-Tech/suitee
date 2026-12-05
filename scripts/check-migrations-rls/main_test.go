@@ -242,3 +242,14 @@ CREATE POLICY legacy_sel ON comm.events FOR SELECT TO authenticated
 		t.Fatalf("expected 0 failures after superseding DROP+CREATE policy, got %v", failures)
 	}
 }
+
+func TestAlterTableAddTenantIDDetected(t *testing.T) {
+	dir := t.TempDir()
+	base := writeMigration(t, dir, "20260101000000_base.sql", `CREATE TABLE core.added_later (id uuid PRIMARY KEY);`)
+	added := writeMigration(t, dir, "20260201000000_add_col.sql", `ALTER TABLE core.added_later ADD COLUMN tenant_id uuid NOT NULL;`)
+	tables, err := extractTenantTables([]string{base, added})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tenantTable(t, tables, "core.added_later")
+}

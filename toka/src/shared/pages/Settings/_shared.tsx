@@ -13,6 +13,7 @@ import { NativeSelect } from "../../ui/native-select";
 
 export interface TabRef {
   save: () => Promise<void>;
+  discard?: () => void;
 }
 
 export function SectionCard({

@@ -25,6 +25,6 @@ export interface CachedRentalPreContractPlan {
 }
 
 /** Chave do rascunho do plano de locação para um negócio. */
-export function rentalPlanCacheKey(dealId?: string) {
-  return ["pre-contract-rental-plan", dealId || "unknown"] as const;
+export function rentalPlanCacheKey(dealId?: string, tenantId?: string | null) {
+  return ["pre-contract-rental-plan", tenantId ?? "no-tenant", dealId || "unknown"] as const;
 }

@@ -7,6 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForSettledUi } from './fixtures/waitForSettledUi';
 
 const IMG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/help/docs/img');
 
@@ -586,7 +587,8 @@ async function shot(page: Page, name: string, url: string, options: { mobile?: b
     }
   }
   await page.waitForLoadState('networkidle').catch(() => undefined);
-  await page.waitForTimeout(800);
+  await page.evaluate(() => document.fonts?.ready).catch(() => undefined);
+  await waitForSettledUi(page);
   // Um print da Central de Ajuda nunca pode sair com o ErrorBoundary na tela:
   // falha o teste em vez de publicar uma imagem quebrada na documentação.
   const visibleText = String(await page.locator('body').innerText().catch(() => ''));
@@ -728,7 +730,7 @@ test.describe('prints da Central de Ajuda', () => {
 
     const scrollable = page.locator('main');
     await scrollable.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-    await page.waitForTimeout(500);
+    await waitForSettledUi(page);
 
     await expect(page.getByLabel('Buscar na Central de Ajuda')).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Tópicos da Central de Ajuda' });

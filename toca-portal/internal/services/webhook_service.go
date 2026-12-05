@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	"github.com/oginoino/toca/toca-portal/internal/domain/lead"
@@ -293,6 +294,9 @@ func (s *WebhookService) ProcessWebhookWithHeaders(ctx context.Context, integrat
 		return nil, fmt.Errorf("%w: clientListingId is required for an advertisement lead", ErrInvalidPayload)
 	}
 
+	// Propagate resolved tenant_id to DB context so RLS claims match on app pool.
+	ctx = appCtx.WithTenantID(ctx, integ.TenantID)
+
 	// 8. Idempotency from the provider's stable identifier. Grupo OLX retries
 	// the same originLeadId; return a duplicate result without creating a CRM
 	// record twice.
@@ -427,7 +431,7 @@ func (s *WebhookService) createCRMLead(ctx context.Context, integ *integration.P
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return "", fmt.Errorf("toca-crm returned status %d: %s", resp.StatusCode, string(respBody))
 	}
 

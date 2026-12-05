@@ -51,6 +51,7 @@ const accentPicker = () => screen.getByLabelText("Cor de acento") as HTMLInputEl
 
 describe("AppearanceTab — seletor de cores", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     getAppearance.mockReset();
   });
 
@@ -95,6 +96,7 @@ describe("AppearanceTab — seletor de cores", () => {
 
 describe("AppearanceTab — ícone indicativo do seletor", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     getAppearance.mockReset();
   });
 

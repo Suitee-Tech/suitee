@@ -44,9 +44,16 @@ func (h *WebhookHandler) ReceiveLead(c *gin.Context) {
 		return
 	}
 
-	// Read raw body for HMAC validation
+	// Bound raw body size before HMAC validation / unmarshaling.
+	const maxWebhookBodyBytes = 1 << 20 // 1 MiB
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxWebhookBodyBytes)
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			response.Error(c, http.StatusRequestEntityTooLarge, "webhook payload exceeds maximum allowed size")
+			return
+		}
 		response.ValidationError(c, "failed to read request body")
 		return
 	}

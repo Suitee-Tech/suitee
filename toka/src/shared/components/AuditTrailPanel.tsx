@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { downloadCsv } from "../utils/csvExport";
+import { printHtml } from "../utils/printDocument";
+import { escapeCsvCell, escapeHtml } from "../utils/sanitizeHtmlUrl";
 import { useQuery } from "@tanstack/react-query";
 import {
   X,
@@ -254,7 +256,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
             formatAuditValue(ch.field, ch.oldValue),
             formatAuditValue(ch.field, ch.newValue),
           ]
-            .map((v) => `"${(v || "").replace(/"/g, '""')}"`)
+            .map((v) => escapeCsvCell(v))
             .join(sep),
         );
       });
@@ -284,12 +286,12 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
           .join("; ");
 
         return `<tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};">
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;white-space:nowrap;">${ts.date}<br/><span style="color:#94a3b8;">${ts.time}</span></td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${entry.user}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${entityTypeLabel}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:600;">${entry.entityId}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${actionLabel}</td>
-<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;max-width:280px;word-break:break-word;">${changesText}</td>
+<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;white-space:nowrap;">${escapeHtml(ts.date)}<br/><span style="color:#94a3b8;">${escapeHtml(ts.time)}</span></td>
+<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${escapeHtml(entry.user)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${escapeHtml(entityTypeLabel)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:600;">${escapeHtml(entry.entityId)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${escapeHtml(actionLabel)}</td>
+<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;max-width:280px;word-break:break-word;">${escapeHtml(changesText)}</td>
 </tr>`;
       })
       .join("");
@@ -306,13 +308,13 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
       .filter(Boolean)
       .join(" | ");
 
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${titleText}</title>
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${escapeHtml(titleText)}</title>
 <style>@media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } @page { size: landscape; margin: 12mm; } }</style>
 </head><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a;max-width:1100px;margin:0 auto;padding:32px;">
 <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:24px;">
 <div>
-<h1 style="font-size:22px;font-weight:700;margin:0;">${titleText}</h1>
-<p style="font-size:12px;color:#64748b;margin:4px 0 0;">Gerado em ${dateStr} as ${timeStr} | ${filteredEntries.length} registro(s)${filterText ? ` | ${filterText}` : ""}</p>
+<h1 style="font-size:22px;font-weight:700;margin:0;">${escapeHtml(titleText)}</h1>
+<p style="font-size:12px;color:#64748b;margin:4px 0 0;">Gerado em ${escapeHtml(dateStr)} as ${escapeHtml(timeStr)} | ${filteredEntries.length} registro(s)${filterText ? ` | ${escapeHtml(filterText)}` : ""}</p>
 </div>
 <div style="text-align:right;">
 <p style="font-size:14px;font-weight:700;color:#0f172a;margin:0;">suitee</p>
@@ -337,14 +339,7 @@ Documento gerado automaticamente pelo suitee - Trilha de auditoria
 </div>
 </body></html>`;
 
-    const printWindow = window.open("", "_blank");
-    if (printWindow) {
-      printWindow.document.write(html);
-      printWindow.document.close();
-      setTimeout(() => {
-        printWindow.print();
-      }, 500);
-    }
+    printHtml(html);
   };
 
   return (

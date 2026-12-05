@@ -99,7 +99,7 @@ func main() {
 	// repouso vem de CLICKSIGN_CREDENTIALS_ENC_KEY.
 	// Boot fail-closed: em produção (release) a ausência da chave impede
 	// que credenciais por tenant fiquem permanentemente desligadas.
-	if os.Getenv("APP_MODE") == "release" || os.Getenv("APP_ENV") == "production" {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
 		if strings.TrimSpace(os.Getenv("CLICKSIGN_CREDENTIALS_ENC_KEY")) == "" {
 			log.Fatal("[SECURITY] CLICKSIGN_CREDENTIALS_ENC_KEY não configurado em produção — credenciais Clicksign por tenant indisponíveis. Configure a variável e reinicie.")
 		}

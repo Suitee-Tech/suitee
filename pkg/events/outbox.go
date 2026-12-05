@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -372,6 +373,22 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 
 		nextAttempts := doc.Attempts + 1
 		if nextAttempts >= MaxOutboxAttempts {
+			if errors.Is(err, ErrUnroutableMessage) {
+				// RabbitMQ accepted the publish and confirmed zero matching queues across
+				// the full backoff window. Archive as UNROUTED instead of poisoning FAILED/P0
+				// alerts for domain events without active subscribers.
+				_ = b.pgDB.ExecService(attemptCtx, `
+					UPDATE events.outbox_events
+					SET status = 'UNROUTED', published_at = NOW(), attempts = $1, last_error = $2, next_attempt_at = NULL
+					WHERE id = $3
+				`, nextAttempts, err.Error(), doc.ID)
+				attemptCancel()
+				metrics.IncOutboxUnrouted(doc.Event)
+				log.Printf("Outbox: event %s/%s has no bound RabbitMQ queue after %d attempts (%v); marked UNROUTED",
+					doc.Event, doc.ID, nextAttempts, err)
+				continue
+			}
+
 			// Final attempt — mark FAILED so the drainer stops picking it
 			// up. Operators (or a future replay tool) must re-enable it
 			// manually after fixing the root cause.

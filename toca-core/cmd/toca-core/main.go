@@ -194,10 +194,6 @@ func main() {
 		partnershipService.SetEventBus(rb)
 	}
 	router := handlers.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService, eventBusForRoutes)
-	// RequestID, Logger, RequestTimeout and Recovery are now part of
-	// the base stack applied inside SetupRouter via pkgmw.Setup.
-	// Tracing stays here because it needs the service name.
-	router.Use(tracing.Middleware("toca-core"))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(router, rb)
 	}

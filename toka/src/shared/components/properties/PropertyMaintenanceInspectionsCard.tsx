@@ -7,6 +7,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { LoadError } from "../../ui/load-error";
 import { Skeleton } from "../../ui/skeleton";
 import { formatCurrencyAutoBR, formatISODateBR } from "../../utils/format";
+import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 
 interface PropertyMaintenanceInspectionsCardProps {
   maintenances: MaintenanceTicket[];
@@ -265,9 +266,9 @@ export function PropertyMaintenanceInspectionsCard({
                       ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {inspection.report_url ? (
+                      {safeExternalUrl(inspection.report_url, { allowBlob: true }) ? (
                         <Button asChild variant="outline" size="sm">
-                          <a href={inspection.report_url} target="_blank" rel="noopener noreferrer">
+                          <a href={safeExternalUrl(inspection.report_url, { allowBlob: true })} target="_blank" rel="noopener noreferrer">
                             Laudo PDF <ExternalLink className="w-3.5 h-3.5" />
                           </a>
                         </Button>

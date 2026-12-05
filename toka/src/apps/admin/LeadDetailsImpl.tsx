@@ -362,7 +362,7 @@ export function LeadDetails() {
   );
 
   const contractCommissionsQuery = useQuery({
-    queryKey: ["lead-contract-commissions", id, relatedContractDealIds.join(",")],
+    queryKey: ["lead-contract-commissions", user?.current_company_id ?? "no-tenant", id, relatedContractDealIds.join(",")],
     queryFn: async () => {
       const groups = await Promise.all(
         relatedContractDealIds.map((dealId) => commissionService.listByDeal(dealId)),
@@ -384,7 +384,7 @@ export function LeadDetails() {
   });
 
   const chargesQuery = useQuery({
-    queryKey: ["lead-charges", id, relatedContractIds.join(",")],
+    queryKey: ["lead-charges", user?.current_company_id ?? "no-tenant", id, relatedContractIds.join(",")],
     queryFn: async () => {
       const groups = await Promise.all(
         relatedContractIds.map((contractId) => collectPages<Charge>(
@@ -398,7 +398,7 @@ export function LeadDetails() {
   });
 
   const maintenanceQuery = useQuery({
-    queryKey: ["lead-maintenance", id],
+    queryKey: ["lead-maintenance", user?.current_company_id ?? "no-tenant", id],
     queryFn: async () => {
       const res = await maintenanceService.getAll({ requester_lead_id: id });
       return unwrapApiData<MaintenanceTicket[]>(res);

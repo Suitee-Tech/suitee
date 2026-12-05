@@ -44,7 +44,7 @@ curl -F file=@rg.jpg http://localhost:5001/ocr/parse
 ```
 
 > A primeira conversão baixa os modelos (docling + easyocr). No Docker eles são pré-baixados no build
-> e persistidos no volume `docling_models` montado em `/root/.cache`.
+> e persistidos no volume `docling_app_models` montado em `/home/app/.cache`.
 >
 > O download no build fica em `scripts/fetch_models.sh` e repete cada passo com
 > espera crescente: o Hugging Face responde `429` para downloads anônimos
