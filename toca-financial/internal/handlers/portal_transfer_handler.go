@@ -3,10 +3,11 @@ package handlers
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/clients"
-	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
@@ -64,27 +65,23 @@ func canOwnerAccessTransfer(t *transfer.OwnerTransfer, accountLeadIDs []string) 
 	return slices.Contains(accountLeadIDs, t.OwnerID)
 }
 
-// resolveOwnerScope é o passo comum: obtém account_id da JWT e
-// recupera os lead_ids que pertencem a esse account. Devolve uma
-// resposta HTTP pronta (401/403/500) quando algo falha — handlers só
-// precisam checar o booleano `ok`.
-func (h *PortalTransferHandler) resolveOwnerScope(c *gin.Context) (tenantID, accountID string, leadIDs []string, ok bool) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
-		return "", "", nil, false
+// findOwnedTransfer resolves a single transfer belonging to one of the caller's scopes.
+func (h *PortalTransferHandler) findOwnedTransfer(c *gin.Context, id string) (*transfer.OwnerTransfer, string, bool) {
+	scopes, ok := resolvePortalScopes(c, h.crossRepo, 401)
+	if !ok {
+		return nil, "", false
 	}
-	accountID, _ = context.GetAccountID(c.Request.Context())
-	if accountID == "" {
-		response.Unauthorized(c, "unauthorized")
-		return "", "", nil, false
+	for _, sc := range scopes {
+		t, err := h.transferService.GetByID(c.Request.Context(), sc.TenantID, id)
+		if err != nil || t == nil {
+			continue
+		}
+		if canOwnerAccessTransfer(t, sc.LeadIDs) {
+			return t, sc.TenantID, true
+		}
 	}
-	leadIDs, err = h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
-	if err != nil {
-		respondInternalError(c, err)
-		return "", "", nil, false
-	}
-	return tenantID, accountID, leadIDs, true
+	response.NotFound(c, "transfer not found")
+	return nil, "", false
 }
 
 // ListMine handles GET /api/v1/client-portal/transfers.
@@ -113,11 +110,11 @@ func (h *PortalTransferHandler) resolveOwnerScope(c *gin.Context) (tenantID, acc
 // @Failure      500  {object}  response.Response
 // @Router       /client-portal/transfers [get]
 func (h *PortalTransferHandler) ListMine(c *gin.Context) {
-	tenantID, _, leadIDs, ok := h.resolveOwnerScope(c)
+	scopes, ok := resolvePortalScopes(c, h.crossRepo, 401)
 	if !ok {
 		return
 	}
-	if len(leadIDs) == 0 {
+	if len(scopes) == 0 {
 		response.Paginated(c, "Transfers retrieved successfully",
 			[]*transfer.OwnerTransfer{}, 1, 20, 0)
 		return
@@ -141,19 +138,56 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 			filter.Offset = o
 		}
 	}
+	normLimit, normOffset, page := pagination.NormalizeOffsetLimit(filter.Limit, filter.Offset, 20, 100)
+	filter.Limit = normLimit
+	filter.Offset = normOffset
 
-	transfers, total, err := h.transferService.ListByOwnerLeadIDs(c.Request.Context(), tenantID, leadIDs, filter)
-	if err != nil {
-		respondInternalError(c, err)
+	if len(scopes) == 1 {
+		transfers, total, err := h.transferService.ListByOwnerLeadIDs(c.Request.Context(), scopes[0].TenantID, scopes[0].LeadIDs, filter)
+		if err != nil {
+			respondInternalError(c, err)
+			return
+		}
+		response.Paginated(c, "Transfers retrieved successfully", transfers, page, int(normLimit), total)
 		return
 	}
 
-	pageSize := filter.Limit
-	if pageSize <= 0 {
-		pageSize = 20
+	subFilter := filter
+	subFilter.Offset = 0
+	subFilter.Limit = normOffset + normLimit
+	var (
+		all   []*transfer.OwnerTransfer
+		total int64
+	)
+	for _, sc := range scopes {
+		items, scTotal, err := h.transferService.ListByOwnerLeadIDs(c.Request.Context(), sc.TenantID, sc.LeadIDs, subFilter)
+		if err != nil {
+			respondInternalError(c, err)
+			return
+		}
+		total += scTotal
+		all = append(all, items...)
 	}
-	page := int(filter.Offset/pageSize) + 1
-	response.Paginated(c, "Transfers retrieved successfully", transfers, page, int(pageSize), total)
+	slices.SortFunc(all, func(a, b *transfer.OwnerTransfer) int {
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			if a.CreatedAt.After(b.CreatedAt) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	if int(normOffset) >= len(all) {
+		all = []*transfer.OwnerTransfer{}
+	} else {
+		end := int(normOffset + normLimit)
+		if end > len(all) {
+			end = len(all)
+		}
+		all = all[normOffset:end]
+	}
+
+	response.Paginated(c, "Transfers retrieved successfully", all, page, int(normLimit), total)
 }
 
 // GetMine handles GET /api/v1/client-portal/transfers/:id.
@@ -172,19 +206,8 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 // @Failure      404  {object}  response.Response
 // @Router       /client-portal/transfers/{id} [get]
 func (h *PortalTransferHandler) GetMine(c *gin.Context) {
-	id := c.Param("id")
-	tenantID, _, leadIDs, ok := h.resolveOwnerScope(c)
+	t, _, ok := h.findOwnedTransfer(c, c.Param("id"))
 	if !ok {
-		return
-	}
-	t, err := h.transferService.GetByID(c.Request.Context(), tenantID, id)
-	if err != nil || t == nil {
-		response.NotFound(c, "transfer not found")
-		return
-	}
-	if !canOwnerAccessTransfer(t, leadIDs) {
-		// Não diferenciar de 404 puro — não vazar existência.
-		response.NotFound(c, "transfer not found")
 		return
 	}
 	response.Success(c, "Transfer retrieved successfully", t)
@@ -206,18 +229,8 @@ func (h *PortalTransferHandler) GetMine(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /client-portal/transfers/{id}/receipt [get]
 func (h *PortalTransferHandler) ReceiptMine(c *gin.Context) {
-	id := c.Param("id")
-	tenantID, _, leadIDs, ok := h.resolveOwnerScope(c)
+	t, tenantID, ok := h.findOwnedTransfer(c, c.Param("id"))
 	if !ok {
-		return
-	}
-	t, err := h.transferService.GetByID(c.Request.Context(), tenantID, id)
-	if err != nil || t == nil {
-		response.NotFound(c, "transfer not found")
-		return
-	}
-	if !canOwnerAccessTransfer(t, leadIDs) {
-		response.NotFound(c, "transfer not found")
 		return
 	}
 

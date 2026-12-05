@@ -83,69 +83,60 @@ func snapshotBrokerParticipations(bps []deal.BrokerParticipation) map[string]any
 // permissão `deals:write` já foi validada no handler — aqui só fazemos
 // scope-by-broker para impedir corretor mexer em deal alheio). Para
 // admin/gestor passa string vazia e o getDealByScope retorna sem filtro.
-func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dealID, scopeBrokerID, actorID, actorEmail string, commissionPct *float64, participations []deal.BrokerParticipation) (*deal.Deal, error) {
+// validateAndPrepareBrokerParticipations validates participations + commission override
+// and checks broker tenant membership before mutating a deal. Shared by Create and
+// SetBrokerParticipations so deal creation can apply splits atomically before insert.
+func (s *DealService) validateAndPrepareBrokerParticipations(ctx context.Context, tenantID, actorID string, d *deal.Deal, commissionPct *float64, participations []deal.BrokerParticipation, checkLock bool) (float64, map[string]any, error) {
 	if len(participations) == 0 {
-		return nil, fmt.Errorf("%w: at least one participation is required", ErrInvalidSplitSum)
+		return 0, nil, fmt.Errorf("%w: at least one participation is required", ErrInvalidSplitSum)
 	}
 	if commissionPct != nil && (math.IsNaN(*commissionPct) || math.IsInf(*commissionPct, 0) || *commissionPct <= 0 || *commissionPct > 100) {
-		return nil, fmt.Errorf("%w: got %.2f", ErrInvalidCommissionPercentage, *commissionPct)
+		return 0, nil, fmt.Errorf("%w: got %.2f", ErrInvalidCommissionPercentage, *commissionPct)
 	}
-	// Sum check com tolerância para arredondamento. 0.01 = 1 centésimo
-	// de percentual — folga suficiente pra somar 33.33 + 33.33 + 33.34
-	// sem disparar erro, mas tight o bastante pra pegar UI bug que envia
-	// 50 + 49 = 99.
 	var sum float64
 	seen := make(map[string]struct{}, len(participations))
 	for _, p := range participations {
 		brokerID := strings.TrimSpace(p.BrokerID)
 		if brokerID == "" && p.Role != deal.BrokerRoleImobiliaria {
-			return nil, fmt.Errorf("%w: broker_id is required for every participation", ErrInvalidSplitSum)
+			return 0, nil, fmt.Errorf("%w: broker_id is required for every participation", ErrInvalidSplitSum)
 		}
 		if math.IsNaN(p.Percentage) || math.IsInf(p.Percentage, 0) || p.Percentage < 0 || p.Percentage > 100 {
-			return nil, fmt.Errorf("%w: percentage must be between 0 and 100 (got %.2f for broker %s)", ErrInvalidSplitSum, p.Percentage, p.BrokerID)
+			return 0, nil, fmt.Errorf("%w: percentage must be between 0 and 100 (got %.2f for broker %s)", ErrInvalidSplitSum, p.Percentage, p.BrokerID)
 		}
 		key := brokerID + "\x1f" + string(p.Role)
 		if _, duplicate := seen[key]; duplicate {
-			return nil, fmt.Errorf("%w: duplicate broker and role (%s, %s)", ErrInvalidSplitSum, brokerID, p.Role)
+			return 0, nil, fmt.Errorf("%w: duplicate broker and role (%s, %s)", ErrInvalidSplitSum, brokerID, p.Role)
 		}
 		seen[key] = struct{}{}
 		sum += p.Percentage
 	}
 	if sum < 100-0.01 || sum > 100+0.01 {
-		return nil, fmt.Errorf("%w: got %.2f", ErrInvalidSplitSum, sum)
+		return 0, nil, fmt.Errorf("%w: got %.2f", ErrInvalidSplitSum, sum)
 	}
-
-	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
-	if err != nil {
-		return nil, err
+	if checkLock && d.IsBrokerSplitLocked() {
+		return 0, nil, ErrSplitLockedAfterSigned
 	}
-	// Trava após assinatura — pos-signed o split já gerou Commission
-	// entities em toca-financial (via contract.signed handler #414). Mexer
-	// aqui desincronizaria UI (mostra novo split) da realidade financeira
-	// (Commission entities têm o split antigo). Solução correta seria
-	// emitir um evento de "split adjusted" + recriar Commissions, fora
-	// de escopo desta primeira rodada.
-	if d.IsBrokerSplitLocked() {
-		return nil, ErrSplitLockedAfterSigned
-	}
-
-	// N14 (reauditoria de 2026-09-20): os ids nomeados na divisão precisam
-	// existir NO TENANT. A divisão direciona repasse financeiro, e sem esta
-	// conferência ela podia apontar para corretor de outra imobiliária (ou para
-	// um id inexistente) — a checagem vem antes de qualquer mutação.
 	if err := s.assertBrokersBelongToTenant(ctx, tenantID, participations); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-
 	beforeSnapshot := snapshotBrokerParticipations(d.BrokerParticipations)
-	d.BrokerParticipations = append([]deal.BrokerParticipation{}, participations...) // defensive copy
-
-	// Atualiza o percentual de comissão do deal se o caller enviou.
-	// UI do CommissionSplitEditor sincroniza comissão total com splits.
+	d.BrokerParticipations = append([]deal.BrokerParticipation{}, participations...)
 	if commissionPct != nil {
 		prevCommission := d.Commission
 		d.Commission = *commissionPct
 		d.AddHistory(d.Status, actorID, fmt.Sprintf("Commission updated from %.1f%% to %.1f%%", prevCommission, d.Commission))
+	}
+	return sum, beforeSnapshot, nil
+}
+
+func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dealID, scopeBrokerID, actorID, actorEmail string, commissionPct *float64, participations []deal.BrokerParticipation) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
+	if err != nil {
+		return nil, err
+	}
+	sum, beforeSnapshot, err := s.validateAndPrepareBrokerParticipations(ctx, tenantID, actorID, d, commissionPct, participations, true)
+	if err != nil {
+		return nil, err
 	}
 
 	d.UpdatedAt = time.Now()

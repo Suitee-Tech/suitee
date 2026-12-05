@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -449,8 +450,10 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 // @Router       /channels/{id}/messages [get]
 func (h *MessageHandler) GetMessages(c *gin.Context) {
 	channelID := c.Param("id")
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
-	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	rawLimit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	rawOffset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	normLimit, normOffset, _ := pagination.NormalizeOffsetLimit(rawLimit, rawOffset, 50, 200)
+	limit, offset := int(normLimit), int(normOffset)
 
 	msgs, total, err := h.service.GetMessages(c.Request.Context(), channelID, limit, offset)
 	if err != nil {
@@ -657,7 +660,7 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 }
 
 func containsIgnoreCase(s, substr string) bool {
-	return len(s) >= len(substr) // simplified for example
+	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
 
 // @Summary      Upload an attachment
@@ -819,8 +822,10 @@ func (h *MessageHandler) SearchMessages(c *gin.Context) {
 	hashtag := c.Query("hashtag")
 	mention := c.Query("mention")
 
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
-	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	rawLimit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	rawOffset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	normLimit, normOffset, _ := pagination.NormalizeOffsetLimit(rawLimit, rawOffset, 50, 200)
+	limit, offset := int(normLimit), int(normOffset)
 
 	msgs, total, err := h.service.SearchMessages(c.Request.Context(), query, channelID, hashtag, mention, limit, offset)
 	if err != nil {

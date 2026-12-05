@@ -197,7 +197,7 @@ check-compose:
 # Every multi-tenant table declared in supabase/migrations must have RLS and at
 # least one policy. Intentional exceptions live in the migration allowlist.
 check-rls:
-	cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
+	cd scripts/check-migrations-rls && GOWORK=off go test ./... && GOWORK=off go run . -dir ../../supabase/migrations
 
 # Lint `function_search_path_mutable` do Supabase como invariante de build: toda
 # função criada por nós precisa de search_path fixo (ver scripts/check-function-search-path).
@@ -259,7 +259,7 @@ check-permission-enforcement:
 check-core-url:
 	cd scripts/check-core-service-url && GOWORK=off go run . -root ../..
 
-check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-internal-keys check-cors-headers check-core-url check-frontend-env check-virus-scan check-help-center
+check: check-shell check-compose check-rls check-function-search-path check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-internal-keys check-cors-headers check-core-url check-frontend-env check-virus-scan check-help-center
 
 # Par do check-internal-caller-key: aquele garante que a variável
 # INTERNAL_CALLER_KEY existe no compose; este roda o validador que confere o

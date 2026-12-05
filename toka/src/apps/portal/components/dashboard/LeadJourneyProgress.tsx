@@ -48,7 +48,7 @@ export function LeadJourneyProgress({ lead }: { lead: PortalOverviewLead }) {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                 ) : (
-                  <span className={clsx("text-[10px] font-bold", isCurrent ? "text-primary" : "text-muted-foreground/50")}>
+                  <span className={clsx("text-caption font-bold", isCurrent ? "text-primary" : "text-muted-foreground/50")}>
                     {i + 1}
                   </span>
                 )}
@@ -56,7 +56,7 @@ export function LeadJourneyProgress({ lead }: { lead: PortalOverviewLead }) {
               {/* Label */}
               <span
                 className={clsx(
-                  "text-[10px] font-semibold leading-tight text-center w-full px-0.5",
+                  "text-caption font-semibold leading-tight text-center w-full px-0.5",
                   isDone || isCurrent ? "text-primary" : "text-muted-foreground/50",
                 )}
               >

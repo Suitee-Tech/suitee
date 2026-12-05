@@ -75,7 +75,7 @@ export function ContractInspectionsBoard({
   const [editingInspection, setEditingInspection] = useState<Inspection | undefined>(undefined);
   const [scheduleContractId, setScheduleContractId] = useState<string>(initialContractId ?? "");
 
-  const inspections = inspectionsCtx?.inspections ?? [];
+  const inspections = useMemo(() => inspectionsCtx?.inspections ?? [], [inspectionsCtx?.inspections]);
   const loading = inspectionsCtx?.loading ?? false;
 
   const contractMap = useMemo(() => new Map(contracts.map((c) => [c.id, c])), [contracts]);
@@ -150,6 +150,7 @@ export function ContractInspectionsBoard({
         signatories: [],
         created_at: editingInspection.created_at,
         updated_at: editingInspection.updated_at,
+        start_date: editingInspection.scheduled_date || editingInspection.created_at,
         tenant_id: editingInspection.tenant_id,
       };
     }
@@ -495,8 +496,9 @@ export function ContractInspectionsBoard({
         <div className="flex-1 min-h-0 overflow-y-auto">
           {!editingInspection && rentalContracts.length > 0 && (
             <div className="px-5 pt-5 pb-2">
-              <label className="block text-label font-bold mb-1">Contrato de locação</label>
+              <label htmlFor="schedule-contract-select" className="block text-label font-bold mb-1">Contrato de locação</label>
               <NativeSelect
+                id="schedule-contract-select"
                 value={scheduleContract?.id ?? ""}
                 onChange={(e) => setScheduleContractId(e.target.value)}
                 className="w-full"

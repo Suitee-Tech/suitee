@@ -863,7 +863,7 @@ check_compose_structure() {
   done < <(grep -hE '^\s+image:\s+' \
     docker-compose.yml docker-compose.test.yml docker-compose.prod.yml 2>/dev/null \
     | sed -E 's/^\s*image:\s*//' \
-    | grep -vE 'ghcr\.io|@sha256:' || true)
+    | grep -vE 'ghcr\.io/\$\{GITHUB_REPOSITORY\}/|@sha256:' || true)
 
   require_command docker
   for checked_environment in local test beta prod; do

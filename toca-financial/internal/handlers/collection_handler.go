@@ -206,6 +206,7 @@ func respondCollectionCreateError(c *gin.Context, err error) {
 func (h *CollectionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePaging(limit, offset)
 	status := c.Query("status")
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -220,7 +221,6 @@ func (h *CollectionHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Collections retrieved successfully", collections, page, int(limit), total)
 }
 

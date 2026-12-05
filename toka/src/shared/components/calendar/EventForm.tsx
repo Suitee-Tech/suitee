@@ -85,7 +85,8 @@ export function EventForm({
     propertyService
       .getById(form.propertyId)
       .then((p) => {
-        if (!cancelled && p.data) setSelectedProperty(p.data);
+        const dto = p.data?.data;
+        if (!cancelled && dto) setSelectedProperty(dto);
       })
       .catch((err) => console.error("Error loading property:", err));
     return () => {
@@ -107,7 +108,8 @@ export function EventForm({
     dealService
       .getById(form.contractId)
       .then((d) => {
-        if (!cancelled && d.data) setSelectedDeal(d.data);
+        const dto = d.data?.data;
+        if (!cancelled && dto) setSelectedDeal(dto);
       })
       .catch((err) => console.error("Error loading deal:", err));
     return () => {

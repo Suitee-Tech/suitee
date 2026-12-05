@@ -398,7 +398,7 @@ export function useMessages() {
           if (lead?.name) {
             setFetchedParticipants((prev) => ({
               ...prev,
-              [pId]: { name: lead.name, avatar: (lead as Record<string, unknown>).avatar as string | undefined },
+              [pId]: { name: lead.name, avatar: (lead as unknown as Record<string, unknown>).avatar as string | undefined },
             }));
           }
         } catch {}
@@ -416,7 +416,7 @@ export function useMessages() {
       const currentResolveName = resolveParticipantNameRef.current;
 
       if (event.type === "new_message") {
-        const msg = event.payload as Message;
+        const msg = event.payload as unknown as Message;
 
         setChannels((prev) => {
           const newChannels = [...prev];
@@ -458,7 +458,10 @@ export function useMessages() {
           });
         }
       } else if (event.type === "typing") {
-        const { channel_id, user_id, sender_name } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const user_id = typeof payload.user_id === "string" ? payload.user_id : "";
+        const sender_name = typeof payload.sender_name === "string" ? payload.sender_name : "";
         if (channel_id === currentChannelId && user_id !== userId) {
           let newTimeoutId: NodeJS.Timeout;
           setTypingUsers((prev) => {
@@ -484,7 +487,11 @@ export function useMessages() {
           });
         }
       } else if (event.type === "reaction_added") {
-        const { channel_id, message_id, emoji, user_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const message_id = typeof payload.message_id === "string" ? payload.message_id : "";
+        const emoji = typeof payload.emoji === "string" ? payload.emoji : "";
+        const user_id = typeof payload.user_id === "string" ? payload.user_id : "";
         if (channel_id === currentChannelId) {
           setMessages((prev) =>
             prev.map((m) => {
@@ -505,7 +512,11 @@ export function useMessages() {
           );
         }
       } else if (event.type === "reaction_removed") {
-        const { channel_id, message_id, emoji, user_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const message_id = typeof payload.message_id === "string" ? payload.message_id : "";
+        const emoji = typeof payload.emoji === "string" ? payload.emoji : "";
+        const user_id = typeof payload.user_id === "string" ? payload.user_id : "";
         if (channel_id === currentChannelId) {
           setMessages((prev) =>
             prev.map((m) => {
@@ -525,7 +536,9 @@ export function useMessages() {
           );
         }
       } else if (event.type === "messages_read") {
-        const { channel_id, user_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const user_id = typeof payload.user_id === "string" ? payload.user_id : "";
         if (channel_id === currentChannelId && user_id) {
           setMessages((prev) =>
             prev.map((message) => ({
@@ -537,7 +550,9 @@ export function useMessages() {
           );
         }
       } else if (event.type === "message_pinned" || event.type === "message_unpinned") {
-        const { channel_id, message_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const message_id = typeof payload.message_id === "string" ? payload.message_id : "";
         if (channel_id === currentChannelId) {
           setMessages((prev) =>
             prev.map((message) =>
@@ -548,7 +563,7 @@ export function useMessages() {
           );
         }
       } else if (event.type === "channel_created") {
-        const ch = normalizeMessageChannel(event.payload as Channel);
+        const ch = normalizeMessageChannel(event.payload as unknown as Channel);
         setChannels((prev) => {
           if (!prev.find((c) => c.id === ch.id)) {
             return [ch, ...prev];
@@ -569,33 +584,43 @@ export function useMessages() {
           );
         }).catch(() => {});
       } else if (event.type === "message_edited") {
-        const { channel_id, message_id, content } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const message_id = typeof payload.message_id === "string" ? payload.message_id : "";
+        const content = typeof payload.content === "string" ? payload.content : "";
         if (channel_id === currentChannelId) {
           setMessages((prev) =>
             prev.map((m) => (m.id === message_id ? { ...m, content, is_edited: true } : m)),
           );
         }
       } else if (event.type === "message_deleted") {
-        const { channel_id, message_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const message_id = typeof payload.message_id === "string" ? payload.message_id : "";
         if (channel_id === currentChannelId) {
           setMessages((prev) => prev.filter((m) => m.id !== message_id));
         }
       } else if (event.type === "channel_removed") {
-        const { channel_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
         setChannels((prev) => prev.filter((c) => c.id !== channel_id));
         if (channel_id === currentChannelId) {
           setActiveChannelId(null);
           setMessages([]);
         }
       } else if (event.type === "channel_updated") {
-        const { channel_id, status } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const status = typeof payload.status === "string" ? (payload.status as Channel["status"]) : undefined;
         if (status) {
           setChannels((prev) =>
             prev.map((c) => (c.id === channel_id ? { ...c, status } : c)),
           );
         }
       } else if (event.type === "participant_added") {
-        const { channel_id, participant_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const participant_id = typeof payload.participant_id === "string" ? payload.participant_id : "";
         setChannels((prev) =>
           prev.map((c) => {
             if (
@@ -616,7 +641,9 @@ export function useMessages() {
           }),
         );
       } else if (event.type === "participant_removed") {
-        const { channel_id, participant_id } = event.payload;
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";
+        const participant_id = typeof payload.participant_id === "string" ? payload.participant_id : "";
         setChannels((prev) =>
           prev.map((c) => {
             if (c.id === channel_id) {
@@ -649,19 +676,14 @@ export function useMessages() {
       const dealMatch = /^Negociação\s+([0-9a-f-]{8,})$/i.exec(rawName);
       const dealId = channel.entity_id || dealMatch?.[1] || "";
       if ((channel.type === "deal" || dealMatch) && dealId) {
-        const uiDeal = dealsCtx?.deals?.find((d) => d.id === dealId);
         const dtoDeal = dealsCtx?.dealDTOs?.find((d) => d.id === dealId);
-        const label =
-          uiDeal?.propertyTitle ||
-          dtoDeal?.property_title ||
-          uiDeal?.client ||
-          dtoDeal?.display_id;
+        const label = dtoDeal?.display_id;
         if (label) return `Negociação · ${label}`;
         if (dealMatch) return `Negociação #${dealId.slice(0, 8)}`;
       }
       return rawName || "Conversa";
     },
-    [userId, resolveParticipantName, dealsCtx?.deals, dealsCtx?.dealDTOs],
+    [userId, resolveParticipantName, dealsCtx?.dealDTOs],
   );
 
   // ─── Canais filtrados ─────────────────────────────────────────────────────

@@ -72,11 +72,14 @@ const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
   comprador: "Comprador",
 };
 
-function normalizePortalUser(raw: Record<string, unknown>): PortalUser {
+function normalizePortalUser(rawInput: PortalUser | Record<string, unknown>): PortalUser {
+  const raw = (rawInput ?? {}) as Record<string, unknown>;
+  const asStr = (val: unknown): string => (typeof val === "string" ? val : "");
+  const asOptStr = (val: unknown): string | undefined => (typeof val === "string" && val ? val : undefined);
   const normalizeName = (value: string) => value.trim().replace(/\s+/g, " ");
-  const fullname = normalizeName(raw?.fullname ?? "");
-  let firstname = normalizeName(raw?.firstname ?? "") || fullname;
-  let lastname = normalizeName(raw?.lastname ?? "");
+  const fullname = normalizeName(asStr(raw.fullname));
+  let firstname = normalizeName(asStr(raw.firstname)) || fullname;
+  let lastname = normalizeName(asStr(raw.lastname));
   // Older passwordless client accounts stored the full name in firstname.
   // Preserve explicitly separated compound names; split only the legacy shape.
   if (!lastname) {
@@ -88,13 +91,13 @@ function normalizePortalUser(raw: Record<string, unknown>): PortalUser {
   }
   const composed = [firstname, lastname].filter(Boolean).join(" ").trim();
   const name = fullname || composed;
-  const functional = (raw?.functional_role ?? "").trim();
-  const accountRole = (raw?.role ?? "").trim();
+  const functional = asStr(raw.functional_role).trim();
+  const accountRole = asStr(raw.role).trim();
   const role = functional ? (FUNCTIONAL_ROLE_LABELS[functional] ?? functional) : accountRole;
   return {
-    id: raw?.id,
-    email: raw?.email || undefined,
-    phone: raw?.phone || undefined,
+    id: asStr(raw.id),
+    email: asOptStr(raw.email),
+    phone: asOptStr(raw.phone),
     name,
     firstname: firstname || undefined,
     lastname: lastname || undefined,
@@ -102,11 +105,11 @@ function normalizePortalUser(raw: Record<string, unknown>): PortalUser {
     role,
     account_role: accountRole || undefined,
     functional_role: functional || undefined,
-    account_type: raw?.account_type || undefined,
-    avatar_url: raw?.avatar_url || undefined,
-    address: raw?.address || undefined,
-    notifications: raw?.notifications || undefined,
-    banking: raw?.banking || undefined,
+    account_type: asOptStr(raw.account_type),
+    avatar_url: asOptStr(raw.avatar_url),
+    address: (raw.address as PortalUser["address"]) || undefined,
+    notifications: (raw.notifications as PortalUser["notifications"]) || undefined,
+    banking: (raw.banking as PortalUser["banking"]) || undefined,
   };
 }
 
@@ -495,7 +498,7 @@ export const portalService = {
   },
 
   getCurrentUser: async (options?: { silent?: boolean }): Promise<PortalUser> => {
-    const response = await portalApi.get('/auth/me', { params: {}, _silent: options?.silent ?? false });
+    const response = await portalApi.get('/auth/me', { params: {}, _silent: options?.silent ?? false } as Record<string, unknown>);
     return normalizePortalUser(unwrapPortalData<PortalUser>(response));
   },
 
@@ -559,7 +562,7 @@ export const portalService = {
     try {
       const response = await portalApi.get('/sites/portal/site', {
         params: tenantId ? { tenant_id: tenantId } : undefined,
-        validateStatus: (status) => (status >= 200 && status < 300) || status === 404,
+        validateStatus: (status: number) => (status >= 200 && status < 300) || status === 404,
         _silent: true,
       } as Record<string, unknown>);
       if (response?.status === 404) return null;
@@ -831,9 +834,9 @@ export const portalService = {
     }
   },
 
-  acceptProposal: async (dealId: string, proposalId: string) => {
+  acceptProposal: async (dealId: string, proposalId: string): Promise<DealDTO> => {
     const response = await portalApi.post(`/client-portal/deals/${dealId}/proposals/${proposalId}/accept`);
-    return unwrapPortalData(response);
+    return unwrapPortalData<DealDTO>(response);
   },
 
   rejectProposal: async (dealId: string, proposalId: string, reason?: string, counterValue?: number) => {

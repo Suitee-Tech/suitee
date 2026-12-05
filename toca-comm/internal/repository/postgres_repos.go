@@ -316,7 +316,7 @@ func (r *messagePostgresRepository) GetChannelForParticipant(ctx context.Context
 // qualquer outra falha (banco fora do ar não pode virar "canal não encontrado",
 // que autorizaria o fallback por participação).
 func channelLookupError(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
+	if database.IsNoRows(err) {
 		return fmt.Errorf("%w", message.ErrChannelNotFound)
 	}
 	return fmt.Errorf("channel lookup failed: %w", err)
@@ -716,7 +716,7 @@ func (r *messagePostgresRepository) ClientAccountForLead(ctx context.Context, te
 		FROM crm.leads
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND id::text = $2
 	`, tenantID, leadID).Scan(&accountID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if database.IsNoRows(err) {
 		return "", nil
 	}
 	if err != nil {

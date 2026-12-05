@@ -174,7 +174,17 @@ func (s *CompanyService) LookupCompanyByTaxID(ctx context.Context, taxID string)
 	if normalized == "" {
 		return nil, errors.New("tax_id is required")
 	}
-	acc, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, normalized, "")
+	var (
+		acc *account.Account
+		err error
+	)
+	if svcRepo, ok := s.accountRepo.(interface {
+		GetCompanyByTaxIDOrEmailService(context.Context, string, string) (*account.Account, error)
+	}); ok {
+		acc, err = svcRepo.GetCompanyByTaxIDOrEmailService(ctx, normalized, "")
+	} else {
+		acc, err = s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, normalized, "")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +198,15 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 	taxID := normalizeTaxID(req.TaxID)
 	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", taxID)
 
-	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	var (
+		userAcc *account.Account
+		err     error
+	)
+	if svcRepo, ok := s.accountRepo.(account.ServiceRepository); ok {
+		userAcc, err = svcRepo.GetByIDService(ctx, userID)
+	} else {
+		userAcc, err = s.accountRepo.GetByID(ctx, userID)
+	}
 	if err != nil {
 		logger.Error("Failed to get user", "error", err)
 		return nil, err
@@ -198,7 +216,14 @@ func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *
 		return nil, errors.New("only individual accounts can create companies")
 	}
 
-	existingComp, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, taxID, "")
+	var existingComp *account.Account
+	if svcRepo, ok := s.accountRepo.(interface {
+		GetCompanyByTaxIDOrEmailService(context.Context, string, string) (*account.Account, error)
+	}); ok {
+		existingComp, err = svcRepo.GetCompanyByTaxIDOrEmailService(ctx, taxID, "")
+	} else {
+		existingComp, err = s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, taxID, "")
+	}
 	if err != nil {
 		logger.Error("Failed to check for duplicate company", "error", err)
 		return nil, err
@@ -342,16 +367,49 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 		return nil, errors.New("unauthorized")
 	}
 
+	return s.hydrateCompanyMembers(ctx, compAcc.Company.Members), nil
+}
+
+type credentialBatchServiceRepository interface {
+	GetByAccountIDsService(ctx context.Context, accountIDs []string) (map[string]*auth.Credential, error)
+}
+
+func (s *CompanyService) hydrateCompanyMembers(ctx context.Context, members []company.CompanyMember) []CompanyMemberDetail {
+	if len(members) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		ids = append(ids, m.AccountID)
+	}
+
+	var accountsByID map[string]*account.Account
+	if batchAcc, ok := s.accountServiceRepo.(accountBatchServiceRepository); ok {
+		accountsByID, _ = batchAcc.GetByIDsService(ctx, ids)
+	}
+	var credsByID map[string]*auth.Credential
+	if batchCred, ok := s.credentialServiceRepo.(credentialBatchServiceRepository); ok {
+		credsByID, _ = batchCred.GetByAccountIDsService(ctx, ids)
+	}
+
 	var details []CompanyMemberDetail
-	for _, m := range compAcc.Company.Members {
-		userAcc, err := s.memberAccount(ctx, m.AccountID)
-		if err != nil || userAcc == nil || userAcc.Individual == nil {
-			continue // Skip if corrupted
+	for _, m := range members {
+		var userAcc *account.Account
+		if accountsByID != nil {
+			userAcc = accountsByID[m.AccountID]
+		} else {
+			userAcc, _ = s.memberAccount(ctx, m.AccountID)
+		}
+		if userAcc == nil || userAcc.Individual == nil {
+			continue
 		}
 
-		cred, err := s.memberCredential(ctx, m.AccountID)
 		email := ""
-		if err == nil && cred != nil {
+		if credsByID != nil {
+			if cred := credsByID[m.AccountID]; cred != nil {
+				email = cred.Email
+			}
+		} else if cred, err := s.memberCredential(ctx, m.AccountID); err == nil && cred != nil {
 			email = cred.Email
 		}
 
@@ -370,7 +428,7 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 			IsActive:  m.Active(),
 		})
 	}
-	return details, nil
+	return details
 }
 
 func (s *CompanyService) ListCompanyMembersInternal(ctx context.Context, companyID string) ([]CompanyMemberDetail, error) {
@@ -382,35 +440,7 @@ func (s *CompanyService) ListCompanyMembersInternal(ctx context.Context, company
 		return nil, errors.New("company not found")
 	}
 
-	var details []CompanyMemberDetail
-	for _, m := range compAcc.Company.Members {
-		userAcc, err := s.memberAccount(ctx, m.AccountID)
-		if err != nil || userAcc == nil || userAcc.Individual == nil {
-			continue
-		}
-
-		cred, err := s.memberCredential(ctx, m.AccountID)
-		email := ""
-		if err == nil && cred != nil {
-			email = cred.Email
-		}
-
-		role := m.FunctionalRole
-		if role == "" {
-			role = "corretor"
-		}
-
-		details = append(details, CompanyMemberDetail{
-			AccountID: m.AccountID,
-			Email:     email,
-			Name:      userAcc.Individual.FullName,
-			AvatarURL: userAcc.Individual.AvatarURL,
-			Profile:   m.Profile,
-			Role:      role,
-			IsActive:  m.Active(),
-		})
-	}
-	return details, nil
+	return s.hydrateCompanyMembers(ctx, compAcc.Company.Members), nil
 }
 
 func (s *CompanyService) RemoveMemberFromCompany(ctx context.Context, requestorID, companyID, memberID string) error {

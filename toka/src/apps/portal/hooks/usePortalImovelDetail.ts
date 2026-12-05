@@ -40,7 +40,7 @@ export type PortalPropertyView = {
 };
 
 type PortalImovelDetailState = {
-  property?: { id?: string } & Record<string, unknown>;
+  property?: PortalPropertyView & Record<string, unknown>;
   leadId?: string;
   dealId?: string;
   tenantId?: string;
@@ -64,11 +64,11 @@ export function usePortalImovelDetail() {
     if (!property || (property.id && property.id !== id)) return null;
     if (property.images?.length || property.image_url) return property;
     if ((property.media as { images?: unknown[] } | undefined)?.images?.length) {
-      return summaryToPropertyView(property as Parameters<typeof summaryToPropertyView>[0]);
+      return summaryToPropertyView(property as unknown as Parameters<typeof summaryToPropertyView>[0]);
     }
     if ((property.media_images as unknown[])?.length || property.thumbnail_url) {
       return matchedToPropertyView(
-        property as Parameters<typeof matchedToPropertyView>[0],
+        property as unknown as Parameters<typeof matchedToPropertyView>[0],
         property.score as number | undefined,
       );
     }

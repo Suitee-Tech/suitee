@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/models/key"
@@ -92,6 +93,7 @@ func (h *KeyHandler) Delete(c *gin.Context) {
 func (h *KeyHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 50, 200)
 	propertyID := c.Query("property_id")
 	status := c.Query("status")
 
@@ -104,7 +106,6 @@ func (h *KeyHandler) List(c *gin.Context) {
 	keys, total, err := h.service.List(c.Request.Context(), tenantID, propertyID, status, limit, offset)
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Keys retrieved successfully", []*key.Key{}, page, int(limit), 0)
 			return
 		}
@@ -112,7 +113,6 @@ func (h *KeyHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Keys retrieved successfully", keys, page, int(limit), total)
 }
 

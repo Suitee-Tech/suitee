@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   Building2,
@@ -30,6 +30,7 @@ import { PropertyModal } from "../components/PropertyModal";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { SharedBadge } from "../components/SharedBadge";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadError } from "../ui/load-error";
 import { Button } from "../ui/button";
 import { PageHeader } from "../ui/page-header";
 import { toast } from "sonner";
@@ -83,9 +84,12 @@ export function Properties() {
   const [editProperty, setEditProperty] = useState<Property | null>(null);
   const [editLoadingId, setEditLoadingId] = useState<string | null>(null);
 
+  const hasCachedPropertiesRef = useRef(properties.length > 0);
+  hasCachedPropertiesRef.current = properties.length > 0;
+
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    if (!hasCachedPropertiesRef.current) setLoading(true);
     setError(null);
     fetchProperties()
       .catch(() => {
@@ -231,19 +235,14 @@ export function Properties() {
       </div>
 
       <div className="flex-1 p-6 lg:p-8">
-        {loading ? (
+        {loading && properties.length === 0 ? (
           <div className="text-center py-10 text-muted-foreground">Carregando imóveis...</div>
-        ) : error ? (
-          <EmptyState
-            icon={Building2}
-            title="Não foi possível carregar"
-            message={error}
-            className="border-none bg-transparent"
-            action={
-              <Button onClick={handleReload}>
-                <RefreshCw className="w-4 h-4" /> Tentar novamente
-              </Button>
-            }
+        ) : error && properties.length === 0 ? (
+          <LoadError
+            title="Não foi possível carregar os imóveis"
+            description={error}
+            onRetry={handleReload}
+            retrying={loading}
           />
         ) : filtered.length === 0 ? (
           <EmptyState

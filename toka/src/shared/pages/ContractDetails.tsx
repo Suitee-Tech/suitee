@@ -25,7 +25,7 @@ import {
   Crown,
   RefreshCw,
 } from "lucide-react";
-import { useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
@@ -154,54 +154,28 @@ export function ContractDetails() {
     else navigate("/assinatura");
   };
 
-  useEffect(() => {
-    if (id) {
-      loadContract(id);
+  const refreshContractDocuments = useCallback(async (contractId: string) => {
+    if (!canReadDocs) {
+      setDocuments([]);
+      setDocsError(false);
+      return;
     }
-  }, [id]);
-
-  // Progresso do envelope (quem já assinou, de quantos). O contrato só diz
-  // "parcial"; o número por signatário está no envelope, que é o que a página
-  // passa a acompanhar durante todo o estado parcial.
-  const progresso = useMemo(() => signatureProgress(envelope), [envelope]);
-
-  useEffect(() => {
-    // A assinatura em andamento inclui o estado PARCIAL: o contrato vira
-    // PARTIALLY_SIGNED no primeiro signatário e continua assim até o último.
-    if (!contract || !isSignatureInFlight(contract.status)) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    let rapidAttempts = 0;
-
-    const tick = async () => {
-      try {
-        const env = await signatureService.getByContract(contract.id);
-        if (cancelled) return;
-        setEnvelope(env);
-        if (isEnvelopeTerminal(env?.status)) {
-          loadContract(contract.id);
-          return;
-        }
-        if (!env && contract.status !== ContractStatus.DRAFT && rapidAttempts < 10) {
-          rapidAttempts += 1;
-          timer = window.setTimeout(() => void tick(), 1500);
-        }
-      } catch (err) {
-        console.warn("envelope poll failed", err);
-      }
-    };
-    void tick();
-    const interval = window.setInterval(() => void tick(), 15000);
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) window.clearTimeout(timer);
-      window.clearInterval(interval);
-    };
-  }, [contract?.id, contract?.status]);
-
-  const loadContract = async (contractId: string) => {
     try {
-      if (!contract || contract.id !== contractId) setLoading(true);
+      const docRes = await documentService.getByContract(contractId);
+      const docs = unwrapApiData<DocumentDTO[]>(docRes) ?? [];
+      setDocuments(Array.isArray(docs) ? docs : []);
+      setDocsError(false);
+    } catch {
+      setDocsError(true);
+    }
+  }, [canReadDocs]);
+
+  const contractRef = useRef<Contract | null>(null);
+  contractRef.current = contract;
+
+  const loadContract = useCallback(async (contractId: string) => {
+    try {
+      if (!contractRef.current || contractRef.current.id !== contractId) setLoading(true);
       const data = await contractService.getById(contractId);
       setContract(data);
 
@@ -258,23 +232,52 @@ export function ContractDetails() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [refreshContractDocuments]);
 
-  const refreshContractDocuments = async (contractId: string) => {
-    if (!canReadDocs) {
-      setDocuments([]);
-      setDocsError(false);
-      return;
+  useEffect(() => {
+    if (id) {
+      loadContract(id);
     }
-    try {
-      const docRes = await documentService.getByContract(contractId);
-      const docs = unwrapApiData<DocumentDTO[]>(docRes) ?? [];
-      setDocuments(Array.isArray(docs) ? docs : []);
-      setDocsError(false);
-    } catch {
-      setDocsError(true);
-    }
-  };
+  }, [id, loadContract]);
+
+  // Progresso do envelope (quem já assinou, de quantos). O contrato só diz
+  // "parcial"; o número por signatário está no envelope, que é o que a página
+  // passa a acompanhar durante todo o estado parcial.
+  const progresso = useMemo(() => signatureProgress(envelope), [envelope]);
+
+  useEffect(() => {
+    // A assinatura em andamento inclui o estado PARCIAL: o contrato vira
+    // PARTIALLY_SIGNED no primeiro signatário e continua assim até o último.
+    if (!contract || !isSignatureInFlight(contract.status)) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    let rapidAttempts = 0;
+
+    const tick = async () => {
+      try {
+        const env = await signatureService.getByContract(contract.id);
+        if (cancelled) return;
+        setEnvelope(env);
+        if (isEnvelopeTerminal(env?.status)) {
+          loadContract(contract.id);
+          return;
+        }
+        if (!env && contract.status !== ContractStatus.DRAFT && rapidAttempts < 10) {
+          rapidAttempts += 1;
+          timer = window.setTimeout(() => void tick(), 1500);
+        }
+      } catch (err) {
+        console.warn("envelope poll failed", err);
+      }
+    };
+    void tick();
+    const interval = window.setInterval(() => void tick(), 15000);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.clearInterval(interval);
+    };
+  }, [contract, loadContract]);
 
   const invalidateDocumentsQueries = async () => {
     await queryClient.invalidateQueries({ queryKey: ["documents", tenantId ?? "no-tenant"] });

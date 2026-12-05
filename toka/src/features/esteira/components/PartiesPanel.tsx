@@ -694,7 +694,7 @@ export function PartiesPanel({
                               <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Papel</dt>
                               <dd className="font-semibold text-foreground">
                                 <NativeSelect
-                                  aria-label={`Papel de ${p.label}`}
+                                  aria-label={`Papel de ${p.name || p.role}`}
                                   value={p.role}
                                   onChange={async (e) => {
                                     await updatePartyRole(deal.id, p.id, e.target.value as any);

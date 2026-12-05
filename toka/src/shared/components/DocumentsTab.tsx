@@ -1275,7 +1275,6 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
   );
  }}
  disabled={documentMutationPending}
- aria-label="Excluir documento"
  title="Excluir documento"
  className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >

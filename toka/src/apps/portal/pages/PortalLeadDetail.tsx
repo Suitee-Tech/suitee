@@ -105,7 +105,7 @@ export function PortalLeadDetail() {
         onSubmit={requestVisit}
         propertyLabel={recommendation?.title}
         mode={visit && !isVisitClosed(visit) ? "reschedule" : "create"}
-        defaultValues={visitPickerDefaults(visit)}
+        defaultValues={visitPickerDefaults(visit ?? undefined)}
       />
     </PortalPage>
   );

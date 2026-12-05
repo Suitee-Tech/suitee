@@ -48,6 +48,7 @@ func (r *contractPostgresRepository) GetByDealID(ctx context.Context, tenantID, 
 		FROM deal.contracts
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND deal_id = $2
 		ORDER BY created_at DESC
+		LIMIT 500
 	`, tenantID, dealID)
 	if err != nil {
 		return nil, err
@@ -164,6 +165,7 @@ func (r *contractPostgresRepository) ListByPropertyID(ctx context.Context, prope
 		WHERE deleted_at IS NULL
 		  AND (metadata->>'property_id') = $1
 		ORDER BY created_at DESC
+		LIMIT 500
 	`, propertyID)
 	if err != nil {
 		return nil, err
@@ -203,6 +205,8 @@ func (r *contractPostgresRepository) ListAutoAdjustDue(ctx context.Context, toda
 		  AND (metadata->>'next_adjustment') <> ''
 		  AND (metadata->>'next_adjustment') <= $1
 		  AND (metadata->>'status') IN ('SIGNED','ACTIVE')
+		ORDER BY created_at ASC
+		LIMIT 500
 	`, dateStr)
 	if err != nil {
 		return nil, err
@@ -248,7 +252,7 @@ func (r *contractPostgresRepository) ListMissingCRMSnapshot(ctx context.Context,
 		query += " AND tenant_id = $1"
 		args = append(args, tenantID)
 	}
-	query += " ORDER BY created_at DESC"
+	query += " ORDER BY created_at DESC LIMIT 500"
 
 	rows, err := r.db.QueryServiceRows(ctx, query, args...)
 	if err != nil {
@@ -285,7 +289,7 @@ func (r *contractPostgresRepository) List(ctx context.Context, tenantID string, 
 		query += " AND (metadata->>'status') = $2"
 		args = append(args, string(*status))
 	}
-	query += " ORDER BY created_at DESC"
+	query += " ORDER BY created_at DESC LIMIT 500"
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {

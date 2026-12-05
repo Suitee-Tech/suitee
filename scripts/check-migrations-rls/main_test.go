@@ -216,3 +216,29 @@ SELECT $body$DROP TABLE core.tagged_dollar_literal;$body$;
 		t.Fatalf("comments and strings must not create DROP lifecycle events: %v", drops)
 	}
 }
+
+func TestLegacyJWTClaimsCheckFlagsActiveAndAllowsSuperseded(t *testing.T) {
+	dir := t.TempDir()
+	legacy := writeMigration(t, dir, "20260101000000_legacy.sql", `
+CREATE POLICY legacy_sel ON comm.events FOR SELECT
+  USING (tenant_id = current_setting('request.jwt.claims', true)::jsonb->>'company_id');`)
+	failures, err := checkLegacyJWTClaims([]string{legacy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure for active legacy JWT policy, got %v", failures)
+	}
+
+	fixed := writeMigration(t, dir, "20260201000000_fix.sql", `
+DROP POLICY IF EXISTS legacy_sel ON comm.events;
+CREATE POLICY legacy_sel ON comm.events FOR SELECT TO authenticated
+  USING (tenant_id = ((SELECT auth.jwt()) -> 'app_metadata' ->> 'tenant_id'));`)
+	failures, err = checkLegacyJWTClaims([]string{legacy, fixed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failures) != 0 {
+		t.Fatalf("expected 0 failures after superseding DROP+CREATE policy, got %v", failures)
+	}
+}

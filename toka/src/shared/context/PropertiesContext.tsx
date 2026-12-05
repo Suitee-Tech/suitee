@@ -10,7 +10,6 @@ import { notifyApiError } from "../services/errorToast";
 import { buildPropertyLegalDto, mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
 import { resolvePropertyDetailSnapshot } from "../lib/properties/detailState";
 import {
-  fetchPropertiesList,
   propertiesListQueryKey,
   propertyFallbackQueryKey,
   propertyQueryKey,
@@ -137,12 +136,37 @@ export function PropertiesProvider({
     const isCurrent = beginScopedRequest();
     setPropertiesLoading(true);
     try {
-      const dtos = await queryClient.fetchQuery({
-        queryKey: propertiesListQueryKey({ limit: 1000, offset: 0 }, companyId),
-        queryFn: () => fetchPropertiesList({ limit: 1000, offset: 0 }),
-        staleTime: 0,
-      });
-      const mapped = Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : [];
+      const pageSize = 500;
+      const maxPages = 20;
+      const dtos: PropertyDTO[] = [];
+      let totalExpected: number | undefined;
+      let hitCap = false;
+      for (let page = 0; page < maxPages; page += 1) {
+        const offset = page * pageSize;
+        const pageData = await queryClient.fetchQuery({
+          queryKey: propertiesListQueryKey({ limit: pageSize, offset }, companyId),
+          queryFn: async () => {
+            const res = await propertyService.getAll({ limit: pageSize, offset });
+            const items = unwrapApiData<PropertyDTO[]>(res);
+            const rawMeta = res.data?.meta as { total?: number } | undefined;
+            return { items: Array.isArray(items) ? items : [], total: rawMeta?.total };
+          },
+          staleTime: 0,
+        });
+        dtos.push(...pageData.items);
+        if (typeof pageData.total === "number") totalExpected = pageData.total;
+        const done =
+          pageData.items.length === 0 ||
+          (totalExpected !== undefined ? dtos.length >= totalExpected : pageData.items.length < pageSize);
+        if (done) break;
+        if (page === maxPages - 1) hitCap = true;
+      }
+      if (hitCap) {
+        toast.warning("Carteira muito grande: os primeiros 10.000 imóveis foram carregados.");
+      }
+      // Keep backward-compatible flat list under page 0 key for reconciliation/updates
+      queryClient.setQueryData<PropertyDTO[]>(propertiesListQueryKey({ limit: pageSize, offset: 0 }, companyId), dtos);
+      const mapped = dtos.map(mapPropertyDtoToProperty);
 
       if (canReadSharedContent) {
         try {

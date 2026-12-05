@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
@@ -135,7 +136,7 @@ type CreateMaintenanceRequest struct {
 	Description     string   `json:"description"`
 	Attachments     []string `json:"attachments"`
 	AssignedTo      string   `json:"assigned_to"`
-	EstimatedCost   float64  `json:"estimated_cost"`
+	EstimatedCost   float64  `json:"estimated_cost" binding:"gte=0"`
 	PayerRole       string   `json:"payer_role"`
 	BillingTarget   string   `json:"billing_target"`
 	AdvancedBy      string   `json:"advanced_by"`
@@ -151,8 +152,8 @@ type UpdateMaintenanceRequest struct {
 	Priority      string  `json:"priority"`
 	Description   string  `json:"description"`
 	AssignedTo    string  `json:"assigned_to"`
-	EstimatedCost float64 `json:"estimated_cost"`
-	ActualCost    float64 `json:"actual_cost"`
+	EstimatedCost float64 `json:"estimated_cost" binding:"gte=0"`
+	ActualCost    float64 `json:"actual_cost" binding:"gte=0"`
 	PayerRole     string  `json:"payer_role"`
 	BillingTarget string  `json:"billing_target"`
 	AdvancedBy    string  `json:"advanced_by"`
@@ -233,12 +234,8 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 
 func (h *MaintenanceHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := securedTenant(c)
+	if !ok {
 		return
 	}
 	ticket, err := h.service.GetByIDForOperator(c.Request.Context(), tenantID, id)
@@ -251,12 +248,8 @@ func (h *MaintenanceHandler) GetByID(c *gin.Context) {
 
 func (h *MaintenanceHandler) Update(c *gin.Context) {
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := securedTenant(c)
+	if !ok {
 		return
 	}
 
@@ -344,14 +337,8 @@ func (h *MaintenanceHandler) Update(c *gin.Context) {
 
 func (h *MaintenanceHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		// Sem tenant não há escrita a fazer: o serviço/DB escopam por tenant
-		// (P2/item 36).
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := securedTenant(c)
+	if !ok {
 		return
 	}
 
@@ -370,15 +357,8 @@ func (h *MaintenanceHandler) Delete(c *gin.Context) {
 
 func (h *MaintenanceHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
-	if limit <= 0 {
-		limit = 50
-	} else if limit > 200 {
-		limit = 200
-	}
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	if offset < 0 {
-		offset = 0
-	}
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 50, 200)
 	status := c.Query("status")
 	requesterLeadID := c.Query("requester_lead_id")
 	rentalID := c.Query("rental_id")
@@ -387,7 +367,7 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 		propertyID = c.Query("propertyId")
 	}
 
-	tenantID, ok := tenantForRequest(c, c.Query("tenant_id"))
+	tenantID, ok := securedTenant(c)
 	if !ok {
 		return
 	}
@@ -404,7 +384,6 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 	}
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Maintenance tickets retrieved successfully", []*maintenance.MaintenanceTicket{}, page, int(limit), 0)
 			return
 		}
@@ -412,7 +391,6 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Maintenance tickets retrieved successfully", tickets, page, int(limit), total)
 }
 

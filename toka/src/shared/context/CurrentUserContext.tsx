@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 
 type CurrentUserContextValue = {
   userId?: string;
@@ -13,7 +13,8 @@ export function CurrentUserProvider({
   children: ReactNode;
   userId?: string;
 }) {
-  return <CurrentUserContext.Provider value={{ userId }}>{children}</CurrentUserContext.Provider>;
+  const value = useMemo(() => ({ userId }), [userId]);
+  return <CurrentUserContext.Provider value={value}>{children}</CurrentUserContext.Provider>;
 }
 
 export function useCurrentUser() {

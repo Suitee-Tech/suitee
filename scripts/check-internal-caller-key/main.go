@@ -43,7 +43,7 @@ func main() {
 	modules := []string{
 		"gateway", "toca-auth", "toca-core", "toca-crm", "toca-deal",
 		"toca-comm", "toca-financial", "toca-signature", "toca-ops",
-		"toca-calendar", "toca-portal", "toca-ai", "toca-mcp",
+		"toca-calendar", "toca-portal", "toca-ai", "toca-mcp", "toca-sites",
 	}
 
 	composePath := filepath.Join(*root, "docker-compose.prod.yml")

@@ -638,7 +638,7 @@ export function buildAnalysisReportData({
       }
 
       let insight: string | undefined;
-      if (criterion === "score") insight = scoreClass.insight;
+      if (criterion === "score" && "insight" in scoreClass) insight = scoreClass.insight;
       if (criterion === "income" && incomeCommitmentPct !== undefined) {
         insight = `Compromete ${incomeCommitmentPct}% do aluguel`;
       }

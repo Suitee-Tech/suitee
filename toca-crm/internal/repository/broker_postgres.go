@@ -133,7 +133,7 @@ func (r *brokerPostgresRepository) Delete(ctx context.Context, id, tenantID stri
 }
 
 func (r *brokerPostgresRepository) List(ctx context.Context, tenantID string) ([]*broker.Broker, error) {
-	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM crm.brokers WHERE tenant_id = $1 ORDER BY created_at DESC", tenantID)
+	rows, err := r.db.QueryContext(ctx, "SELECT metadata FROM crm.brokers WHERE tenant_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 500", tenantID)
 	if err != nil {
 		return nil, err
 	}

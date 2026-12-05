@@ -84,7 +84,7 @@ export function PortalMessageItem({
         <div className="flex items-start gap-1">
           <div
             className={clsx(
-              'min-w-[72px] overflow-hidden rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm',
+              'min-w-[72px] overflow-hidden rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-sm',
               isMe ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm border border-border bg-card text-foreground',
               status === 'failed' && 'ring-1 ring-status-critical/50',
             )}
@@ -141,7 +141,7 @@ export function PortalMessageItem({
               {status === 'sending' && <Loader2 className="size-3 animate-spin" />}
               {status === 'failed' && <AlertCircle className="size-3 text-status-critical" />}
               {isMe && status !== 'sending' && status !== 'failed' && (
-                (message.read_by?.length || 0) > 1 ? <CheckCheck className="size-3.5 text-sky-200" /> : <Check className="size-3.5" />
+                (message.read_by?.length || 0) > 1 ? <CheckCheck className="size-3.5 text-primary-200" /> : <Check className="size-3.5" />
               )}
             </div>
           </div>

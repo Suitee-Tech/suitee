@@ -67,7 +67,7 @@ interface AmendDocumentPanelProps {
   onCompleted?: (amendment: Contract, reviewSignature: boolean) => void;
 }
 
-type Source = "upload" | "template" | null;
+type Source = "upload" | "template" | "current" | null;
 
 const MAX_DOCX_BYTES = 10 * 1024 * 1024;
 
@@ -160,7 +160,8 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
       return;
     }
     setAdjustIndex(contract.adjust_index || "");
-    setNewValue(contract.value > 0 ? contract.value : undefined);
+    const currentContractValue = contract.value ?? 0;
+    setNewValue(currentContractValue > 0 ? currentContractValue : undefined);
     setSecurityDeposit(contract.security_deposit && contract.security_deposit > 0 ? contract.security_deposit : undefined);
     if (preset === "renew" && (contract.type === "RENT" || contract.type === "locacao")) {
       const start = defaultRenewalStart(contract);

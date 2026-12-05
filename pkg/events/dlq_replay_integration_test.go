@@ -2,8 +2,6 @@ package events
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"os"
 	"testing"
 
@@ -63,7 +61,7 @@ func TestDLQReplayLookupQueryMatchesSchema(t *testing.T) {
 
 	// id desconhecido continua sendo no-rows (404), não erro de SQL.
 	err = db.QueryServiceRow(ctx, dlqReplayLookupQuery, "00000000-0000-4000-8000-000000000000").Scan(&eventName, &tenantID, &payload)
-	if !errors.Is(err, sql.ErrNoRows) {
+	if !database.IsNoRows(err) {
 		t.Fatalf("id desconhecido devolveu %v, want no-rows", err)
 	}
 }

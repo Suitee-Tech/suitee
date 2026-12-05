@@ -159,7 +159,7 @@ describe("PropertiesProvider update reconciliation", () => {
     ).toBe(4_000_002);
     expect(
       queryClient.getQueryData<PropertyDTO[]>(
-        propertiesListQueryKey({ limit: 1000, offset: 0 }, "tenant-a"),
+        propertiesListQueryKey({ limit: 500, offset: 0 }, "tenant-a"),
       )?.[0].pricing.sale_price?.current_amount,
     ).toBe(4_000_002);
   });

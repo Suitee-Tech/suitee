@@ -189,12 +189,31 @@ export function LeadsProvider({
       // delayed clear in updateLeadStatus doesn't race with fetchQuery.
       const movingIds = new Set(movingLeadIdsRef.current);
 
-      const res = await queryClient.fetchQuery({
-        queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }, companyId),
-        queryFn: () => fetchLeadsList({ limit: 1000, offset: 0 }),
-        staleTime: 0,
-      });
-      const mapped = Array.isArray(res.data) ? res.data.map(mapApiLeadToLead) : [];
+      const pageSize = 500;
+      const maxPages = 20;
+      const allLeads: ApiLead[] = [];
+      let totalExpected: number | undefined;
+      let hitCap = false;
+      for (let page = 0; page < maxPages; page += 1) {
+        const offset = page * pageSize;
+        const res = await queryClient.fetchQuery({
+          queryKey: leadsListQueryKey({ limit: pageSize, offset }, companyId),
+          queryFn: () => fetchLeadsList({ limit: pageSize, offset }),
+          staleTime: 0,
+        });
+        const items = Array.isArray(res.data) ? res.data : [];
+        allLeads.push(...items);
+        if (typeof res.total === "number") totalExpected = res.total;
+        const done =
+          items.length === 0 ||
+          (totalExpected !== undefined ? allLeads.length >= totalExpected : items.length < pageSize);
+        if (done) break;
+        if (page === maxPages - 1) hitCap = true;
+      }
+      if (hitCap) {
+        toast.warning("Carteira muito grande: os primeiros 10.000 leads foram carregados.");
+      }
+      const mapped = allLeads.map(mapApiLeadToLead);
 
       // Preserve optimistic state for leads currently being moved via drag-and-drop
       if (movingIds.size > 0) {

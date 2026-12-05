@@ -10,7 +10,7 @@ interface Props {
   visitOpen: boolean;
   setVisitOpen: (open: boolean) => void;
   cancelLoading: boolean;
-  cancelVisit: () => void;
+  cancelVisit: () => Promise<void>;
   visitEmptyBody: string;
   visitCta: string | null;
 }

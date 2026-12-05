@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -205,58 +207,95 @@ func (h *CustomerHandler) GetSummary(c *gin.Context) {
 		leadsCount = 1
 	}
 
-	var dealsCount int64
+	var (
+		dealsCount   int64
+		ticketsCount int64
+		openCharges  float64
+		nextVisit    string
+	)
+	summaryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	var wg sync.WaitGroup
 	if h.dealURL != "" && csvIDs != "" {
-		var out svcResponse[[]dealDTO]
-		if err := h.authedGet(ctx, h.dealURL, fmt.Sprintf("/api/v1/deals?customer_ids=%s&limit=1&offset=0", csvIDs), token, &out); err == nil && out.Meta != nil {
-			dealsCount = out.Meta.Total
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var out svcResponse[[]dealDTO]
+			q := url.Values{"customer_ids": {csvIDs}, "limit": {"1"}, "offset": {"0"}}
+			if err := h.authedGet(summaryCtx, h.dealURL, "/api/v1/deals?"+q.Encode(), token, &out); err == nil && out.Meta != nil {
+				dealsCount = out.Meta.Total
+			}
+		}()
 	}
 
-	var ticketsCount int64
 	if h.opsURL != "" && accountID != "" {
-		var out svcResponse[[]ticketDTO]
-		if err := h.authedGet(ctx, h.opsURL, fmt.Sprintf("/api/v1/tickets?requester_account_id=%s&limit=1&offset=0", accountID), token, &out); err == nil && out.Meta != nil {
-			ticketsCount = out.Meta.Total
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var out svcResponse[[]ticketDTO]
+			q := url.Values{"requester_account_id": {accountID}, "limit": {"1"}, "offset": {"0"}}
+			if err := h.authedGet(summaryCtx, h.opsURL, "/api/v1/tickets?"+q.Encode(), token, &out); err == nil && out.Meta != nil {
+				ticketsCount = out.Meta.Total
+			}
+		}()
 	}
 
-	var openCharges float64
 	if h.financeURL != "" && csvIDs != "" {
-		var out svcResponse[[]chargeDTO]
-		if err := h.authedGet(ctx, h.financeURL, fmt.Sprintf("/api/v1/charges?party_ids=%s&status=PENDING,OVERDUE&limit=200&offset=0", csvIDs), token, &out); err == nil {
-			for _, ch := range out.Data {
-				if strings.EqualFold(ch.Status, "PAID") || strings.EqualFold(ch.Status, "CANCELLED") {
-					continue
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var out svcResponse[[]chargeDTO]
+			q := url.Values{"party_ids": {csvIDs}, "status": {"PENDING,OVERDUE"}, "limit": {"200"}, "offset": {"0"}}
+			if err := h.authedGet(summaryCtx, h.financeURL, "/api/v1/charges?"+q.Encode(), token, &out); err == nil {
+				var sum float64
+				for _, ch := range out.Data {
+					if strings.EqualFold(ch.Status, "PAID") || strings.EqualFold(ch.Status, "CANCELLED") {
+						continue
+					}
+					sum += ch.TotalAmount
 				}
-				openCharges += ch.TotalAmount
+				openCharges = sum
 			}
-		}
+		}()
 	}
 
-	var nextVisit string
 	if h.calendarURL != "" && len(customerIDs) > 0 {
-		today := time.Now().Format("2006-01-02")
-		best := time.Time{}
-		for _, leadID := range customerIDs {
-			var out svcResponse[[]appointmentDTO]
-			err := h.authedGet(ctx, h.calendarURL, fmt.Sprintf("/api/v1/appointments?lead_id=%s&start_date=%s&limit=1&offset=0", leadID, today), token, &out)
-			if err != nil || len(out.Data) == 0 {
-				continue
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			today := time.Now().Format("2006-01-02")
+			times := make([]time.Time, len(customerIDs))
+			var calWG sync.WaitGroup
+			for i, leadID := range customerIDs {
+				calWG.Add(1)
+				go func(idx int, lid string) {
+					defer calWG.Done()
+					var out svcResponse[[]appointmentDTO]
+					q := url.Values{"lead_id": {lid}, "start_date": {today}, "limit": {"1"}, "offset": {"0"}}
+					err := h.authedGet(summaryCtx, h.calendarURL, "/api/v1/appointments?"+q.Encode(), token, &out)
+					if err != nil || len(out.Data) == 0 {
+						return
+					}
+					a := out.Data[0]
+					if tm, err := time.Parse("2006-01-02 15:04", a.Date+" "+a.Time); err == nil {
+						times[idx] = tm
+					}
+				}(i, leadID)
 			}
-			a := out.Data[0]
-			tm, err := time.Parse("2006-01-02 15:04", a.Date+" "+a.Time)
-			if err != nil {
-				continue
+			calWG.Wait()
+			best := time.Time{}
+			for _, tm := range times {
+				if !tm.IsZero() && (best.IsZero() || tm.Before(best)) {
+					best = tm
+				}
 			}
-			if best.IsZero() || tm.Before(best) {
-				best = tm
+			if !best.IsZero() {
+				nextVisit = best.Format(time.RFC3339)
 			}
-		}
-		if !best.IsZero() {
-			nextVisit = best.Format(time.RFC3339)
-		}
+		}()
 	}
+	wg.Wait()
 
 	response.Success(c, "Customer summary retrieved successfully", gin.H{
 		"leads":           leadsCount,
@@ -307,8 +346,13 @@ func (h *CustomerHandler) ListDeals(c *gin.Context) {
 	limit := c.DefaultQuery("limit", "50")
 	offset := c.DefaultQuery("offset", "0")
 
+	q := url.Values{}
+	q.Set("customer_ids", csvIDs)
+	q.Set("limit", limit)
+	q.Set("offset", offset)
+
 	var out svcResponse[[]dealDTO]
-	if err := h.authedGet(ctx, h.dealURL, fmt.Sprintf("/api/v1/deals?customer_ids=%s&limit=%s&offset=%s", csvIDs, limit, offset), token, &out); err != nil {
+	if err := h.authedGet(ctx, h.dealURL, "/api/v1/deals?"+q.Encode(), token, &out); err != nil {
 		response.InternalError(c, err)
 		return
 	}
@@ -362,8 +406,14 @@ func (h *CustomerHandler) ListCharges(c *gin.Context) {
 		status = "PENDING,OVERDUE"
 	}
 
+	q := url.Values{}
+	q.Set("party_ids", csvIDs)
+	q.Set("status", status)
+	q.Set("limit", limit)
+	q.Set("offset", offset)
+
 	var out svcResponse[[]chargeDTO]
-	if err := h.authedGet(ctx, h.financeURL, fmt.Sprintf("/api/v1/charges?party_ids=%s&status=%s&limit=%s&offset=%s", csvIDs, status, limit, offset), token, &out); err != nil {
+	if err := h.authedGet(ctx, h.financeURL, "/api/v1/charges?"+q.Encode(), token, &out); err != nil {
 		response.InternalError(c, err)
 		return
 	}
@@ -413,13 +463,17 @@ func (h *CustomerHandler) ListAppointments(c *gin.Context) {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
 
-	path := fmt.Sprintf("/api/v1/appointments?lead_id=%s&limit=%s&offset=%s", leadID, limit, offset)
+	q := url.Values{}
+	q.Set("lead_id", leadID)
+	q.Set("limit", limit)
+	q.Set("offset", offset)
 	if startDate != "" {
-		path += "&start_date=" + startDate
+		q.Set("start_date", startDate)
 	}
 	if endDate != "" {
-		path += "&end_date=" + endDate
+		q.Set("end_date", endDate)
 	}
+	path := "/api/v1/appointments?" + q.Encode()
 
 	var out svcResponse[[]appointmentDTO]
 	if err := h.authedGet(ctx, h.calendarURL, path, token, &out); err != nil {
@@ -469,8 +523,13 @@ func (h *CustomerHandler) ListTickets(c *gin.Context) {
 	limit := c.DefaultQuery("limit", "50")
 	offset := c.DefaultQuery("offset", "0")
 
+	q := url.Values{}
+	q.Set("requester_account_id", accountID)
+	q.Set("limit", limit)
+	q.Set("offset", offset)
+
 	var out svcResponse[[]ticketDTO]
-	if err := h.authedGet(ctx, h.opsURL, fmt.Sprintf("/api/v1/tickets?requester_account_id=%s&limit=%s&offset=%s", accountID, limit, offset), token, &out); err != nil {
+	if err := h.authedGet(ctx, h.opsURL, "/api/v1/tickets?"+q.Encode(), token, &out); err != nil {
 		response.InternalError(c, err)
 		return
 	}

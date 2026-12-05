@@ -30,7 +30,7 @@ interface ChatHeaderProps {
   setParticipantSearch: (value: string) => void;
   participantResults: Array<{ id: string; name: string; type: string; avatar_url?: string }>;
   isSearchingParticipants: boolean;
-  participantSearchRef: React.RefObject<HTMLInputElement>;
+  participantSearchRef: React.RefObject<HTMLInputElement | null>;
   handleAddParticipant: (id: string) => void | Promise<void>;
   resolveParticipantAvatar: (id: string, fallbackUrl?: string) => string | undefined;
   setParticipantResults: (results: Array<{ id: string; name: string; type: string; avatar_url?: string }>) => void;

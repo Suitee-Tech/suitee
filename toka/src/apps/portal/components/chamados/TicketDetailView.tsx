@@ -39,7 +39,7 @@ export function TicketDetailView({
         <CardContent className="p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="text-[16px] font-bold text-foreground">{ticket.subject}</div>
+              <div className="text-base font-bold text-foreground">{ticket.subject}</div>
               <div className="text-xs text-muted-foreground mt-1">
                 {ticketCategoryLabel(ticket.category)} · {ticketTypeLabel(ticket.type)}
               </div>
