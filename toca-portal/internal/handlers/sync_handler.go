@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	service "github.com/oginoino/toca/toca-portal/internal/services"
@@ -81,6 +82,7 @@ func (h *SyncHandler) ListSyncs(c *gin.Context) {
 	id := c.Param("id")
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 20, 200)
 
 	syncs, total, err := h.syncService.ListSyncs(c.Request.Context(), tenantID, id, limit, offset)
 	if err != nil {
@@ -88,6 +90,5 @@ func (h *SyncHandler) ListSyncs(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Syncs retrieved successfully", syncs, page, int(limit), total)
 }

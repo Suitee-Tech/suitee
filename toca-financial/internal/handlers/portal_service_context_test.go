@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -219,3 +220,80 @@ func TestResolvePortalScopesAndMultiAgencyAggregation(t *testing.T) {
 }
 
 var _ = (*charge.Charge)(nil)
+
+func TestPortalTransferListMineDeepPaginationAndMergeCap(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	crossRepo := &fakeMultiAgencyCrossRepo{
+		scopes: []repository.PortalLeadScope{
+			{TenantID: "tenant-a", LeadIDs: []string{"lead-a"}},
+			{TenantID: "tenant-b", LeadIDs: []string{"lead-b"}},
+		},
+	}
+
+	baseTime := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	byTenant := map[string][]*transfer.OwnerTransfer{
+		"tenant-a": make([]*transfer.OwnerTransfer, 0, 65),
+		"tenant-b": make([]*transfer.OwnerTransfer, 0, 65),
+	}
+	for i := 0; i < 65; i++ {
+		byTenant["tenant-a"] = append(byTenant["tenant-a"], &transfer.OwnerTransfer{
+			ID:        fmt.Sprintf("tr-a-%03d", i),
+			TenantID:  "tenant-a",
+			OwnerID:   "lead-a",
+			CreatedAt: baseTime.Add(-time.Duration(i*2) * time.Minute),
+		})
+		byTenant["tenant-b"] = append(byTenant["tenant-b"], &transfer.OwnerTransfer{
+			ID:        fmt.Sprintf("tr-b-%03d", i),
+			TenantID:  "tenant-b",
+			OwnerID:   "lead-b",
+			CreatedAt: baseTime.Add(-time.Duration(i*2+1) * time.Minute),
+		})
+	}
+
+	transferRepo := &fakePortalTransferRepo{byTenant: byTenant}
+	transferH := NewPortalTransferHandler(service.NewTransferService(transferRepo), crossRepo)
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithAccountID(c.Request.Context(), "acct-1")
+		ctx = pkgcontext.WithTenantID(ctx, "acct-1")
+		ctx = withPortalScopes(ctx, sortPortalScopes(crossRepo.scopes))
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	r.GET("/transfers", transferH.ListMine)
+
+	t.Run("paginates beyond 100 merged records across two agencies", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/transfers?offset=100&limit=20", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
+		}
+		var env struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+			Meta struct {
+				Total int64 `json:"total"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(env.Data) != 20 || env.Meta.Total != 130 {
+			t.Fatalf("expected 20 rows and total=130, got len=%d total=%d", len(env.Data), env.Meta.Total)
+		}
+		if env.Data[0].ID != "tr-a-050" {
+			t.Fatalf("expected first merged item at offset 100 to be tr-a-050, got %s", env.Data[0].ID)
+		}
+	})
+
+	t.Run("rejects offset+limit exceeding maxPortalMergeWindow", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/transfers?offset=950&limit=100", nil))
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for window > 1000, got %d body=%s", w.Code, w.Body.String())
+		}
+	})
+}

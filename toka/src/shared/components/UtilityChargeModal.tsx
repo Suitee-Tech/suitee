@@ -6,6 +6,7 @@ import type { Contract } from "../contracts/types";
 import type { UtilityAccount } from "../services/utilityAccount.service";
 import { utilityChargeService } from "../services/utilityCharge.service";
 import { contractsKeys } from "../contracts/queries";
+import { useOptionalAuth } from "../context/AuthContext";
 import { utilityAccountsKey } from "../hooks/useContracts";
 import { formatMoneyBR, parseMoneyBR, formatCompetencia } from "../utils/format";
 import { Button } from "../ui/button";
@@ -31,6 +32,7 @@ function defaultDueDate(dueDay?: number): string {
 
 export function UtilityChargeModal({ contract, account, accountLabel, onClose }: UtilityChargeModalProps) {
   const queryClient = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   const fieldId = useId();
   const [referenceMonth, setReferenceMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [dueDate, setDueDate] = useState(() => defaultDueDate(account.due_day));
@@ -79,7 +81,7 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: contractsKeys.charges(contract.id, contract.tenant_id) });
       queryClient.invalidateQueries({ queryKey: contractsKeys.transfers(contract.id, contract.tenant_id) });
-      queryClient.invalidateQueries({ queryKey: utilityAccountsKey(contract.id) });
+      queryClient.invalidateQueries({ queryKey: utilityAccountsKey(contract.id, tenantId) });
       toast.success("Valor mensal registrado", { description: consequence.title });
       onClose();
     },

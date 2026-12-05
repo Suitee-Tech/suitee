@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 
+import { safeExternalUrl } from "../../../shared/utils/sanitizeHtmlUrl";
 import { portalService } from "../services/portal.service";
 
 /**
@@ -27,13 +28,14 @@ export function PortalSiteListingLink({
     retry: false,
   });
 
-  if (!data?.published || !data.public_url) return null;
+  const safeUrl = safeExternalUrl(data?.public_url, { allowRelative: false });
+  if (!data?.published || !safeUrl) return null;
 
   return (
     <a
-      href={data.public_url}
+      href={safeUrl}
       target="_blank"
-      rel="noreferrer"
+      rel="noopener noreferrer"
       className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
     >
       <ExternalLink className="h-4 w-4" aria-hidden="true" />

@@ -93,6 +93,11 @@ export default buildConfig({
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
+  graphQL: {
+    disable: process.env.NODE_ENV === 'production',
+    disableIntrospectionInProduction: true,
+    disablePlaygroundInProduction: true,
+  },
   db: postgresAdapter({
     pool: {
       connectionString: databaseConnectionString(),

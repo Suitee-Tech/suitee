@@ -1,4 +1,5 @@
 import { useConfirmAction } from "../hooks/useConfirmAction";
+import { useOptionalAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useOptionalInspectionsContext } from "../context/InspectionsContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -919,11 +920,12 @@ function ManutencaoSection({ tickets, loading, contractId }: { tickets: Maintena
 
 /** Mesmo fluxo de vistoria nas duas apresentações de gestão do aluguel. */
 export function RentalInspectionsPanel({ contract }: { contract: Contract }) {
+  const tenantId = useOptionalAuth()?.user?.current_company_id ?? contract.tenant_id;
   const { can } = usePermissionsContext();
   const inspectionsCtx = useOptionalInspectionsContext();
   const queryClient = useQueryClient();
   const allowed = can("rentals:inspect");
-  const query = useQuery({ enabled: allowed, queryKey: ["rental-inspections", contract.id], queryFn: async () =>
+  const query = useQuery({ enabled: allowed, queryKey: ["rental-inspections", tenantId ?? "no-tenant", contract.id], queryFn: async () =>
     (await inspectionService.getAll({ contract_id: contract.id, limit: 100 })).data });
   if (!allowed) return null;
   if (query.isError) return <div role="alert" className="p-4"><p>Não foi possível carregar as vistorias.</p><Button onClick={() => void query.refetch()}>Tentar novamente</Button></div>;
@@ -934,7 +936,7 @@ export function RentalInspectionsPanel({ contract }: { contract: Contract }) {
       loading={query.isLoading}
       onChange={() => {
         void query.refetch();
-        void queryClient.invalidateQueries({ queryKey: ["rental-inspections"] });
+        void queryClient.invalidateQueries({ queryKey: ["rental-inspections", tenantId ?? "no-tenant"] });
         void inspectionsCtx?.reloadInspections();
       }}
     />

@@ -12,6 +12,7 @@ import { flags } from "../../../../shared/config/flags";
 import type { Contract } from "../../../../shared/contracts/types";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
+import { useOptionalAuth } from "../../../../shared/context/AuthContext";
 import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
 import {
   DEFAULT_CHECKLIST_TEMPLATES,
@@ -137,8 +138,9 @@ export function DocumentationTab({
   const [reviewFilter, setReviewFilter] = useState<PendingReviewFilter>("all");
   const [extractionBusy, setExtractionBusy] = useState<Record<string, boolean>>({});
 
+  const tenantId = useOptionalAuth()?.user?.current_company_id ?? dealDetails?.tenant_id ?? "no-tenant";
   const extractionDocsQuery = useQuery({
-    queryKey: ["deal-extraction-docs", dealId],
+    queryKey: ["deal-extraction-docs", tenantId, dealId],
     queryFn: () => documentService.getByEntity(dealId, "deal"),
     enabled: !!dealId,
     refetchInterval: (query) => {
@@ -153,13 +155,13 @@ export function DocumentationTab({
   const refreshExtractionDocs = async () => {
     const [result] = await Promise.all([
       extractionDocsQuery.refetch(),
-      queryClient.invalidateQueries({ queryKey: ["deal-all-documents", dealId] }),
+      queryClient.invalidateQueries({ queryKey: ["deal-all-documents", tenantId, dealId] }),
     ]);
     return result;
   };
 
   const templatesQuery = useQuery({
-    queryKey: ["checklist-templates"],
+    queryKey: ["checklist-templates", tenantId],
     queryFn: () => dealService.listChecklistTemplates(),
     staleTime: 5 * 60_000,
   });

@@ -1,4 +1,5 @@
 import { ExternalLink, PenLine } from "lucide-react";
+import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 
 export type DocumensoSignButtonProps = {
   signingURL: string;
@@ -18,18 +19,21 @@ export type DocumensoSignButtonProps = {
  * dos botões de ação do Portal (w-full min-h-11 inline-flex rounded-xl).
  */
 export function DocumensoSignButton({ signingURL, onSigned, className }: DocumensoSignButtonProps) {
+  const safeSigningUrl = safeExternalUrl(signingURL, { allowRelative: false });
   return (
     <div className={className ?? "space-y-3"}>
-      <a
-        href={signingURL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="w-full min-h-11 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground font-bold text-sm rounded-xl hover:bg-primary/90 transition-colors"
-      >
-        <PenLine className="w-4 h-4 shrink-0" />
-        Assinar documento
-        <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-70" />
-      </a>
+      {safeSigningUrl && (
+        <a
+          href={safeSigningUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full min-h-11 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground font-bold text-sm rounded-xl hover:bg-primary/90 transition-colors"
+        >
+          <PenLine className="w-4 h-4 shrink-0" />
+          Assinar documento
+          <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-70" />
+        </a>
+      )}
       {onSigned && (
         <button
           type="button"

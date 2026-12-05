@@ -106,8 +106,9 @@ func (s *ChatService) tryExecutePendingToolCall(
 	messages = sanitizeHistoryForDeepseek(messages)
 	assistant, usage, err := s.deepseek.ChatNoTools(ctx, messages, s.maxTokens)
 	if err != nil {
+		logger.Error("Chat confirmation DeepSeek completion failed", "error", err.Error(), "tenant_id", tenantID, "conversation_id", conversationID)
 		if emit != nil {
-			_ = emit("error", domain.ErrorEvent{Message: err.Error()})
+			_ = emit("error", domain.ErrorEvent{Message: "Não foi possível concluir a resposta da IA após a confirmação."})
 			_ = emit("done", map[string]any{"conversation_id": conversationID})
 		}
 		return true

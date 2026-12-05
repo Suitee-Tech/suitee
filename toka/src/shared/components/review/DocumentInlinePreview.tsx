@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, FileText, Loader2, RotateCw } from "lucide-react";
 import { documentService, type DocumentDTO } from "../../services/document.service";
+import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 
 type FileKind = "pdf" | "image" | "other";
 
@@ -88,11 +89,11 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
             {size ? ` · ${size}` : ""}
           </p>
         </div>
-        {openUrl && (
+        {safeExternalUrl(openUrl, { allowBlob: true }) && (
           <a
-            href={openUrl}
+            href={safeExternalUrl(openUrl, { allowBlob: true })}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold text-primary hover:underline"
           >
             <ExternalLink className="h-3 w-3" /> Abrir
@@ -132,11 +133,11 @@ export function DocumentInlinePreview({ document }: { document: DocumentDTO | nu
               >
                 <RotateCw className="h-3 w-3" /> Tentar novamente
               </button>
-              {openUrl && (
+              {safeExternalUrl(openUrl, { allowBlob: true }) && (
                 <a
-                  href={openUrl}
+                  href={safeExternalUrl(openUrl, { allowBlob: true })}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-caption font-semibold text-primary hover:underline"
                 >
                   <ExternalLink className="h-3 w-3" /> Abrir

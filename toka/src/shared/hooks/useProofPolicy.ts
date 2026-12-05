@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useOptionalAuth } from "../context/AuthContext";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 
 /**
@@ -14,8 +15,9 @@ import { tenantFinancialSettingsService } from "../services/tenantFinancialSetti
  * servidor vai recusar.
  */
 export function useProofPolicy() {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   const query = useQuery({
-    queryKey: ["tenant-financial-settings", "proof-policy"],
+    queryKey: ["tenant-financial-settings", tenantId ?? "no-tenant", "proof-policy"],
     queryFn: () => tenantFinancialSettingsService.get(),
     staleTime: 5 * 60 * 1000,
     retry: 1,

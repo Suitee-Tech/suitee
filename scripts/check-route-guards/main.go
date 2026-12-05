@@ -184,9 +184,11 @@ func main() {
 	root := flag.String("root", ".", "repository root")
 	flag.Parse()
 
-	if _, err := os.Stat(filepath.Join(*root, "go.work")); err != nil {
-		fmt.Fprintf(os.Stderr, "check-route-guards: %s does not look like the repo root (no go.work)\n", *root)
-		os.Exit(2)
+	for _, marker := range []string{"pkg/go.mod", "gateway/go.mod"} {
+		if _, err := os.Stat(filepath.Join(*root, marker)); err != nil {
+			fmt.Fprintf(os.Stderr, "check-route-guards: %s does not look like the repo root (missing %s)\n", *root, marker)
+			os.Exit(2)
+		}
 	}
 
 	catalog, err := loadCatalog(*root)
@@ -1002,7 +1004,7 @@ func min(a, b int) int {
 }
 
 // internalErrorLeakRe casa 500 com o texto do erro na resposta.
-var internalErrorLeakRe = regexp.MustCompile(`InternalServerError\(c,\s*[^)]*\.Error\(\)`)
+var internalErrorLeakRe = regexp.MustCompile(`(?:InternalServerError\(c,\s*[^)]*\.Error\(\)|(?:StatusInternalServerError|500)[^;\n]*\.Error\(\))`)
 
 // checkInternalErrorLeaks (P2/M17) percorre os handlers de todos os módulos e
 // recusa devolver `err.Error()` num 500 — é assim que nome de tabela, constraint

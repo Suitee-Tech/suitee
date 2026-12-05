@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/oginoino/toca/pkg/clients"
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -38,7 +39,7 @@ func (p *CorePermissionProvider) GetRolesMap(ctx context.Context, tenantID, requ
 	profile, _ := appCtx.GetUserPermission(ctx)
 	if IsRootProfile(profile) {
 		auditRootBypass(ctx, tenantID, profile, requiredPermission)
-		return map[string]bool{functionalRole: true}, nil
+		return roleEntryMap(functionalRole), nil
 	}
 
 	if p.coreClient == nil {
@@ -62,7 +63,19 @@ func (p *CorePermissionProvider) GetRolesMap(ctx context.Context, tenantID, requ
 		return map[string]bool{}, nil
 	}
 
-	return map[string]bool{functionalRole: true}, nil
+	return roleEntryMap(functionalRole), nil
+}
+
+func roleEntryMap(role string) map[string]bool {
+	trimmed := strings.TrimSpace(role)
+	if trimmed == "" {
+		return map[string]bool{}
+	}
+	res := map[string]bool{trimmed: true}
+	if lower := strings.ToLower(trimmed); lower != trimmed {
+		res[lower] = true
+	}
+	return res
 }
 
 // auditRootBypass records every owner/admin bypass via the shared
@@ -74,12 +87,12 @@ func (p *CorePermissionProvider) GetRolesMap(ctx context.Context, tenantID, requ
 // paths.
 func auditRootBypass(ctx context.Context, tenantID, profile, permission string) {
 	userID, _ := appCtx.GetAccountID(ctx)
-	logger.Info("auth bypass: root profile granted access without checking permission catalog", map[string]interface{}{
-		"event":        "auth.permission_bypass",
-		"tenant_id":    tenantID,
-		"user_id":      userID,
-		"user_profile": profile,
-		"permission":   permission,
-	})
+	logger.Info("auth bypass: root profile granted access without checking permission catalog",
+		"event", "auth.permission_bypass",
+		"tenant_id", tenantID,
+		"user_id", userID,
+		"user_profile", profile,
+		"permission", permission,
+	)
 	metrics.IncAuthAdminBypass(profile)
 }

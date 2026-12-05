@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 
 import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
@@ -407,9 +408,9 @@ export function Site() {
                 Sincronizar
               </Button>
             ) : null}
-            {siteReady ? (
+            {siteReady && safeExternalUrl(savedUrl, { allowRelative: false }) ? (
               <Button variant="outline" asChild>
-                <a href={savedUrl} target="_blank" rel="noreferrer">
+                <a href={safeExternalUrl(savedUrl, { allowRelative: false })} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="size-4" aria-hidden="true" />
                   Abrir site
                 </a>

@@ -1,4 +1,4 @@
-import type { Access, PayloadRequest, TypedUser, Where } from 'payload'
+import type { Access, FieldAccess, PayloadRequest, TypedUser, Where } from 'payload'
 import { getSiteSlugFromHost, getPublicSiteSuffix } from '@/lib/site-host'
 import { getInternalServiceUser } from './internal-auth'
 
@@ -178,3 +178,18 @@ export const tenantsUpdateAccess: Access = ({ req }) => {
 
 export const tenantsCreateAccess: Access = internalOrSuperAdminAccess
 export const tenantsDeleteAccess: Access = superAdminAccess
+
+/**
+ * Exact street-level listing address fields stay private unless the tenant
+ * explicitly enables `showExactAddress` or the caller is internal/super-admin.
+ * When `doc` is absent (e.g. REST/GraphQL `where` query path validation),
+ * public callers receive `false` so exact street/CEP cannot be brute-forced.
+ */
+export const exactListingAddressReadAccess: FieldAccess = ({ req, doc }) => {
+  if (Boolean(getInternalServiceUser(req?.user)) || isSuperAdminUser(req?.user)) {
+    return true
+  }
+
+  const candidate = doc as { address?: { showExactAddress?: boolean | null } } | undefined
+  return candidate?.address?.showExactAddress === true
+}

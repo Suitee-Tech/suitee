@@ -17,7 +17,6 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/toca-portal/internal/app"
 	"github.com/oginoino/toca/toca-portal/internal/handlers"
 	repository "github.com/oginoino/toca/toca-portal/internal/repositories"
@@ -52,7 +51,7 @@ func main() {
 
 	// Boot fail-closed: em produção (release) a ausência de PORTAL_CREDENTIALS_KEY
 	// causaria armazenamento de credenciais de portais imobiliários em plaintext.
-	if os.Getenv("APP_MODE") == "release" || os.Getenv("APP_ENV") == "production" {
+	if config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
 		if strings.TrimSpace(os.Getenv("PORTAL_CREDENTIALS_KEY")) == "" {
 			log.Fatal("[SECURITY] PORTAL_CREDENTIALS_KEY não configurado em produção — credenciais de portais imobiliários seriam armazenadas em plaintext. Configure a variável e reinicie.")
 		}
@@ -128,9 +127,6 @@ func main() {
 
 	// Setup Router
 	r := handlers.SetupRouter(cfg, integHandler, feedHandler, webhookHandler, syncHandler, statsHandler)
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-portal"))
-	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewDynamicRabbitMQChecker(rb))

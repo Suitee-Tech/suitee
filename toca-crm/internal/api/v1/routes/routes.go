@@ -19,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-crm/docs"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/handlers"
@@ -35,7 +36,7 @@ import (
 func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageSvc storage.Service) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
 
 	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
@@ -50,6 +51,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// intentionally NOT applied here — the gateway terminates CORS for
 	// the whole platform.
 	r.Use(pkgmw.Setup(pkgmw.StackConfig{})...)
+	r.Use(tracing.Middleware("toca-crm"))
 	r.Use(metrics.GinMiddleware("toca-crm"))
 
 	r.GET("/metrics", metrics.Handler())

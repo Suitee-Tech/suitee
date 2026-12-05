@@ -70,7 +70,7 @@ func NewOTPContactLimiter(store otpStore) *OTPContactLimiter {
 	// normalizado para nil de verdade e o limitador cai no fallback em memória,
 	// que é a falha ABERTA prometida no Allow.
 	if store != nil {
-		if v := reflect.ValueOf(store); v.Kind() == reflect.Ptr && v.IsNil() {
+		if v := reflect.ValueOf(store); v.Kind() == reflect.Pointer && v.IsNil() {
 			logger.Warn("auth.otp_limiter_store_unavailable",
 				"event", "auth.otp_limiter_store_unavailable",
 				"detail", "store sem conexão (cliente nulo): cota passa a valer por processo")

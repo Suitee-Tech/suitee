@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -49,40 +51,37 @@ var gatewayHTTPClient = &http.Client{
 	Timeout: 30 * time.Second,
 }
 
+const (
+	maxGatewayRespBytes    int64 = 10 << 20 // 10 MiB upstream response cap
+	maxMCPRequestBodyBytes int64 = 4 << 20  // 4 MiB incoming MCP JSON-RPC cap
+)
+
+var errBodyTooLarge = errors.New("body exceeds maximum allowed size")
+
+func readBoundedBody(r io.Reader, limit int64) ([]byte, error) {
+	if r == nil {
+		return nil, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, errBodyTooLarge
+	}
+	return b, nil
+}
+
 func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, body []byte) (*mcp.CallToolResult, error) {
-	var reqBody io.Reader
-	if body != nil {
-		reqBody = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, gatewayURL+endpoint, reqBody)
+	statusCode, respBody, err := doGatewayRequest(ctx, gatewayURL, method, endpoint, body)
 	if err != nil {
-		logger.Error("Failed to create request", "error", err)
-		return mcp.NewToolResultError(fmt.Sprintf("failed to create request: %v", err)), nil
-	}
-
-	// Propaga credenciais da sessão MCP para o Backend Gateway
-	if tenantID, ok := ctx.Value(tenantIDKey).(string); ok && tenantID != "" {
-		req.Header.Set("X-Tenant-Id", tenantID)
-	}
-	if auth, ok := ctx.Value(authKey).(string); ok && auth != "" {
-		req.Header.Set("Authorization", auth)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := gatewayHTTPClient.Do(req)
-	if err != nil {
-		logger.Error("Failed to execute request", "error", err)
+		logger.Error("Failed to execute gateway request", "error", err)
 		return mcp.NewToolResultError(fmt.Sprintf("failed to execute request: %v", err)), nil
 	}
-	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode >= 400 {
-		logger.Warn("API returned error", "status", resp.StatusCode, "body", string(respBody))
-		return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", resp.StatusCode, string(respBody))), nil
+	if statusCode >= 400 {
+		logger.Warn("API returned error", "status", statusCode, "body", string(respBody))
+		return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", statusCode, string(respBody))), nil
 	}
 
 	// Sanitiza ANTES de formatar: o que o modelo recebe define quanto ele demora
@@ -233,7 +232,10 @@ func doGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, 
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, err := readBoundedBody(resp.Body, maxGatewayRespBytes)
+	if err != nil {
+		return resp.StatusCode, nil, err
+	}
 	return resp.StatusCode, b, nil
 }
 
@@ -255,6 +257,60 @@ func getStringArg(args map[string]interface{}, key string) string {
 		return v
 	}
 	return ""
+}
+
+func requestArgs(request mcp.CallToolRequest) map[string]interface{} {
+	raw, ok := request.Params.Arguments.(map[string]interface{})
+	if !ok || raw == nil {
+		return map[string]interface{}{}
+	}
+	return maps.Clone(raw)
+}
+
+func requireStringArg(args map[string]interface{}, key string) (string, *mcp.CallToolResult) {
+	v := strings.TrimSpace(getStringArg(args, key))
+	if v == "" {
+		return "", mcp.NewToolResultError(key + " is required")
+	}
+	return v, nil
+}
+
+func boundedPagination(args map[string]interface{}, defaultLimit, maxLimit float64) (float64, float64) {
+	limit, ok := args["limit"].(float64)
+	if !ok || limit <= 0 {
+		limit = defaultLimit
+	}
+	if limit > maxLimit {
+		limit = maxLimit
+	}
+	offset, ok := args["offset"].(float64)
+	if !ok || offset < 0 {
+		offset = 0
+	}
+	return limit, offset
+}
+
+func appendQueryParams(endpoint string, args map[string]interface{}, strKeys, numKeys, boolKeys []string) string {
+	for _, k := range strKeys {
+		if v := strings.TrimSpace(getStringArg(args, k)); v != "" {
+			endpoint += "&" + k + "=" + url.QueryEscape(v)
+		}
+	}
+	for _, k := range numKeys {
+		if v, ok := args[k].(float64); ok {
+			endpoint += fmt.Sprintf("&%s=%v", k, v)
+		}
+	}
+	for _, k := range boolKeys {
+		if v, ok := args[k].(bool); ok {
+			if v {
+				endpoint += "&" + k + "=true"
+			} else {
+				endpoint += "&" + k + "=false"
+			}
+		}
+	}
+	return endpoint
 }
 
 func roleRank(role string) int {
@@ -623,7 +679,7 @@ func main() {
 
 	s.AddTool(toolWithMeta(mcp.NewTool("get_company_settings",
 		mcp.WithDescription("Fetch the active company settings and white-label preferences (Theme, Appearance) for the current tenant."),
-	), "settings", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	), "settings", "owner", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return makeGatewayRequest(ctx, gatewayURL, "GET", "/api/v1/company-settings/appearance", nil)
 	})
 
@@ -676,95 +732,28 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of leads to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		status, _ := args["status"].(string)
-		statusIn, _ := args["status_in"].(string)
-		search, _ := args["search"].(string)
-		role, _ := args["role"].(string)
-		_, hasIsClient := args["is_client"].(bool)
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/leads?limit=%v&offset=%v", limit, offset)
-		addStr := func(k, v string) {
-			if strings.TrimSpace(v) != "" {
-				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
-			}
-		}
-		addNum := func(k string) {
-			if v, ok := args[k].(float64); ok {
-				endpoint += fmt.Sprintf("&%s=%v", k, v)
-			}
-		}
-		addBool := func(k string) {
-			if v, ok := args[k].(bool); ok {
-				if v {
-					endpoint += "&" + k + "=true"
-				} else {
-					endpoint += "&" + k + "=false"
-				}
-			}
-		}
-		if strings.TrimSpace(status) != "" {
-			endpoint += "&status=" + url.QueryEscape(strings.TrimSpace(status))
-		}
-		addStr("status_in", statusIn)
-		if strings.TrimSpace(search) != "" {
-			endpoint += "&search=" + url.QueryEscape(strings.TrimSpace(search))
-		}
-		if strings.TrimSpace(role) != "" {
-			endpoint += "&role=" + url.QueryEscape(strings.TrimSpace(role))
-		}
-		if hasIsClient {
-			addBool("is_client")
-		}
-		addStr("display_id", getStringArg(args, "display_id"))
-		addStr("email", getStringArg(args, "email"))
-		addStr("phone", getStringArg(args, "phone"))
-		addStr("account_id", getStringArg(args, "account_id"))
-		addStr("contract_id", getStringArg(args, "contract_id"))
-		addStr("source", getStringArg(args, "source"))
-		addStr("source_in", getStringArg(args, "source_in"))
-		addStr("tag", getStringArg(args, "tag"))
-		addBool("qualified")
-		addStr("assigned_broker_id", getStringArg(args, "assigned_broker_id"))
-		addBool("unassigned")
-		addStr("assigned_from", getStringArg(args, "assigned_from"))
-		addStr("assigned_to", getStringArg(args, "assigned_to"))
-		addStr("expires_before", getStringArg(args, "expires_before"))
-		addStr("expires_after", getStringArg(args, "expires_after"))
-		addNum("escalation_level_min")
-		addNum("roulette_retries_min")
-		addStr("tier_id", getStringArg(args, "tier_id"))
-		addStr("created_from", getStringArg(args, "created_from"))
-		addStr("created_to", getStringArg(args, "created_to"))
-		addStr("updated_from", getStringArg(args, "updated_from"))
-		addStr("updated_to", getStringArg(args, "updated_to"))
-		addStr("last_interaction_from", getStringArg(args, "last_interaction_from"))
-		addStr("last_interaction_to", getStringArg(args, "last_interaction_to"))
-		addNum("stale_days")
-		addStr("property_id", getStringArg(args, "property_id"))
-		addStr("captacao_property_id", getStringArg(args, "captacao_property_id"))
-		addStr("owner_lead_id", getStringArg(args, "owner_lead_id"))
-		addBool("is_captacao")
-		addStr("interest_type", getStringArg(args, "interest_type"))
-		addStr("interest_location", getStringArg(args, "interest_location"))
-		addNum("interest_min_price")
-		addNum("interest_max_price")
-		addNum("interest_bedrooms_min")
-		addNum("interest_bathrooms_min")
-		addNum("interest_parking_min")
-		addNum("interest_area_min")
-		addNum("interest_area_max")
-		addStr("note_search", getStringArg(args, "note_search"))
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{
+				"status", "status_in", "search", "role",
+				"display_id", "email", "phone", "account_id", "contract_id",
+				"source", "source_in", "tag", "assigned_broker_id",
+				"assigned_from", "assigned_to", "expires_before", "expires_after",
+				"tier_id", "created_from", "created_to", "updated_from", "updated_to",
+				"last_interaction_from", "last_interaction_to",
+				"property_id", "captacao_property_id", "owner_lead_id",
+				"interest_type", "interest_location", "note_search",
+			},
+			[]string{
+				"escalation_level_min", "roulette_retries_min", "stale_days",
+				"interest_min_price", "interest_max_price",
+				"interest_bedrooms_min", "interest_bathrooms_min", "interest_parking_min",
+				"interest_area_min", "interest_area_max",
+			},
+			[]string{"is_client", "qualified", "unassigned", "is_captacao"},
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -788,72 +777,19 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of properties to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "inventory", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		q, _ := args["q"].(string)
-		address, _ := args["address"].(string)
-		neighborhood, _ := args["neighborhood"].(string)
-		city, _ := args["city"].(string)
-		state, _ := args["state"].(string)
-		zipCode, _ := args["zip_code"].(string)
-		status, _ := args["status"].(string)
-		pType, _ := args["type"].(string)
-		listingType, _ := args["listing_type"].(string)
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/properties?limit=%v&offset=%v", limit, offset)
-		if strings.TrimSpace(q) != "" {
-			endpoint += "&q=" + url.QueryEscape(strings.TrimSpace(q))
-		}
-		if strings.TrimSpace(address) != "" {
-			endpoint += "&address=" + url.QueryEscape(strings.TrimSpace(address))
-		}
-		if strings.TrimSpace(neighborhood) != "" {
-			endpoint += "&neighborhood=" + url.QueryEscape(strings.TrimSpace(neighborhood))
-		}
-		if strings.TrimSpace(city) != "" {
-			endpoint += "&city=" + url.QueryEscape(strings.TrimSpace(city))
-		}
-		if strings.TrimSpace(state) != "" {
-			endpoint += "&state=" + url.QueryEscape(strings.TrimSpace(state))
-		}
-		if strings.TrimSpace(zipCode) != "" {
-			endpoint += "&zip_code=" + url.QueryEscape(strings.TrimSpace(zipCode))
-		}
-		if strings.TrimSpace(status) != "" {
-			endpoint += "&status=" + url.QueryEscape(strings.TrimSpace(status))
-		}
-		if strings.TrimSpace(pType) != "" {
-			endpoint += "&type=" + url.QueryEscape(strings.TrimSpace(pType))
-		}
-		if strings.TrimSpace(listingType) != "" {
-			endpoint += "&listing_type=" + url.QueryEscape(strings.TrimSpace(listingType))
-		}
-		if v, ok := args["min_price"].(float64); ok {
-			endpoint += fmt.Sprintf("&min_price=%v", v)
-		}
-		if v, ok := args["max_price"].(float64); ok {
-			endpoint += fmt.Sprintf("&max_price=%v", v)
-		}
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"q", "address", "neighborhood", "city", "state", "zip_code", "status", "type", "listing_type"},
+			[]string{"min_price", "max_price", "min_area", "max_area"},
+			nil,
+		)
 		if v, ok := args["min_bedrooms"].(float64); ok {
 			endpoint += fmt.Sprintf("&min_bedrooms=%d", int(v))
 		}
 		if v, ok := args["min_bathrooms"].(float64); ok {
 			endpoint += fmt.Sprintf("&min_bathrooms=%d", int(v))
-		}
-		if v, ok := args["min_area"].(float64); ok {
-			endpoint += fmt.Sprintf("&min_area=%v", v)
-		}
-		if v, ok := args["max_area"].(float64); ok {
-			endpoint += fmt.Sprintf("&max_area=%v", v)
 		}
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -870,52 +806,14 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of brokers to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/brokers?limit=%v&offset=%v", limit, offset)
-		if v, ok := args["search"].(string); ok && strings.TrimSpace(v) != "" {
-			endpoint += "&search=" + url.QueryEscape(strings.TrimSpace(v))
-		}
-		if v, ok := args["specialty"].(string); ok && strings.TrimSpace(v) != "" {
-			endpoint += "&specialty=" + url.QueryEscape(strings.TrimSpace(v))
-		}
-		if v, ok := args["region"].(string); ok && strings.TrimSpace(v) != "" {
-			endpoint += "&region=" + url.QueryEscape(strings.TrimSpace(v))
-		}
-		if v, ok := args["role"].(string); ok && strings.TrimSpace(v) != "" {
-			endpoint += "&role=" + url.QueryEscape(strings.TrimSpace(v))
-		}
-		if v, ok := args["active"].(bool); ok {
-			if v {
-				endpoint += "&active=true"
-			} else {
-				endpoint += "&active=false"
-			}
-		}
-		if v, ok := args["paused"].(bool); ok {
-			if v {
-				endpoint += "&paused=true"
-			} else {
-				endpoint += "&paused=false"
-			}
-		}
-		if v, ok := args["is_priority"].(bool); ok {
-			if v {
-				endpoint += "&is_priority=true"
-			} else {
-				endpoint += "&is_priority=false"
-			}
-		}
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"search", "specialty", "region", "role"},
+			nil,
+			[]string{"active", "paused", "is_priority"},
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -923,10 +821,10 @@ func main() {
 		mcp.WithDescription("Fetch a single broker by its ID."),
 		mcp.WithString("broker_id", mcp.Required(), mcp.Description("Broker ID")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args, _ := request.Params.Arguments.(map[string]interface{})
-		brokerID := getStringArg(args, "broker_id")
-		if brokerID == "" {
-			return mcp.NewToolResultError("broker_id is required"), nil
+		args := requestArgs(request)
+		brokerID, errRes := requireStringArg(args, "broker_id")
+		if errRes != nil {
+			return errRes, nil
 		}
 		endpoint := fmt.Sprintf("/api/v1/brokers/%s", url.PathEscape(brokerID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
@@ -936,8 +834,11 @@ func main() {
 		mcp.WithDescription("Fetch a single lead by its email (exact match)."),
 		mcp.WithString("email", mcp.Required(), mcp.Description("Lead email")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		email := args["email"].(string)
+		args := requestArgs(request)
+		email, errRes := requireStringArg(args, "email")
+		if errRes != nil {
+			return errRes, nil
+		}
 		endpoint := fmt.Sprintf("/api/v1/leads/by-email/%s", url.PathEscape(email))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -946,8 +847,11 @@ func main() {
 		mcp.WithDescription("Fetch a single lead by its phone (exact match)."),
 		mcp.WithString("phone", mcp.Required(), mcp.Description("Lead phone")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		phone := args["phone"].(string)
+		args := requestArgs(request)
+		phone, errRes := requireStringArg(args, "phone")
+		if errRes != nil {
+			return errRes, nil
+		}
 		endpoint := fmt.Sprintf("/api/v1/leads/by-phone/%s", url.PathEscape(phone))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -956,8 +860,11 @@ func main() {
 		mcp.WithDescription("Fetch a single lead by its display_id (exact match)."),
 		mcp.WithString("display_id", mcp.Required(), mcp.Description("Lead display ID")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		displayID := args["display_id"].(string)
+		args := requestArgs(request)
+		displayID, errRes := requireStringArg(args, "display_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		endpoint := fmt.Sprintf("/api/v1/leads/by-display-id/%s", url.PathEscape(displayID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -966,9 +873,12 @@ func main() {
 		mcp.WithDescription("Fetch a single lead by its ID (includes full details and history when available)."),
 		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		leadID := args["lead_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/leads/%s", leadID)
+		args := requestArgs(request)
+		leadID, errRes := requireStringArg(args, "lead_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/leads/%s", url.PathEscape(leadID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -976,9 +886,12 @@ func main() {
 		mcp.WithDescription("Fetch a single property by its ID (includes owners and related entities when available)."),
 		mcp.WithString("property_id", mcp.Required(), mcp.Description("Property ID")),
 	), "inventory", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		propertyID := args["property_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/properties/%s", propertyID)
+		args := requestArgs(request)
+		propertyID, errRes := requireStringArg(args, "property_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/properties/%s", url.PathEscape(propertyID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1000,42 +913,14 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of deals to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "deals", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/deals?limit=%v&offset=%v", limit, offset)
-		addStr := func(k string) {
-			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
-			}
-		}
-		addNum := func(k string) {
-			if v, ok := args[k].(float64); ok {
-				endpoint += fmt.Sprintf("&%s=%v", k, v)
-			}
-		}
-		addStr("status")
-		addStr("type")
-		addNum("min_value")
-		addNum("max_value")
-		addStr("property_id")
-		addStr("property_address")
-		addStr("party_name")
-		addStr("party_email")
-		addStr("lead_id")
-		addStr("broker_id")
-		addStr("created_from")
-		addStr("created_to")
-		addStr("search")
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"status", "type", "property_id", "property_address", "party_name", "party_email", "lead_id", "broker_id", "created_from", "created_to", "search"},
+			[]string{"min_value", "max_value"},
+			nil,
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1043,9 +928,12 @@ func main() {
 		mcp.WithDescription("Fetch a deal/negotiation by its ID, including current stage and key fields."),
 		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
 	), "deals", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		dealID := args["deal_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/deals/%s", dealID)
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/deals/%s", url.PathEscape(dealID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1053,9 +941,12 @@ func main() {
 		mcp.WithDescription("Fetch a contract by its ID."),
 		mcp.WithString("contract_id", mcp.Required(), mcp.Description("Contract ID")),
 	), "contracts", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		contractID := args["contract_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/contracts/%s", contractID)
+		args := requestArgs(request)
+		contractID, errRes := requireStringArg(args, "contract_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/contracts/%s", url.PathEscape(contractID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1069,9 +960,12 @@ func main() {
 		mcp.WithDescription("Fetch a contract template by its ID (including variables and base64 content)."),
 		mcp.WithString("template_id", mcp.Required(), mcp.Description("Contract template ID")),
 	), "contracts", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		templateID := args["template_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/contract-templates/%s", templateID)
+		args := requestArgs(request)
+		templateID, errRes := requireStringArg(args, "template_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/contract-templates/%s", url.PathEscape(templateID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1079,11 +973,8 @@ func main() {
 		mcp.WithDescription("Fetch upcoming appointments, visits, and meetings from the calendar."),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of events to return")),
 	), "calendar", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
+		args := requestArgs(request)
+		limit, _ := boundedPagination(args, 10, 100)
 		endpoint := fmt.Sprintf("/api/v1/appointments?limit=%v", limit)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -1104,35 +995,14 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of appointments to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "calendar", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/appointments?limit=%v&offset=%v", limit, offset)
-		addStr := func(k string) {
-			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
-			}
-		}
-		addStr("agent_id")
-		addStr("lead_id")
-		addStr("property_id")
-		addStr("status")
-		addStr("type")
-		addStr("priority")
-		addStr("client_name")
-		addStr("agent_name")
-		addStr("start_date")
-		addStr("end_date")
-		addStr("search")
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"agent_id", "lead_id", "property_id", "status", "type", "priority", "client_name", "agent_name", "start_date", "end_date", "search"},
+			nil,
+			nil,
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1140,9 +1010,12 @@ func main() {
 		mcp.WithDescription("Fetch a single appointment by its ID."),
 		mcp.WithString("appointment_id", mcp.Required(), mcp.Description("Appointment ID")),
 	), "calendar", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		appointmentID := args["appointment_id"].(string)
-		endpoint := fmt.Sprintf("/api/v1/appointments/%s", appointmentID)
+		args := requestArgs(request)
+		appointmentID, errRes := requireStringArg(args, "appointment_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		endpoint := fmt.Sprintf("/api/v1/appointments/%s", url.PathEscape(appointmentID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1150,9 +1023,9 @@ func main() {
 		mcp.WithDescription("Fetch the active deals (Esteira Digital) in the negotiation pipeline."),
 		mcp.WithString("status", mcp.Description("Filter by deal stage (e.g. proposal, due_diligence, contract)")),
 	), "deals", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		status, _ := args["status"].(string)
-		endpoint := fmt.Sprintf("/api/v1/deals?status=%s", status)
+		args := requestArgs(request)
+		status := strings.TrimSpace(getStringArg(args, "status"))
+		endpoint := fmt.Sprintf("/api/v1/deals?status=%s", url.QueryEscape(status))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1176,40 +1049,14 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of charges to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/charges?limit=%v&offset=%v", limit, offset)
-		addStr := func(k string) {
-			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
-			}
-		}
-		addNum := func(k string) {
-			if v, ok := args[k].(float64); ok {
-				endpoint += fmt.Sprintf("&%s=%v", k, v)
-			}
-		}
-		addStr("customer_id")
-		addStr("customer_name")
-		addStr("deal_id")
-		addStr("status")
-		addNum("min_amount")
-		addNum("max_amount")
-		addStr("due_from")
-		addStr("due_to")
-		addStr("paid_from")
-		addStr("paid_to")
-		addStr("payment_method")
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"customer_id", "customer_name", "deal_id", "status", "due_from", "due_to", "paid_from", "paid_to", "payment_method"},
+			[]string{"min_amount", "max_amount"},
+			nil,
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1226,37 +1073,14 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of transactions to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/transactions?limit=%v&offset=%v", limit, offset)
-		addStr := func(k string) {
-			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
-			}
-		}
-		addNum := func(k string) {
-			if v, ok := args[k].(float64); ok {
-				endpoint += fmt.Sprintf("&%s=%v", k, v)
-			}
-		}
-		addStr("category")
-		addStr("type")
-		addNum("min_amount")
-		addNum("max_amount")
-		addStr("date_from")
-		addStr("date_to")
-		addStr("status")
-		addStr("description")
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"category", "type", "date_from", "date_to", "status", "description"},
+			[]string{"min_amount", "max_amount"},
+			nil,
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1271,35 +1095,14 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of transfers to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/transfers?limit=%v&offset=%v", limit, offset)
-		addStr := func(k string) {
-			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
-			}
-		}
-		addNum := func(k string) {
-			if v, ok := args[k].(float64); ok {
-				endpoint += fmt.Sprintf("&%s=%v", k, v)
-			}
-		}
-		addStr("broker_id")
-		addStr("status")
-		addNum("min_amount")
-		addNum("max_amount")
-		addStr("date_from")
-		addStr("date_to")
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"broker_id", "status", "date_from", "date_to"},
+			[]string{"min_amount", "max_amount"},
+			nil,
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1315,36 +1118,14 @@ func main() {
 		mcp.WithNumber("limit", mcp.Description("Maximum number of invoices to return")),
 		mcp.WithNumber("offset", mcp.Description("Offset for pagination (default 0)")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 10
-		}
-		if limit > 50 {
-			limit = 50
-		}
-		offset, ok := args["offset"].(float64)
-		if !ok {
-			offset = 0
-		}
+		args := requestArgs(request)
+		limit, offset := boundedPagination(args, 10, 50)
 		endpoint := fmt.Sprintf("/api/v1/invoices?limit=%v&offset=%v", limit, offset)
-		addStr := func(k string) {
-			if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-				endpoint += "&" + k + "=" + url.QueryEscape(strings.TrimSpace(v))
-			}
-		}
-		addNum := func(k string) {
-			if v, ok := args[k].(float64); ok {
-				endpoint += fmt.Sprintf("&%s=%v", k, v)
-			}
-		}
-		addStr("customer_id")
-		addStr("customer_name")
-		addStr("status")
-		addNum("min_amount")
-		addNum("max_amount")
-		addStr("issued_from")
-		addStr("issued_to")
+		endpoint = appendQueryParams(endpoint, args,
+			[]string{"customer_id", "customer_name", "status", "issued_from", "issued_to"},
+			[]string{"min_amount", "max_amount"},
+			nil,
+		)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1353,17 +1134,10 @@ func main() {
 		mcp.WithString("contract_id", mcp.Description("Filter by a specific contract ID")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of transactions to return (default 50)")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 50
-		}
-
+		args := requestArgs(request)
+		limit, _ := boundedPagination(args, 50, 100)
 		endpoint := fmt.Sprintf("/api/v1/transactions?limit=%v", limit)
-		if contractID, ok := args["contract_id"].(string); ok && contractID != "" {
-			endpoint += fmt.Sprintf("&contract_id=%s", contractID)
-		}
-
+		endpoint = appendQueryParams(endpoint, args, []string{"contract_id"}, nil, nil)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1373,20 +1147,10 @@ func main() {
 		mcp.WithString("contract_id", mcp.Description("Filter by contract ID")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of charges to return (default 50)")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 50
-		}
-
+		args := requestArgs(request)
+		limit, _ := boundedPagination(args, 50, 100)
 		endpoint := fmt.Sprintf("/api/v1/charges?limit=%v", limit)
-		if status, ok := args["status"].(string); ok && status != "" {
-			endpoint += fmt.Sprintf("&status=%s", status)
-		}
-		if contractID, ok := args["contract_id"].(string); ok && contractID != "" {
-			endpoint += fmt.Sprintf("&contract_id=%s", contractID)
-		}
-
+		endpoint = appendQueryParams(endpoint, args, []string{"status", "contract_id"}, nil, nil)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1396,20 +1160,10 @@ func main() {
 		mcp.WithString("owner_id", mcp.Description("Filter by property owner ID")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of transfers to return (default 50)")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 50
-		}
-
+		args := requestArgs(request)
+		limit, _ := boundedPagination(args, 50, 100)
 		endpoint := fmt.Sprintf("/api/v1/transfers?limit=%v", limit)
-		if status, ok := args["status"].(string); ok && status != "" {
-			endpoint += fmt.Sprintf("&status=%s", status)
-		}
-		if ownerID, ok := args["owner_id"].(string); ok && ownerID != "" {
-			endpoint += fmt.Sprintf("&owner_id=%s", ownerID)
-		}
-
+		endpoint = appendQueryParams(endpoint, args, []string{"status", "owner_id"}, nil, nil)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
 
@@ -1424,13 +1178,17 @@ func main() {
 		mcp.WithString("status", mcp.Description("Filter by invoice status")),
 		mcp.WithString("reference_id", mcp.Description("Filter by a specific reference ID")),
 	), "finance", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		endpoint := "/api/v1/invoices?"
-		if status, ok := args["status"].(string); ok && status != "" {
-			endpoint += fmt.Sprintf("status=%s&", status)
+		args := requestArgs(request)
+		q := url.Values{}
+		if v := strings.TrimSpace(getStringArg(args, "status")); v != "" {
+			q.Set("status", v)
 		}
-		if refID, ok := args["reference_id"].(string); ok && refID != "" {
-			endpoint += fmt.Sprintf("reference_id=%s", refID)
+		if v := strings.TrimSpace(getStringArg(args, "reference_id")); v != "" {
+			q.Set("reference_id", v)
+		}
+		endpoint := "/api/v1/invoices"
+		if encoded := q.Encode(); encoded != "" {
+			endpoint += "?" + encoded
 		}
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -1439,11 +1197,8 @@ func main() {
 		mcp.WithDescription("Fetch the consolidated fiscal and tax reports history."),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of reports to return (default 20)")),
 	), "fiscal", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
-		limit, ok := args["limit"].(float64)
-		if !ok {
-			limit = 20
-		}
+		args := requestArgs(request)
+		limit, _ := boundedPagination(args, 20, 100)
 		endpoint := fmt.Sprintf("/api/v1/fiscal/reports?limit=%v", limit)
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -1462,10 +1217,10 @@ func main() {
 		mcp.WithDescription("Fetch the list of contracts, optionally filtering by deal ID."),
 		mcp.WithString("deal_id", mcp.Description("Filter contracts by a specific deal/negotiation ID")),
 	), "contracts", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		endpoint := "/api/v1/contracts"
-		if dealID, ok := args["deal_id"].(string); ok && dealID != "" {
-			endpoint = fmt.Sprintf("/api/v1/deals/%s/contracts", dealID)
+		if dealID := strings.TrimSpace(getStringArg(args, "deal_id")); dealID != "" {
+			endpoint = fmt.Sprintf("/api/v1/deals/%s/contracts", url.PathEscape(dealID))
 		}
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -1475,13 +1230,12 @@ func main() {
 		mcp.WithString("entity_type", mcp.Description("Filter by entity type (e.g. property, lead, deal)")),
 		mcp.WithString("entity_id", mcp.Description("Filter by specific entity ID")),
 	), "documents", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		endpoint := "/api/v1/documents"
-		eType, typeOk := args["entity_type"].(string)
-		eID, idOk := args["entity_id"].(string)
-
-		if typeOk && idOk && eType != "" && eID != "" {
-			endpoint = fmt.Sprintf("/api/v1/documents/entity/%s/%s", eType, eID)
+		eType := strings.TrimSpace(getStringArg(args, "entity_type"))
+		eID := strings.TrimSpace(getStringArg(args, "entity_id"))
+		if eType != "" && eID != "" {
+			endpoint = fmt.Sprintf("/api/v1/documents/entity/%s/%s", url.PathEscape(eType), url.PathEscape(eID))
 		}
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
 	})
@@ -1500,10 +1254,10 @@ func main() {
 		mcp.WithDescription("Fetch performance metrics and statistics for a specific broker."),
 		mcp.WithString("broker_id", mcp.Required(), mcp.Description("The ID of the broker")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args, _ := request.Params.Arguments.(map[string]interface{})
-		brokerID := getStringArg(args, "broker_id")
-		if brokerID == "" {
-			return mcp.NewToolResultError("broker_id is required"), nil
+		args := requestArgs(request)
+		brokerID, errRes := requireStringArg(args, "broker_id")
+		if errRes != nil {
+			return errRes, nil
 		}
 		endpoint := fmt.Sprintf("/api/v1/brokers/%s/performance", url.PathEscape(brokerID))
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
@@ -1526,7 +1280,7 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
@@ -1544,11 +1298,18 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		propertyID := args["property_id"].(string)
+		args := requestArgs(request)
+		propertyID, errRes := requireStringArg(args, "property_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		ownerID, errRes := requireStringArg(args, "owner_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 		payload := map[string]interface{}{
-			"owner_id": args["owner_id"],
+			"owner_id": ownerID,
 		}
 		if pct, ok := args["percentage"]; ok {
 			payload["percentage"] = pct
@@ -1556,7 +1317,7 @@ func main() {
 			payload["percentage"] = 100
 		}
 		body, _ := json.Marshal(payload)
-		endpoint := fmt.Sprintf("/api/v1/properties/%s/owners", propertyID)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s/owners", url.PathEscape(propertyID))
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1572,7 +1333,7 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
@@ -1592,13 +1353,16 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		dealID := args["deal_id"].(string)
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		delete(args, "deal_id")
 		body, _ := json.Marshal(args)
-		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", dealID)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", url.PathEscape(dealID))
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1611,16 +1375,22 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		dealID := args["deal_id"].(string)
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		itemsStr, errRes := requireStringArg(args, "items_json")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
-		itemsStr := args["items_json"].(string)
 		var items any
 		if err := json.Unmarshal([]byte(itemsStr), &items); err != nil {
 			return mcp.NewToolResultError("invalid items_json"), nil
 		}
 		body, _ := json.Marshal(map[string]any{"items": items})
-		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", dealID)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", url.PathEscape(dealID))
 		return makeGatewayRequest(ctx, gatewayURL, "PUT", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1635,18 +1405,28 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		dealID := args["deal_id"].(string)
-		itemID := args["item_id"].(string)
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		itemID, errRes := requireStringArg(args, "item_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		statusVal, errRes := requireStringArg(args, "status")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 		payload := map[string]any{
-			"status": args["status"],
+			"status": statusVal,
 		}
-		if v, ok := args["rejection_reason"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["rejection_reason"] = strings.TrimSpace(v)
+		if v := strings.TrimSpace(getStringArg(args, "rejection_reason")); v != "" {
+			payload["rejection_reason"] = v
 		}
 		body, _ := json.Marshal(payload)
-		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s", dealID, itemID)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s", url.PathEscape(dealID), url.PathEscape(itemID))
 		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1659,11 +1439,17 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		dealID := args["deal_id"].(string)
-		itemID := args["item_id"].(string)
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		itemID, errRes := requireStringArg(args, "item_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
-		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s", dealID, itemID)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s", url.PathEscape(dealID), url.PathEscape(itemID))
 		return makeGatewayRequest(ctx, gatewayURL, "DELETE", applyDryRun(endpoint, dryRun), nil)
 	})
 
@@ -1677,16 +1463,22 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		dealID := args["deal_id"].(string)
-		itemID := args["item_id"].(string)
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		itemID, errRes := requireStringArg(args, "item_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 		payload := map[string]any{}
-		if v, ok := args["party_id"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["party_id"] = strings.TrimSpace(v)
+		if v := strings.TrimSpace(getStringArg(args, "party_id")); v != "" {
+			payload["party_id"] = v
 		}
 		body, _ := json.Marshal(payload)
-		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s/solicit", dealID, itemID)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist/%s/solicit", url.PathEscape(dealID), url.PathEscape(itemID))
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1700,7 +1492,7 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
@@ -1718,7 +1510,7 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
@@ -1734,11 +1526,18 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		leadID := args["lead_id"].(string)
+		args := requestArgs(request)
+		leadID, errRes := requireStringArg(args, "lead_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		content, errRes := requireStringArg(args, "content")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
-		body, _ := json.Marshal(map[string]string{"content": args["content"].(string)})
-		endpoint := fmt.Sprintf("/api/v1/leads/%s/notes", leadID)
+		body, _ := json.Marshal(map[string]string{"content": content})
+		endpoint := fmt.Sprintf("/api/v1/leads/%s/notes", url.PathEscape(leadID))
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1751,15 +1550,18 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		leadID, _ := args["lead_id"].(string)
-		leadID = strings.TrimSpace(leadID)
-		if leadID == "" {
+		args := requestArgs(request)
+		leadID, errRes := requireStringArg(args, "lead_id")
+		if errRes != nil {
 			return mcp.NewToolResultError("missing lead_id"), nil
 		}
+		content, errRes := requireStringArg(args, "content")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
-		body, _ := json.Marshal(map[string]string{"content": args["content"].(string)})
-		endpoint := fmt.Sprintf("/api/v1/leads/%s/notes", leadID)
+		body, _ := json.Marshal(map[string]string{"content": content})
+		endpoint := fmt.Sprintf("/api/v1/leads/%s/notes", url.PathEscape(leadID))
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1780,36 +1582,20 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		leadID := args["lead_id"].(string)
+		args := requestArgs(request)
+		leadID, errRes := requireStringArg(args, "lead_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 
 		payload := map[string]interface{}{}
-		if v, ok := args["name"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["name"] = strings.TrimSpace(v)
+		for _, k := range []string{"name", "email", "phone", "status", "assigned_broker_id", "role", "captacao_property_id", "owner_lead_id"} {
+			if v := strings.TrimSpace(getStringArg(args, k)); v != "" {
+				payload[k] = v
+			}
 		}
-		if v, ok := args["email"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["email"] = strings.TrimSpace(v)
-		}
-		if v, ok := args["phone"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["phone"] = strings.TrimSpace(v)
-		}
-		if v, ok := args["status"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["status"] = strings.TrimSpace(v)
-		}
-		if v, ok := args["assigned_broker_id"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["assigned_broker_id"] = strings.TrimSpace(v)
-		}
-		if v, ok := args["role"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["role"] = strings.TrimSpace(v)
-		}
-		if v, ok := args["captacao_property_id"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["captacao_property_id"] = strings.TrimSpace(v)
-		}
-		if v, ok := args["owner_lead_id"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["owner_lead_id"] = strings.TrimSpace(v)
-		}
-		if v, ok := args["qualification_json"].(string); ok && strings.TrimSpace(v) != "" {
+		if v := strings.TrimSpace(getStringArg(args, "qualification_json")); v != "" {
 			var q any
 			if err := json.Unmarshal([]byte(v), &q); err != nil {
 				return mcp.NewToolResultError("invalid qualification_json"), nil
@@ -1818,7 +1604,7 @@ func main() {
 		}
 
 		body, _ := json.Marshal(payload)
-		endpoint := fmt.Sprintf("/api/v1/leads/%s", leadID)
+		endpoint := fmt.Sprintf("/api/v1/leads/%s", url.PathEscape(leadID))
 		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1832,17 +1618,24 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		propertyID := args["property_id"].(string)
+		args := requestArgs(request)
+		propertyID, errRes := requireStringArg(args, "property_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		leadID, errRes := requireStringArg(args, "lead_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 		payload := map[string]interface{}{
-			"lead_id": args["lead_id"],
+			"lead_id": leadID,
 		}
-		if v, ok := args["source"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["source"] = strings.TrimSpace(v)
+		if v := strings.TrimSpace(getStringArg(args, "source")); v != "" {
+			payload["source"] = v
 		}
 		body, _ := json.Marshal(payload)
-		endpoint := fmt.Sprintf("/api/v1/properties/%s/interested-leads", propertyID)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s/interested-leads", url.PathEscape(propertyID))
 		return makeGatewayRequest(ctx, gatewayURL, "POST", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1855,11 +1648,17 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		propertyID := args["property_id"].(string)
-		leadID := args["lead_id"].(string)
+		args := requestArgs(request)
+		propertyID, errRes := requireStringArg(args, "property_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		leadID, errRes := requireStringArg(args, "lead_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
-		endpoint := fmt.Sprintf("/api/v1/properties/%s/interested-leads/%s", propertyID, leadID)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s/interested-leads/%s", url.PathEscape(propertyID), url.PathEscape(leadID))
 		return makeGatewayRequest(ctx, gatewayURL, "DELETE", applyDryRun(endpoint, dryRun), nil)
 	})
 
@@ -1872,17 +1671,17 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		propertyID := args["property_id"].(string)
+		args := requestArgs(request)
+		propertyID, errRes := requireStringArg(args, "property_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
-		payload := map[string]interface{}{}
-		if v, ok := args["deal_id"].(string); ok {
-			payload["deal_id"] = strings.TrimSpace(v)
-		} else {
-			payload["deal_id"] = ""
+		payload := map[string]interface{}{
+			"deal_id": strings.TrimSpace(getStringArg(args, "deal_id")),
 		}
 		body, _ := json.Marshal(payload)
-		endpoint := fmt.Sprintf("/api/v1/properties/%s/active-deal", propertyID)
+		endpoint := fmt.Sprintf("/api/v1/properties/%s/active-deal", url.PathEscape(propertyID))
 		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1898,7 +1697,7 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
@@ -1915,10 +1714,16 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		dealID := args["deal_id"].(string)
+		args := requestArgs(request)
+		dealID, errRes := requireStringArg(args, "deal_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		rawStatus, errRes := requireStringArg(args, "status")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
-		rawStatus := strings.TrimSpace(args["status"].(string))
 		status := strings.ToUpper(rawStatus)
 		switch {
 		case strings.HasPrefix(status, "NEG"):
@@ -1935,11 +1740,11 @@ func main() {
 			status = "CANCELLED"
 		}
 		payload := map[string]any{"status": status}
-		if v, ok := args["notes"].(string); ok && strings.TrimSpace(v) != "" {
-			payload["notes"] = strings.TrimSpace(v)
+		if v := strings.TrimSpace(getStringArg(args, "notes")); v != "" {
+			payload["notes"] = v
 		}
 		body, _ := json.Marshal(payload)
-		endpoint := fmt.Sprintf("/api/v1/deals/%s/status", dealID)
+		endpoint := fmt.Sprintf("/api/v1/deals/%s/status", url.PathEscape(dealID))
 		return makeGatewayRequest(ctx, gatewayURL, "PATCH", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -1957,9 +1762,15 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		leadID := strings.TrimSpace(args["lead_id"].(string))
-		propertyID := strings.TrimSpace(args["property_id"].(string))
+		args := requestArgs(request)
+		leadID, errRes := requireStringArg(args, "lead_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		propertyID, errRes := requireStringArg(args, "property_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 
 		status, b, err := doGatewayRequest(ctx, gatewayURL, "GET", "/api/v1/auth/me", nil)
@@ -1980,7 +1791,7 @@ func main() {
 			return mcp.NewToolResultError("broker id missing"), nil
 		}
 
-		status, pb, err := doGatewayRequest(ctx, gatewayURL, "GET", fmt.Sprintf("/api/v1/properties/%s", propertyID), nil)
+		status, pb, err := doGatewayRequest(ctx, gatewayURL, "GET", fmt.Sprintf("/api/v1/properties/%s", url.PathEscape(propertyID)), nil)
 		if err != nil {
 			return mcp.NewToolResultError("failed to fetch property"), nil
 		}
@@ -2016,10 +1827,7 @@ func main() {
 			return mcp.NewToolResultError("owner id missing on property"), nil
 		}
 
-		dealType := ""
-		if v, ok := args["type"].(string); ok {
-			dealType = strings.ToUpper(strings.TrimSpace(v))
-		}
+		dealType := strings.ToUpper(strings.TrimSpace(getStringArg(args, "type")))
 		if dealType == "" {
 			if strings.EqualFold(strings.TrimSpace(propWrap.Data.ListingType), "rent") {
 				dealType = "RENT"
@@ -2052,8 +1860,8 @@ func main() {
 			setActive = v
 		}
 		source := "mcp"
-		if v, ok := args["source"].(string); ok && strings.TrimSpace(v) != "" {
-			source = strings.TrimSpace(v)
+		if v := strings.TrimSpace(getStringArg(args, "source")); v != "" {
+			source = v
 		}
 
 		createPayload := map[string]any{
@@ -2100,15 +1908,24 @@ func main() {
 			{"op": "create_deal", "deal_id": dealID},
 		}
 
+		escapedPropID := url.PathEscape(propertyID)
 		if linkInterested {
 			body, _ := json.Marshal(map[string]any{"lead_id": leadID, "source": source})
-			_, _, _ = doGatewayRequest(ctx, gatewayURL, "POST", fmt.Sprintf("/api/v1/properties/%s/interested-leads", propertyID), body)
-			ops = append(ops, map[string]any{"op": "link_interested", "property_id": propertyID, "lead_id": leadID})
+			if linkStatus, _, linkErr := doGatewayRequest(ctx, gatewayURL, "POST", fmt.Sprintf("/api/v1/properties/%s/interested-leads", escapedPropID), body); linkErr != nil || linkStatus >= 400 {
+				logger.Warn("failed to link interested lead after deal creation", "property_id", propertyID, "lead_id", leadID, "status", linkStatus, "error", linkErr)
+				ops = append(ops, map[string]any{"op": "link_interested", "status": "warning", "http_status": linkStatus})
+			} else {
+				ops = append(ops, map[string]any{"op": "link_interested", "property_id": propertyID, "lead_id": leadID})
+			}
 		}
 		if setActive {
 			body, _ := json.Marshal(map[string]any{"deal_id": dealID})
-			_, _, _ = doGatewayRequest(ctx, gatewayURL, "PATCH", fmt.Sprintf("/api/v1/properties/%s/active-deal", propertyID), body)
-			ops = append(ops, map[string]any{"op": "set_active_deal", "property_id": propertyID, "deal_id": dealID})
+			if activeStatus, _, activeErr := doGatewayRequest(ctx, gatewayURL, "PATCH", fmt.Sprintf("/api/v1/properties/%s/active-deal", escapedPropID), body); activeErr != nil || activeStatus >= 400 {
+				logger.Warn("failed to set active deal on property after deal creation", "property_id", propertyID, "deal_id", dealID, "status", activeStatus, "error", activeErr)
+				ops = append(ops, map[string]any{"op": "set_active_deal", "status": "warning", "http_status": activeStatus})
+			} else {
+				ops = append(ops, map[string]any{"op": "set_active_deal", "property_id": propertyID, "deal_id": dealID})
+			}
 		}
 
 		out, _ := json.MarshalIndent(map[string]any{
@@ -2135,15 +1952,18 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		appointmentID := args["appointment_id"].(string)
+		args := requestArgs(request)
+		appointmentID, errRes := requireStringArg(args, "appointment_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 
 		// Remove the ID from the payload so we only send the fields to update
 		delete(args, "appointment_id")
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
-		endpoint := fmt.Sprintf("/api/v1/appointments/%s", appointmentID)
+		endpoint := fmt.Sprintf("/api/v1/appointments/%s", url.PathEscape(appointmentID))
 		return makeGatewayRequest(ctx, gatewayURL, "PUT", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -2161,7 +1981,7 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
+		args := requestArgs(request)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
@@ -2180,14 +2000,17 @@ func main() {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		inspectionID := args["inspection_id"].(string)
+		args := requestArgs(request)
+		inspectionID, errRes := requireStringArg(args, "inspection_id")
+		if errRes != nil {
+			return errRes, nil
+		}
 		dryRun, _ := args["dry_run"].(bool)
 
 		delete(args, "inspection_id")
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
-		endpoint := fmt.Sprintf("/api/v1/inspections/%s", inspectionID)
+		endpoint := fmt.Sprintf("/api/v1/inspections/%s", url.PathEscape(inspectionID))
 		return makeGatewayRequest(ctx, gatewayURL, "PUT", applyDryRun(endpoint, dryRun), body)
 	})
 
@@ -2322,15 +2145,12 @@ func registerHelpTools(s *server.MCPServer, corpus *helpcorpus.Corpus) {
 		if corpus == nil {
 			return mcp.NewToolResultError("central de ajuda indisponível neste ambiente"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		query, _ := args["query"].(string)
-		limit, _ := args["limit"].(float64)
-		if limit <= 0 {
-			limit = 5
+		args := requestArgs(request)
+		query, errRes := requireStringArg(args, "query")
+		if errRes != nil {
+			return errRes, nil
 		}
-		if limit > 10 {
-			limit = 10
-		}
+		limit, _ := boundedPagination(args, 5, 10)
 		hits := corpus.Search(query, int(limit))
 		if len(hits) == 0 {
 			return mcp.NewToolResultError("nenhum tópico da central de ajuda encontrado para: " + query), nil
@@ -2351,9 +2171,12 @@ func registerHelpTools(s *server.MCPServer, corpus *helpcorpus.Corpus) {
 		if corpus == nil {
 			return mcp.NewToolResultError("central de ajuda indisponível neste ambiente"), nil
 		}
-		args := request.Params.Arguments.(map[string]interface{})
-		id, _ := args["topic_id"].(string)
-		topic, ok := corpus.Topic(strings.TrimSpace(id))
+		args := requestArgs(request)
+		id, errRes := requireStringArg(args, "topic_id")
+		if errRes != nil {
+			return errRes, nil
+		}
+		topic, ok := corpus.Topic(id)
 		if !ok {
 			return mcp.NewToolResultError(fmt.Sprintf("tópico desconhecido: %q — use search_help para localizar o id", id)), nil
 		}
@@ -2497,11 +2320,19 @@ func newRouter(sseServer *server.SSEServer) *gin.Engine {
 
 	mensagensHandler := sseServer.MessageHandler()
 	mcpGroup.POST("/messages", func(c *gin.Context) {
-		// Lê o corpo para registrar o método JSON-RPC e o nome da ferramenta, e
-		// devolve o corpo ao request para o handler do SDK não ver um stream
-		// vazio. É o que responde a pergunta que faltava: o cliente chega a
-		// enviar `tools/call`, e com que nome?
-		corpo, _ := io.ReadAll(c.Request.Body)
+		// Cap incoming JSON-RPC messages before buffering for structured logs so
+		// unauthenticated-size/oversized payloads fail closed with 413 instead of OOM.
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxMCPRequestBodyBytes)
+		corpo, err := io.ReadAll(c.Request.Body)
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{"error": "request body too large"})
+				return
+			}
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+			return
+		}
 		c.Request.Body = io.NopCloser(bytes.NewReader(corpo))
 
 		var envelope struct {

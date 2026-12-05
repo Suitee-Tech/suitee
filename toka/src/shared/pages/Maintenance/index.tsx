@@ -21,6 +21,7 @@ import type { Supplier } from "../../services/supplier.service";
 import { useQuery } from "@tanstack/react-query";
 import { formatCompetencia, formatISODateBR, formatMoneyBR } from "../../utils/format";
 import { AuditTrailPanel } from "../../components/AuditTrailPanel";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { useFocusMode } from "../../context/FocusModeContext";
 
 import type { ModalState } from "./types";
@@ -244,8 +245,9 @@ export function Maintenance() {
     return lead?.name || selectedItem.requester || 'não informada';
   }, [leads, selectedItem]);
 
+  const tenantId = useOptionalAuth()?.user?.current_company_id ?? selectedItem?.tenant_id;
   const billingDestinationQuery = useQuery({
-    queryKey: ["maintenance-billing-destination", selectedItem?.contract_id ?? "none"],
+    queryKey: ["maintenance-billing-destination", tenantId ?? "no-tenant", selectedItem?.contract_id ?? "none"],
     queryFn: async () => {
       const contractId = selectedItem?.contract_id as string;
       const [chargesResponse, transfersResponse] = await Promise.all([

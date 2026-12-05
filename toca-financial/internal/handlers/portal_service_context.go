@@ -14,6 +14,8 @@ import (
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 )
 
+const maxPortalMergeWindow int64 = 1000
+
 // portalScopeResolver é implementado pelo repositório cross-tenant.
 type portalScopeResolver interface {
 	LeadScopesForAccount(ctx context.Context, accountID, email string) ([]repository.PortalLeadScope, error)
@@ -159,9 +161,7 @@ func portalServiceContext(runner *database.PostgresDB, crossRepo repository.Cros
 				c.Next()
 			}
 		default:
-			logger.Error("client portal service transaction failed", map[string]interface{}{
-				"error": err.Error(), "path": c.Request.URL.Path,
-			})
+			logger.Error("client portal service transaction failed", "error", err.Error(), "path", c.Request.URL.Path)
 			if !c.Writer.Written() {
 				response.InternalError(c, err)
 			}

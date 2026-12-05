@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { downloadCsv } from "../utils/csvExport";
+import { escapeCsvCell } from "../utils/sanitizeHtmlUrl";
 import {
   AlertTriangle,
   ArrowRight,
@@ -260,8 +261,17 @@ export function AuditTrail() {
       const ts = formatTimestamp(entry.created_at);
       for (const ch of diffFields(entry.before, entry.after)) {
         lines.push(
-          [`${ts.date} ${ts.time}`, entry.actor_id ?? entry.actor_type, entityLabel(entry.entity_type), entry.entity_id, entry.action, ch.field, maskAuditValue(ch.field, ch.oldValue), maskAuditValue(ch.field, ch.newValue)]
-            .map((v) => `"${(v || "").replace(/"/g, '""')}"`)
+          [
+            `${ts.date} ${ts.time}`,
+            entry.actor_id ?? entry.actor_type,
+            entityLabel(entry.entity_type),
+            entry.entity_id,
+            entry.action,
+            ch.field,
+            maskAuditValue(ch.field, ch.oldValue),
+            maskAuditValue(ch.field, ch.newValue),
+          ]
+            .map((v) => escapeCsvCell(v))
             .join(sep),
         );
       }

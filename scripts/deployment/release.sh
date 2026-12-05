@@ -246,7 +246,6 @@ project_services() {
 # mudou na release, precisam ser recriados; se não mudou, o Compose não faz nada.
 infra_services() {
   local service image
-  { echo "DEBUG-INFRA file=$ACTIVE_COMPOSE_FILE"; compose config --services 2>&1 | head -40; } >> /tmp/release-debug.log 2>&1 || true
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
     image="$(compose_image "$service")"
@@ -263,6 +262,7 @@ rolling_order() {
   local -a edges=() internal=()
   while IFS= read -r service; do
     case "$service" in
+      toca-web-migrate) continue ;;
       gateway|toka-frontend) edges+=("$service") ;;
       *) internal+=("$service") ;;
     esac
@@ -406,8 +406,6 @@ remove_orphan_containers() {
   local declared name service
   [[ -n "$ROLLING_PROJECT_NAME" ]] || return 0
   declared="$(compose config --services 2>/dev/null || true)"
-  { echo "DEBUG-ORPHAN project=$ROLLING_PROJECT_NAME file=$ACTIVE_COMPOSE_FILE"; echo "DEBUG-ORPHAN services:"; printf '%s
-' "$declared"; } >> /tmp/release-debug.log 2>&1 || true
   [[ -n "$declared" ]] || return 0
   while IFS=$'\t' read -r name service; do
     [[ -n "$name" && -n "$service" ]] || continue
@@ -440,6 +438,12 @@ cleanup_rolling_twins() {
 rolling_replace_service() {
   local service="$1" twin="${1}-next" ports
   local override
+  case "$service" in
+    toca-ocr)
+      log "rolling: $service sem gêmeo (volume compartilhado / alto consumo de memoria)"
+      return 3
+      ;;
+  esac
   override="$(rolling_override_file)"
 
   if ! python3 "$SCRIPT_DIR/rolling-compose.py" "$ACTIVE_COMPOSE_FILE" "$service" > "$override" 2>/dev/null; then
@@ -485,6 +489,33 @@ rolling_replace_service() {
   return 0
 }
 
+# Migrations one-shot que antecedem serviços da aplicação (ex.: toca-web-migrate
+# antes de toca-web) precisam concluir com exit 0 ANTES de trocar o consumidor.
+run_pre_rolling_migrations() {
+  local service cid running exit_code deadline
+  while IFS= read -r service; do
+    [[ "$service" == "toca-web-migrate" ]] || continue
+    log "rolling: executando migration previa ($service)"
+    compose up -d --no-deps --no-build "$service"
+    deadline=$((SECONDS + DEPLOY_HEALTH_TIMEOUT_SECONDS))
+    while (( SECONDS < deadline )); do
+      cid="$(compose ps -a -q "$service" 2>/dev/null || true)"
+      if [[ -n "$cid" ]]; then
+        running="$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || true)"
+        if [[ "$running" != "true" ]]; then
+          exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$cid" 2>/dev/null || true)"
+          [[ "$exit_code" == "0" ]] || \
+            die "$service encerrou com codigo ${exit_code:-desconhecido}"
+          log "rolling: migration previa concluida ($service)"
+          return 0
+        fi
+      fi
+      sleep "$DEPLOY_HEALTH_INTERVAL_SECONDS"
+    done
+    die "$service nao concluiu em ${DEPLOY_HEALTH_TIMEOUT_SECONDS}s"
+  done < <(project_services)
+}
+
 # apply_release_rolling percorre os serviços próprios. Falha por serviço é
 # ADIADA (ROLLING_DEFERRED_SERVICES) e o rolling continua nos demais; só devolve
 # != 0 quando o rolling não é aplicável à stack (config do Compose irresolúvel),
@@ -495,6 +526,7 @@ apply_release_rolling() {
   ROLLING_CONFIG_JSON="$(compose config --format json)" || return 1
   ROLLING_PROJECT_NAME="$(jq -r '.name // empty' <<< "$ROLLING_CONFIG_JSON")"
   cleanup_rolling_twins
+  run_pre_rolling_migrations
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
     rc=0
@@ -975,7 +1007,6 @@ apply_release() {
     die "nao foi possivel ler os logs da release"
   fi
   if grep -Eiq '(^|[^[:alpha:]])(panic|fatal)([^[:alpha:]]|$)' <<< "$recent_logs"; then
-    { echo "DEBUG-PANIC match:"; grep -Ein '(^|[^[:alpha:]])(panic|fatal)([^[:alpha:]]|$)' <<< "$recent_logs" | head -20; } >> /tmp/release-debug.log 2>&1 || true
     dump_diagnostics
     die "padrao panic/fatal detectado nos logs da release"
   fi
@@ -1045,17 +1076,29 @@ deploy_release() {
   log "release $target aplicada e pendente de smoke/promocao"
 }
 
-# prune_release_images remove as imagens -beta que não pertencem às releases a
-# manter (current + previous) e limpa cache de build antigo + volumes órfãos.
+# prune_release_images remove as imagens -beta/-prod (ou SHA puro) que não
+# pertencem às releases a manter (current + previous) e limpa cache de build
+# antigo + volumes órfãos.
 #
 # Roda APÓS a promoção (builds já concluídos): nunca disputa cache com um build
 # em andamento e nunca remove a imagem do container que acabou de subir.
 prune_release_images() {
   local keep_current="${1:-}" keep_previous="${2:-}"
 
-  # 1) Tags -beta de releases antigas (por repo:tag; -f resolve imagens com
+  # 1) Tags de releases antigas (por repo:tag; -f resolve imagens com
   #    múltiplas tags, que `docker image rm <id>` recusaria).
-  docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null     | grep -E ':[0-9a-f]{40}-beta$'     | grep -vF ":${keep_current}-beta"     | ( [[ -n "$keep_previous" ]] && grep -vF ":${keep_previous}-beta" || cat )     | xargs -r -n1 docker image rm -f >/dev/null 2>&1 || true
+  docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
+    | awk -v cur="$keep_current" -v prev="$keep_previous" '
+      $0 ~ /:[0-9a-f]{40}(-(beta|prod))?$/ {
+        tag = $0
+        sub(/^.*:/, "", tag)
+        sha = tag
+        sub(/-(beta|prod)$/, "", sha)
+        if ((cur != "" && sha == cur) || (prev != "" && sha == prev)) next
+        print $0
+      }
+    ' \
+    | xargs -r -n1 docker image rm -f >/dev/null 2>&1 || true
 
   # 2) Cache de build: mantém o das últimas 72h (build incremental) e descarta o
   #    resto — era o segundo maior vilão (GB por deploy).
@@ -1140,7 +1183,7 @@ confirm_promote_release() {
   # Também limpa o cache de build antigo e volumes órfãos. É o que impede o disco
   # da VPS de crescer a cada deploy (antes só camadas dangling eram podadas, e as
   # imagens por SHA acumulavam).
-  prune_release_images "$target"
+  prune_release_images "$target" "$previous"
 }
 
 rollback_release() {

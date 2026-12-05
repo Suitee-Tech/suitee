@@ -20,6 +20,7 @@ import { NativeSelect } from "../../ui/native-select";
 import { LAYER } from "../../ui/layers";
 import { ExpandableSidePanel } from "../ExpandableSidePanel";
 import { useConfirmAction } from "../../hooks/useConfirmAction";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { useOptionalInspectionsContext } from "../../context/InspectionsContext";
 import { useContractsContext } from "../../context/ContractsContext";
 import { usePropertiesContext } from "../../context/PropertiesContext";
@@ -65,6 +66,7 @@ export function ContractInspectionsBoard({
   const { properties } = usePropertiesContext();
   const { leads } = useLeadsContext();
   const queryClient = useQueryClient();
+  const activeTenantId = useOptionalAuth()?.user?.current_company_id;
   const { confirmAction, confirmationDialog } = useConfirmAction();
 
   const [typeFilter, setTypeFilter] = useState<(typeof TYPE_FILTERS)[number]>("Todos");
@@ -110,12 +112,15 @@ export function ContractInspectionsBoard({
   };
 
   const syncAfterMutation = async (updated?: Inspection) => {
+    const tenantId = activeTenantId ?? updated?.tenant_id ?? contracts[0]?.tenant_id;
     if (updated) {
       inspectionsCtx?.upsertInspection(updated);
     }
     await Promise.all([
       inspectionsCtx?.reloadInspections(),
-      queryClient.invalidateQueries({ queryKey: ["rental-inspections"] }),
+      queryClient.invalidateQueries({
+        queryKey: ["rental-inspections", tenantId ?? "no-tenant"],
+      }),
     ]);
   };
 

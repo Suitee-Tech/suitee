@@ -125,8 +125,9 @@ export function useRepairRentalAllocationsEligibilityQuery(
   chargeId: string | null | undefined,
   enabled: boolean,
 ) {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: ["charges", chargeId ?? "", "repair-rental-allocations", "eligibility"] as const,
+    queryKey: ["charges", tenantId ?? "no-tenant", chargeId ?? "", "repair-rental-allocations", "eligibility"] as const,
     queryFn: async () =>
       unwrapApiData<RepairRentalAllocationsEligibility>(
         await chargeService.getRepairRentalAllocationsEligibility(chargeId as string),
@@ -328,11 +329,13 @@ export function useGenerateRentalChargesMutation(contractId: string | null | und
   });
 }
 
-export const utilityAccountsKey = (contractId: string) => ["contracts", contractId, "utility-accounts"] as const;
+export const utilityAccountsKey = (contractId: string, tenantId?: string | null) =>
+  ["contracts", tenantId ?? "no-tenant", contractId, "utility-accounts"] as const;
 
 export function useUtilityAccountsQuery(contractId: string | null | undefined) {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: utilityAccountsKey(contractId ?? ""),
+    queryKey: utilityAccountsKey(contractId ?? "", tenantId),
     queryFn: () => utilityAccountService.list(contractId!),
     enabled: Boolean(contractId),
     staleTime: 30_000,
@@ -341,10 +344,11 @@ export function useUtilityAccountsQuery(contractId: string | null | undefined) {
 
 export function useCreateUtilityAccountMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (data: CreateUtilityAccountDTO) => utilityAccountService.create(data),
     onSuccess: (_res, vars) => {
-      qc.invalidateQueries({ queryKey: utilityAccountsKey(vars.contract_id) });
+      qc.invalidateQueries({ queryKey: utilityAccountsKey(vars.contract_id, tenantId) });
       toast.success("Conta vinculada com sucesso");
     },
     onError: (error: any) => {
@@ -355,11 +359,12 @@ export function useCreateUtilityAccountMutation() {
 
 export function useUpdateUtilityAccountMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateUtilityAccountDTO }) => utilityAccountService.update(id, data),
     onMutate: async ({ id, data }) => {
       if (!contractId) return { previous: undefined, queryKey: undefined };
-      const queryKey = utilityAccountsKey(contractId);
+      const queryKey = utilityAccountsKey(contractId, tenantId);
       await qc.cancelQueries({ queryKey });
       const previous = qc.getQueryData<UtilityAccount[]>(queryKey);
       qc.setQueryData<UtilityAccount[]>(queryKey, (current = []) =>
@@ -372,7 +377,7 @@ export function useUpdateUtilityAccountMutation(contractId: string | null | unde
     onSuccess: (updated) => {
       if (contractId) {
         qc.setQueryData<UtilityAccount[]>(
-          utilityAccountsKey(contractId),
+          utilityAccountsKey(contractId, tenantId),
           (current) => replaceById(current, updated),
         );
       }
@@ -386,7 +391,7 @@ export function useUpdateUtilityAccountMutation(contractId: string | null | unde
     },
     onSettled: () => {
       if (contractId) {
-        qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId) });
+        qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId, tenantId) });
       }
     },
   });
@@ -394,10 +399,11 @@ export function useUpdateUtilityAccountMutation(contractId: string | null | unde
 
 export function useDeleteUtilityAccountMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (id: string) => utilityAccountService.remove(id),
     onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId) });
+      if (contractId) qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId, tenantId) });
       toast.success("Conta removida");
     },
     onError: (error: any) => {
@@ -406,11 +412,13 @@ export function useDeleteUtilityAccountMutation(contractId: string | null | unde
   });
 }
 
-export const reminderRulesKey = () => ["reminder-rules"] as const;
+export const reminderRulesKey = (tenantId?: string | null) =>
+  ["reminder-rules", tenantId ?? "no-tenant"] as const;
 
 export function useReminderRulesQuery() {
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: reminderRulesKey(),
+    queryKey: reminderRulesKey(tenantId),
     queryFn: () => reminderRuleService.list(),
     staleTime: 30_000,
   });
@@ -418,10 +426,11 @@ export function useReminderRulesQuery() {
 
 export function useCreateReminderRuleMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (data: CreateReminderRuleDTO) => reminderRuleService.create(data),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: reminderRulesKey() });
+      qc.invalidateQueries({ queryKey: reminderRulesKey(tenantId) });
       toast.success("Regra criada");
     },
     onError: (error: any) => {
@@ -432,10 +441,11 @@ export function useCreateReminderRuleMutation() {
 
 export function useUpdateReminderRuleMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateReminderRuleDTO }) => reminderRuleService.update(id, data),
     onMutate: async ({ id, data }) => {
-      const queryKey = reminderRulesKey();
+      const queryKey = reminderRulesKey(tenantId);
       await qc.cancelQueries({ queryKey });
       const previous = qc.getQueryData<ReminderRule[]>(queryKey);
       qc.setQueryData<ReminderRule[]>(queryKey, (current = []) =>
@@ -445,7 +455,7 @@ export function useUpdateReminderRuleMutation() {
     },
     onSuccess: (updated) => {
       qc.setQueryData<ReminderRule[]>(
-        reminderRulesKey(),
+        reminderRulesKey(tenantId),
         (current) => replaceById(current, updated),
       );
     },
@@ -456,17 +466,18 @@ export function useUpdateReminderRuleMutation() {
       notifyApiError(error, { context: "Atualizar regra" });
     },
     onSettled: () => {
-      qc.invalidateQueries({ queryKey: reminderRulesKey() });
+      qc.invalidateQueries({ queryKey: reminderRulesKey(tenantId) });
     },
   });
 }
 
 export function useDeleteReminderRuleMutation() {
   const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useMutation({
     mutationFn: (id: string) => reminderRuleService.remove(id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: reminderRulesKey() });
+      qc.invalidateQueries({ queryKey: reminderRulesKey(tenantId) });
       toast.success("Regra removida");
     },
     onError: (error: any) => {

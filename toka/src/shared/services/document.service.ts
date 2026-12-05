@@ -1,4 +1,5 @@
 import api from "./api";
+import { openSafeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import type {
   AnalysisCriterion,
   DocumentCategory,
@@ -243,8 +244,7 @@ class DocumentService {
   async download(id: string): Promise<void> {
     try {
       const url = await this.getPresignedDownloadUrl(id);
-      if (url) {
-        window.open(url, "_blank");
+      if (url && openSafeExternalUrl(url, { allowBlob: true })) {
         return;
       }
     } catch (e) {
@@ -254,7 +254,7 @@ class DocumentService {
       responseType: "blob",
     });
     const blobUrl = window.URL.createObjectURL(response.data);
-    window.open(blobUrl, "_blank");
+    openSafeExternalUrl(blobUrl, { allowBlob: true });
   }
 
   async createVersion(id: string, file: File): Promise<DocumentDTO> {

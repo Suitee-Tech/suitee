@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
@@ -49,6 +50,7 @@ func (c *PropertyEventConsumer) handle(ctx context.Context, event events.Event) 
 	if payload.TenantID == "" {
 		return nil
 	}
+	ctx = appCtx.WithTenantID(ctx, payload.TenantID)
 
 	integrations, err := c.integRepo.ListByTenant(ctx, payload.TenantID)
 	if err != nil {
@@ -59,7 +61,7 @@ func (c *PropertyEventConsumer) handle(ctx context.Context, event events.Event) 
 			continue
 		}
 		go func(integ *integration.PortalIntegration) {
-			syncCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			syncCtx, cancel := context.WithTimeout(appCtx.WithTenantID(context.Background(), integ.TenantID), 5*time.Minute)
 			defer cancel()
 			if _, err := c.syncService.TriggerSync(syncCtx, integ.TenantID, integ.ID); err != nil {
 				log.Printf("[PropertyEventConsumer] feed refresh failed for integration %s/property %s: %v", integ.ID, payload.PropertyID, err)
