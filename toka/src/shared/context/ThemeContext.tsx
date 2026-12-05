@@ -220,7 +220,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         // então uma recarga antes de salvar devolvia o valor do tenant e a
         // configuração parecia não persistir. Salvar limpa o rascunho e o
         // valor do tenant volta a mandar (é o que propaga mudança do admin).
-        const pending = readPendingAppearance() as Partial<ThemeSettings> | null;
+        const pending = readPendingAppearance(companyId) as Partial<ThemeSettings> | null;
         setSettings((prev) => {
           const merged = mergeServerAppearance(prev, apiSettings as Partial<ThemeSettings>, pending);
           return {

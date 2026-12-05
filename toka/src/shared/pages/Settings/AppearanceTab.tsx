@@ -21,6 +21,7 @@ import {
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../../context/ThemeContext";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { Button } from "../../ui/button";
 import { ColorInput } from "../../ui/color-input";
 import { readableTextColor } from "../../utils/hexColor";
@@ -28,11 +29,12 @@ import { settingsService, type AppearanceSettings } from "../../services/setting
 import {
   clearPendingAppearance,
   hasPendingAppearance,
+  readPendingAppearance,
   writePendingAppearance,
 } from "../../lib/pendingAppearance";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS, TENANT_ICON_STYLES } from "./_constants";
-import { tenantFontStack, type TenantIconStyle } from "../../lib/tenantAppearance";
+import { normalizeTenantFont, normalizeTenantIconStyle, tenantFontStack, type TenantIconStyle } from "../../lib/tenantAppearance";
 import {
   LOGIN_BANNERS,
   LOGIN_BANNER_SOURCE_CUSTOM,
@@ -43,9 +45,34 @@ import {
   resolveLoginBanner,
 } from "../../loginBanners";
 
-export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
+const APPEARANCE_COMPARE_KEYS: (keyof AppearanceSettings)[] = [
+  "primaryColor",
+  "accentColor",
+  "sidebarStyle",
+  "theme",
+  "showLogoLogin",
+  "darkModeEnabled",
+  "customDomain",
+  "domainVerified",
+  "loginTagline",
+  "loginSubtitle",
+  "loginBannerPreset",
+  "loginBannerUrl",
+  "loginBannerSource",
+  "emailFooter",
+  "fontFamily",
+  "iconStyle",
+];
+
+function appearanceMatches(candidate: AppearanceSettings, baseline: AppearanceSettings): boolean {
+  return APPEARANCE_COMPARE_KEYS.every((key) => (candidate[key] ?? "") === (baseline[key] ?? ""));
+}
+
+export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?: () => void }>(
+  ({ onChange, onClean }, ref) => {
   const fieldId = useId();
-  const { theme: themeCtx, updateTheme } = useTheme();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
+  const { theme: themeCtx, updateTheme, setTheme } = useTheme();
 
   const [settings, setSettings] = useState<AppearanceSettings>({
     tenant_id: "",
@@ -66,62 +93,122 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     fontFamily: themeCtx.fontFamily,
     iconStyle: themeCtx.iconStyle,
   });
+  const serverBaselineRef = useRef<AppearanceSettings | null>(null);
+  const [hasPending, setHasPending] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     settingsService
       .getAppearance()
       .then((apiSettings) => {
-        setSettings((prev) => ({
-          ...prev,
-          ...apiSettings,
-        }));
+        if (cancelled) return;
+        serverBaselineRef.current = apiSettings;
+        const draft = readPendingAppearance(tenantId) as Partial<AppearanceSettings> | null;
+        if (draft) {
+          setSettings((prev) => ({
+            ...prev,
+            ...apiSettings,
+            ...draft,
+          }));
+          setHasPending(true);
+          onChange();
+        } else {
+          setSettings((prev) => ({
+            ...prev,
+            ...apiSettings,
+          }));
+          setHasPending(false);
+        }
       })
       .catch(console.error);
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [tenantId, onChange]);
 
   useImperativeHandle(ref, () => ({
     save: async () => {
       await settingsService.updateAppearance(settings);
       // Só limpa o rascunho depois do servidor aceitar: se o PUT falhar, o que
       // está aplicado continua sendo o que o usuário escolheu.
-      clearPendingAppearance();
-      dirtyRef.current = false;
+      serverBaselineRef.current = settings;
+      clearPendingAppearance(tenantId);
       setHasPending(false);
+    },
+    discard: () => {
+      clearPendingAppearance(tenantId);
+      setHasPending(false);
+      const baseline = serverBaselineRef.current;
+      if (baseline) {
+        setSettings((prev) => ({ ...prev, ...baseline }));
+        setTheme({
+          ...themeCtx,
+          primaryColor: baseline.primaryColor,
+          accentColor: baseline.accentColor,
+          sidebarStyle: (["default", "compact", "minimal"].includes(String(baseline.sidebarStyle))
+            ? baseline.sidebarStyle
+            : DEFAULT_THEME.sidebarStyle) as ThemeSettings["sidebarStyle"],
+          theme: (["light", "dark", "auto"].includes(String(baseline.theme))
+            ? baseline.theme
+            : DEFAULT_THEME.theme) as ThemeSettings["theme"],
+          showLogoLogin: baseline.showLogoLogin,
+          darkModeEnabled: baseline.darkModeEnabled,
+          customDomain: baseline.customDomain,
+          domainVerified: baseline.domainVerified,
+          loginTagline: baseline.loginTagline,
+          loginSubtitle: baseline.loginSubtitle,
+          loginBannerPreset: baseline.loginBannerPreset,
+          loginBannerUrl: baseline.loginBannerUrl,
+          loginBannerSource: baseline.loginBannerSource,
+          emailFooter: baseline.emailFooter,
+          fontFamily: normalizeTenantFont(baseline.fontFamily),
+          iconStyle: normalizeTenantIconStyle(baseline.iconStyle),
+        });
+      }
+      onClean?.();
     },
   }));
 
   const [verifyingDomain, setVerifyingDomain] = useState(false);
-  // Há alterações aplicadas neste navegador que ainda não foram para o servidor?
-  // O rascunho é gravado em `pendingAppearance` e sobrevive à recarga (o
-  // ThemeProvider o aplica por cima do valor do tenant); salvar limpa.
-  const [hasPending, setHasPending] = useState(false);
-  const dirtyRef = useRef(false);
 
   useEffect(() => {
-    const pending = hasPendingAppearance();
+    const pending = hasPendingAppearance(tenantId);
     setHasPending(pending);
     // Rascunho de uma sessão anterior: a página de Configurações precisa abrir
     // já marcada como "alterações não salvas", senão o aviso some na recarga.
     if (pending) onChange();
-  }, [onChange]);
+  }, [onChange, tenantId]);
+
+  const applyPendingPatch = (patch: Partial<AppearanceSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      const baseline = serverBaselineRef.current;
+      if (baseline && appearanceMatches(next, baseline)) {
+        clearPendingAppearance(tenantId);
+        setHasPending(false);
+        onClean?.();
+      } else {
+        writePendingAppearance(next as unknown as Record<string, unknown>, tenantId);
+        setHasPending(true);
+        onChange();
+      }
+      return next;
+    });
+  };
 
   const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
-    setSettings((prev) => ({ ...prev, [key]: value }));
     updateTheme(key as keyof ThemeSettings, value as any);
-    dirtyRef.current = true;
-    onChange();
+    applyPendingPatch({ [key]: value } as Partial<AppearanceSettings>);
   };
 
   // Trocar de imagem mexe em DOIS campos (a escolha e a fonte) e o tema do
   // localStorage precisa dos dois para a tela de login resolver igual. Sem isto,
   // dois `update` seguidos deixariam o tema intermediário gravado.
   const updateMany = (patch: Partial<AppearanceSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
     (Object.keys(patch) as (keyof ThemeSettings)[]).forEach((key) => {
       updateTheme(key, patch[key as keyof AppearanceSettings] as any);
     });
-    dirtyRef.current = true;
-    onChange();
+    applyPendingPatch(patch);
   };
 
   const handleVerifyDomain = () => {
@@ -132,14 +219,6 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       toast.success("Dominio verificado com sucesso!");
     }, 2000);
   };
-
-  // O rascunho acompanha o estado da aba. Só depois de uma edição do usuário:
-  // gravar no primeiro render marcaria como pendente o que veio do servidor.
-  useEffect(() => {
-    if (!dirtyRef.current) return;
-    writePendingAppearance(settings as unknown as Record<string, unknown>);
-    setHasPending(true);
-  }, [settings]);
 
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -205,12 +284,10 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   };
 
   const resetAppearance = () => {
-    setSettings((prev) => ({ ...prev, ...DEFAULT_THEME }));
     Object.entries(DEFAULT_THEME).forEach(([key, value]) => {
       updateTheme(key as keyof ThemeSettings, value as any);
     });
-    dirtyRef.current = true;
-    onChange();
+    applyPendingPatch(DEFAULT_THEME as unknown as Partial<AppearanceSettings>);
     toast.success("Configurações de aparência restauradas para o padrão.");
   };
 

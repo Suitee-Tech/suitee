@@ -71,8 +71,9 @@ export default defineConfig({
           '**/pdf*',
           '**/pdf.worker*',
         ],
-        // NetworkFirst para rotas de navegação (HTML) — garante dados frescos quando online
-        navigateFallback: '/portal',
+        // NetworkFirst para rotas de navegação (HTML) — fallback para o shell precacheado
+        navigateFallback: '/index.html',
+        navigateFallbackAllowlist: [/^\/portal(?:\/|$)/],
         navigateFallbackDenylist: [
           /^\/api\//,       // Nunca intercepta chamadas à API
           /^\/uploads\//,   // Assets de mídia servidos pelo backend
@@ -80,15 +81,9 @@ export default defineConfig({
         ],
         runtimeCaching: [
           {
-            // API do portal — NetworkFirst com fallback em cache por 5min
-            urlPattern: /^https?:\/\/[^/]+\/api\/v1\/portal\//,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'suitee-portal-api',
-              networkTimeoutSeconds: 5,
-              expiration: { maxEntries: 50, maxAgeSeconds: 300 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
+            // Rotas autenticadas do portal — nunca persistir JSON de tenant/usuário em cache compartilhado
+            urlPattern: /^https?:\/\/[^/]+\/api\/v1\/(?:portal|client-portal)\//,
+            handler: 'NetworkOnly',
           },
           {
             // Assets estáticos (JS, CSS, fontes) — CacheFirst com longa TTL
@@ -142,7 +137,7 @@ export default defineConfig({
   resolve: {
     alias: {
       // Alias @ to the src directory
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
     // dedupe: ['yjs', 'konva'],
   },

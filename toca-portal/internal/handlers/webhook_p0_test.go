@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -182,5 +183,19 @@ func TestWebhookP0_ValidSignatureStillAccepted(t *testing.T) {
 	}
 	if n := leadRepo.count(); n != 1 {
 		t.Fatalf("ASSINATURA VÁLIDA: esperava 1 lead persistido, veio %d", n)
+	}
+}
+
+func TestWebhook_RejectsOversizedBodyWith413(t *testing.T) {
+	integRepo := newFakeIntegrationRepo()
+	leadRepo := newFakeLeadRepo()
+	integRepo.seed(p0ActiveIntegration("integ-big", "tenant-vitima", "segredo-real"))
+
+	engine := newP0WebhookEngine(t, integRepo, leadRepo)
+	oversized := string(bytes.Repeat([]byte("a"), (1<<20)+64))
+	w := p0PostWebhook(t, engine, "integ-big", oversized, p0Signature(oversized, "segredo-real"))
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 Request Entity Too Large, got %d (body=%s)", w.Code, w.Body.String())
 	}
 }

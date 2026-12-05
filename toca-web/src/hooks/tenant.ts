@@ -1,4 +1,9 @@
-import { APIError, type CollectionBeforeValidateHook } from 'payload'
+import {
+  APIError,
+  type CollectionAfterReadHook,
+  type CollectionBeforeValidateHook,
+} from 'payload'
+import { isSuperAdminUser } from '@/access'
 import { getInternalServiceUser } from '@/access/internal-auth'
 import { isValidSiteSlug, MIN_SITE_SLUG_LENGTH, MAX_SITE_SLUG_LENGTH } from '@/lib/site-host'
 
@@ -101,6 +106,47 @@ export const setListingPublishedAt: CollectionBeforeValidateHook = ({ data, orig
   }
 
   return document
+}
+
+/** Redacts street-level listing address fields unless `showExactAddress` is true. */
+export function redactListingAddressDoc<T extends Record<string, unknown>>(doc: T): T {
+  const address = doc.address
+  if (!address || typeof address !== 'object') {
+    return doc
+  }
+
+  const candidate = address as Record<string, unknown>
+  if (candidate.showExactAddress === true) {
+    return doc
+  }
+
+  return {
+    ...doc,
+    address: {
+      ...candidate,
+      street: null,
+      number: null,
+      complement: null,
+      postalCode: null,
+    },
+  }
+}
+
+/**
+ * Strips exact street address and CEP on public REST/GraphQL/SSR reads when
+ * `showExactAddress` is disabled, while preserving full records for internal
+ * Go sync callers and Payload super-admins.
+ */
+export const redactPrivateListingAddress: CollectionAfterReadHook = ({ doc, req }) => {
+  if (!doc || typeof doc !== 'object') {
+    return doc
+  }
+
+  if (Boolean(getInternalServiceUser(req?.user)) || isSuperAdminUser(req?.user)) {
+    return doc
+  }
+
+  return redactListingAddressDoc(doc as Record<string, unknown>)
 }
 
 export function validateSiteSlug(value: unknown): true | string {

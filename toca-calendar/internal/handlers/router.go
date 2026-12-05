@@ -7,13 +7,15 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-calendar/internal/services"
 )
 
 func SetupRouter(cfg config.BaseConfig, appointmentService *services.AppointmentService) *gin.Engine {
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
 
 	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
@@ -23,9 +25,12 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *services.Appointment
 	_ = validation.InitGin()
 
 	r := gin.New()
+	r.Use(pkgmw.RequestID())
+	r.Use(tracing.Middleware("toca-calendar"))
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-calendar"))
+	r.Use(pkgmw.RequestTimeout(0))
 
 	r.GET("/metrics", metrics.Handler())
 

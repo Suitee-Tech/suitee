@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useOptionalAuth } from "../context/AuthContext";
 import { commissionRulesService, type CommissionRule } from "../services/commissionRules.service";
 import {
   tenantFinancialSettingsService,
@@ -30,9 +31,10 @@ export function useCommissionSettings(
   options: { enabled?: boolean } = {},
 ): CommissionSettingsSnapshot {
   const enabled = options.enabled ?? true;
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
 
   const query = useQuery({
-    queryKey: ["tenant-financial-settings", "commission"],
+    queryKey: ["tenant-financial-settings", tenantId ?? "no-tenant", "commission"],
     queryFn: async () => {
       const [settings, rules] = await Promise.all([
         tenantFinancialSettingsService.get(),

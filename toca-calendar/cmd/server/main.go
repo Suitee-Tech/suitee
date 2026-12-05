@@ -26,7 +26,6 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-calendar/internal/handlers"
 	"github.com/oginoino/toca/toca-calendar/internal/repositories"
@@ -94,9 +93,6 @@ func main() {
 
 	// Setup Router
 	r := handlers.SetupRouter(cfg, apptService)
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-calendar"))
-	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewDynamicRabbitMQChecker(rb))

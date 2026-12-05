@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { AlertCircle, Download, ExternalLink, FileQuestion, Loader2, RotateCw, ShieldAlert, Sparkles } from "lucide-react";
 import { clsx } from "clsx";
 import { Button } from "../ui/button";
+import { safeExternalUrl } from "../utils/sanitizeHtmlUrl";
 
 export function PdfPageSkeleton({ pages = 1, className }: { pages?: number; className?: string }) {
   return (
@@ -159,16 +160,16 @@ export function DocumentErrorState({
               Tentar novamente
             </Button>
           )}
-          {url && (
+          {safeExternalUrl(url, { allowBlob: true }) && (
             <>
               <Button size="sm" variant="ghost" asChild className="gap-2">
-                <a href={url} target="_blank" rel="noreferrer">
+                <a href={safeExternalUrl(url, { allowBlob: true })} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   Abrir em nova aba
                 </a>
               </Button>
               <Button size="sm" variant="ghost" asChild className="gap-2">
-                <a href={url} target="_blank" rel="noreferrer" download>
+                <a href={safeExternalUrl(url, { allowBlob: true })} target="_blank" rel="noopener noreferrer" download>
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   Baixar
                 </a>
@@ -196,20 +197,22 @@ export function DocumentUnsupportedState({ url, detectedType }: { url: string; d
           </p>
           {detectedType && <p className="text-caption text-muted-foreground mt-2 font-mono">tipo: {detectedType}</p>}
         </div>
-        <div className="flex items-center gap-2 pt-1">
-          <Button size="sm" asChild className="gap-2">
-            <a href={url} target="_blank" rel="noreferrer">
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-              Abrir em nova aba
-            </a>
-          </Button>
-          <Button size="sm" variant="outline" asChild className="gap-2">
-            <a href={url} target="_blank" rel="noreferrer" download>
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Baixar
-            </a>
-          </Button>
-        </div>
+        {safeExternalUrl(url, { allowBlob: true }) && (
+          <div className="flex items-center gap-2 pt-1">
+            <Button size="sm" asChild className="gap-2">
+              <a href={safeExternalUrl(url, { allowBlob: true })} target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                Abrir em nova aba
+              </a>
+            </Button>
+            <Button size="sm" variant="outline" asChild className="gap-2">
+              <a href={safeExternalUrl(url, { allowBlob: true })} target="_blank" rel="noopener noreferrer" download>
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                Baixar
+              </a>
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

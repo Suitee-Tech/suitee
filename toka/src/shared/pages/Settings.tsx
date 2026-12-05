@@ -62,6 +62,7 @@ export function Settings() {
   }, [filteredTabs, activeTab]);
 
   const markChanged = useCallback(() => setHasChanges(true), []);
+  const clearChanged = useCallback(() => setHasChanges(false), []);
 
   // Trocar de aba desmonta a aba ativa. Sem esta guarda, a edição local era
   // descartada e o botão "Salvar" continuava habilitado, dando a impressão de
@@ -81,6 +82,7 @@ export function Settings() {
 
   const discardAndSwitch = useCallback(() => {
     if (!pendingTab) return;
+    tabRef.current?.discard?.();
     setActiveTab(pendingTab);
     setHasChanges(false);
     setPendingTab(null);
@@ -211,7 +213,7 @@ export function Settings() {
                 >
                   {activeTab === "profile" && <ProfileTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "company" && <CompanyTab ref={tabRef} onChange={markChanged} />}
-                  {activeTab === "appearance" && <AppearanceTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "appearance" && <AppearanceTab ref={tabRef} onChange={markChanged} onClean={clearChanged} />}
                   {activeTab === "permissions" && <PermissionsTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "notifications" && <NotificationsTab key={`${user?.id}:${user?.current_company_id}`} ref={tabRef} onChange={markChanged} />}
                   {activeTab === "integrations" && <IntegrationsTab ref={tabRef} onChange={markChanged} />}
@@ -243,7 +245,10 @@ export function Settings() {
         cancelLabel="Continuar editando"
         variant="warning"
         onCancel={() => blocker.reset?.()}
-        onConfirm={() => blocker.proceed?.()}
+        onConfirm={() => {
+          tabRef.current?.discard?.();
+          blocker.proceed?.();
+        }}
       />
     </div>
   );

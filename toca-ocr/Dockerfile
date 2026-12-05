@@ -6,8 +6,9 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_DEFAULT_TIMEOUT=300 \
     PIP_RETRIES=10 \
     HF_HUB_DOWNLOAD_TIMEOUT=300 \
-    DOCLING_ARTIFACTS_PATH=/root/.cache/docling \
-    EASYOCR_MODULE_PATH=/root/.cache/easyocr
+    HF_HOME=/home/app/.cache/huggingface \
+    DOCLING_ARTIFACTS_PATH=/home/app/.cache/docling \
+    EASYOCR_MODULE_PATH=/home/app/.cache/easyocr
 
 WORKDIR /app
 
@@ -15,7 +16,11 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libgl1 \
         libglib2.0-0 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app \
+    && useradd --system --gid app --create-home --home-dir /home/app app \
+    && mkdir -p /home/app/.cache/docling /home/app/.cache/easyocr /home/app/.cache/huggingface \
+    && chown -R app:app /home/app/.cache /app
 
 COPY requirements.txt .
 RUN pip install --timeout 300 --retries 10 -r requirements.txt
@@ -33,11 +38,14 @@ RUN pip install --timeout 300 --retries 10 -r requirements.txt
 # SKIP_MODEL_DOWNLOAD=1 gera uma imagem sem os modelos (só para dev local com
 # o volume docling_models já populado) — ver scripts/fetch_models.sh.
 ARG SKIP_MODEL_DOWNLOAD=0
-COPY scripts/fetch_models.sh /usr/local/bin/fetch_models.sh
+COPY --chown=app:app scripts/fetch_models.sh /usr/local/bin/fetch_models.sh
 RUN chmod +x /usr/local/bin/fetch_models.sh \
-    && SKIP_MODEL_DOWNLOAD="${SKIP_MODEL_DOWNLOAD}" /usr/local/bin/fetch_models.sh
+    && SKIP_MODEL_DOWNLOAD="${SKIP_MODEL_DOWNLOAD}" /usr/local/bin/fetch_models.sh \
+    && chown -R app:app /home/app/.cache
 
-COPY app ./app
+COPY --chown=app:app app ./app
+
+USER app
 
 EXPOSE 5001
 

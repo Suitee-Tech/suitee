@@ -10,6 +10,8 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-portal/docs"
 	swaggerFiles "github.com/swaggo/files"
@@ -26,7 +28,7 @@ func SetupRouter(
 ) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
-		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
+		logger.Error("Failed to initialize JWKS", "error", err.Error())
 	}
 
 	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
@@ -36,9 +38,12 @@ func SetupRouter(
 	_ = validation.InitGin()
 
 	r := gin.New()
+	r.Use(pkgmw.RequestID())
+	r.Use(tracing.Middleware("toca-portal"))
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-portal"))
+	r.Use(pkgmw.RequestTimeout(0))
 
 	r.GET("/metrics", metrics.Handler())
 

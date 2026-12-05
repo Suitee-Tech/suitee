@@ -24,6 +24,7 @@ import {
 import type { Signer } from "../../services/deal.service";
 import { useContractSignatureEnvelope } from "../../../features/esteira/components/esteira/useContractSignatureEnvelope";
 import { SignerFormModal, type SignerFormValues } from "./SignerFormModal";
+import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 import { SigningGroupBadge } from "./SigningGroupBadge";
 import {
   activeGroupLabel,
@@ -330,11 +331,11 @@ export function ContractSignaturePanel({
                     {signatory.role}
                   </span>
                   <div className="flex items-center gap-2">
-                    {signerSignatureUrl && turn !== "SIGNED" && (
+                    {signerSignatureUrl && turn !== "SIGNED" && safeExternalUrl(signerSignatureUrl, { allowRelative: false }) && (
                       <a
-                        href={signerSignatureUrl}
+                        href={safeExternalUrl(signerSignatureUrl, { allowRelative: false })}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="text-xs font-bold text-primary-600 hover:underline"
                         title="Abrir página de assinatura"
                       >

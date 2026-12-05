@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from '@playwright/test';
+import { waitForSettledUi } from './fixtures/waitForSettledUi';
 
 // Contraste no MODO NOTURNO (WCAG 2.1 AA).
 //
@@ -313,7 +314,7 @@ test.describe('Modo noturno — contraste (WCAG AA)', () => {
     await expect(page.getByRole('heading', { name: 'Novo Lead', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /Captação de imóvel/ }).click();
     // Espera a animação de entrada do painel: durante ela as cores ainda interpolam.
-    await page.waitForTimeout(500);
+    await waitForSettledUi(page);
 
     expectNoContrastFailure(await page.evaluate(MEASURE));
   });
@@ -322,9 +323,9 @@ test.describe('Modo noturno — contraste (WCAG AA)', () => {
     await gotoLeadsDark(page);
     await page.getByRole('main').getByRole('button', { name: 'Novo Lead', exact: true }).click();
     await page.getByRole('button', { name: /Captação de imóvel/ }).click();
-    await page.waitForTimeout(300);
+    await waitForSettledUi(page);
     await page.locator('button[role="combobox"]').last().click();
-    await page.waitForTimeout(400);
+    await waitForSettledUi(page);
 
     expectNoContrastFailure(await page.evaluate(MEASURE));
   });
@@ -368,7 +369,7 @@ test.describe('Modo noturno — contraste (WCAG AA)', () => {
   test('drawer de Novo compromisso (Agenda) em AA', async ({ page }) => {
     await gotoDark(page, '/agenda');
     await page.getByRole('button', { name: 'Novo', exact: true }).first().click();
-    await page.waitForTimeout(600);
+    await waitForSettledUi(page);
 
     const rows = await page.evaluate(MEASURE);
     // O painel de verdade abriu? (guarda contra medir a tela de trás.)
@@ -379,7 +380,7 @@ test.describe('Modo noturno — contraste (WCAG AA)', () => {
   test('drawer de Nova proposta (Esteira) em AA', async ({ page }) => {
     await gotoDark(page, '/esteira');
     await page.getByRole('button', { name: /Nova Proposta/i }).first().click();
-    await page.waitForTimeout(600);
+    await waitForSettledUi(page);
 
     const rows = await page.evaluate(MEASURE);
     expect(rows.some((row) => /Nova proposta|Selecione um cliente/i.test(row.text))).toBe(true);
@@ -389,7 +390,7 @@ test.describe('Modo noturno — contraste (WCAG AA)', () => {
   test('drawer de Novo Lançamento (Financeiro) em AA', async ({ page }) => {
     await gotoDark(page, '/financeiro/lancamentos');
     await page.getByRole('button', { name: /^Novo$/ }).first().click();
-    await page.waitForTimeout(600);
+    await waitForSettledUi(page);
 
     const rows = await page.evaluate(MEASURE);
     // O aviso "Repasses não são lançados manualmente" era um chip claro com

@@ -88,9 +88,11 @@ func main() {
 	root := flag.String("root", ".", "repository root")
 	flag.Parse()
 
-	if _, err := os.Stat(filepath.Join(*root, "go.work")); err != nil {
-		fmt.Fprintf(os.Stderr, "check-tenant-scoped-writes: %s does not look like the repo root (no go.work)\n", *root)
-		os.Exit(2)
+	for _, marker := range []string{"pkg/go.mod", "gateway/go.mod"} {
+		if _, err := os.Stat(filepath.Join(*root, marker)); err != nil {
+			fmt.Fprintf(os.Stderr, "check-tenant-scoped-writes: %s does not look like the repo root (missing %s)\n", *root, marker)
+			os.Exit(2)
+		}
 	}
 
 	var violations []violation

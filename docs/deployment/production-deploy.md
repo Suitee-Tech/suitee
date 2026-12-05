@@ -115,6 +115,9 @@ END $$;
 
 -- O ledger de checksums é append-only e exclusivo da role de migrations.
 REVOKE ALL PRIVILEGES ON TABLE ops.deployment_migration_checksums FROM toca_app, toca_service;
+-- Tabelas append-only ou geridas apenas pelo pool de serviço não devem manter DML direto de toca_app.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE financial.journal_entries, financial.platform_subscriptions, financial.platform_subscription_payments FROM toca_app;
+REVOKE ALL PRIVILEGES ON TABLE financial.platform_subscription_events FROM toca_app;
 ```
 
 Se `MIGRATION_DATABASE_URI` usar uma role DDL diferente de `postgres`, substitua `postgres` no `ALTER DEFAULT PRIVILEGES` pela role real. Não dê acesso ao ledger `ops.deployment_migration_checksums` para nenhuma role de runtime. Para novas tabelas em `ops`, declare os grants específicos na migration que as cria.

@@ -100,6 +100,8 @@ describe("resolveMediaUrl", () => {
     "javascript:alert(1)",
     "file:///tmp/photo.png",
     "data:text/html,<script>alert(1)</script>",
+    "data:image/svg+xml,<svg onload='alert(1)'/>",
+    "data:image/svg+xml;base64,PHN2Zz4=",
     "https://project.supabase.co/storage/v1/object/authenticated/toca-documents/private.png",
   ])("rejects a non-renderable media URL: %s", (url) => {
     expect(resolveMediaUrl(url)).toBeNull();

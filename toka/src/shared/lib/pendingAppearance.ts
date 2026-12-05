@@ -11,13 +11,40 @@
 // "alterações não salvas". Salvar limpa o rascunho — a partir daí o valor do
 // tenant volta a mandar (é o que faz uma mudança do admin chegar aos usuários).
 const PENDING_APPEARANCE_KEY = "suitee-appearance-pending";
+const PENDING_APPEARANCE_INDEX_KEY = `${PENDING_APPEARANCE_KEY}:__keys__`;
 
 /** Campos de `AppearanceSettings` ainda não enviados ao servidor. */
 export type PendingAppearance = Record<string, unknown>;
 
-export function readPendingAppearance(): PendingAppearance | null {
+export function pendingAppearanceStorageKey(tenantId?: string | null): string {
+  const cleanTenant = typeof tenantId === "string" ? tenantId.trim() : "";
+  return cleanTenant ? `${PENDING_APPEARANCE_KEY}:${cleanTenant}` : PENDING_APPEARANCE_KEY;
+}
+
+function readIndexedKeys(): string[] {
   try {
-    const raw = localStorage.getItem(PENDING_APPEARANCE_KEY);
+    const raw = localStorage.getItem(PENDING_APPEARANCE_INDEX_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordIndexedKey(key: string): void {
+  const keys = readIndexedKeys();
+  if (keys.includes(key)) return;
+  try {
+    localStorage.setItem(PENDING_APPEARANCE_INDEX_KEY, JSON.stringify([...keys, key]));
+  } catch {
+    // idem
+  }
+}
+
+export function readPendingAppearance(tenantId?: string | null): PendingAppearance | null {
+  try {
+    const raw = localStorage.getItem(pendingAppearanceStorageKey(tenantId));
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
@@ -28,24 +55,49 @@ export function readPendingAppearance(): PendingAppearance | null {
   }
 }
 
-export function writePendingAppearance(value: PendingAppearance): void {
+export function writePendingAppearance(value: PendingAppearance, tenantId?: string | null): void {
   try {
-    localStorage.setItem(PENDING_APPEARANCE_KEY, JSON.stringify(value));
+    const key = pendingAppearanceStorageKey(tenantId);
+    localStorage.setItem(key, JSON.stringify(value));
+    recordIndexedKey(key);
   } catch {
     // Sem persistência local o app segue com o valor em memória.
   }
 }
 
-export function clearPendingAppearance(): void {
+export function clearPendingAppearance(tenantId?: string | null): void {
   try {
-    localStorage.removeItem(PENDING_APPEARANCE_KEY);
+    localStorage.removeItem(pendingAppearanceStorageKey(tenantId));
+    if (tenantId) {
+      localStorage.removeItem(PENDING_APPEARANCE_KEY);
+    }
   } catch {
     // idem
   }
 }
 
-export function hasPendingAppearance(): boolean {
-  return readPendingAppearance() !== null;
+export function clearAllPendingAppearance(): void {
+  try {
+    const keysToRemove = new Set<string>([PENDING_APPEARANCE_KEY, ...readIndexedKeys()]);
+    if (typeof localStorage.key === "function" && typeof localStorage.length === "number") {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && (key === PENDING_APPEARANCE_KEY || key.startsWith(`${PENDING_APPEARANCE_KEY}:`))) {
+          keysToRemove.add(key);
+        }
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+    localStorage.removeItem(PENDING_APPEARANCE_INDEX_KEY);
+  } catch {
+    // idem
+  }
+}
+
+export function hasPendingAppearance(tenantId?: string | null): boolean {
+  return readPendingAppearance(tenantId) !== null;
 }
 
 /**

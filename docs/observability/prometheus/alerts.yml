@@ -24,41 +24,6 @@ groups:
           summary: "{{ $labels.job }} is unavailable"
           description: "The service has missed Prometheus scrapes for two minutes."
 
-  # P2-REVOCATION — Redis fail-open alerting for toca-auth.
-  # When Redis is down the service continues to operate but revoked tokens and
-  # OTPs remain accepted until Redis recovers (fail-open). This group fires
-  # before the outage is long enough to represent a meaningful security window.
-  - name: toca-auth-redis
-    rules:
-      - alert: TocaAuthRedisDown
-        expr: toca_auth_redis_up == 0
-        for: 2m
-        labels:
-          severity: critical
-          service: toca-auth
-          subsystem: redis
-        annotations:
-          summary: "Redis indisponível em toca-auth"
-          description: |
-            O Redis usado por toca-auth para revogação de tokens e OTP está
-            inacessível há mais de 2 minutos. Tokens revogados continuam
-            válidos (fail-open) até o Redis recuperar. Verificar container
-            toca-redis-1 e a URI configurada em REDIS_URI.
-
-      - alert: TocaAuthRedisErrorBurst
-        expr: increase(toca_auth_redis_errors_total[5m]) > 10
-        for: 2m
-        labels:
-          severity: warning
-          service: toca-auth
-          subsystem: redis
-        annotations:
-          summary: "Burst de erros Redis em toca-auth ({{ $labels.operation }})"
-          description: |
-            Mais de 10 erros de operação Redis do tipo {{ $labels.operation }}
-            em 5 minutos em toca-auth. O serviço opera em fail-open: OTPs e
-            revogações de token podem estar sendo ignorados silenciosamente.
-
       - alert: SuiteeHTTPErrorBudgetFastBurn
         expr: |
           (
@@ -120,6 +85,41 @@ groups:
           summary: "AI HTTP p99 latency is high"
           description: "toca-ai request p99 has exceeded eight seconds for ten minutes."
 
+  # P2-REVOCATION — Redis fail-open alerting for toca-auth.
+  # When Redis is down the service continues to operate but revoked tokens and
+  # OTPs remain accepted until Redis recovers (fail-open). This group fires
+  # before the outage is long enough to represent a meaningful security window.
+  - name: toca-auth-redis
+    rules:
+      - alert: TocaAuthRedisDown
+        expr: toca_auth_redis_up{job="toca-auth"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: toca-auth
+          subsystem: redis
+        annotations:
+          summary: "Redis indisponível em toca-auth"
+          description: |
+            O Redis usado por toca-auth para revogação de tokens e OTP está
+            inacessível há mais de 2 minutos. Tokens revogados continuam
+            válidos (fail-open) até o Redis recuperar. Verificar container
+            toca-redis-1 e a URI configurada em REDIS_URI.
+
+      - alert: TocaAuthRedisErrorBurst
+        expr: increase(toca_auth_redis_errors_total{job="toca-auth"}[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+          service: toca-auth
+          subsystem: redis
+        annotations:
+          summary: "Burst de erros Redis em toca-auth ({{ $labels.operation }})"
+          description: |
+            Mais de 10 erros de operação Redis do tipo {{ $labels.operation }}
+            em 5 minutos em toca-auth. O serviço opera em fail-open: OTPs e
+            revogações de token podem estar sendo ignorados silenciosamente.
+
   - name: suitee-event-reliability
     rules:
       - alert: SuiteeOutboxBacklog
@@ -133,13 +133,13 @@ groups:
           description: "More than 100 outbox rows have remained pending for five minutes."
 
       - alert: SuiteeOutboxPermanentFailure
-        expr: events_outbox_failed_gauge > 0
+        expr: max(events_outbox_failed_gauge) > 0
         for: 1m
         labels:
           severity: critical
           subsystem: events
         annotations:
-          summary: "Permanent outbox failures on {{ $labels.job }}"
+          summary: "Permanent outbox failures in events.outbox_events"
           description: "At least one event exhausted its retry budget."
 
       # Fase 1.3 do plano de inadimplência — o gauge acima só enxerga a

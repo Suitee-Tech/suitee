@@ -1,11 +1,16 @@
 package response
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 )
+
+const statusClientClosedRequest = 499
 
 // M17 — erros internos (SQL) devolvidos ao cliente.
 //
@@ -19,8 +24,9 @@ import (
 // Contrato: `InternalError` responde 500 com mensagem GENÉRICA (e um
 // `error_id` estável para correlacionar com o log/observabilidade) enquanto o
 // detalhe é registrado no log estruturado com rota, método, request_id e
-// tenant. Quem precisa de mensagem específica para o usuário tem que tratar o
-// erro antes (validação → 400, autorização → 403, inexistente → 404).
+// tenant. Timeouts (statement_timeout / DeadlineExceeded) mapeiam para 504 e
+// cancelamentos pelo cliente (`context.Canceled` sem SQLSTATE 57014/deadline)
+// mapeiam para 499 para não poluir SLO de 5xx.
 func InternalError(c *gin.Context, err error) {
 	detail := ""
 	if err != nil {
@@ -41,6 +47,32 @@ func InternalError(c *gin.Context, err error) {
 				requestID = c.GetHeader("X-Request-ID")
 			}
 		}
+	}
+
+	if err != nil && database.IsTimeout(err) {
+		if errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+			(c == nil || c.Request == nil || errors.Is(c.Request.Context().Err(), context.Canceled)) {
+			logger.Warn("http.client_canceled",
+				"event", "http.client_canceled",
+				"error", detail,
+				"path", path,
+				"method", method,
+				"request_id", requestID,
+				"tenant_id", tenantID,
+			)
+			Error(c, statusClientClosedRequest, "Requisição cancelada pelo cliente.")
+			return
+		}
+		logger.Warn("http.gateway_timeout",
+			"event", "http.gateway_timeout",
+			"error", detail,
+			"path", path,
+			"method", method,
+			"request_id", requestID,
+			"tenant_id", tenantID,
+		)
+		GatewayTimeout(c, "Tempo limite excedido ao processar a requisição.")
+		return
 	}
 
 	logger.Error("http.internal_error",

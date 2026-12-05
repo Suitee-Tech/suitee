@@ -19,6 +19,8 @@ import { PageState } from "../ui/page-state";
 import { PageHeader } from "../ui/page-header";
 import { Button } from "../ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
+import { useOptionalAuth } from "../context/AuthContext";
+import { contractsKeys } from "../contracts/queries";
 import { contractService } from "../services/contract.service";
 import { signatureService } from "../services/signature.service";
 import { Contract, ContractStatus, type SignatureEnvelope } from "../contracts/types";
@@ -111,17 +113,18 @@ const FILTERS: { key: string; label: string }[] = [
 export function Contracts() {
   const navigate = useNavigate();
   const { focusMode } = useFocusMode();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
   const contractsQuery = useQuery({
-    queryKey: ["contracts", "list"],
+    queryKey: contractsKeys.list(tenantId),
     queryFn: () => contractService.getAll(),
     staleTime: 30_000,
   });
 
   const envelopesQuery = useQuery({
-    queryKey: ["signature", "envelopes", "list"],
+    queryKey: ["signature", tenantId ?? "no-tenant", "envelopes", "list"],
     queryFn: () => signatureService.list().catch(() => [] as SignatureEnvelope[]),
     staleTime: 30_000,
   });

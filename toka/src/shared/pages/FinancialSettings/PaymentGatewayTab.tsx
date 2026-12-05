@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { safeExternalUrl } from "../../utils/sanitizeHtmlUrl";
 import {
   CheckCircle2,
   XCircle,
@@ -511,7 +512,7 @@ export function PaymentGatewayTab() {
             Atualizar
           </Button>
           <a
-            href={status?.docs_url ?? `${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/swagger/index.html`}
+            href={safeExternalUrl(status?.docs_url, { allowRelative: true }) ?? `${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/swagger/index.html`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--radius)] text-sm font-medium border border-input bg-background hover:bg-accent hover:text-accent-foreground transition-colors"

@@ -96,7 +96,7 @@ func (h *SettingsHandler) GetPreferences(c *gin.Context) {
 
 	prefs, err := h.prefsService.GetPreferences(c.Request.Context(), accountID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		response.InternalError(c, err)
 		return
 	}
 

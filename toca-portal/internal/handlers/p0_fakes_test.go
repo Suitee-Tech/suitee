@@ -251,7 +251,7 @@ func (f *fakeLeadRepo) Update(_ context.Context, pl *lead.PortalLead) error {
 	return nil
 }
 
-func (f *fakeLeadRepo) GetByPortalAndContact(_ context.Context, _, _, _ string) (*lead.PortalLead, error) {
+func (f *fakeLeadRepo) GetByPortalAndContact(_ context.Context, _, _, _, _ string) (*lead.PortalLead, error) {
 	return nil, nil
 }
 

@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install PostgreSQL tools
         run: sudo apt-get update && sudo apt-get install -y postgresql postgresql-client
@@ -22,7 +22,7 @@ jobs:
         run: bash scripts/dr/drill-local.sh "$RUNNER_TEMP/dr-evidence.md"
 
       - name: Publish drill evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dr-drill-${{ github.run_id }}
           path: ${{ runner.temp }}/dr-evidence.md
