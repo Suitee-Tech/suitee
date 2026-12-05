@@ -34,7 +34,7 @@ export interface LeadHeroPropertyCardProps {
   dealIdByLead: Map<string, string>;
   handleOpenChat: (lead: PortalOverviewLead) => void;
   openVisitPicker: (lead: PortalOverviewLead) => void;
-  handleCancelVisit: (leadId: string, visitId: string) => void;
+  handleCancelVisit: (lead: PortalOverviewLead) => Promise<void>;
 }
 
 // ── Componente ───────────────────────────────────────────────────────────────
@@ -60,9 +60,9 @@ export function LeadHeroPropertyCard(props: LeadHeroPropertyCardProps) {
     <div className="rounded-2xl border-2 border-primary/30 bg-card overflow-hidden shadow-sm">
       {/* Imagem full-width */}
       <div className="relative w-full h-52 bg-muted overflow-hidden">
-        {rec?.media_images?.length > 0 ? (
+        {(rec?.media_images?.length ?? 0) > 0 ? (
           <PropertyMediaCarousel
-            images={rec.media_images.map((u: string) => ({ url: u }))}
+            images={(rec.media_images ?? []).map((u: string) => ({ url: u }))}
             fallbackUrl={rec.thumbnail_url}
             alt={rec?.title || "Imóvel"}
             className="w-full h-full"

@@ -20,6 +20,7 @@ import (
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -147,12 +148,7 @@ func (h *PropertyHandler) ListInternal(c *gin.Context) {
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "100"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	if limit <= 0 || limit > 500 {
-		limit = 100
-	}
-	if offset < 0 {
-		offset = 0
-	}
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 100, 500)
 
 	ctx := pkgctx.WithTenantID(c.Request.Context(), tenantID)
 	properties, total, err := h.service.GetAll(ctx, property.PropertyFilter{Limit: limit, Offset: offset})
@@ -161,7 +157,6 @@ func (h *PropertyHandler) ListInternal(c *gin.Context) {
 		return
 	}
 
-	page := int(offset/limit) + 1
 	response.Paginated(c, "Properties retrieved successfully", properties, page, int(limit), total)
 }
 
@@ -194,6 +189,7 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 
 	limit, _ := strconv.ParseInt(limitStr, 10, 64)
 	offset, _ := strconv.ParseInt(offsetStr, 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 10, 200)
 
 	filter := property.PropertyFilter{
 		Limit:  limit,
@@ -255,7 +251,6 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 	properties, total, err := h.service.GetAll(c.Request.Context(), filter)
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Properties retrieved successfully", []*property.Property{}, page, int(limit), 0)
 			return
 		}
@@ -263,7 +258,6 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Properties retrieved successfully", properties, page, int(limit), total)
 }
 

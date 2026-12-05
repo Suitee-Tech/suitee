@@ -28,11 +28,15 @@ FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc
 
 WORKDIR /app
 
+RUN addgroup -S app && adduser -S -G app app
+
 COPY --from=builder /server ./server
 
 EXPOSE 8092
 
 HEALTHCHECK --interval=15s --timeout=5s --retries=3 --start-period=15s \
     CMD wget --quiet --tries=1 --spider "http://127.0.0.1:8092/ready" || exit 1
+
+USER app
 
 ENTRYPOINT ["/app/server"]

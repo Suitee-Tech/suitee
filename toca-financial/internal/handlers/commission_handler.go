@@ -259,15 +259,8 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 // @Router       /commissions [get]
 func (h *CommissionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
-	if limit <= 0 {
-		limit = 10
-	} else if limit > 200 {
-		limit = 200
-	}
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	if offset < 0 {
-		offset = 0
-	}
+	limit, offset, page := normalizePagingWithDefault(limit, offset, 10)
 	propertyID := c.Query("property_id")
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -290,7 +283,6 @@ func (h *CommissionHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Commissions retrieved successfully", commissions, page, int(limit), total)
 }
 
@@ -360,12 +352,12 @@ func (h *CommissionHandler) ListByBroker(c *gin.Context) {
 	}
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePaging(limit, offset)
 	out, total, err := h.service.ListByBroker(c.Request.Context(), tenantID, c.Param("brokerId"), limit, offset)
 	if err != nil {
 		respondInternalError(c, err)
 		return
 	}
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Commissions retrieved successfully", out, page, int(limit), total)
 }
 

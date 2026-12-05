@@ -22,7 +22,7 @@ export interface LeadHeroNoPropertyProps {
   dealIdByLead: Map<string, string>;
   handleOpenChat: (lead: PortalOverviewLead) => void;
   openVisitPicker: (lead: PortalOverviewLead) => void;
-  handleCancelVisit: (leadId: string, visitId: string) => void;
+  handleCancelVisit: (lead: PortalOverviewLead) => Promise<void>;
 }
 
 export function LeadHeroNoProperty({

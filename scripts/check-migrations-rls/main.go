@@ -181,6 +181,12 @@ func main() {
 
 	failures = append(failures, checkIdentityTables(allTables, staticRLS, staticPolicies, dynamicSchemas)...)
 
+	legacyClaimFailures, err := checkLegacyJWTClaims(files)
+	if err != nil {
+		fail(2, "check legacy JWT claims: %v", err)
+	}
+	failures = append(failures, legacyClaimFailures...)
+
 	// Stale-allowlist check — drift here is how the allowlist quietly
 	// expands its blast radius. If an allowlisted table no longer
 	// appears in the migration set, the entry should be removed.

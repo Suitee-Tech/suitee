@@ -64,4 +64,20 @@ func TestInternalRoutesUseRequireInternalKeyGuard(t *testing.T) {
 	if !limited {
 		t.Fatalf("a rota interna não aplicou o rate limit da guarda RequireInternalKey")
 	}
+
+	// Chave restrita a tenant-a NÃO pode consultar membros de c1 (tenant-vitima).
+	t.Setenv("INTERNAL_SERVICE_KEYS", "toca-deal:chave-scoped:tenant-a")
+	auth.ReloadServiceKeyRegistry()
+	forbidden := namedKey("/api/v1/auth/internal/companies/c1/members", "chave-scoped")
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("chave restrita a tenant-a acessou c1 (status=%d, want 403): %s", forbidden.Code, forbidden.Body.String())
+	}
+
+	// Rota mock /customers/:accountId/summary foi removida do toca-auth.
+	deadRoute := httptest.NewRequest(http.MethodGet, "/api/v1/customers/acc-1/summary", nil)
+	deadRec := httptest.NewRecorder()
+	router.ServeHTTP(deadRec, deadRoute)
+	if deadRec.Code != http.StatusNotFound {
+		t.Fatalf("rota mock /customers/:accountId/summary deveria responder 404, veio %d", deadRec.Code)
+	}
 }

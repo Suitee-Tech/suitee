@@ -246,7 +246,7 @@ export function LiveMonitorTab({
                     animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
                     transition={{ type: "spring", stiffness: 400, damping: 25 }}
-                    className={clsx("bg-card border shadow-sm relative overflow-hidden rounded-xl flex-shrink-0", i === 0 ? "border-status-ok/40 ring-1 ring-emerald-100" : "border-border")}
+                    className={clsx("bg-card border shadow-sm relative overflow-hidden rounded-xl flex-shrink-0", i === 0 ? "border-status-ok/40 ring-1 ring-status-ok/20" : "border-border")}
                   >
                     {i === 0 && <div className="absolute top-0 left-0 w-1 h-full bg-status-ok rounded-l-xl" />}
 

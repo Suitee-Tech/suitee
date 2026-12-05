@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/apidocs"
@@ -14,7 +15,9 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/pkg/virusscan"
 	_ "github.com/oginoino/toca/toca-deal/docs"
@@ -56,9 +59,15 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	r := gin.New()
 	r.MaxMultipartMemory = 8 << 20 // 8 MB
-	r.Use(gin.Recovery())
+	// RequestID FIRST so trace_id/span_id/request_id are stamped before
+	// tracing/logging and BEFORE routes register so Gin attaches them to
+	// every handler chain. Keep RequestTimeout below axios 20s ceiling.
+	r.Use(pkgmw.RequestID())
+	r.Use(tracing.Middleware("toca-deal"))
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-deal"))
+	r.Use(pkgmw.RequestTimeout(18 * time.Second))
+	r.Use(gin.Recovery())
 
 	r.GET("/metrics", metrics.Handler())
 

@@ -87,7 +87,7 @@ export function DealRecommendedProperty({
                   <Heart
                     className={
                       favoriteIds.has(prop.id)
-                        ? "w-3.5 h-3.5 text-status-ok fill-emerald-600"
+                        ? "w-3.5 h-3.5 text-status-ok fill-current"
                         : "w-3.5 h-3.5 text-muted-foreground/70"
                     }
                   />

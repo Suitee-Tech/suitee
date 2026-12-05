@@ -95,7 +95,7 @@ export function PortalChatHeader({
           <div className="flex items-center gap-1.5">
             <h2 className="truncate text-sm font-bold text-foreground md:text-base">{channelName}</h2>
             {channel.type === 'whatsapp' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-status-ok-soft px-1.5 py-0.5 text-caption font-semibold text-status-ok">
                 <MessageCircle className="size-3 shrink-0" aria-hidden="true" />
                 WhatsApp
               </span>

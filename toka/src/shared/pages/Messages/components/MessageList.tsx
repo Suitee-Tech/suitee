@@ -12,8 +12,8 @@ interface MessageListProps {
   typingUsers: Record<string, { userId: string; senderName: string; timeoutId: NodeJS.Timeout }>;
   userId: string;
   showScrollButton: boolean;
-  messagesEndRef: React.RefObject<HTMLDivElement>;
-  messagesContainerRef: React.RefObject<HTMLDivElement>;
+  messagesEndRef: React.RefObject<HTMLDivElement | null>;
+  messagesContainerRef: React.RefObject<HTMLDivElement | null>;
   handleScroll: () => void;
   scrollToBottom: () => void;
   resolveParticipantName: (id: string, name?: string) => string;
@@ -27,11 +27,11 @@ interface MessageListProps {
   menuFocusComposer: React.MutableRefObject<boolean>;
   longPressTarget: React.MutableRefObject<Message | null>;
   longPress: {
-    onTouchStart: (event: React.TouchEvent) => void;
-    onTouchMove: (event: React.TouchEvent) => void;
-    onTouchEnd: (event: React.TouchEvent) => void;
-    onTouchCancel: (event: React.TouchEvent) => void;
-    onClickCapture: (event: React.MouseEvent) => void;
+    onTouchStart: (event: React.TouchEvent<HTMLElement>) => void;
+    onTouchMove: (event: React.TouchEvent<HTMLElement>) => void;
+    onTouchEnd: () => void;
+    onTouchCancel: () => void;
+    onClickCapture: (event: React.MouseEvent<HTMLElement>) => void;
   };
 }
 

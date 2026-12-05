@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -308,6 +309,32 @@ func (s *ContractService) SyncDealSignersFromActiveContract(ctx context.Context,
 	contracts, err := s.contractRepo.GetByDealID(ctx, tenantID, dealID)
 	if err != nil {
 		return fmt.Errorf("lookup contracts for deal %s: %w", dealID, err)
+	}
+	if len(contracts) > 1 && s.signature != nil {
+		var wg sync.WaitGroup
+		for _, c := range contracts {
+			if c == nil || c.Status == contract.StatusSigned {
+				continue
+			}
+			wg.Add(1)
+			go func(ct *contract.Contract) {
+				defer wg.Done()
+				if err := s.refreshContractFromEnvelope(ctx, tenantID, ct); err != nil {
+					log.Printf("SyncDealSignersFromActiveContract: refresh from envelope failed for contract=%s deal=%s tenant=%s: %v (continuing with cached contract)",
+						ct.ID, dealID, tenantID, err)
+				}
+			}(c)
+		}
+		wg.Wait()
+		for _, c := range contracts {
+			if c == nil {
+				continue
+			}
+			if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	for _, c := range contracts {
 		if c == nil {

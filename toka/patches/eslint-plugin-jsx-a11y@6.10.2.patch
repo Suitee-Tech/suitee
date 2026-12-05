@@ -1,0 +1,28 @@
+diff --git a/lib/util/mayContainChildComponent.js b/lib/util/mayContainChildComponent.js
+index 9c12846d93a699b3870fcc682b70318d549a9b11..13c3a5d700b039573ef8ab1ded5ca5fadfa804e5 100644
+--- a/lib/util/mayContainChildComponent.js
++++ b/lib/util/mayContainChildComponent.js
+@@ -5,7 +5,8 @@ Object.defineProperty(exports, "__esModule", {
+ });
+ exports["default"] = mayContainChildComponent;
+ var _jsxAstUtils = require("jsx-ast-utils");
+-var _minimatch = _interopRequireDefault(require("minimatch"));
++var _minimatchMod = require("minimatch");
++var _minimatch = { "default": typeof _minimatchMod === "function" ? _minimatchMod : _minimatchMod["default"] || _minimatchMod.minimatch };
+ function _interopRequireDefault(e) { return e && e.__esModule ? e : { "default": e }; }
+ /**
+  * Returns true if it can positively determine that the element lacks an
+diff --git a/lib/util/mayHaveAccessibleLabel.js b/lib/util/mayHaveAccessibleLabel.js
+index 07eb76610957454796da190d118f1b1061bbad20..a155c1c8345674d2d634ee4a5370a37aad2c7400 100644
+--- a/lib/util/mayHaveAccessibleLabel.js
++++ b/lib/util/mayHaveAccessibleLabel.js
+@@ -6,7 +6,8 @@ Object.defineProperty(exports, "__esModule", {
+ exports["default"] = mayHaveAccessibleLabel;
+ var _arrayIncludes = _interopRequireDefault(require("array-includes"));
+ var _jsxAstUtils = require("jsx-ast-utils");
+-var _minimatch = _interopRequireDefault(require("minimatch"));
++var _minimatchMod = require("minimatch");
++var _minimatch = { "default": typeof _minimatchMod === "function" ? _minimatchMod : _minimatchMod["default"] || _minimatchMod.minimatch };
+ function _interopRequireDefault(e) { return e && e.__esModule ? e : { "default": e }; }
+ /**
+  * Returns true if a labelling element is found or if it cannot determine if

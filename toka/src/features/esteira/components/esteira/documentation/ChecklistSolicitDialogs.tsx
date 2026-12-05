@@ -743,14 +743,18 @@ export function BatchRequestDialog({
               const checked = selectedIds.has(item.id);
               return (
                 <li key={item.id}>
-                  <label
+                  <div
                     className={clsx(
-                      "flex cursor-pointer items-start justify-between gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors",
+                      "flex items-start justify-between gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors",
                       checked ? "bg-card shadow-xs" : "opacity-65 hover:bg-card/60",
                     )}
                   >
-                    <span className="flex min-w-0 items-start gap-2.5">
+                    <label
+                      htmlFor={`solicit-item-${item.id}`}
+                      className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5"
+                    >
                       <input
+                        id={`solicit-item-${item.id}`}
                         type="checkbox"
                         checked={checked}
                         disabled={submitting}
@@ -758,15 +762,15 @@ export function BatchRequestDialog({
                         className="mt-1 rounded border-border text-primary focus:ring-primary"
                       />
                       <span className="min-w-0">
-                        <span className="block font-medium text-foreground">{item.name}</span>
+                        {item.name}
                         <span className="flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
                           <span>{item.partyId ? partyNameById[item.partyId] ?? "Parte" : "Geral"}</span>
                           {item.required && <Badge variant="warning">Obrigatório</Badge>}
                           {item.requestMode === "form" && <Badge variant="info">Formulário</Badge>}
                         </span>
                       </span>
-                    </span>
-                  </label>
+                    </label>
+                  </div>
                 </li>
               );
             })}
@@ -774,8 +778,9 @@ export function BatchRequestDialog({
 
           {canDistributeGeneral && (
             <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3">
-              <label className="flex cursor-pointer items-start gap-2.5 text-xs">
+              <div className="flex items-start gap-2.5 text-xs">
                 <input
+                  id="solicit-distribute-general-all"
                   type="checkbox"
                   checked={distributeGeneralToAll}
                   disabled={submitting}
@@ -788,15 +793,15 @@ export function BatchRequestDialog({
                   }}
                   className="mt-0.5 rounded border-border text-primary focus:ring-primary"
                 />
-                <span>
-                  <span className="block font-bold text-foreground">
+                <label htmlFor="solicit-distribute-general-all" className="cursor-pointer">
+                  <strong className="block font-bold text-foreground">
                     Solicitar itens de Geral para todas as partes simultaneamente ({parties.length})
-                  </span>
+                  </strong>
                   <span className="mt-0.5 block text-caption text-muted-foreground">
                     Cada parte selecionada recebe e envia sua própria cópia de forma independente.
                   </span>
-                </span>
-              </label>
+                </label>
+              </div>
 
               {distributeGeneralToAll && (
                 <div className="flex flex-wrap gap-1.5 pl-6">

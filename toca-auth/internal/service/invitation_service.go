@@ -20,6 +20,7 @@ import (
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/pii"
@@ -34,11 +35,23 @@ type InvitationService struct {
 	eventBus       events.EventBus
 	config         *app.Config
 	groupService   *GroupService
+	db             *database.PostgresDB
 	// Service-role (BYPASSRLS) surfaces for the public invite flow, which runs
 	// before/outside a JWT for the target company (no tenant_id claim).
 	accountServiceRepo    account.ServiceRepository
 	credentialServiceRepo auth.ServiceRepository
 	invitationServiceRepo invitation.ServiceRepository
+}
+
+// WithDB attaches the Postgres runner used to execute multi-step invitation
+// acceptance atomically inside a service-role transaction.
+func (s *InvitationService) WithDB(db *database.PostgresDB) *InvitationService {
+	s.db = db
+	return s
+}
+
+type pendingInvitationAccepter interface {
+	AcceptPendingService(ctx context.Context, companyID, id string) error
 }
 
 func NewInvitationService(
@@ -112,8 +125,13 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 		return nil, errors.New("invitation limit exceeded: maximum 20 invitations per day per company")
 	}
 
-	// 2. Check if user already exists in system
-	existingUser, err := s.credentialRepo.GetByEmail(ctx, req.Email)
+	// 2. Check if user already exists in system (cross-tenant credential check via service pool)
+	var existingUser *auth.Credential
+	if svcCred, ok := s.credentialRepo.(auth.ServiceRepository); ok {
+		existingUser, err = svcCred.GetByEmailService(ctx, req.Email)
+	} else {
+		existingUser, err = s.credentialRepo.GetByEmail(ctx, req.Email)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +457,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 	if s.authService == nil || s.authService.supabaseAuth == nil {
 		return nil, errors.New("supabase auth not configured")
 	}
-	if req.Password == "" {
+	if req == nil || req.Password == "" {
 		return nil, errors.New("password is required")
 	}
 
@@ -448,6 +466,19 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 	if err != nil {
 		if req.FirstName == "" {
 			return nil, errors.New("firstname is required to create account")
+		}
+		regReq := *req
+		if strings.TrimSpace(regReq.Email) == "" {
+			regReq.Email = invite.Email
+		}
+		if regReq.ConfirmPassword == "" {
+			regReq.ConfirmPassword = regReq.Password
+		}
+		if regReq.Type == "" {
+			regReq.Type = "individual"
+		}
+		if err := regReq.Validate(); err != nil {
+			return nil, err
 		}
 		sess, err = s.authService.supabaseAuth.SignUp(ctx, invite.Email, req.Password)
 		if err != nil {
@@ -534,91 +565,116 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 }
 
 func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string, req *invitation.AcceptInvitationRequest) error {
-	invite, err := s.invitationServiceRepo.GetByTokenService(ctx, req.Token)
-	if err != nil {
-		return err
-	}
-	if invite == nil {
-		return errors.New("invalid invitation token")
-	}
-	if invite.Status != "pending" {
-		return errors.New("invitation is not pending")
-	}
-	if time.Now().After(invite.ExpiresAt) {
-		_ = s.invitationServiceRepo.UpdateStatusService(ctx, invite.CompanyID, invite.ID, "expired")
-		return errors.New("invitation expired")
-	}
-
-	userAcc, err := s.accountServiceRepo.GetByIDService(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if userAcc == nil {
-		return errors.New("user not found")
-	}
-	userEmail := ""
-	if userAcc.Individual != nil {
-		userEmail = userAcc.Individual.Email
-	}
-	if strings.TrimSpace(strings.ToLower(userEmail)) != strings.TrimSpace(strings.ToLower(invite.Email)) {
-		return errors.New("email mismatch")
-	}
-
-	compAcc, err := s.accountServiceRepo.GetByIDService(ctx, invite.CompanyID)
-	if err != nil {
-		return err
-	}
-	if compAcc == nil {
-		return errors.New("company not found")
-	}
-
-	isMember := false
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == userID {
-			isMember = true
-			break
+	acceptFn := func(workCtx context.Context) error {
+		invite, err := s.invitationServiceRepo.GetByTokenService(workCtx, req.Token)
+		if err != nil {
+			return err
 		}
-	}
+		if invite == nil {
+			return errors.New("invalid invitation token")
+		}
+		if invite.Status != "pending" {
+			return errors.New("invitation is not pending")
+		}
+		if time.Now().After(invite.ExpiresAt) {
+			_ = s.invitationServiceRepo.UpdateStatusService(workCtx, invite.CompanyID, invite.ID, "expired")
+			return errors.New("invitation expired")
+		}
 
-	if !isMember {
-		functionalRole := invite.Role
-		if !pkgAuth.IsAssignableRole(functionalRole) {
-			// Fallback if invalid or empty
-			if s.authService.tenantSettingsRepo != nil {
-				defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, invite.CompanyID)
-				if defRole != "" {
-					functionalRole = defRole
-				} else {
-					functionalRole = "corretor"
-				}
-			} else {
-				functionalRole = "corretor"
+		userAcc, err := s.accountServiceRepo.GetByIDService(workCtx, userID)
+		if err != nil {
+			return err
+		}
+		if userAcc == nil {
+			return errors.New("user not found")
+		}
+		userEmail := ""
+		if userAcc.Individual != nil {
+			userEmail = userAcc.Individual.Email
+		}
+		if strings.TrimSpace(strings.ToLower(userEmail)) != strings.TrimSpace(strings.ToLower(invite.Email)) {
+			return errors.New("email mismatch")
+		}
+
+		// Claim the invitation with WHERE status = 'pending' before mutating the
+		// company member list so concurrent accepts cannot race. Inside
+		// RunInServiceContext, a downstream failure rolls back the status update.
+		if accepter, ok := s.invitationServiceRepo.(pendingInvitationAccepter); ok {
+			if err := accepter.AcceptPendingService(workCtx, invite.CompanyID, invite.ID); err != nil {
+				return err
+			}
+		} else {
+			if err := s.invitationServiceRepo.UpdateStatusService(workCtx, invite.CompanyID, invite.ID, "accepted"); err != nil {
+				return err
 			}
 		}
 
-		// Map profile based on functional role
-		profile := "member"
-		if functionalRole == pkgAuth.FunctionalRoleAdmin {
-			profile = "admin"
+		compAcc, err := s.accountServiceRepo.GetByIDService(workCtx, invite.CompanyID)
+		if err != nil {
+			return err
+		}
+		if compAcc == nil {
+			return errors.New("company not found")
 		}
 
-		compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
-			AccountID:      userID,
-			Profile:        profile,
-			FunctionalRole: functionalRole,
-		})
-		if err := s.accountServiceRepo.UpdateService(ctx, compAcc); err != nil {
+		isMember := false
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == userID {
+				isMember = true
+				break
+			}
+		}
+
+		if !isMember {
+			functionalRole := invite.Role
+			if !pkgAuth.IsAssignableRole(functionalRole) {
+				// Fallback if invalid or empty
+				if s.authService != nil && s.authService.tenantSettingsRepo != nil {
+					defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(workCtx, invite.CompanyID)
+					if defRole != "" {
+						functionalRole = defRole
+					} else {
+						functionalRole = "corretor"
+					}
+				} else {
+					functionalRole = "corretor"
+				}
+			}
+
+			// Map profile based on functional role
+			profile := "member"
+			if functionalRole == pkgAuth.FunctionalRoleAdmin {
+				profile = "admin"
+			}
+
+			compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
+				AccountID:      userID,
+				Profile:        profile,
+				FunctionalRole: functionalRole,
+			})
+			if err := s.accountServiceRepo.UpdateService(workCtx, compAcc); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	if s.db != nil {
+		if err := s.db.RunInServiceContext(ctx, acceptFn); err != nil {
+			return err
+		}
+	} else {
+		if err := acceptFn(ctx); err != nil {
 			return err
 		}
 	}
 
-	if err := s.invitationServiceRepo.UpdateStatusService(ctx, invite.CompanyID, invite.ID, "accepted"); err != nil {
-		return err
-	}
-
 	if s.groupService != nil {
-		if err := s.groupService.EnsureDefaultGroupForMember(ctx, invite.CompanyID, userID); err != nil {
-			logger.Warn("Failed to ensure default group for member upon invitation acceptance", "companyID", invite.CompanyID, "userID", userID, "error", err)
+		if invite, err := s.invitationServiceRepo.GetByTokenService(ctx, req.Token); err == nil && invite != nil {
+			if err := s.groupService.EnsureDefaultGroupForMember(ctx, invite.CompanyID, userID); err != nil {
+				logger.Warn("Failed to ensure default group for member upon invitation acceptance", "companyID", invite.CompanyID, "userID", userID, "error", err)
+			}
 		}
 	}
 

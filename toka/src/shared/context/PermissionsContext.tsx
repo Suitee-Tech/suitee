@@ -171,19 +171,22 @@ export function PermissionsProvider({
     [effectiveFunctionalRole, effectivePermissions, effectiveProfile, hasCurrentScope, user],
   );
 
+  const value = useMemo(
+    () => ({
+      functionalRole: effectiveFunctionalRole,
+      baseRole: effectiveBaseRole,
+      hasTenantWideScope: hasTenantWideScope(effectiveProfile, effectiveFunctionalRole, effectiveBaseRole),
+      profile: effectiveProfile,
+      permissions: effectivePermissions,
+      can,
+      isLoading: effectiveIsLoading,
+      refresh,
+    }),
+    [effectiveFunctionalRole, effectiveBaseRole, effectiveProfile, effectivePermissions, can, effectiveIsLoading, refresh],
+  );
+
   return (
-    <PermissionsContext.Provider
-      value={{
-        functionalRole: effectiveFunctionalRole,
-        baseRole: effectiveBaseRole,
-        hasTenantWideScope: hasTenantWideScope(effectiveProfile, effectiveFunctionalRole, effectiveBaseRole),
-        profile: effectiveProfile,
-        permissions: effectivePermissions,
-        can,
-        isLoading: effectiveIsLoading,
-        refresh,
-      }}
-    >
+    <PermissionsContext.Provider value={value}>
       {children}
     </PermissionsContext.Provider>
   );

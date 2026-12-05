@@ -188,7 +188,7 @@ export function Layout() {
     }
   };
 
-  const filteredNavGroups = getVisibleAdminNavGroups({ user, can });
+  const filteredNavGroups = getVisibleAdminNavGroups({ user, can, hasFeature });
   const canManageSubscription = can("module:admin") && can("settings:manage_general");
   // O indicador conta o estado do plano (teste com prazo, plano ativo, upgrade
   // disponível) em vez de repetir "Assine o Pro" para quem já está no Pro.

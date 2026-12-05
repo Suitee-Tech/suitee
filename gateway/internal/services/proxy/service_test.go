@@ -307,3 +307,18 @@ func TestReverseProxyStripsUpstreamCORSHeaders(t *testing.T) {
 		t.Fatalf("CORS do upstream não deve vazar, veio %q", got)
 	}
 }
+
+func TestReverseProxyPoolsTransportAndMemoizesByTarget(t *testing.T) {
+	svc := New()
+	if svc.standardTransport == nil || svc.streamingTransport == nil {
+		t.Fatal("expected pooled transports initialized on Service")
+	}
+	_ = svc.ReverseProxy("http://127.0.0.1:18080")
+	_ = svc.ReverseProxy("http://127.0.0.1:18080")
+	svc.proxiesMu.RLock()
+	count := len(svc.proxies)
+	svc.proxiesMu.RUnlock()
+	if count != 1 {
+		t.Fatalf("expected 1 memoized proxy for identical target, got %d", count)
+	}
+}

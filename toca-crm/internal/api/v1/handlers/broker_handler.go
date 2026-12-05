@@ -12,6 +12,7 @@ import (
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
@@ -132,14 +133,9 @@ func (h *BrokerHandler) List(c *gin.Context) {
 		return
 	}
 
-	limit, err := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
-	if err != nil || limit <= 0 {
-		limit = 10
-	}
-	offset, err := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
-	if err != nil || offset < 0 {
-		offset = 0
-	}
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := pagination.NormalizeOffsetLimit(limit, offset, 10, 200)
 
 	var active *bool
 	if v := strings.TrimSpace(c.Query("active")); v != "" {
@@ -200,7 +196,6 @@ func (h *BrokerHandler) List(c *gin.Context) {
 	brokers, total, err := h.repo.Search(c.Request.Context(), tenantID, filter)
 	if err != nil {
 		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
 			response.Paginated(c, "Brokers retrieved successfully", []dto.BrokerResponse{}, page, int(limit), 0)
 			return
 		}
@@ -208,7 +203,6 @@ func (h *BrokerHandler) List(c *gin.Context) {
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Brokers retrieved successfully", dto.MapBrokersToDTO(brokers), page, int(limit), total)
 }
 

@@ -123,6 +123,7 @@ export function NovoParceiroModal({
   onCreated,
 }: NovoParceiroModalProps) {
   const { user } = useAuth();
+  const cnpjInputId = useId();
   const [cnpj, setCnpj] = useState("");
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState<CompanyLookup | null>(null);
@@ -250,11 +251,12 @@ export function NovoParceiroModal({
 
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           <div>
-            <label className="block text-sm font-bold text-foreground mb-1.5">
+            <label htmlFor={cnpjInputId} className="block text-sm font-bold text-foreground mb-1.5">
               CNPJ da empresa *
             </label>
             <div className="flex gap-2">
               <DocumentInput
+                id={cnpjInputId}
                 mode="cnpj"
                 value={cnpj}
                 onChange={(v) => {
@@ -319,9 +321,9 @@ export function NovoParceiroModal({
           {found && (
             <>
               <div>
-                <label className="block text-sm font-bold text-foreground mb-2">
+                <p className="block text-sm font-bold text-foreground mb-2">
                   Tipo de vínculo *
-                </label>
+                </p>
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     {
@@ -353,9 +355,9 @@ export function NovoParceiroModal({
               </div>
 
               <div>
-                <label className="block text-sm font-bold text-foreground mb-2">
+                <p className="block text-sm font-bold text-foreground mb-2">
                   Regra Financeira
-                </label>
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                   <LabeledInput
                     label="Royalty (%)"
@@ -775,16 +777,18 @@ export function GerenciarAcordoModal({
               ))}
             </div>
             <div className="flex flex-col sm:flex-row sm:items-end gap-2">
-              <label className="block flex-1 text-label">
-                Regiões (cidade ou bairro)
+              <div className="flex-1 space-y-1">
+                <label htmlFor="partner-sharing-region-input" className="block text-label">
+                  Regiões (cidade ou bairro)
+                </label>
                 <Input
+                  id="partner-sharing-region-input"
                   aria-label="Nova região"
                   value={region}
                   disabled={!editable}
                   onChange={(e) => setRegion(e.target.value)}
-                  className="mt-1"
                 />
-              </label>
+              </div>
               <Button
                 variant="outline"
                 className="shrink-0"

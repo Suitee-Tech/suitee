@@ -1,5 +1,5 @@
 // helpers puros de exibição — sem JSX
-import type { PortalPropertySummary } from "../../services/portal.service";
+import type { PortalMatchedProperty, PortalPropertySummary } from "../../services/portal.service";
 
 export function matchLabel(score?: number): string {
   if (typeof score !== "number") return "Selecionado para você";
@@ -8,8 +8,8 @@ export function matchLabel(score?: number): string {
   return "Combinação possível";
 }
 
-export function matchReason(property: PortalPropertySummary): string {
-  const reasons = property.match_reasons;
+export function matchReason(property: { match_reasons?: PortalPropertySummary["match_reasons"] } | PortalMatchedProperty): string {
+  const reasons = "match_reasons" in property ? property.match_reasons : undefined;
   if (!reasons) return "Escolhido com base no seu interesse";
   const matches = [
     { value: reasons.business ?? 0, weight: reasons.used_weights.business ?? 0, label: "tipo de negócio" },

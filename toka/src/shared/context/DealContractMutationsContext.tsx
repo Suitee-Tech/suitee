@@ -63,7 +63,7 @@ export function DealContractMutationsProvider({
 
       return newApiContract;
     },
-    [addContract, fetchDealById, moveDeal, updatePropertyStatus],
+    [addContract, fetchDealById, moveDeal],
   );
 
   const value = useMemo<DealContractMutationsContextValue>(() => ({ createContractFromDeal }), [createContractFromDeal]);

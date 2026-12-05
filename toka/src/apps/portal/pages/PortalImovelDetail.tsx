@@ -56,14 +56,14 @@ export function PortalImovelDetail() {
 
   return (
     <PortalPage variant="full">
-      <PortalPageHeader title={rec?.title || "Imóvel"} backTo="/portal/imoveis" />
+      <PortalPageHeader title={property?.title || "Imóvel"} backTo="/portal/imoveis" />
 
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="relative">
           <PropertyGallery
             images={property?.images}
             fallbackUrl={property?.image_url}
-            alt={rec.title}
+            alt={property?.title}
             className="w-full h-56 sm:h-72"
           />
         </div>
@@ -185,7 +185,7 @@ export function PortalImovelDetail() {
         <AppointmentPickerDialog
           open={visitOpen}
           onOpenChange={setVisitOpen}
-          propertyLabel={rec.title}
+          propertyLabel={property?.title}
           onSubmit={handleScheduleVisit}
           mode={activeVisit ? "reschedule" : "create"}
           defaultValues={visitPickerDefaults(activeVisit)}

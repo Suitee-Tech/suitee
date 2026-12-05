@@ -302,13 +302,13 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
                           <table className="w-full text-sm">
                             <thead>
                               <tr className="border-b border-border bg-card">
-                                <th className="text-left px-2.5 py-2 text-[10px] font-bold text-muted-foreground uppercase tracking-tight sticky left-0 bg-card z-10 border-r border-border/60 w-[180px] min-w-[150px]">
+                                <th className="text-left px-2.5 py-2 text-caption font-bold text-muted-foreground uppercase tracking-tight sticky left-0 bg-card z-10 border-r border-border/60 w-[180px] min-w-[150px]">
                                   Permissão
                                 </th>
                                 {FUNCTIONAL_ROLES.map((role) => (
                                   <th
                                     key={role}
-                                    className="px-1 py-2 text-center text-[10px] font-bold text-muted-foreground uppercase tracking-tight whitespace-nowrap"
+                                    className="px-1 py-2 text-center text-caption font-bold text-muted-foreground uppercase tracking-tight whitespace-nowrap"
                                   >
                                     {ROLE_LABELS[role]}
                                   </th>

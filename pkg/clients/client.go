@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strings"
 	"time"
@@ -46,6 +47,42 @@ func internalCallerKey() string {
 		return scoped
 	}
 	return os.Getenv("INTERNAL_API_KEY")
+}
+
+// AttachInternalAuthHeadersIfTarget stamps internal service credentials onto req
+// ONLY when req.URL targets the configured internal service base URL (exact
+// scheme/host match). Preserves secret confidentiality by never sending
+// X-Internal-Key to third-party origins (e.g. external Clicksign S3 links).
+func AttachInternalAuthHeadersIfTarget(ctx context.Context, req *http.Request, targetBaseURL, tenantID string) {
+	if req == nil || req.URL == nil {
+		return
+	}
+	baseRaw := strings.TrimSpace(targetBaseURL)
+	if baseRaw == "" {
+		return
+	}
+	base, err := neturl.Parse(baseRaw)
+	if err != nil || base.Scheme == "" || base.Host == "" {
+		return
+	}
+	if !strings.EqualFold(req.URL.Scheme, base.Scheme) || !strings.EqualFold(req.URL.Host, base.Host) {
+		return
+	}
+	basePath := strings.TrimRight(base.Path, "/")
+	if basePath != "" && req.URL.Path != basePath && !strings.HasPrefix(req.URL.Path, basePath+"/") {
+		return
+	}
+	if key := internalCallerKey(); key != "" {
+		req.Header.Set("X-Internal-Key", key)
+	}
+	if tenantID := strings.TrimSpace(tenantID); tenantID != "" {
+		req.Header.Set("X-Tenant-Id", tenantID)
+	}
+	if ctx != nil && req.Header.Get("Authorization") == "" {
+		if token, terr := appCtx.GetAuthToken(ctx); terr == nil && token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+	}
 }
 
 // NewBaseClient creates a new base client for internal calls

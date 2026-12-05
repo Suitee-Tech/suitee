@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -25,6 +25,7 @@ interface UtilityChargeModalProps {
 // current), the amount the provider billed and the due date the operator
 // wants for the tenant.
 export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityChargeModalProps) {
+  const fieldId = useId();
   const today = new Date();
   const defaultMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   const defaultDue = (() => {
@@ -71,8 +72,8 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
         <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
-          <div className="p-2 bg-amber-100 rounded-xl">
-            <Zap className="w-5 h-5 text-amber-600" />
+          <div className="p-2 bg-status-warning-soft rounded-xl">
+            <Zap className="w-5 h-5 text-status-warning" />
           </div>
           <div>
             <DialogTitle className="text-lg font-bold">Lançar consumo</DialogTitle>
@@ -83,8 +84,9 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
         </div>
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
           <div>
-            <label className="block text-xs font-medium mb-1">Mês de referência *</label>
+            <label htmlFor={`${fieldId}-month`} className="block text-xs font-medium mb-1">Mês de referência *</label>
             <input
+              id={`${fieldId}-month`}
               type="month"
               required
               value={referenceMonth}
@@ -93,8 +95,9 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Valor do consumo *</label>
+            <label htmlFor={`${fieldId}-amount`} className="block text-xs font-medium mb-1">Valor do consumo *</label>
             <input
+              id={`${fieldId}-amount`}
               type="text"
               required
               value={amount}
@@ -104,8 +107,9 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Data de vencimento *</label>
+            <label htmlFor={`${fieldId}-due`} className="block text-xs font-medium mb-1">Data de vencimento *</label>
             <input
+              id={`${fieldId}-due`}
               type="date"
               required
               value={dueDate}
@@ -114,8 +118,9 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
             />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Descrição (opcional)</label>
+            <label htmlFor={`${fieldId}-desc`} className="block text-xs font-medium mb-1">Descrição (opcional)</label>
             <input
+              id={`${fieldId}-desc`}
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}

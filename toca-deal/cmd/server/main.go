@@ -19,7 +19,6 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/indices"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
@@ -191,20 +190,8 @@ func main() {
 		log.Printf("Warning: Failed to initialize storage: %v. File uploads will be unavailable.", err)
 	}
 
-	// Setup Router
+	// Setup Router (registers global RequestID/tracing/timeout middlewares BEFORE routes)
 	r, services := routes.SetupRouter(cfg, pgDB, eventBus, storageService)
-	// RequestID FIRST so trace_id/span_id/request_id are stamped before
-	// tracing or any other middleware runs and so every downstream log
-	// line carries the same id even when the handler returns early.
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-deal"))
-	// Hard ceiling on per-request processing time. Defends against the
-	// downstream "everything hangs at 20s" symptom — if a single handler
-	// (or a transitive DB query / external client) stalls past this
-	// deadline, the context cancels, the in-flight query is aborted and
-	// the request returns 504. Keep BELOW the axios client timeout (20s)
-	// so the client sees an explicit 504 before its own timeout fires.
-	r.Use(pkgmw.RequestTimeout(18 * time.Second))
 
 	// Subscribe to signature events from toca-signature so the contract is
 	// updated as signers complete (or refuse) the Clicksign flow. The

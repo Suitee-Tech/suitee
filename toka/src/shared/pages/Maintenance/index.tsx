@@ -72,7 +72,7 @@ export function Maintenance() {
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>('');
   const [selectedContractId, setSelectedContractId] = useState<string>('');
   const [selectedRequesterId, setSelectedRequesterId] = useState<string>('');
-  const describeContract = (contract: (typeof contracts)[number]) =>
+  const describeContract = (contract: { id: string; display_id?: string; type?: string; property_id?: string; customer_id?: string; client?: string }) =>
     contractLabel(contract, leads.find((lead) => lead.id === contract.customer_id)?.name, properties.find((property) => property.id === contract.property_id)?.title);
   const contractText = (id?: string) => {
     const contract = contracts.find((item) => item.id === id);

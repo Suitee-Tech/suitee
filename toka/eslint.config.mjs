@@ -2,7 +2,7 @@ import parser from '@babel/eslint-parser';
 import hooks from 'eslint-plugin-react-hooks';
 import a11y from 'eslint-plugin-jsx-a11y';
 export default [{
-  ignores: ['dist/**', 'node_modules/**', 'src/app/**', '**/*.test.*', '**/test/**'],
+  ignores: ['dist/**', 'node_modules/**', '**/*.test.*', '**/test/**'],
 }, {
   files: ['src/**/*.{ts,tsx,js,jsx}'],
   languageOptions: {

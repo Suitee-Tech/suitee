@@ -132,6 +132,7 @@ export function upcomingChargeRows(charges: Charge[], limite = 6): Array<Charge 
 export function ContractRentalTab({ contract }: ContractRentalTabProps) {
   const [searchParams] = useSearchParams();
   const inspectionsCtx = useOptionalInspectionsContext();
+  const upsertInspection = inspectionsCtx?.upsertInspection;
   const [section, setSection] = useState<Section>(() => searchParams.get("secao") === "vistorias" ? "vistorias" : "previsibilidade");
   const [charges, setCharges] = useState<Charge[]>([]);
   const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
@@ -164,7 +165,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
       const anyFailed = [chargesRes, utils, insps, maints].some((r) => r.status === "rejected");
       if (insps.status === "fulfilled") {
         const latest = ((insps.value as any)?.data || []) as Inspection[];
-        for (const item of latest) inspectionsCtx?.upsertInspection(item);
+        for (const item of latest) upsertInspection?.(item);
       }
       setLoadError(
         anyFailed
@@ -178,7 +179,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
     } finally {
       setLoading(false);
     }
-  }, [contract.id, contract.property_id]);
+  }, [contract.id, contract.property_id, upsertInspection]);
 
   useEffect(() => {
     reload();

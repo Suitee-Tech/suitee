@@ -454,6 +454,21 @@ export function Finance() {
   const formErrors = getFormErrors();
   const hasErrors = Object.keys(formErrors).length > 0;
 
+  const foundContract = contracts.find(c => c.id === selectedContractId);
+  const foundDeal = deals.find(d => d.id === selectedContractId);
+  const selectedContract = foundContract ? {
+    id: foundContract.id,
+    client: foundContract.client,
+    property_title: foundContract.property_title
+  } : foundDeal ? {
+    id: foundDeal.id,
+    client: foundDeal.client,
+    property_title: foundDeal.property
+  } : undefined;
+
+  const totalCommissionValue = baseValue * (commissionPercent / 100);
+  const isRentReceipt = lancamentoTipo === 'recebimento' && lancamentoOrigem === 'locacao';
+
   const {
     handleOrigemChange,
     handleContractChange,
@@ -503,19 +518,6 @@ export function Finance() {
     addTransactionBatch,
   });
 
-  const foundContract = contracts.find(c => c.id === selectedContractId);
-  const foundDeal = deals.find(d => d.id === selectedContractId);
-  const selectedContract = foundContract ? {
-    id: foundContract.id,
-    client: foundContract.client,
-    property_title: foundContract.property_title
-  } : foundDeal ? {
-    id: foundDeal.id,
-    client: foundDeal.client,
-    property_title: foundDeal.property
-  } : undefined;
-
-  const totalCommissionValue = baseValue * (commissionPercent / 100);
   const totalCommissionPreviewCents = Math.max(0, Math.round(totalCommissionValue * 100));
   const commissionAllocationPreview = commissionDistribution.invalid || commissionDistribution.overallocated
     ? { brokerPoolCents: 0, brokerCents: [] as number[], agencyCents: 0 }
@@ -525,7 +527,6 @@ export function Finance() {
     );
   const ownerSalePreviewCents = Math.max(0, Math.round(baseValue * 100) - totalCommissionPreviewCents);
   const baseCentsForPreview = Math.round(baseValue * 100);
-  const isRentReceipt = lancamentoTipo === 'recebimento' && lancamentoOrigem === 'locacao';
   const adminFeePreviewCents = isRentReceipt
     ? Math.round(baseCentsForPreview * (tenantDefaults.adminFeePct / 100))
     : 0;

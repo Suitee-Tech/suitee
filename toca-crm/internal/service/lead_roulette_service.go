@@ -572,9 +572,11 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 			}
 		}
 		if len(eligibleBrokers) > 0 {
-			rnd := rand.Float64()
+			var rnd float64
 			if rng != nil {
 				rnd = rng.Float64()
+			} else {
+				rnd = rand.Float64()
 			}
 			r := rnd * totalWeight
 			currentWeight := 0.0

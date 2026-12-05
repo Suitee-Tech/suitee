@@ -27,11 +27,11 @@ interface MessageBubbleProps {
   menuFocusComposer: React.MutableRefObject<boolean>;
   longPressTarget: React.MutableRefObject<Message | null>;
   longPress: {
-    onTouchStart: (event: React.TouchEvent) => void;
-    onTouchMove: (event: React.TouchEvent) => void;
-    onTouchEnd: (event: React.TouchEvent) => void;
-    onTouchCancel: (event: React.TouchEvent) => void;
-    onClickCapture: (event: React.MouseEvent) => void;
+    onTouchStart: (event: React.TouchEvent<HTMLElement>) => void;
+    onTouchMove: (event: React.TouchEvent<HTMLElement>) => void;
+    onTouchEnd: () => void;
+    onTouchCancel: () => void;
+    onClickCapture: (event: React.MouseEvent<HTMLElement>) => void;
   };
 }
 
@@ -105,7 +105,7 @@ export function MessageBubble({
 
           <div
             className={clsx(
-              "px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl text-[13.5px] sm:text-sm leading-relaxed shadow-sm relative flow-root min-w-[60px]",
+              "px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl text-sm leading-relaxed shadow-sm relative flow-root min-w-[60px]",
               isMe ? "bg-primary text-primary-foreground rounded-br-sm sm:rounded-br-md" : "bg-card border border-border text-foreground rounded-bl-sm sm:rounded-bl-md",
             )}
           >
@@ -165,7 +165,7 @@ export function MessageBubble({
             >
               {msg.is_edited && <span className="italic">editada</span>}
               {formatMessageTime(msg.sent_at)}
-              {isMe && (msg.read_by.length > 1 ? <CheckCheck className="w-3.5 h-3.5 text-sky-300" /> : <Check className="w-3.5 h-3.5" />)}
+              {isMe && (msg.read_by.length > 1 ? <CheckCheck className="w-3.5 h-3.5 text-primary-200" /> : <Check className="w-3.5 h-3.5" />)}
             </span>
           </div>
 

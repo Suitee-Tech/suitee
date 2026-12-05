@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -871,6 +872,7 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	if err != nil {
 		return s.markPersistFailed(ctx, d, "request", fmt.Errorf("build request for signed PDF: %w", err))
 	}
+	clients.AttachInternalAuthHeadersIfTarget(ctx, req, os.Getenv("SIGNATURE_SERVICE_URL"), tenantID)
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {

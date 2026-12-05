@@ -553,11 +553,11 @@ export function PortalConfigModal({
                       data={syncHistory}
                       caption="Histórico de sincronizações com o portal"
                       columns={[
-                        { header: "Status", cell: (sync) => <Badge text={syncStatusLabel(sync.status)} variant={syncStatusVariant(sync.status)} /> },
-                        { header: "Iniciado em", cell: (sync) => <span className="text-xs text-muted-foreground">{formatDate(sync.started_at)}</span> },
-                        { header: "Concluido em", cell: (sync) => <span className="text-xs text-muted-foreground">{formatDate(sync.completed_at)}</span> },
-                        { header: "Sincronizados", cell: (sync) => <span className="text-xs text-foreground font-bold text-right block">{sync.properties_synced}</span> },
-                        { header: "Falhas", cell: (sync) => <span className={`text-xs text-right block ${sync.properties_failed > 0 ? "text-status-critical font-bold" : "text-muted-foreground"}`}>{sync.properties_failed}</span> },
+                        { key: "status", header: "Status", cell: (sync) => <Badge text={syncStatusLabel(sync.status)} variant={syncStatusVariant(sync.status)} /> },
+                        { key: "started_at", header: "Iniciado em", cell: (sync) => <span className="text-xs text-muted-foreground">{formatDate(sync.started_at)}</span> },
+                        { key: "completed_at", header: "Concluido em", cell: (sync) => <span className="text-xs text-muted-foreground">{formatDate(sync.completed_at)}</span> },
+                        { key: "properties_synced", header: "Sincronizados", cell: (sync) => <span className="text-xs text-foreground font-bold text-right block">{sync.properties_synced}</span> },
+                        { key: "properties_failed", header: "Falhas", cell: (sync) => <span className={`text-xs text-right block ${sync.properties_failed > 0 ? "text-status-critical font-bold" : "text-muted-foreground"}`}>{sync.properties_failed}</span> },
                       ]}
                       getRowKey={(sync) => sync.id}
                     />
@@ -588,11 +588,11 @@ export function PortalConfigModal({
                       data={leads}
                       caption="Leads recebidos deste portal"
                       columns={[
-                        { header: "Nome", cell: (lead) => <span className="text-xs text-foreground font-bold">{lead.name}</span> },
-                        { header: "E-mail", cell: (lead) => <span className="text-xs text-muted-foreground">{lead.email}</span> },
-                        { header: "Telefone", cell: (lead) => <span className="text-xs text-muted-foreground">{formatPhoneBR(lead.phone)}</span> },
-                        { header: "Status", cell: (lead) => <Badge text={leadStatusLabel(lead.status)} variant={leadStatusVariant(lead.status)} /> },
-                        { header: "Recebido em", cell: (lead) => <span className="text-xs text-muted-foreground">{formatDate(lead.received_at)}</span> },
+                        { key: "name", header: "Nome", cell: (lead) => <span className="text-xs text-foreground font-bold">{lead.name}</span> },
+                        { key: "email", header: "E-mail", cell: (lead) => <span className="text-xs text-muted-foreground">{lead.email}</span> },
+                        { key: "phone", header: "Telefone", cell: (lead) => <span className="text-xs text-muted-foreground">{formatPhoneBR(lead.phone)}</span> },
+                        { key: "status", header: "Status", cell: (lead) => <Badge text={leadStatusLabel(lead.status)} variant={leadStatusVariant(lead.status)} /> },
+                        { key: "received_at", header: "Recebido em", cell: (lead) => <span className="text-xs text-muted-foreground">{formatDate(lead.received_at)}</span> },
                       ]}
                       getRowKey={(lead) => lead.id}
                     />

@@ -40,8 +40,7 @@ vi.mock("../../context/AuthContext", () => ({
 }));
 vi.mock("../../context/DealsContext", () => ({
   useOptionalDealsContext: () => ({
-    deals: [{ id: "deal-1234-5678", propertyTitle: "Studio Centro", client: "Carlos" }],
-    dealDTOs: [],
+    dealDTOs: [{ id: "deal-1234-5678", display_id: "Studio Centro" }],
   }),
 }));
 vi.mock("../../context/LeadsContext", () => ({ useLeadsContext: () => ({ leads: [] }) }));

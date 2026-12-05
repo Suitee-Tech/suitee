@@ -297,7 +297,7 @@ export function ChannelSidebar({
                         </AvatarFallback>
                       </Avatar>
                     ) : channel.type === "whatsapp" ? (
-                      <div className="w-12 h-12 rounded-full flex items-center justify-center bg-emerald-500/15 text-emerald-600">
+                      <div className="w-12 h-12 rounded-full flex items-center justify-center bg-status-ok-soft text-status-ok">
                         <TypeIcon className="w-5 h-5" />
                       </div>
                     ) : (
@@ -329,7 +329,7 @@ export function ChannelSidebar({
                     {channel.type === "whatsapp" && channel.session_status && (
                       <div className="mb-0.5">
                         <span className={clsx(
-                          "inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-tight",
+                          "inline-block rounded-full px-1.5 py-0.5 text-caption font-semibold leading-tight",
                           channel.session_status === "connected"
                             ? "bg-status-ok-soft text-status-ok"
                             : channel.session_status === "qr_pending" || channel.session_status === "connecting"

@@ -90,6 +90,7 @@ func (r *rentalPostgresRepository) ListByLeadID(ctx context.Context, tenantID, l
 		SELECT metadata FROM financial.rentals
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'%s') = $2
 		ORDER BY created_at DESC
+		LIMIT 500
 	`, field)
 	return r.listMany(ctx, q, tenantID, leadID)
 }
@@ -99,6 +100,7 @@ func (r *rentalPostgresRepository) ListByPropertyID(ctx context.Context, tenantI
 		SELECT metadata FROM financial.rentals
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'property_id') = $2
 		ORDER BY created_at DESC
+		LIMIT 500
 	`
 	return r.listMany(ctx, q, tenantID, propertyID)
 }
@@ -120,6 +122,7 @@ func (r *rentalPostgresRepository) ListForLeadIDs(ctx context.Context, tenantID 
 		    OR (metadata->>'owner_lead_id') = ANY($2)
 		  )
 		ORDER BY created_at DESC
+		LIMIT 500
 	`, tenantID, leadIDs)
 	if err != nil {
 		return nil, err

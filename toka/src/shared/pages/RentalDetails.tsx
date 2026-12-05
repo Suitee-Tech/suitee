@@ -54,6 +54,7 @@ import {
   useRunReminderRulesNowMutation,
 } from "../hooks/useContracts";
 import { usePermissionsContext } from "../context/PermissionsContext";
+import { useOptionalAuth } from "../context/AuthContext";
 import { UtilityAccountModal } from "../components/UtilityAccountModal";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
@@ -75,6 +76,7 @@ export function RentalDetails() {
   const { leads } = useLeadsContext();
   const { properties } = usePropertiesContext();
   const { can } = usePermissionsContext();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
 
   // P1/A7: as escritas desta tela (contas de consumo, régua de lembretes,
   // configuração de cobrança) são guardadas por `charges:write` no
@@ -93,7 +95,7 @@ export function RentalDetails() {
   const [processingTransferId, setProcessingTransferId] = useState<string | null>(null);
 
   const rentalQuery = useQuery({
-    queryKey: rentalQueryKey(id ?? ""),
+    queryKey: rentalQueryKey(id ?? "", tenantId),
     queryFn: () => fetchRental(id!),
     enabled: Boolean(id),
     staleTime: 30_000,
@@ -109,7 +111,7 @@ export function RentalDetails() {
   const rental = rentalQuery.data ?? null;
 
   const chargesQuery = useQuery({
-    queryKey: ["rentals", id, "charges"],
+    queryKey: ["rentals", tenantId ?? "no-tenant", id, "charges"],
     queryFn: async (): Promise<Charge[]> => {
       if (!rental) return [];
       const res = rental.deal_id
@@ -124,7 +126,7 @@ export function RentalDetails() {
   });
 
   const ticketsQuery = useQuery({
-    queryKey: ["rentals", id, "maintenance"],
+    queryKey: ["rentals", tenantId ?? "no-tenant", id, "maintenance"],
     queryFn: async (): Promise<MaintenanceTicket[]> => {
       if (!id) return [];
       const res = await maintenanceService.getAll({ rental_id: id });

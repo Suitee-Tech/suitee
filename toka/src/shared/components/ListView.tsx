@@ -86,13 +86,13 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
          const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
          return assignedAgent ? (
            <div className="flex items-center gap-2 whitespace-nowrap">
-             <div onClick={(e) => e.stopPropagation()}>
+             <div role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                <LeadAssigneePicker agents={agents} value={lead.agentId || ""} disabled={!canAssign} onChange={(next) => onAssignLead(lead.id, next)} />
              </div>
              <span className="text-sm text-foreground font-medium">{assignedAgent.name}</span>
            </div>
          ) : (
-           <div className="flex items-center gap-2 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+           <div role="presentation" className="flex items-center gap-2 whitespace-nowrap" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
              <LeadAssigneePicker agents={agents} value={lead.agentId || ""} disabled={!canAssign} onChange={(next) => onAssignLead(lead.id, next)} />
              <span className="text-xs text-muted-foreground italic">Não atribuído</span>
            </div>
@@ -103,7 +103,7 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
        key: "contato",
        header: "Contato",
        cell: (lead) => (
-         <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+         <div role="presentation" className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
            <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer whitespace-nowrap">
              <Mail className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
              {lead.email}
@@ -185,7 +185,7 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
        cell: (lead) => {
          const waHref = buildWhatsAppHref(lead.phone);
          return (
-           <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+           <div role="presentation" className="flex justify-end" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
              <DropdownMenu>
                <DropdownMenuTrigger asChild>
                  <Button
