@@ -33,7 +33,10 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 	r.Use(tracing.Middleware("toca-ai"))
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
-	r.Use(pkgmw.RequestTimeout(0))
+	r.Use(pkgmw.RequestTimeoutWithSkip(0, func(c *gin.Context) bool {
+		p := c.Request.URL.Path
+		return strings.HasSuffix(p, "/ai/chat") || strings.HasSuffix(p, "/documents/extract")
+	}))
 
 	appEnv := os.Getenv("APP_ENV")
 	appMode := os.Getenv("APP_MODE")
@@ -156,6 +159,8 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 		ai.DELETE("/conversations", requireAIUse, convHandler.Clear)
 		ai.DELETE("/conversations/:id", requireAIUse, convHandler.Delete)
 		ai.GET("/conversations/:id/messages", requireAIUse, convHandler.ListMessages)
+		ai.POST("/conversations/:id/pii/reveal", requireAIUse, convHandler.RevealPII)
+		ai.GET("/a2ui/spike", requireAIUse, A2UISpike)
 	}
 
 	// Rotas internas (serviço-a-serviço), autenticadas por X-Internal-Key em vez

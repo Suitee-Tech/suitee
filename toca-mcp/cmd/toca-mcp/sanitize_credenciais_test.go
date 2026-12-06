@@ -51,3 +51,19 @@ func TestSanitizarPreservaURLComum(t *testing.T) {
 		t.Errorf("URL comum perdeu seus filtros: %s", saida)
 	}
 }
+
+func TestSanitizarShortSignedURLAndErroMaskPII(t *testing.T) {
+	shortURL := `{"file_url":"https://storage.local/doc.pdf?token=secret123"}`
+	out := string(sanitizarRespostaParaModelo([]byte(shortURL)))
+	if strings.Contains(out, "secret123") {
+		t.Fatalf("short signed URL leaked token: %s", out)
+	}
+
+	errBody := []byte(`{"error":"lead Bruno Cariri (cpf 123.456.789-09, email bruno@cariri.com.br) falhou"}`)
+	safeErr := sanitizarErroParaModelo(errBody)
+	for _, leak := range []string{"123.456.789-09", "bruno@cariri.com.br"} {
+		if strings.Contains(safeErr, leak) {
+			t.Fatalf("error body leaked %q: %s", leak, safeErr)
+		}
+	}
+}
