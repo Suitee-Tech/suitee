@@ -29,6 +29,7 @@ func RegisterAI(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/ai/conversations", access, pxy.ReverseProxy(cfg.AIServiceURL))
 	r.Any("/api/v1/ai/conversations/*path", access, pxy.ReverseProxy(cfg.AIServiceURL))
 	r.Any("/api/v1/ai/suggestions", access, pxy.ReverseProxy(cfg.AIServiceURL))
+	r.Any("/api/v1/ai/a2ui/spike", access, pxy.ReverseProxy(cfg.AIServiceURL))
 	r.Any("/api/v1/ai/health", pxy.ReverseProxy(cfg.AIServiceURL))
 	r.Any("/api/v1/ai/tools", mcpAccess, pxy.ReverseProxy(cfg.AIServiceURL))
 }

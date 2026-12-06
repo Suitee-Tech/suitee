@@ -57,7 +57,7 @@ export function ChatWelcome({
           <div className="text-sm text-muted-foreground">
             Você está em <span className="font-medium text-foreground">{contextLabel}</span>.
           </div>
-          <div className="text-caption text-muted-foreground/70">Ctrl/⌘ K abrir · / comandos · Esc fechar</div>
+          <div className="text-caption text-muted-foreground/70">Ctrl/⌘ J abrir · / comandos · Esc fechar</div>
           <div className="flex flex-wrap gap-2 pt-2">
             {isLoadingSuggestions && <div className="text-xs text-muted-foreground">Carregando…</div>}
             {!isLoadingSuggestions &&

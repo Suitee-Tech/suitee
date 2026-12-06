@@ -1,11 +1,24 @@
-import React from 'react';
-import ReactMarkdown from 'react-markdown';
+import React, { useContext, useMemo } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import { Link } from 'react-router';
 import remarkGfm from 'remark-gfm';
 import { JsonTable } from './JsonTable';
 import { MarkdownTable } from './MarkdownTable';
+import { enhanceChildrenWithMaskedValues, findRevealableToken, MaskedValue } from './MaskedValue';
 import { normalizeAiPath } from '../../utils/aiPaths';
+import { maskPiiText } from '../../utils/pii-mask';
 import { safeExternalUrl } from '../../utils/sanitizeHtmlUrl';
+import type { RevealablePII } from '../../services/ai.service';
+
+type RevealContextValue = {
+  revealablePii?: RevealablePII[];
+  conversationId?: string | null;
+};
+
+const MessageRevealContext = React.createContext<RevealContextValue>({});
+const REMARK_PLUGINS = [remarkGfm];
+const MASKED_EMAIL_EXACT_RE = /^[A-Za-z0-9._%+-]*\*{3,}[A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const MASKED_EMAIL_PROSE_RE = /[A-Za-z0-9._%+-]*\*{3,}[A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 function extractTextFromChildren(children: React.ReactNode): string {
   let text = '';
@@ -28,49 +41,198 @@ function isJsonArray(str: string): boolean {
   }
 }
 
-export function MessageContent({ content }: { content: string }) {
+/**
+ * Evita que sequências mascaradas (`***.***.789-09`, `b***o@...`, `***5432`)
+ * sejam interpretadas pelo parser Markdown como delimitadores `***`/`**` ou
+ * quebradas por autolink `mailto:` de `remarkGfm`.
+ */
+function escapeMaskedStarsOutsideCode(segment: string): string {
+  return segment
+    .replace(/\*{4}/g, '\\*\\*\\*\\*')
+    .replace(/\*{3}/g, '\\*\\*\\*')
+    .replace(/(\*\*)([.)\s-])/g, '\\*\\*$2');
+}
+
+function protectMaskedPiiForMarkdown(markdown: string, revealablePii?: RevealablePII[]): string {
+  const revealables = (revealablePii ?? [])
+    .map((item) => item.masked)
+    .filter((m): m is string => Boolean(m && !m.includes('`')))
+    .sort((a, b) => b.length - a.length);
+  const revealRegex =
+    revealables.length > 0
+      ? new RegExp(
+          revealables.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
+          'g',
+        )
+      : null;
+
+  const wrapInlineMasked = (prose: string): string => {
+    let wrapped = prose;
+    if (revealRegex) {
+      wrapped = wrapped.replace(revealRegex, (m) => `\`${m}\``);
+    }
+    return wrapped
+      .split(/(`[^`]*`)/g)
+      .map((sub, i) => {
+        if (i % 2 === 1) return sub;
+        const withMaskedEmails = sub.replace(MASKED_EMAIL_PROSE_RE, (m) => `\`${m}\``);
+        return withMaskedEmails
+          .split(/(`[^`]*`)/g)
+          .map((leaf, j) => (j % 2 === 1 ? leaf : escapeMaskedStarsOutsideCode(leaf)))
+          .join('');
+      })
+      .join('');
+  };
+
+  return markdown
+    .split(/(```[\s\S]*?```|`[^`]*`)/g)
+    .map((part, idx) => (idx % 2 === 1 ? part : wrapInlineMasked(part)))
+    .join('');
+}
+
+function RevealableParagraph({ children }: { children?: React.ReactNode }) {
+  const { revealablePii, conversationId } = useContext(MessageRevealContext);
   return (
-    <div className="prose prose-sm max-w-none break-words dark:prose-invert prose-a:text-primary prose-a:underline">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          h1: ({ children }) => <h1 className="mb-2 mt-4 text-base font-bold text-foreground">{children}</h1>,
-          h2: ({ children }) => <h2 className="mb-2 mt-4 text-sm font-bold text-foreground">{children}</h2>,
-          h3: ({ children }) => <h3 className="mb-1.5 mt-3 text-sm font-semibold text-foreground">{children}</h3>,
-          a: ({ href, children }) => {
-            const normalized = typeof href === "string" ? normalizeAiPath(href) : "";
-            if (normalized.startsWith("/") && !normalized.startsWith("//")) {
-              return <Link to={normalized} className="font-medium text-primary underline underline-offset-2">{children}</Link>;
-            }
-            const safeHref = safeExternalUrl(href);
-            if (!safeHref) return <span className="font-medium text-muted-foreground">{children}</span>;
-            return <a href={safeHref} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">{children}</a>;
-          },
-          p: ({ children }) => <p className="my-3 text-sm leading-relaxed text-foreground">{children}</p>,
-          strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-          table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
-          th: ({ children }) => <th className="break-words border border-border/60 bg-muted/30 px-3 py-2 text-left font-semibold">{children}</th>,
-          td: ({ children }) => <td className="border border-border/60 px-3 py-2 align-top break-words">{children}</td>,
-          code: ({ children }) => (
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-caption break-all">{children}</code>
-          ),
-          pre: ({ children }) => {
-            const text = extractTextFromChildren(children).trim();
-            if (text && isJsonArray(text)) {
-              return <JsonTable content={text} />;
-            }
-            return (
-              <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs leading-relaxed">{children}</pre>
-            );
-          },
-          ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 text-sm">{children}</ul>,
-          ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5 text-sm">{children}</ol>,
-          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-        }}
-      >
-        {content}
-      </ReactMarkdown>
-    </div>
+    <p className="my-3 text-sm leading-relaxed text-foreground">
+      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+    </p>
   );
 }
 
+function RevealableStrong({ children }: { children?: React.ReactNode }) {
+  const { revealablePii, conversationId } = useContext(MessageRevealContext);
+  return (
+    <strong className="font-semibold text-foreground">
+      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+    </strong>
+  );
+}
+
+function RevealableTd({ children }: { children?: React.ReactNode }) {
+  const { revealablePii, conversationId } = useContext(MessageRevealContext);
+  return (
+    <td className="border border-border/60 px-3 py-2 align-top break-words">
+      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+    </td>
+  );
+}
+
+function RevealableLi({ children }: { children?: React.ReactNode }) {
+  const { revealablePii, conversationId } = useContext(MessageRevealContext);
+  return (
+    <li className="leading-relaxed">
+      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+    </li>
+  );
+}
+
+function RevealableCode({ children, className }: { children?: React.ReactNode; className?: string }) {
+  const { revealablePii, conversationId } = useContext(MessageRevealContext);
+  const rawText =
+    typeof children === 'string'
+      ? children
+      : Array.isArray(children) && children.length === 1 && typeof children[0] === 'string'
+        ? children[0]
+        : null;
+
+  if (!className && rawText && !rawText.includes('\n')) {
+    const match = findRevealableToken(rawText, revealablePii);
+    if (match) {
+      return (
+        <MaskedValue
+          value={rawText}
+          kind={match.kind}
+          revealablePii={revealablePii}
+          conversationId={conversationId}
+        />
+      );
+    }
+    if (MASKED_EMAIL_EXACT_RE.test(rawText)) {
+      return <MaskedValue value={rawText} kind="always_masked" />;
+    }
+  }
+
+  return <code className="rounded bg-muted px-1 py-0.5 font-mono text-caption break-all">{children}</code>;
+}
+
+function RevealablePre({ children }: { children?: React.ReactNode }) {
+  const { revealablePii, conversationId } = useContext(MessageRevealContext);
+  const text = extractTextFromChildren(children).trim();
+  if (text && isJsonArray(text)) {
+    return <JsonTable content={text} revealablePii={revealablePii} conversationId={conversationId} />;
+  }
+  return <pre className="overflow-x-auto rounded-lg bg-muted p-3 text-xs leading-relaxed">{maskPiiText(text)}</pre>;
+}
+
+function RevealableAnchor({ href, children }: { href?: string; children?: React.ReactNode }) {
+  const { revealablePii, conversationId } = useContext(MessageRevealContext);
+  const normalized = typeof href === 'string' ? normalizeAiPath(href) : '';
+  if (normalized.startsWith('/') && !normalized.startsWith('//')) {
+    return (
+      <Link to={normalized} className="font-medium text-primary underline underline-offset-2">
+        {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+      </Link>
+    );
+  }
+  const safeHref = safeExternalUrl(href);
+  if (!safeHref) {
+    return (
+      <span className="font-medium text-muted-foreground">
+        {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+      </span>
+    );
+  }
+  return (
+    <a href={safeHref} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">
+      {enhanceChildrenWithMaskedValues(children, revealablePii, conversationId)}
+    </a>
+  );
+}
+
+const MARKDOWN_COMPONENTS: Components = {
+  h1: ({ children }) => <h1 className="mb-2 mt-4 text-base font-bold text-foreground">{children}</h1>,
+  h2: ({ children }) => <h2 className="mb-2 mt-4 text-sm font-bold text-foreground">{children}</h2>,
+  h3: ({ children }) => <h3 className="mb-1.5 mt-3 text-sm font-semibold text-foreground">{children}</h3>,
+  a: RevealableAnchor,
+  p: RevealableParagraph,
+  strong: RevealableStrong,
+  table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
+  th: ({ children }) => (
+    <th className="break-words border border-border/60 bg-muted/30 px-3 py-2 text-left font-semibold">{children}</th>
+  ),
+  td: RevealableTd,
+  code: RevealableCode,
+  pre: RevealablePre,
+  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 text-sm">{children}</ul>,
+  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5 text-sm">{children}</ol>,
+  li: RevealableLi,
+};
+
+export function MessageContent({
+  content,
+  revealablePii,
+  conversationId,
+}: {
+  content: string;
+  revealablePii?: RevealablePII[];
+  conversationId?: string | null;
+}) {
+  const safeMarkdown = useMemo(
+    () => protectMaskedPiiForMarkdown(maskPiiText(content), revealablePii),
+    [content, revealablePii],
+  );
+  const revealContextValue = useMemo(
+    () => ({ revealablePii, conversationId }),
+    [revealablePii, conversationId],
+  );
+
+  return (
+    <MessageRevealContext.Provider value={revealContextValue}>
+      <div className="prose prose-sm max-w-none break-words dark:prose-invert prose-a:text-primary prose-a:underline">
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+          {safeMarkdown}
+        </ReactMarkdown>
+      </div>
+    </MessageRevealContext.Provider>
+  );
+}

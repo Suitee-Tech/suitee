@@ -153,3 +153,11 @@ def test_ensure_writable_cache_dirs_redirects_unwritable_empty_paths(tmp_path, m
     assert resolved["DOCLING_ARTIFACTS_PATH"] == str(fallback_root / "docling")
     assert resolved["EASYOCR_MODULE_PATH"] == str(fallback_root / "easyocr")
     assert (fallback_root / "docling").is_dir()
+
+
+def test_sanitize_url_credentials_strips_presigned_query():
+    msg = "Client error for url 'https://storage.local/doc.pdf?X-Amz-Signature=deadbeef&token=secret123'"
+    sanitized = ocr_main._sanitize_url_credentials(msg)
+    assert "deadbeef" not in sanitized
+    assert "secret123" not in sanitized
+    assert "https://storage.local/doc.pdf?[redacted]" in sanitized
