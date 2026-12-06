@@ -1,23 +1,6 @@
-// Package pii provides PII (Personally Identifiable Information) masking
-// helpers and annotations for LGPD-aware logging.
-//
-// Tag your domain structs with the `pii:"<kind>"` struct tag where
-// <kind> is one of: email, cpf, cnpj, phone, name, address, document.
-// Then call MaskForLog(value) before passing to logger/audit/etc.
-//
-// Example:
-//
-//	type Lead struct {
-//	    ID    string `json:"id"`
-//	    Name  string `json:"name"  pii:"name"`
-//	    Email string `json:"email" pii:"email"`
-//	    Phone string `json:"phone" pii:"phone"`
-//	}
-//
-//	logger.InfoContext(ctx, "lead.created", "lead", pii.MaskForLog(lead))
-//
-// In production (APP_ENV=production) MaskForLog masks every tagged field;
-// in dev/test it logs the raw value to keep debugging ergonomic.
+// Package pii provides PII (Personally Identifiable Information) detection,
+// classification, and masking helpers for LGPD-aware logging, AI pipelines,
+// and audit trails.
 package pii
 
 import (
@@ -28,24 +11,27 @@ import (
 	"sync"
 )
 
-// Kind enumerates the supported PII categories. The masking strategy
-// varies by kind so the masked output is still useful for debugging
-// (e.g. email keeps the domain so we know it's the right Gmail account).
+// Kind enumerates the supported PII categories.
 type Kind string
 
 const (
-	KindEmail    Kind = "email"
-	KindCPF      Kind = "cpf"
-	KindCNPJ     Kind = "cnpj"
-	KindPhone    Kind = "phone"
-	KindName     Kind = "name"
-	KindAddress  Kind = "address"
-	KindDocument Kind = "document"
+	KindEmail       Kind = "email"
+	KindCPF         Kind = "cpf"
+	KindCNPJ        Kind = "cnpj"
+	KindPhone       Kind = "phone"
+	KindName        Kind = "name"
+	KindAddress     Kind = "address"
+	KindDocument    Kind = "document"
+	KindRG          Kind = "rg"
+	KindPIX         Kind = "pix"
+	KindBankAccount Kind = "bank_account"
+	KindBirthDate   Kind = "birth_date"
+	KindIncome      Kind = "income"
+	KindScore       Kind = "score"
+	KindSecret      Kind = "secret"
 )
 
 var (
-	// productionMode is cached because env lookup on every log call would
-	// be wasteful. Reset via SetProductionMode in tests if needed.
 	productionMode     bool
 	productionModeOnce sync.Once
 )
@@ -63,15 +49,11 @@ func isProduction() bool {
 // want to assert masking on/off behavior).
 func SetProductionMode(on bool) {
 	productionMode = on
-	productionModeOnce.Do(func() {}) // mark as resolved so subsequent calls don't re-read env
+	productionModeOnce.Do(func() {})
 }
 
 // MaskForLog returns a deep copy of v with every `pii:"<kind>"` tagged
-// field replaced by its masked representation. Non-struct inputs are
-// returned as-is. Safe to call with nil — returns nil.
-//
-// In dev (non-production) MaskForLog is a no-op so logs remain useful
-// for tracing real values during testing.
+// field replaced by its masked representation in production mode.
 func MaskForLog(v any) any {
 	if v == nil {
 		return nil
@@ -83,7 +65,6 @@ func MaskForLog(v any) any {
 	if !rv.IsValid() {
 		return v
 	}
-	// Operate on a deep copy via JSON to avoid mutating caller state.
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return v
@@ -122,8 +103,7 @@ func maskFields(v reflect.Value) {
 			maskFields(v.Index(i))
 		}
 	case reflect.Map:
-		// Don't descend into maps — too dynamic. Callers should tag
-		// the keys/values explicitly if needed.
+		// Map values are handled dynamically by MaskAnyStrict.
 	}
 }
 
@@ -132,21 +112,15 @@ func maskValue(k Kind, v reflect.Value) {
 		return
 	}
 	if v.Kind() != reflect.String {
-		// For now only string fields are masked. Numeric PII (rare —
-		// usually phone is stored as string anyway) can be added later.
 		return
 	}
-	raw := v.String()
-	v.SetString(MaskString(k, raw))
+	v.SetString(MaskString(k, v.String()))
 }
 
-// MaskString returns a masked rendering of one value. Exported so
-// callers can mask non-struct values too (e.g. emails inside maps).
-//
-// The strategy keeps just enough signal for debugging: first/last char
-// of the local part of an email, last 4 digits of phone/document, etc.
-// Empty input always returns "" (no need to mask absence).
+// MaskString returns a deterministic irreversible masked representation of s
+// for the given PII kind. Empty input always returns "".
 func MaskString(k Kind, s string) string {
+	s = strings.TrimSpace(s)
 	if s == "" {
 		return ""
 	}
@@ -161,8 +135,21 @@ func MaskString(k Kind, s string) string {
 		return maskName(s)
 	case KindAddress:
 		return "<address-redacted>"
+	case KindRG:
+		return maskTail(stripNonAlnum(s), 2, "***")
+	case KindPIX:
+		return maskPix(s)
+	case KindBankAccount:
+		return maskAccount(s)
+	case KindBirthDate:
+		return maskBirthDate(s)
+	case KindIncome:
+		return "R$ ••••"
+	case KindScore:
+		return "***"
+	case KindSecret:
+		return redactSecretURLOrToken(s)
 	default:
-		// Unknown kind — fail-closed by redacting fully.
 		return "<redacted>"
 	}
 }
@@ -172,7 +159,7 @@ func maskEmail(s string) string {
 	if at < 1 {
 		return "<redacted>"
 	}
-	local := s[:at]
+	local := []rune(s[:at])
 	domain := s[at:]
 	if len(local) <= 2 {
 		return string(local[0]) + "***" + domain
@@ -181,14 +168,11 @@ func maskEmail(s string) string {
 }
 
 func maskDocument(s string) string {
-	// Keep last 4 digits, redact the rest. Works for CPF (11 chars) and
-	// CNPJ (14 chars) when input has dashes/dots or not.
 	digits := stripNonDigits(s)
 	if len(digits) <= 4 {
 		return "***"
 	}
-	tail := digits[len(digits)-4:]
-	return "***" + tail
+	return "***" + digits[len(digits)-4:]
 }
 
 func maskPhone(s string) string {
@@ -205,17 +189,60 @@ func maskName(s string) string {
 		return ""
 	}
 	if len(parts) == 1 {
-		if len(parts[0]) <= 1 {
+		runes := []rune(parts[0])
+		if len(runes) <= 1 {
 			return parts[0]
 		}
-		return string(parts[0][0]) + "***"
+		return string(runes[0]) + "***"
 	}
-	first := parts[0]
-	last := parts[len(parts)-1]
+	first := []rune(parts[0])
+	last := []rune(parts[len(parts)-1])
 	if len(last) > 0 {
 		return string(first[0]) + "*** " + string(last[0]) + "***"
 	}
 	return string(first[0]) + "***"
+}
+
+func maskPix(s string) string {
+	if strings.Contains(s, "@") {
+		return maskEmail(s)
+	}
+	return maskTail([]rune(s), 4, "••••")
+}
+
+func maskAccount(s string) string {
+	digits := stripNonDigits(s)
+	if digits == "" {
+		return maskTail([]rune(s), 4, "••••")
+	}
+	return maskTail([]rune(digits), 4, "••••")
+}
+
+func maskBirthDate(s string) string {
+	// Keep birth year only when recognizable as DD/MM/YYYY or YYYY-MM-DD.
+	if len(s) == 10 && s[2] == '/' && s[5] == '/' {
+		return "**/**/" + s[6:]
+	}
+	if len(s) >= 10 && s[4] == '-' && s[7] == '-' {
+		return "**/**/" + s[:4]
+	}
+	return "<birth-date-redacted>"
+}
+
+func maskTail(runes []rune, keep int, prefix string) string {
+	if len(runes) <= keep {
+		return "****"
+	}
+	return prefix + string(runes[len(runes)-keep:])
+}
+
+func redactSecretURLOrToken(s string) string {
+	if strings.Contains(s, "://") {
+		if idx := strings.IndexByte(s, '?'); idx > 0 {
+			return s[:idx] + "?[credenciais removidas]"
+		}
+	}
+	return "<redacted>"
 }
 
 func stripNonDigits(s string) string {
@@ -226,4 +253,14 @@ func stripNonDigits(s string) string {
 		}
 	}
 	return b.String()
+}
+
+func stripNonAlnum(s string) []rune {
+	out := make([]rune, 0, len(s))
+	for _, r := range s {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			out = append(out, r)
+		}
+	}
+	return out
 }

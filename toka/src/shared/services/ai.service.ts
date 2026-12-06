@@ -1,4 +1,4 @@
-import api, { API_URL, getAccessToken } from './api';
+import api, { API_URL, getAccessToken, hasSessionHint, refreshAdminAccessToken } from './api';
 
 export type Conversation = {
   id: string;
@@ -9,6 +9,47 @@ export type Conversation = {
   updated_at: string;
 };
 
+export type RevealablePII = {
+  token: string;
+  kind: 'email' | 'phone' | string;
+  masked: string;
+  target_entity?: string;
+  target_id?: string;
+};
+
+export type RevealPIIResponse = {
+  token: string;
+  kind: string;
+  value: string;
+  masked: string;
+  expires_in_seconds: number;
+  target_entity?: string;
+  target_id?: string;
+};
+
+export type A2UISurfaceEnvelope = {
+  version: string;
+  catalogId: string;
+  surfaceId: string;
+  createSurface?: {
+    surfaceId: string;
+    catalogId: string;
+    title?: string;
+  };
+  updateComponents?: {
+    surfaceId: string;
+    components: Array<Record<string, unknown>>;
+  };
+  updateDataModel?: {
+    surfaceId: string;
+    path?: string;
+    data: Record<string, unknown>;
+  };
+  deleteSurface?: {
+    surfaceId: string;
+  };
+};
+
 export type AIMessage = {
   id: string;
   tenant_id: string;
@@ -17,6 +58,8 @@ export type AIMessage = {
   content: string;
   tool_call_id?: string;
   tool_name?: string;
+  revealable_pii?: RevealablePII[];
+  a2ui_envelopes?: A2UISurfaceEnvelope[];
   created_at: string;
 };
 
@@ -49,7 +92,16 @@ export type ChatStreamEvent =
   | { type: 'message_delta'; data: { conversation_id: string; content: string } }
   | { type: 'tool_start'; data: { tool_name: string; tool_call_id: string } }
   | { type: 'tool_end'; data: { tool_call_id: string; result_preview: string; has_error?: boolean } }
-  | { type: 'message'; data: { conversation_id: string; content: string } }
+  | { type: 'a2ui'; data: A2UISurfaceEnvelope }
+  | {
+      type: 'message';
+      data: {
+        conversation_id: string;
+        content: string;
+        revealable_pii?: RevealablePII[];
+        a2ui_envelopes?: A2UISurfaceEnvelope[];
+      };
+    }
   | { type: 'done'; data: { conversation_id: string } }
   | { type: 'error'; data: { message: string; debug?: string } };
 
@@ -81,16 +133,17 @@ const shouldDebugAI = (): boolean => {
 const parseSSEBlock = (block: string, onEvent: (evt: ChatStreamEvent) => void) => {
   const lines = block.split(/\r?\n/);
   let eventType = '';
-  let dataLine = '';
+  const dataLines: string[] = [];
   for (const line of lines) {
     if (line.startsWith('event:')) eventType = line.slice('event:'.length).trim();
-    if (line.startsWith('data:')) dataLine = line.slice('data:'.length).trim();
+    if (line.startsWith('data:')) dataLines.push(line.slice('data:'.length).trim());
   }
   if (!eventType) return;
+  const rawData = dataLines.join('\n');
   let parsed: any = {};
-  if (dataLine) {
+  if (rawData) {
     try {
-      parsed = JSON.parse(dataLine);
+      parsed = JSON.parse(rawData);
     } catch {
       parsed = {};
     }
@@ -98,36 +151,43 @@ const parseSSEBlock = (block: string, onEvent: (evt: ChatStreamEvent) => void) =
   onEvent({ type: eventType as any, data: parsed } as ChatStreamEvent);
 };
 
-export const chatStream = async (
-  conversationId: string | null,
-  message: string,
-  screenContext: any | undefined,
+async function streamAIRequest(
+  payload: Record<string, unknown>,
   onEvent: (e: ChatStreamEvent) => void,
   signal?: AbortSignal,
-): Promise<void> => {
-  const token = getAccessToken();
+  logTag = '/ai/chat',
+): Promise<void> {
   const tenantId = getTenantId();
   const debugAI = shouldDebugAI();
-
   const url = buildApiUrl(debugAI ? '/ai/chat?debug=1' : '/ai/chat');
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
-      ...(debugAI ? { 'X-Debug': '1' } : {}),
-    },
-    body: JSON.stringify({ conversation_id: conversationId ?? undefined, message, screen_context: screenContext ?? undefined }),
-    signal,
-  });
+
+  const doFetch = (bearer: string | null) =>
+    fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+        ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
+        ...(debugAI ? { 'X-Debug': '1' } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+  let resp = await doFetch(getAccessToken());
+  if (resp.status === 401 && hasSessionHint()) {
+    try {
+      const freshToken = await refreshAdminAccessToken();
+      resp = await doFetch(freshToken);
+    } catch {
+      // Keep original 401 so caller reports auth failure consistently.
+    }
+  }
 
   if (!resp.ok || !resp.body) {
     const text = await resp.text().catch(() => '');
-    console.error('[Suitee Intelligence] /ai/chat non-2xx', { status: resp.status, body: text });
-    // O status acompanha o erro porque 429 (teto de uso do assistente) tem
-    // tratamento próprio na interface: dizer "não consegui concluir" para um
-    // limite de uso manda o usuário tentar de novo na hora e falhar de novo.
+    console.error(`[Suitee Intelligence] ${logTag} non-2xx`, { status: resp.status });
     const erro = new Error(text || `HTTP ${resp.status}`) as Error & { status?: number };
     erro.status = resp.status;
     throw erro;
@@ -148,7 +208,21 @@ export const chatStream = async (
     }
   }
   if (buffer.trim()) parseSSEBlock(buffer, onEvent);
-};
+}
+
+export const chatStream = async (
+  conversationId: string | null,
+  message: string,
+  screenContext: any | undefined,
+  onEvent: (e: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> =>
+  streamAIRequest(
+    { conversation_id: conversationId ?? undefined, message, screen_context: screenContext ?? undefined },
+    onEvent,
+    signal,
+    '/ai/chat',
+  );
 
 export const confirmAction = async (
   conversationId: string,
@@ -157,49 +231,21 @@ export const confirmAction = async (
   screenContext: any | undefined,
   onEvent: (e: ChatStreamEvent) => void,
   signal?: AbortSignal,
-): Promise<void> => {
-  const token = getAccessToken();
-  const tenantId = getTenantId();
-  const debugAI = shouldDebugAI();
-
-  const url = buildApiUrl(debugAI ? '/ai/chat?debug=1' : '/ai/chat');
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
-      ...(debugAI ? { 'X-Debug': '1' } : {}),
-    },
-    body: JSON.stringify({
+): Promise<void> =>
+  streamAIRequest(
+    {
       conversation_id: conversationId,
       confirm: { action_id: actionId, inputs },
       screen_context: screenContext ?? undefined,
-    }),
+    },
+    onEvent,
     signal,
-  });
+    '/ai/chat (confirm)',
+  );
 
-  if (!resp.ok || !resp.body) {
-    const text = await resp.text().catch(() => '');
-    console.error('[Suitee Intelligence] /ai/chat non-2xx (confirm)', { status: resp.status, body: text });
-    throw new Error(text || `HTTP ${resp.status}`);
-  }
-
-  const reader = resp.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split(/\r?\n\r?\n/);
-    buffer = parts.pop() || '';
-    for (const part of parts) {
-      if (part.trim()) parseSSEBlock(part, onEvent);
-    }
-  }
-  if (buffer.trim()) parseSSEBlock(buffer, onEvent);
+export const revealPII = async (conversationId: string, token: string): Promise<RevealPIIResponse> => {
+  const r = await api.post(`ai/conversations/${conversationId}/pii/reveal`, { token });
+  return r.data?.data ?? r.data;
 };
 
 export const listConversations = async (limit = 20): Promise<Conversation[]> => {
@@ -247,3 +293,8 @@ export const getSuggestions = async (
   return data?.suggestions ?? [];
 };
 
+export const fetchA2UISpikeDemo = async (scenario = 'overview'): Promise<A2UISurfaceEnvelope[]> => {
+  const r = await api.get(`ai/a2ui/spike?scenario=${encodeURIComponent(scenario)}`);
+  const data = r.data?.data ?? r.data;
+  return Array.isArray(data?.envelopes) ? data.envelopes : [];
+};

@@ -222,6 +222,18 @@ export const hasSessionHint = (): boolean => {
  }
 };
 
+export const refreshAdminAccessToken = (): Promise<string> =>
+  runSessionRefresh(async () => {
+    const refreshResponse = await api.post<any>("/auth/refresh", {});
+    const refreshData = refreshResponse.data?.data || refreshResponse.data;
+    const newToken = refreshData?.access_token;
+    if (!newToken) {
+      throw new Error("No access token");
+    }
+    setAccessToken(newToken as string);
+    return newToken as string;
+  });
+
 const isAuthEndpoint = (url: string | undefined): boolean => {
   const u = String(url ?? '')
   return /\/auth\/(login|register|refresh|otp|forgot-password|reset-password|invitations)\b/i.test(u)

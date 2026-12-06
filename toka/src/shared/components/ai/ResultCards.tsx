@@ -2,8 +2,11 @@ import { ExternalLink, Copy, Wand2 } from "lucide-react";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "../../ui/card";
 import { cn } from "../../ui/utils";
 import { normalizeAiPath } from "../../utils/aiPaths";
+import { maskPiiText } from "../../utils/pii-mask";
 import { Button } from "../../ui/button";
 import { Badge } from "../../ui/badge";
+import { MaskedValue } from "./MaskedValue";
+import type { RevealablePII } from "../../services/ai.service";
 
 export type SuiteeCardItem = {
   key?: string;
@@ -25,6 +28,8 @@ export type SuiteeCardsBlock = {
 
 type Props = {
   block: SuiteeCardsBlock;
+  revealablePii?: RevealablePII[];
+  conversationId?: string | null;
   onOpen: (path: string) => void;
   onCopy: (text: string) => void;
   onAction: (prompt: string) => void;
@@ -37,7 +42,7 @@ const STATUS_BORDER: Record<NonNullable<SuiteeCardItem["status_color"]>, string>
   gray: "border-l-muted-foreground",
 };
 
-export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
+export function ResultCards({ block, revealablePii, conversationId, onOpen, onCopy, onAction }: Props) {
   const labelForMeta = (kind: "currency" | "date" | "phone" | "duration" | string) => {
     switch (kind) {
       case "currency":
@@ -83,9 +88,14 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
               {it.metadata && it.metadata.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {it.metadata.slice(0, 4).map((m, i) => (
-                    <span key={i} className="text-caption text-muted-foreground">
+                    <span key={i} className="inline-flex items-center gap-1 text-caption text-muted-foreground">
                       <span className="text-foreground/70">{labelForMeta(m.kind)}: </span>
-                      {m.value}
+                      <MaskedValue
+                        value={m.value}
+                        kind={m.kind}
+                        revealablePii={revealablePii}
+                        conversationId={conversationId}
+                      />
                     </span>
                   ))}
                 </div>
@@ -95,7 +105,11 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
                   {it.details.slice(0, 6).map((d, i) => (
                     <div key={i} className="truncate text-caption text-muted-foreground">
                       <span className="text-foreground/70">{d.label}: </span>
-                      {d.value}
+                      <MaskedValue
+                        value={d.value}
+                        revealablePii={revealablePii}
+                        conversationId={conversationId}
+                      />
                     </div>
                   ))}
                 </div>
@@ -109,7 +123,7 @@ export function ResultCards({ block, onOpen, onCopy, onAction }: Props) {
                 </Button>
               )}
               {it.copy && (
-                <Button size="sm" variant="outline" onClick={() => onCopy(it.copy!)}>
+                <Button size="sm" variant="outline" onClick={() => onCopy(maskPiiText(it.copy!))}>
                   <Copy className="h-4 w-4" />
                   Copiar
                 </Button>

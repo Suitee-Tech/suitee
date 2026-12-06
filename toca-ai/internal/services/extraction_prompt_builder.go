@@ -31,6 +31,7 @@ func (b *ExtractionPromptBuilder) Build(docType string, ctx domain.DocumentConte
 	sb.WriteString("- Formatos brasileiros: CPF 000.000.000-00, CNPJ 00.000.000/0000-00, datas DD/MM/AAAA, CEP 00000-000.\n")
 	sb.WriteString("- confidence reflete sua certeza pela legibilidade e pelo contexto (não superestime).\n")
 	sb.WriteString("- evidence é um trecho curto do texto onde o valor foi encontrado.\n")
+	sb.WriteString("- Dados sensíveis no documento chegam protegidos com marcadores como «PII:CPF:1» ou «PII:NOME:1»; se o valor de um campo estiver representado por um marcador, devolva exatamente o marcador no value e na evidence sem inventar ou alterar.\n")
 	sb.WriteString("- Não inclua comentários nem campos extras no json.\n\n")
 
 	if docType != "" {

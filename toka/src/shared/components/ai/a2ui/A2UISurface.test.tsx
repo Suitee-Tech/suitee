@@ -1,0 +1,253 @@
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router";
+import { A2UISurface } from "./A2UISurface";
+import { buildA2UISurfacesFromEnvelopes, parseSuiteeA2UIFences, suiteeCardsToA2UIEnvelopes } from "./adapter";
+import { isA2UIEnabled, parseA2UIEnvelope, A2UI_PROTOCOL_VERSION, SUITE_CATALOG_ID } from "./protocol";
+import { applyEnvelopeToSurfaces, useA2UISurfaces } from "./useA2UISurfaces";
+
+describe("A2UI v1.0 Protocol Conformance & Native Surface Renderer", () => {
+  it("validates official createSurface, updateComponents, updateDataModel, and deleteSurface envelopes", () => {
+    const createEnv = {
+      version: A2UI_PROTOCOL_VERSION,
+      catalogId: SUITE_CATALOG_ID,
+      surfaceId: "demo-1",
+      createSurface: { surfaceId: "demo-1", catalogId: SUITE_CATALOG_ID, title: "Painel Sintético" },
+    };
+    const compsEnv = {
+      version: A2UI_PROTOCOL_VERSION,
+      catalogId: SUITE_CATALOG_ID,
+      surfaceId: "demo-1",
+      updateComponents: {
+        surfaceId: "demo-1",
+        components: [
+          { id: "root", component: "Column", children: ["kpi", "cpf", "input_titulo", "btn"] },
+          { id: "kpi", component: "SuiteeMetricCard", label: "Métrica Sintética", value: { "@path": "/kpis/valor" }, tone: "ok" },
+          { id: "cpf", component: "SuiteeSensitiveField", label: "CPF", value: { "@path": "/cliente/cpf" }, tier: "always_masked" },
+          { id: "input_titulo", component: "TextField", label: "Título", valuePath: "/form/titulo" },
+          { id: "btn", component: "Button", label: "Confirmar", action: { name: "spike.run", contextPath: "/form" } },
+        ],
+      },
+    };
+    const dataEnv = {
+      version: A2UI_PROTOCOL_VERSION,
+      catalogId: SUITE_CATALOG_ID,
+      surfaceId: "demo-1",
+      updateDataModel: {
+        surfaceId: "demo-1",
+        data: {
+          kpis: { valor: "R$ 99.000" },
+          cliente: { cpf: "***.***.000-00" },
+          form: { titulo: "Simulação Inicial" },
+        },
+      },
+    };
+    const deleteEnv = {
+      version: A2UI_PROTOCOL_VERSION,
+      catalogId: SUITE_CATALOG_ID,
+      surfaceId: "demo-1",
+      deleteSurface: { surfaceId: "demo-1" },
+    };
+
+    expect(parseA2UIEnvelope(createEnv)).not.toBeNull();
+    expect(parseA2UIEnvelope(compsEnv)).not.toBeNull();
+    expect(parseA2UIEnvelope(dataEnv)).not.toBeNull();
+    expect(parseA2UIEnvelope(deleteEnv)).not.toBeNull();
+
+    let state = applyEnvelopeToSurfaces({}, createEnv);
+    state = applyEnvelopeToSurfaces(state, compsEnv);
+    state = applyEnvelopeToSurfaces(state, dataEnv);
+    expect(state["demo-1"]).toBeDefined();
+    expect(state["demo-1"].dataModel.kpis).toEqual({ valor: "R$ 99.000" });
+
+    state = applyEnvelopeToSurfaces(state, deleteEnv);
+    expect(state["demo-1"]).toBeUndefined();
+  });
+
+  it("rejects unlisted components, custom dialects, and version drift", () => {
+    expect(
+      parseA2UIEnvelope({
+        version: "0.8",
+        catalogId: SUITE_CATALOG_ID,
+        surfaceId: "s1",
+        deleteSurface: { surfaceId: "s1" },
+      }),
+    ).toBeNull();
+
+    expect(
+      parseA2UIEnvelope({
+        version: A2UI_PROTOCOL_VERSION,
+        catalogId: "untrusted.catalog",
+        surfaceId: "s1",
+        createSurface: { surfaceId: "s1", catalogId: "untrusted.catalog" },
+      }),
+    ).toBeNull();
+
+    expect(
+      parseA2UIEnvelope({
+        version: A2UI_PROTOCOL_VERSION,
+        catalogId: SUITE_CATALOG_ID,
+        surfaceId: "s1",
+        updateComponents: {
+          surfaceId: "s1",
+          components: [{ id: "bad", component: "RawHtmlScript" }],
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("supports reactive @path binding and bidirectional action dispatch", () => {
+    const { result } = renderHook(() => useA2UISurfaces());
+    const onAction = vi.fn();
+
+    act(() => {
+      result.current.dispatchEnvelopes([
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          catalogId: SUITE_CATALOG_ID,
+          surfaceId: "s-react",
+          createSurface: { surfaceId: "s-react", catalogId: SUITE_CATALOG_ID, title: "Simulador" },
+        },
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          catalogId: SUITE_CATALOG_ID,
+          surfaceId: "s-react",
+          updateComponents: {
+            surfaceId: "s-react",
+            components: [
+              { id: "root", component: "Column", children: ["field", "cpf", "act"] },
+              { id: "field", component: "TextField", label: "Título", valuePath: "/sim/titulo" },
+              { id: "cpf", component: "SuiteeSensitiveField", label: "Documento", value: { "@path": "/sim/cpf" }, tier: "always_masked" },
+              { id: "act", component: "Button", label: "Disparar", action: { name: "spike.submit", contextPath: "/sim" } },
+            ],
+          },
+        },
+        {
+          version: A2UI_PROTOCOL_VERSION,
+          catalogId: SUITE_CATALOG_ID,
+          surfaceId: "s-react",
+          updateDataModel: {
+            surfaceId: "s-react",
+            data: { sim: { titulo: "Inicial", cpf: "***.***.000-00" } },
+          },
+        },
+      ]);
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <A2UISurface
+          surface={result.current.surfaces["s-react"]}
+          onUpdateData={result.current.updateDataValue}
+          onAction={onAction}
+        />
+      </MemoryRouter>,
+    );
+
+    const input = screen.getByDisplayValue("Inicial");
+    fireEvent.change(input, { target: { value: "Atualizado" } });
+
+    rerender(
+      <MemoryRouter>
+        <A2UISurface
+          surface={result.current.surfaces["s-react"]}
+          onUpdateData={result.current.updateDataValue}
+          onAction={onAction}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Disparar" }));
+    expect(onAction).toHaveBeenCalledWith({
+      surfaceId: "s-react",
+      componentId: "act",
+      actionName: "spike.submit",
+      context: { titulo: "Atualizado", cpf: "***.***.000-00" },
+    });
+    expect(screen.getByText("***.***.000-00")).toBeInTheDocument();
+  });
+
+  it("enables A2UI by default, promotes suitee_cards into rich SuiteePropertyCard surfaces, and supports collapse/dismiss", () => {
+    localStorage.removeItem("suitee.ai.a2ui");
+    expect(isA2UIEnabled()).toBe(true);
+    localStorage.setItem("suitee.ai.a2ui", "0");
+    expect(isA2UIEnabled()).toBe(false);
+    localStorage.removeItem("suitee.ai.a2ui");
+
+    const envs = suiteeCardsToA2UIEnvelopes("msg-10-cards-0", {
+      title: "Leads ativos",
+      items: [
+        {
+          key: "lead-1",
+          title: "Maria Clara",
+          subtitle: "Em atendimento",
+          badges: ["Quente"],
+          status_color: "green",
+          open_path: "/leads/lead-1",
+          copy: "(**) ****-7766",
+          action_prompt: "Resumir próximos passos",
+          details: [{ label: "Telefone", value: "***7766" }],
+        },
+      ],
+    });
+    expect(envs).toHaveLength(2);
+    const surfaces = buildA2UISurfacesFromEnvelopes(envs);
+    expect(surfaces).toHaveLength(1);
+
+    const onAction = vi.fn();
+    const onOpenPath = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <MemoryRouter>
+        <A2UISurface
+          surface={surfaces[0]}
+          conversationId="conv-1"
+          revealablePii={[{ token: "«PII:FONE:1»", kind: "phone", masked: "***7766" }]}
+          onUpdateData={vi.fn()}
+          onAction={onAction}
+          onOpenPath={onOpenPath}
+          onDismiss={onDismiss}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Leads ativos")).toBeInTheDocument();
+    expect(screen.getByText("Maria Clara")).toBeInTheDocument();
+    expect(screen.getByText("Quente")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revelar contato" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir ficha" }));
+    expect(onOpenPath).toHaveBeenCalledWith("/leads/lead-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "Analisar" }));
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionName: "send_prompt",
+        context: { prompt: "Resumir próximos passos" },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Recolher painel" }));
+    expect(screen.queryByText("Maria Clara")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Expandir painel" }));
+    expect(screen.getByText("Maria Clara")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Fechar painel" }));
+    expect(onDismiss).toHaveBeenCalledWith("msg-10-cards-0");
+  });
+
+  it("extracts valid suitee_a2ui Markdown fences and leaves invalid fences untouched", () => {
+    const valid =
+      "Resumo.\n\n```suitee_a2ui\n" +
+      '[{"version":"1.0","catalogId":"suitee.imob.v1","surfaceId":"m-1","createSurface":{"surfaceId":"m-1","catalogId":"suitee.imob.v1","title":"Painel"}}]' +
+      "\n```";
+    const parsedValid = parseSuiteeA2UIFences(valid);
+    expect(parsedValid.envelopes).toHaveLength(1);
+    expect(parsedValid.cleaned).toBe("Resumo.");
+
+    const invalid = "Aviso.\n\n```suitee_a2ui\n{\"bad\":true}\n```";
+    const parsedInvalid = parseSuiteeA2UIFences(invalid);
+    expect(parsedInvalid.envelopes).toHaveLength(0);
+    expect(parsedInvalid.cleaned).toContain("```suitee_a2ui");
+  });
+});

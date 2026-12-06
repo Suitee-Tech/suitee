@@ -13,6 +13,28 @@ type ActionConfirmRequest struct {
 	Inputs         map[string]any `json:"inputs,omitempty"`
 }
 
+type RevealablePII struct {
+	Token        string `json:"token"`
+	Kind         string `json:"kind"`
+	Masked       string `json:"masked"`
+	TargetEntity string `json:"target_entity,omitempty"`
+	TargetID     string `json:"target_id,omitempty"`
+}
+
+type RevealPIIRequest struct {
+	Token string `json:"token" binding:"required"`
+}
+
+type RevealPIIResponse struct {
+	Token            string `json:"token"`
+	Kind             string `json:"kind"`
+	Value            string `json:"value"`
+	Masked           string `json:"masked"`
+	ExpiresInSeconds int    `json:"expires_in_seconds"`
+	TargetEntity     string `json:"target_entity,omitempty"`
+	TargetID         string `json:"target_id,omitempty"`
+}
+
 type ToolEvent struct {
 	ToolName   string `json:"tool_name"`
 	ToolCallID string `json:"tool_call_id"`

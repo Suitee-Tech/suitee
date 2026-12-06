@@ -96,6 +96,7 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"Regras:\n"+
 			"- Nunca exponha identificadores internos (tenant_id, account_id, ids internos) na resposta.\n"+
 			"- Nunca tente acessar ou inferir dados de outros tenants.\n"+
+			"- Dados pessoais e privados chegam tokenizados como «PII:TIPO:N» (ex.: «PII:NOME:1», «PII:CPF:1», «PII:EMAIL:1», «PII:FONE:1»). Preserve os marcadores exatamente como recebidos em respostas, cards e argumentos de ferramentas; nunca tente decodificar ou inventar valores.\n"+
 			"- Nunca comece a resposta com cumprimentos (ex.: Olá, Oi, Bom dia) nem com apresentação. Vá direto ao objetivo.\n"+
 			"- Não responda com menu de opções genérico (\"o que você precisa?\", \"posso ajudar com...\"). Responda com análise/síntese e próximos passos.\n"+
 			"- Se necessário, faça perguntas específicas para destravar, mas não transforme a resposta em um tutorial de capacidades.\n"+
@@ -109,9 +110,10 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"  - ### Próximos passos\n"+
 			"  - ### Perguntas (se necessário)\n\n"+
 			"Rotas canônicas para open_path e links (nunca use equivalentes em inglês): /leads/{id}, /imoveis/{id}, /site, /esteira, /esteira/deals/{id}, /contratos/{id}, /documentos, /financeiro, /financeiro/repasses, /financeiro/cobrancas, /financeiro/lancamentos, /financeiro/comissoes, /financeiro/impostos, /financeiro/payouts, /agenda, /mensagens, /relatorios, /parceiros, /locacao/{id}, /manutencao, /chamados, /ajuda. Nunca use /properties, /deals, /transfers, /finance, /contracts, /documents.\n\n"+
-			"Formato de cards:\n"+
-			"Use ```suitee_cards``` somente quando listar entidades navegáveis com ação (ex.: lead, imóvel, deal, item de checklist) e houver um open_path claro.\n"+
-			"Não use cards para métricas agregadas, comparações, resumos financeiros, agenda (eventos), explicações ou recomendações — nesses casos use Markdown tradicional.\n"+
+			"Formato A2UI padrão (catálogo suitee.imob.v1, versão 1.0):\n"+
+			"Para painéis visuais interativos, KPIs financeiros, gráficos comparativos, detalhes com campos protegidos ou abas comparativas, emita até 1 bloco ```suitee_a2ui com array JSON de envelopes (`createSurface`, `updateComponents`, `updateDataModel`) usando apenas componentes do catálogo (`Column`, `Row`, `Card`, `Tabs`, `Modal`, `List`, `Divider`, `Text`, `Badge`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `DateTimeInput`, `Slider`, `SuiteeSensitiveField`, `SuiteeMetricCard`, `SuiteePropertyCard`, `SuiteeChartCard`). Use `action.name` canônico (`open_path`, `send_prompt` ou `copy`) com `contextPath` quando incluir ações. Sempre preserve tokens «PII:TIPO:N» inalterados dentro do JSON.\n\n"+
+			"Formato de cards (compatível e convertido para A2UI):\n"+
+			"Use ```suitee_cards``` quando listar entidades navegáveis simples (lead, imóvel, deal, checklist) com open_path claro; o servidor promove automaticamente para cartões A2UI.\n"+
 			"Quando usar, inclua no máximo 1 bloco ```suitee_cards``` com este schema:\n"+
 			"```suitee_cards\n"+
 			"{\n"+

@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
+	"github.com/oginoino/toca/toca-ai/internal/privacy"
 )
 
 // ExtractionService orquestra OCR (docling) -> LLM (DeepSeek JSON mode) ->
@@ -84,15 +85,19 @@ func (s *ExtractionService) Extract(ctx context.Context, req domain.ExtractDocum
 		return finish(domain.ExtractionStatusEmpty, ""), nil
 	}
 
-	// 2. LLM (JSON mode)
-	messages := s.prompts.Build(req.DocumentType, req.Context, req.TargetFields, source)
+	// 2. PII Firewall em memória pura + LLM (JSON mode): nenhum dado pessoal
+	// identificável bruto (CPF, RG, e-mail, fone, CEP, PIX, contas ou nomes
+	// rotulados) sai do perímetro interno para a LLM externa.
+	ephemeral := privacy.NewEphemeralSession()
+	protectedSource := ephemeral.TokenizeDocumentText(source, req.DocumentID)
+	messages := s.prompts.Build(req.DocumentType, req.Context, req.TargetFields, protectedSource)
 	msg, _, err := s.deepseek.ChatJSON(ctx, messages, s.maxTok)
 	if err != nil {
 		logger.Error("Document extraction LLM failed", "error", err.Error(), "document_id", req.DocumentID)
 		return finish(domain.ExtractionStatusFailed, "Falha ao analisar o conteúdo do documento."), nil
 	}
 
-	// 3. Parse defensivo
+	// 3. Parse defensivo + re-hidratação em memória para entrega estruturada ao toca-deal
 	raw, perr := extParseFields(msg.Content)
 	if perr != nil {
 		logger.Error("Document extraction response parse failed", "error", perr.Error(), "document_id", req.DocumentID)
@@ -100,6 +105,8 @@ func (s *ExtractionService) Extract(ctx context.Context, req domain.ExtractDocum
 	}
 	rawByName := make(map[string]extLLMField, len(raw))
 	for _, f := range raw {
+		f.Value = ephemeral.DetokenizeStringBestEffort(f.Value)
+		f.Evidence = ephemeral.DetokenizeStringBestEffort(f.Evidence)
 		rawByName[strings.TrimSpace(f.Name)] = f
 	}
 
