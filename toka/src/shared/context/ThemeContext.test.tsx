@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 
 // Regressão: ao trocar de imobiliária, o `pickOne` do merge era aplicado a
 // TODOS os campos e revertia cores/fontes para o valor anterior — o tema
@@ -23,16 +23,22 @@ vi.mock("../services/settings.service", () => ({
   },
 }));
 
-import { ThemeProvider, useTheme } from "./ThemeContext";
+import { ThemeProvider, useTheme, setThemeAuthSession, resetThemeAuthSessionForTests } from "./ThemeContext";
 
 function Probe() {
   const { theme } = useTheme();
-  return <span data-testid="primary">{theme.primaryColor}</span>;
+  return (
+    <div>
+      <span data-testid="primary">{theme.primaryColor}</span>
+      <span data-testid="logo">{theme.logoUrl ?? ""}</span>
+    </div>
+  );
 }
 
 describe("ThemeProvider (troca de empresa)", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    resetThemeAuthSessionForTests();
     mocks.useOptionalAuth.mockReset();
     mocks.getAppearance.mockReset();
     mocks.getCompanySettings.mockReset();
@@ -107,5 +113,62 @@ describe("ThemeProvider (troca de empresa)", () => {
       </ThemeProvider>,
     );
     await waitFor(() => expect(view.getByTestId("primary").textContent).toBe("#0000AA"));
+  });
+
+  it("carrega aparência e logo via bridge quando AuthProvider está abaixo do ThemeProvider", async () => {
+    mocks.useOptionalAuth.mockReturnValue(null);
+    mocks.getAppearance.mockResolvedValue({
+      primaryColor: "#013325",
+      accentColor: "#B4843A",
+      theme: "auto",
+      fontFamily: "Nunito",
+      iconStyle: "sharp",
+    });
+    mocks.getCompanySettings.mockResolvedValue({
+      logoPreview: "http://localhost:54321/storage/v1/object/public/toca-logos/cariri.png",
+    });
+
+    const view = render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    act(() => {
+      setThemeAuthSession({ id: "u1", current_company_id: "empresa-cariri" });
+    });
+
+    await waitFor(() => expect(view.getByTestId("primary").textContent).toBe("#013325"));
+    expect(view.getByTestId("logo").textContent).toBe(
+      "http://localhost:54321/storage/v1/object/public/toca-logos/cariri.png",
+    );
+    expect(document.body.style.fontFamily).toContain("Nunito");
+  });
+
+  it("preserva logoUrl do localStorage em pré-autenticação e só limpa quando autenticado sem empresa ou sem logo", async () => {
+    window.localStorage.setItem(
+      "suitee-theme-settings",
+      JSON.stringify({
+        primaryColor: "#013325",
+        logoUrl: "http://localhost:54321/storage/v1/object/public/toca-logos/cariri.png",
+      }),
+    );
+    mocks.useOptionalAuth.mockReturnValue(null);
+
+    const view = render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>,
+    );
+
+    expect(view.getByTestId("logo").textContent).toBe(
+      "http://localhost:54321/storage/v1/object/public/toca-logos/cariri.png",
+    );
+
+    // Usuário autenticado sem empresa selecionada -> limpa o logo
+    act(() => {
+      setThemeAuthSession({ id: "u1", current_company_id: undefined });
+    });
+    await waitFor(() => expect(view.getByTestId("logo").textContent).toBe(""));
   });
 });
