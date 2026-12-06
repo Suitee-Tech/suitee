@@ -72,7 +72,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
   ({ onChange, onClean }, ref) => {
   const fieldId = useId();
   const tenantId = useOptionalAuth()?.user?.current_company_id;
-  const { theme: themeCtx, updateTheme, setTheme } = useTheme();
+  const { theme: themeCtx, updateTheme, setTheme, refreshTheme } = useTheme();
 
   const [settings, setSettings] = useState<AppearanceSettings>({
     tenant_id: "",
@@ -134,6 +134,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
       serverBaselineRef.current = settings;
       clearPendingAppearance(tenantId);
       setHasPending(false);
+      refreshTheme?.();
     },
     discard: () => {
       clearPendingAppearance(tenantId);

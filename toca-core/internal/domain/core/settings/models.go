@@ -37,6 +37,24 @@ type CompanySettings struct {
 	CompactTables bool   `json:"compactTables" bson:"compact_tables"`
 }
 
+// CompanySettingsPatch carrega campos opcionais para atualização parcial de
+// core.company_settings sem apagar dados geridos por outras abas (ex.: salvar
+// Geral & Sistema não apaga logoPreview/CRECI; salvar Empresa & Equipe não
+// apaga fuso/moeda/autoSave).
+type CompanySettingsPatch struct {
+	CRECI         *string        `json:"creci"`
+	Website       *string        `json:"website"`
+	OpeningHours  *string        `json:"horarioAbertura"`
+	ClosingHours  *string        `json:"horarioFechamento"`
+	OperatingDays *[]string      `json:"diasOperacao"`
+	BusinessHours *BusinessHours `json:"businessHours"`
+	LogoURL       *string        `json:"logoPreview"`
+	Currency      *string        `json:"currency"`
+	Timezone      *string        `json:"timezone"`
+	AutoSave      *bool          `json:"autoSave"`
+	CompactTables *bool          `json:"compactTables"`
+}
+
 type AppearanceSettings struct {
 	ID              interface{} `json:"id" bson:"_id,omitempty"`
 	TenantID        string      `json:"tenant_id" bson:"tenant_id"`
