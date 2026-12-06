@@ -14,6 +14,7 @@ import (
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
+	"github.com/oginoino/toca/toca-ai/internal/privacy"
 	"github.com/oginoino/toca/toca-ai/internal/repositories"
 )
 
@@ -25,6 +26,7 @@ type ChatService struct {
 	prompts       *PromptBuilder
 	repo          repositories.ConversationRepository
 	toolInvRepo   repositories.ToolInvocationRepository
+	vaultStore    privacy.VaultStore
 	maxIterations int
 	maxTokens     int
 	build         string
@@ -46,10 +48,27 @@ func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBui
 		prompts:       prompts,
 		repo:          repo,
 		toolInvRepo:   toolInvRepo,
+		vaultStore:    privacy.NewMemoryVaultStore(),
 		maxIterations: maxIterations,
 		maxTokens:     maxTokens,
 		build:         "toca-ai-2026-04-26",
 	}
+}
+
+// WithPrivacyStore injects the encrypted PII tokenization vault store (e.g. Redis).
+func (s *ChatService) WithPrivacyStore(store privacy.VaultStore) *ChatService {
+	if store != nil {
+		s.vaultStore = store
+	}
+	return s
+}
+
+// VaultStore returns the configured PII vault store for handlers (delete/reveal).
+func (s *ChatService) VaultStore() privacy.VaultStore {
+	if s.vaultStore == nil {
+		return privacy.NewMemoryVaultStore()
+	}
+	return s.vaultStore
 }
 
 func (s *ChatService) persistConversation(ctx context.Context, emit SSEEmitter, conv *domain.Conversation) error {
@@ -123,10 +142,34 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	if convID == "" {
 		isNewConversation = true
 		convID = uuid.NewString()
-		title := strings.TrimSpace(req.Message)
-		if len(title) > 80 {
-			title = title[:80]
+	}
+
+	shield, err := privacy.NewSession(ctx, s.VaultStore(), privacy.Scope{
+		TenantID:       tenantID,
+		AccountID:      accountID,
+		ConversationID: convID,
+	})
+	if err != nil {
+		logger.Error(
+			"Failed to open PII vault session",
+			"error", err.Error(),
+			"tenant_id", tenantID,
+			"account_id", accountID,
+			"conversation_id", convID,
+		)
+		return &SSEError{
+			Message:        "Proteção de dados temporariamente indisponível. Tente novamente.",
+			Debug:          err.Error(),
+			ConversationID: convID,
 		}
+	}
+
+	userMsgForLLM := ""
+	if req.Confirm == nil {
+		userMsgForLLM = shield.TokenizeText(req.Message, "chat", "")
+	}
+	if isNewConversation {
+		title := shield.FormatSummaryForPersistence(userMsgForLLM, 80)
 		if err := s.persistConversation(ctx, emit, &domain.Conversation{
 			ID:        convID,
 			TenantID:  tenantID,
@@ -145,7 +188,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			TenantID:       tenantID,
 			ConversationID: convID,
 			Role:           domain.RoleUser,
-			Content:        req.Message,
+			Content:        shield.FormatForPersistence(userMsgForLLM),
 		}); err != nil {
 			return err
 		}
@@ -193,6 +236,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	}
 
 	screenLabel, screenPath := screenFieldsFromContext(req.ScreenContext)
+	screenCtxForLLM := shield.TokenizeJSON(req.ScreenContext, "screen")
 	system := DeepseekMessage{Role: "system", Content: s.prompts.SystemPrompt(PromptContext{
 		TenantID:       tenantID,
 		AccountID:      accountID,
@@ -205,21 +249,32 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	})}
 	messages := make([]DeepseekMessage, 0, len(history)+2)
 	messages = append(messages, system)
+	lastUserIdx := -1
 	for _, m := range history {
-		messages = append(messages, toDeepseekMessage(m))
+		dm := toDeepseekMessage(m)
+		if dm.Content != "" {
+			dm.Content = shield.TokenizeText(dm.Content, "history", "")
+		}
+		if dm.Role == "user" {
+			lastUserIdx = len(messages)
+		}
+		messages = append(messages, dm)
 	}
-	if req.ScreenContext != nil {
-		if b, err := json.Marshal(req.ScreenContext); err == nil && len(b) > 0 {
+	if req.Confirm == nil && userMsgForLLM != "" && lastUserIdx >= 0 {
+		messages[lastUserIdx].Content = userMsgForLLM
+	}
+	if screenCtxForLLM != nil {
+		if b, err := json.Marshal(screenCtxForLLM); err == nil && len(b) > 0 {
 			messages = append(messages, DeepseekMessage{
 				Role:    "system",
 				Content: "Contexto da tela atual (use isso para sugerir ações e evitar suposições):\n" + string(b),
 			})
 		}
 	}
-	if req.ScreenContext != nil {
-		entity, entityID := screenEntityFromContext(req.ScreenContext)
+	if screenCtxForLLM != nil {
+		entity, entityID := screenEntityFromContext(screenCtxForLLM)
 		if entityID == "" {
-			_, p := screenFieldsFromContext(req.ScreenContext)
+			_, p := screenFieldsFromContext(screenCtxForLLM)
 			entity, entityID = entityFromPath(p)
 		}
 		if entityID != "" {
@@ -249,7 +304,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	}
 
 	if req.Confirm != nil {
-		handled := s.tryExecutePendingToolCall(ctx, session, tenantID, accountID, convID, history, messages, toolIndex, *req.Confirm, req.ScreenContext, emit)
+		handled := s.tryExecutePendingToolCall(ctx, session, shield, tenantID, accountID, convID, history, messages, toolIndex, *req.Confirm, screenCtxForLLM, emit)
 		if handled {
 			return nil
 		}
@@ -271,16 +326,42 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		messages = budgetHistoryForDeepseek(messages)
 
 		var streamed strings.Builder
+		var deltaHoldback strings.Builder
 		assistant, usage, err := s.deepseek.ChatStream(ctx, messages, tools, s.maxTokens, func(text string) {
-			if strings.TrimSpace(text) == "" {
+			if strings.TrimSpace(text) == "" && deltaHoldback.Len() == 0 {
 				return
 			}
 			streamed.WriteString(text)
 			if emit == nil {
 				return
 			}
-			_ = emit("message_delta", domain.MessageDeltaEvent{ConversationID: convID, Content: text})
+			deltaHoldback.WriteString(text)
+			buf := deltaHoldback.String()
+			if idx := privacy.HoldsIncompleteTokenSuffix(buf); idx >= 0 {
+				ready := buf[:idx]
+				deltaHoldback.Reset()
+				deltaHoldback.WriteString(buf[idx:])
+				if ready != "" {
+					displayReady, _ := shield.FormatForUserDisplay(ready)
+					if displayReady != "" {
+						_ = emit("message_delta", domain.MessageDeltaEvent{ConversationID: convID, Content: displayReady})
+					}
+				}
+				return
+			}
+			deltaHoldback.Reset()
+			displayChunk, _ := shield.FormatForUserDisplay(buf)
+			if strings.TrimSpace(displayChunk) != "" {
+				_ = emit("message_delta", domain.MessageDeltaEvent{ConversationID: convID, Content: displayChunk})
+			}
 		})
+		if deltaHoldback.Len() > 0 && emit != nil {
+			displayTail, _ := shield.FormatForUserDisplay(deltaHoldback.String())
+			deltaHoldback.Reset()
+			if displayTail != "" {
+				_ = emit("message_delta", domain.MessageDeltaEvent{ConversationID: convID, Content: displayTail})
+			}
+		}
 		if err != nil {
 			logger.Error(
 				"DeepSeek stream failed",
@@ -304,14 +385,14 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		if len(assistant.ToolCalls) == 0 {
 			content := strings.TrimSpace(fullContent)
 			lastToolName, lastToolOut := findLastToolInMessages(messages)
-			if lastToolName != "" && lastToolOut != "" && shouldReuseLastToolResult(req.Message) {
-				if interpreted, ok := s.llmInterpretToolResult(ctx, req.Message, lastToolName, lastToolOut); ok && strings.TrimSpace(interpreted) != "" {
+			if lastToolName != "" && lastToolOut != "" && shouldReuseLastToolResult(userMsgForLLM) {
+				if interpreted, ok := s.llmInterpretToolResult(ctx, userMsgForLLM, lastToolName, lastToolOut); ok && strings.TrimSpace(interpreted) != "" {
 					content = interpreted
 				}
 			}
 			if hasMCP && session != nil && len(tools) > 0 && shouldAttemptAutoToolRouting(content) {
 				recentTools := buildRecentToolContextFromMessages(messages, 3)
-				if decision, ok := s.llmRouteTool(ctx, req.Message, req.ScreenContext, tools, recentTools); ok {
+				if decision, ok := s.llmRouteTool(ctx, userMsgForLLM, screenCtxForLLM, tools, recentTools); ok {
 					if decision.Action == "ask_user" && strings.TrimSpace(decision.Question) != "" {
 						content = strings.TrimSpace(decision.Question)
 					} else if decision.Action == "call_tool" && strings.TrimSpace(decision.ToolName) != "" {
@@ -320,24 +401,13 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 							if args == nil {
 								args = map[string]any{}
 							}
-							args = enrichToolArgsForScreen(decision.ToolName, args, req.ScreenContext).(map[string]any)
+							args = enrichToolArgsForScreen(decision.ToolName, args, screenCtxForLLM).(map[string]any)
 							if emit != nil {
 								_ = emit("tool_start", domain.ToolEvent{ToolName: decision.ToolName, ToolCallID: "auto:" + decision.ToolName})
 							}
-							start := time.Now()
-							out, hasError, _ := s.callAuthorizedTool(ctx, session, decision.ToolName, args)
-							out = truncateToolResult(out)
-							duration := time.Since(start)
-							preview := strings.TrimSpace(out)
-							if len(preview) > 200 {
-								preview = preview[:200]
-							}
-							if emit != nil {
-								_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: "auto:" + decision.ToolName, ResultPreview: preview, HasError: hasError})
-							}
-							s.recordToolInvocation(ctx, tenantID, accountID, convID, decision.ToolName, args, preview, !hasError, hasError, int(duration.Milliseconds()))
+							out, hasError := s.executeMCPTool(ctx, session, shield, tenantID, accountID, convID, decision.ToolName, "auto:"+decision.ToolName, args, nil, emit)
 							if !hasError {
-								if interpreted, ok := s.llmInterpretToolResult(ctx, req.Message, decision.ToolName, out); ok && strings.TrimSpace(interpreted) != "" {
+								if interpreted, ok := s.llmInterpretToolResult(ctx, userMsgForLLM, decision.ToolName, out); ok && strings.TrimSpace(interpreted) != "" {
 									content = interpreted
 								}
 							}
@@ -345,29 +415,18 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 					}
 				}
 			}
-			if hasMCP && session != nil && len(tools) > 0 && shouldForceReadToolFallback(content, req.Message) {
-				if toolName, args := fallbackReadToolForUserMessage(req.Message, req.ScreenContext, toolIndex); toolName != "" {
+			if hasMCP && session != nil && len(tools) > 0 && shouldForceReadToolFallback(content, userMsgForLLM) {
+				if toolName, args := fallbackReadToolForUserMessage(userMsgForLLM, screenCtxForLLM, toolIndex); toolName != "" {
 					if t, ok := toolIndex[toolName]; ok && t.ReadOnly {
-						args = enrichToolArgsForScreen(toolName, args, req.ScreenContext).(map[string]any)
+						args = enrichToolArgsForScreen(toolName, args, screenCtxForLLM).(map[string]any)
 						if emit != nil {
 							_ = emit("tool_start", domain.ToolEvent{ToolName: toolName, ToolCallID: "auto:" + toolName})
 						}
-						start := time.Now()
-						out, hasError, _ := s.callAuthorizedTool(ctx, session, toolName, args)
-						out = truncateToolResult(out)
-						duration := time.Since(start)
-						preview := strings.TrimSpace(out)
-						if len(preview) > 200 {
-							preview = preview[:200]
-						}
-						if emit != nil {
-							_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: "auto:" + toolName, ResultPreview: preview, HasError: hasError})
-						}
-						s.recordToolInvocation(ctx, tenantID, accountID, convID, toolName, args, preview, !hasError, hasError, int(duration.Milliseconds()))
+						out, hasError := s.executeMCPTool(ctx, session, shield, tenantID, accountID, convID, toolName, "auto:"+toolName, args, nil, emit)
 						if !hasError {
-							if interpreted, ok := s.llmInterpretToolResult(ctx, req.Message, toolName, out); ok && strings.TrimSpace(interpreted) != "" {
+							if interpreted, ok := s.llmInterpretToolResult(ctx, userMsgForLLM, toolName, out); ok && strings.TrimSpace(interpreted) != "" {
 								content = interpreted
-							} else if summary, ok := summarizeToolResult(toolName, out, req.Message); ok && strings.TrimSpace(summary) != "" {
+							} else if summary, ok := summarizeToolResult(toolName, out, userMsgForLLM); ok && strings.TrimSpace(summary) != "" {
 								content = summary
 							}
 						}
@@ -385,7 +444,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 					}
 				}
 				if lastToolName != "" && lastToolOut != "" {
-					if summary, ok := summarizeToolResult(lastToolName, lastToolOut, req.Message); ok && strings.TrimSpace(summary) != "" {
+					if summary, ok := summarizeToolResult(lastToolName, lastToolOut, userMsgForLLM); ok && strings.TrimSpace(summary) != "" {
 						content = strings.TrimSpace(content)
 						if content == "" {
 							content = summary
@@ -397,69 +456,35 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 			}
 			content = sanitizeAssistantOutput(content)
 
-			// Se nenhum fallback produziu conteúdo útil e há tools disponíveis,
-			// sugere perguntas alternativas que usem as tools do contexto atual
 			if strings.TrimSpace(content) == "" && hasMCP && session != nil && len(tools) > 0 {
-				content = buildNoToolSuggestions(req.ScreenContext, tools, req.Message)
+				content = buildNoToolSuggestions(screenCtxForLLM, tools, userMsgForLLM)
 			}
 
-			// Fallback quando MCP não está disponível e o modelo não produziu resposta
 			if strings.TrimSpace(content) == "" {
 				content = "No momento não consigo acessar dados do sistema. " +
 					"Posso ajudar com perguntas gerais — tente descrever o que você precisa."
 			}
 
-			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
-				ID:             uuid.NewString(),
-				TenantID:       tenantID,
-				ConversationID: convID,
-				Role:           domain.RoleAssistant,
-				Content:        content,
-				TokensIn:       usage.PromptTokens,
-				TokensOut:      usage.CompletionTokens,
-			}); err != nil {
-				return err
-			}
-			if emit != nil {
-				_ = emit("message", map[string]any{"conversation_id": convID, "content": content})
-				_ = emit("done", map[string]any{"conversation_id": convID})
-			}
-			return nil
+			return s.emitAndPersistAssistantReply(ctx, shield, tenantID, accountID, convID, content, nil, usage, emit)
 		}
 
 		if requiresConfirmation(assistant.ToolCalls, toolIndex) {
 			content := strings.TrimSpace(fullContent)
-			content = appendSuiteeActionBlocksIfMissing(content, assistant.ToolCalls, toolIndex, req.ScreenContext)
+			content = appendSuiteeActionBlocksIfMissing(content, assistant.ToolCalls, toolIndex, screenCtxForLLM)
 			content = sanitizeAssistantOutput(content)
 
 			toolCallsJSON := map[string]any{"tool_calls": assistant.ToolCalls}
-			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
-				ID:             uuid.NewString(),
-				TenantID:       tenantID,
-				ConversationID: convID,
-				Role:           domain.RoleAssistant,
-				Content:        content,
-				ToolCalls:      toolCallsJSON,
-				TokensIn:       usage.PromptTokens,
-				TokensOut:      usage.CompletionTokens,
-			}); err != nil {
-				return err
-			}
-
-			if emit != nil {
-				_ = emit("message", map[string]any{"conversation_id": convID, "content": content})
-				_ = emit("done", map[string]any{"conversation_id": convID})
-			}
-			return nil
+			return s.emitAndPersistAssistantReply(ctx, shield, tenantID, accountID, convID, content, toolCallsJSON, usage, emit)
 		}
 
 		toolCallsJSON := map[string]any{"tool_calls": assistant.ToolCalls}
+		persistedAssistantContent := shield.FormatForPersistence(sanitizeAssistantOutput(strings.TrimSpace(fullContent)))
 		if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 			ID:             uuid.NewString(),
 			TenantID:       tenantID,
 			ConversationID: convID,
 			Role:           domain.RoleAssistant,
-			Content:        sanitizeAssistantOutput(strings.TrimSpace(fullContent)),
+			Content:        persistedAssistantContent,
 			ToolCalls:      toolCallsJSON,
 			TokensIn:       usage.PromptTokens,
 			TokensOut:      usage.CompletionTokens,
@@ -489,59 +514,27 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 					_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})
 				}
 
-				args := enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), req.ScreenContext)
-
-				// A chamada da ferramenta NÃO pode herdar o ciclo de vida do
-				// request HTTP.
-				//
-				// `ctx` é `c.Request.Context()`: quando o request termina — ou o
-				// cliente desconecta — o Go cancela esse contexto e leva junto
-				// toda ferramenta em voo. Medido com instrumentação: a primeira
-				// ferramenta passava de `ctx_err=""` para `context canceled` em
-				// 1 ms, e as seguintes já entravam com o contexto cancelado
-				// (`ms=0`). O resultado eram 46% das chamadas falhando com
-				// "transport error: failed to send request: ... context canceled",
-				// o stream fechando sem evento de conclusão e a resposta saindo
-				// incompleta — porque as ferramentas que falharam nunca entravam
-				// no contexto do modelo.
-				//
-				// `WithoutCancel` preserva os valores do contexto (tenant e token
-				// de auth, que as ferramentas usam para chamar o gateway) e solta
-				// só o cancelamento. O timeout individual continua valendo.
+				args := enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), screenCtxForLLM)
 				baseCtx := context.WithoutCancel(ctx)
-
-				// Per-tool timeout — when DeepSeek fans out N parallel tool calls
-				// (e.g. one get_broker_performance per broker), a single hung
-				// downstream call must NOT block wg.Wait() forever and freeze
-				// the whole SSE stream. 60s is generous for any single MCP→
-				// gateway round-trip.
 				callCtx, cancel := context.WithTimeout(baseCtx, 60*time.Second)
-				start := time.Now()
-				out, hasError, _ := s.callAuthorizedTool(callCtx, session, tc.Function.Name, args)
-				out = truncateToolResult(out)
+				llmOut, hasError := s.executeMCPTool(callCtx, session, shield, tenantID, accountID, convID, tc.Function.Name, tc.ID, args, nil, emit)
 				cancel()
-				duration := time.Since(start)
-				if errors.Is(callCtx.Err(), context.DeadlineExceeded) && (out == "" || !hasError) {
-					out = fmt.Sprintf("tool %s timed out after 60s", tc.Function.Name)
-					hasError = true
+				if errors.Is(callCtx.Err(), context.DeadlineExceeded) && (llmOut == "" || !hasError) {
+					llmOut = fmt.Sprintf("tool %s timed out after 60s", tc.Function.Name)
 				}
-				preview := strings.TrimSpace(out)
-				if len(preview) > 200 {
-					preview = preview[:200]
-				}
-				if emit != nil {
-					_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: tc.ID, ResultPreview: preview, HasError: hasError})
-				}
-				s.recordToolInvocation(ctx, tenantID, accountID, convID, tc.Function.Name, args, preview, !hasError, hasError, int(duration.Milliseconds()))
 
 				results[i] = toolResult{
 					callID:  tc.ID,
 					name:    tc.Function.Name,
-					content: out,
+					content: llmOut,
 				}
 			}(i, tc)
 		}
 		wg.Wait()
+
+		if err := shield.Save(ctx); err != nil {
+			logger.Error("Failed to save PII vault after tool calls", "error", err.Error(), "tenant_id", tenantID, "conversation_id", convID)
+		}
 
 		for _, tr := range results {
 			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
@@ -549,7 +542,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				TenantID:       tenantID,
 				ConversationID: convID,
 				Role:           domain.RoleTool,
-				Content:        tr.content,
+				Content:        shield.FormatForPersistence(tr.content),
 				ToolCallID:     tr.callID,
 				ToolName:       tr.name,
 			}); err != nil {

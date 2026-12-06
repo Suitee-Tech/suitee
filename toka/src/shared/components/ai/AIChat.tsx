@@ -1,20 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import {
   chatStream,
   confirmAction,
   clearConversations,
   deleteConversation,
+  fetchA2UISpikeDemo,
   getSuggestions,
   listConversations,
   listMessages,
   listTools,
+  type A2UISurfaceEnvelope,
   type Conversation,
   type AIMessage,
   type MCPTool,
+  type RevealablePII,
   ToolEvent,
 } from "../../services/ai.service";
+import { normalizeAiPath } from "../../utils/aiPaths";
+import { maskPiiText } from "../../utils/pii-mask";
+import { isA2UIEnabled, isA2UISpikeEnabled, type A2UIActionDispatch } from "./a2ui/protocol";
+import { useA2UISurfaces } from "./a2ui/useA2UISurfaces";
+
+const A2UISurface = lazy(() => import("./a2ui/A2UISurface").then((m) => ({ default: m.A2UISurface })));
 import { decidirDesfechoDoStream, escolherRespostaRecuperada } from "../../utils/chatStreamOutcome";
 import { useOptionalAuth } from "../../context/AuthContext";
 import { filterSlashCommands, type SlashCommand } from "./slashCommands";
@@ -35,6 +44,8 @@ interface Message {
   content: string;
   timestamp: Date;
   streaming?: boolean;
+  revealablePii?: RevealablePII[];
+  a2uiEnvelopes?: A2UISurfaceEnvelope[];
 }
 
 type AIChatUser =
@@ -64,8 +75,14 @@ const WATCHDOG_SILENCIO_MS = 180_000;
 
 export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AIChatProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const auth = useOptionalAuth();
   const user = userProp ?? (auth?.user as any) ?? null;
+  const a2uiEnabled = useMemo(() => isA2UIEnabled(), []);
+  const a2uiSpikeEnabled = useMemo(() => isA2UISpikeEnabled(), []);
+  const { surfaces, dispatchEnvelope, dispatchEnvelopes, updateDataValue, clearSurfaces } =
+    useA2UISurfaces();
+  const turnA2UIEnvelopesRef = useRef<A2UISurfaceEnvelope[]>([]);
   const [isExpanded, setIsExpanded] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -160,11 +177,16 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
   useEffect(() => {
     try {
+      const safeConvs = conversations.map((c) => ({ ...c, title: maskPiiText(c.title) }));
+      const safePreviews: Record<string, string> = {};
+      for (const [id, text] of Object.entries(conversationPreviews)) {
+        safePreviews[id] = maskPiiText(text);
+      }
       localStorage.setItem(
         historyCacheStorageKey,
         JSON.stringify({
-          conversations,
-          previews: conversationPreviews,
+          conversations: safeConvs,
+          previews: safePreviews,
         }),
       );
     } catch {
@@ -221,10 +243,12 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     if (targets.length === 0) return;
 
     const sanitize = (s: string) => {
-      const stripped = s
-        .replace(/```suitee_(cards|action)[\s\S]*?```/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
+      const stripped = maskPiiText(
+        s
+          .replace(/```suitee_(cards|action)[\s\S]*?```/g, "")
+          .replace(/\s+/g, " ")
+          .trim(),
+      );
       if (stripped.length <= 140) return stripped;
       return stripped.slice(0, 140).trim() + "…";
     };
@@ -272,6 +296,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             role: m.role,
             content: m.content,
             timestamp: new Date(m.created_at),
+            revealablePii: m.revealable_pii,
+            a2uiEnvelopes: m.a2ui_envelopes,
           });
         }
         setMessages(ui);
@@ -494,6 +520,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             role: m.role,
             content: m.content,
             timestamp: new Date(m.created_at),
+            revealablePii: m.revealable_pii,
+            a2uiEnvelopes: m.a2ui_envelopes,
           });
         }
         setMessages(ui);
@@ -588,6 +616,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
     setMessages((prev) => [...prev, userMessage]);
     setActiveTools([]);
+    turnA2UIEnvelopesRef.current = [];
     setInput("");
     setIsTyping(true);
 
@@ -688,15 +717,35 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               ),
             );
           }
+          if (evt.type === "a2ui" && a2uiEnabled) {
+            if (evt.data?.surfaceId?.startsWith("msg-")) {
+              turnA2UIEnvelopesRef.current = [...turnA2UIEnvelopesRef.current, evt.data];
+            } else {
+              dispatchEnvelope(evt.data);
+            }
+          }
           if (evt.type === "message") {
             setIsTyping(false);
             gotAssistantMessageRef.current = true;
             isToolingRef.current = false;
             setExecutingActionId(null);
+            const attachedA2UI =
+              evt.data.a2ui_envelopes && evt.data.a2ui_envelopes.length > 0
+                ? evt.data.a2ui_envelopes
+                : turnA2UIEnvelopesRef.current.length > 0
+                  ? [...turnA2UIEnvelopesRef.current]
+                  : undefined;
+            turnA2UIEnvelopesRef.current = [];
             setMessages((prev) => {
               const last = prev[prev.length - 1];
               if (last && last.role === "assistant" && last.streaming) {
-                const updated: Message = { ...last, content: evt.data.content, streaming: false };
+                const updated: Message = {
+                  ...last,
+                  content: evt.data.content,
+                  streaming: false,
+                  revealablePii: evt.data.revealable_pii,
+                  a2uiEnvelopes: attachedA2UI,
+                };
                 return [...prev.slice(0, -1), updated];
               }
               return [
@@ -707,6 +756,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                   content: evt.data.content,
                   timestamp: new Date(),
                   streaming: false,
+                  revealablePii: evt.data.revealable_pii,
+                  a2uiEnvelopes: attachedA2UI,
                 },
               ];
             });
@@ -805,6 +856,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             timestamp: new Date(),
           },
         ]);
+      } else if (e?.status === 429) {
+        toast.error("Limite de uso do assistente atingido. Aguarde antes de tentar novamente.");
       } else {
         const detail = typeof e?.message === "string" && e.message ? String(e.message).slice(0, 160) : "";
         console.error("[Suitee Intelligence] chat stream failed", e);
@@ -970,19 +1023,50 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               ),
             );
           }
+          if (evt.type === "a2ui" && a2uiEnabled) {
+            if (evt.data?.surfaceId?.startsWith("msg-")) {
+              turnA2UIEnvelopesRef.current = [...turnA2UIEnvelopesRef.current, evt.data];
+            } else {
+              dispatchEnvelope(evt.data);
+            }
+          }
           if (evt.type === "message") {
             setIsTyping(false);
             gotAssistantMessageRef.current = true;
             isToolingRef.current = false;
             setExecutingActionId(null);
+            const attachedA2UI =
+              evt.data.a2ui_envelopes && evt.data.a2ui_envelopes.length > 0
+                ? evt.data.a2ui_envelopes
+                : turnA2UIEnvelopesRef.current.length > 0
+                  ? [...turnA2UIEnvelopesRef.current]
+                  : undefined;
+            turnA2UIEnvelopesRef.current = [];
             setMessages((prev) => {
               const last = prev[prev.length - 1];
               if (last && last.role === "assistant" && last.streaming) {
-                return [...prev.slice(0, -1), { ...last, content: evt.data.content, streaming: false }];
+                return [
+                  ...prev.slice(0, -1),
+                  {
+                    ...last,
+                    content: evt.data.content,
+                    streaming: false,
+                    revealablePii: evt.data.revealable_pii,
+                    a2uiEnvelopes: attachedA2UI,
+                  },
+                ];
               }
               return [
                 ...prev,
-                { id: Date.now().toString(), role: "assistant", content: evt.data.content, timestamp: new Date(), streaming: false },
+                {
+                  id: Date.now().toString(),
+                  role: "assistant",
+                  content: evt.data.content,
+                  timestamp: new Date(),
+                  streaming: false,
+                  revealablePii: evt.data.revealable_pii,
+                  a2uiEnvelopes: attachedA2UI,
+                },
               ];
             });
           }
@@ -1041,6 +1125,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
           }
           return prev.map((m, i) => (i === prev.length - 1 ? { ...m, streaming: false } : m));
         });
+      } else if (e?.status === 429) {
+        toast.error("Limite de uso do assistente atingido. Aguarde antes de tentar novamente.");
       } else {
         const detail = typeof e?.message === "string" && e.message ? String(e.message).slice(0, 160) : "";
         console.error("[Suitee Intelligence] action confirm failed", e);
@@ -1111,12 +1197,72 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     setActiveTools([]);
     setIsTyping(false);
     setMessages([]);
+    turnA2UIEnvelopesRef.current = [];
+    clearSurfaces();
     setShowSuggestions(true);
     setInput("");
     setSlashOpen(false);
     setSlashActiveIndex(0);
     hasUserInteractedRef.current = false;
-  }, []);
+  }, [clearSurfaces]);
+
+  const handleLoadA2UISpikeDemo = useCallback(async () => {
+    try {
+      const envelopes = await fetchA2UISpikeDemo("overview");
+      dispatchEnvelopes(envelopes);
+    } catch {
+      toast.error("Demonstração interativa desativada no servidor");
+    }
+  }, [dispatchEnvelopes]);
+
+  const sendMessageRef = useRef<(text: string, opts?: { retry?: boolean }) => Promise<void>>(async () => {});
+  const handleA2UIAction = useCallback(
+    (action: A2UIActionDispatch) => {
+      const ctx = action.context ?? {};
+      if (action.actionName === "open_path" || action.actionName === "navigate") {
+        const target = ctx.openPath ?? ctx.path;
+        if (typeof target === "string" && target.trim()) {
+          navigate(normalizeAiPath(target));
+          return;
+        }
+      }
+      if (action.actionName === "send_prompt" || action.actionName === "prompt" || action.actionName === "followup") {
+        const prompt = ctx.prompt;
+        if (typeof prompt === "string" && prompt.trim()) {
+          void sendMessageRef.current(prompt);
+          return;
+        }
+      }
+      if (action.actionName === "copy") {
+        const text = typeof ctx.text === "string" ? maskPiiText(ctx.text) : "";
+        if (text && typeof navigator !== "undefined" && navigator.clipboard) {
+          void navigator.clipboard
+            .writeText(text)
+            .then(() => toast.success("Copiado"))
+            .catch(() => toast.error("Não foi possível copiar"));
+          return;
+        }
+      }
+      if (action.actionName === "dismiss" || action.actionName === "close") {
+        dispatchEnvelope({
+          version: "1.0",
+          catalogId: "suitee.imob.v1",
+          surfaceId: action.surfaceId,
+          deleteSurface: { surfaceId: action.surfaceId },
+        });
+        return;
+      }
+      if (action.actionName === "spike.simulate_proposal") {
+        const titulo = typeof ctx.titulo === "string" && ctx.titulo.trim() ? ctx.titulo.trim() : "Proposta";
+        const sinal = typeof ctx.sinalPercent === "number" ? ` · sinal de ${ctx.sinalPercent}%` : "";
+        toast.success(`Parâmetros registrados: ${titulo}${sinal}.`);
+        return;
+      }
+      toast.success("Ação aplicada no painel.");
+    },
+    [dispatchEnvelope, navigate],
+  );
+  sendMessageRef.current = sendMessage;
 
   const handleSlashSelect = useCallback(
     (cmd: SlashCommand) => {
@@ -1250,15 +1396,54 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               <ChatMessageItem
                 key={msg.id}
                 msg={msg}
+                conversationId={currentConversationId}
                 userName={userName}
                 avatarUrl={user?.avatar_url}
                 executingActionId={executingActionId}
+                a2uiEnabled={a2uiEnabled}
                 onSendMessage={sendMessage}
                 onExecuteAction={executeAction}
+                onA2UIAction={handleA2UIAction}
                 onSetInput={setInput}
                 onFocusInput={() => inputRef.current?.focus()}
               />
             ))}
+
+            {a2uiEnabled &&
+              Object.values(surfaces).map((surface) => (
+                <Suspense
+                  key={surface.surfaceId}
+                  fallback={<div className="text-xs text-muted-foreground">Carregando painel…</div>}
+                >
+                  <A2UISurface
+                    surface={surface}
+                    conversationId={currentConversationId}
+                    onUpdateData={updateDataValue}
+                    onDismiss={(sid) =>
+                      dispatchEnvelope({
+                        version: "1.0",
+                        catalogId: "suitee.imob.v1",
+                        surfaceId: sid,
+                        deleteSurface: { surfaceId: sid },
+                      })
+                    }
+                    onAction={handleA2UIAction}
+                    onOpenPath={(p) => navigate(normalizeAiPath(p))}
+                  />
+                </Suspense>
+              ))}
+
+            {a2uiSpikeEnabled && Object.keys(surfaces).length === 0 && messages.length === 0 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void handleLoadA2UISpikeDemo()}
+                  className="rounded-full border border-border/60 bg-muted/40 px-3 py-1.5 text-caption font-medium text-foreground hover:bg-muted"
+                >
+                  Abrir painel interativo (dados sintéticos)
+                </button>
+              </div>
+            )}
 
             {messages.length === 0 && showSuggestions && !isTyping && (
               <ChatWelcome
