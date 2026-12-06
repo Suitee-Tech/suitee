@@ -1,0 +1,640 @@
+package privacy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/oginoino/toca/pkg/pii"
+)
+
+var (
+	reVaultToken  = regexp.MustCompile(`«PII:([A-Z]+):(\d+)»`)
+	reOCRNameLine = regexp.MustCompile(`(?im)(?:\|\s*|\*\*\s*)?(?:nome(?:\s+completo)?|titular|portador(?:a)?|filia[çc][ãa]o|m[ãa]e|pai|locat[áa]rio|locador|fiador|comprador|vendedor)(?:\s*\*\*)?\s*(?:\|\s*|[:\-]\s*)([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ\s'.-]{2,70})`)
+)
+
+// Session provides PII tokenization, detokenization, masked persistence formatting,
+// and live authorized output hydration scoped to a single conversation/request.
+type Session struct {
+	mu      sync.Mutex
+	scope   Scope
+	store   VaultStore
+	state   *VaultState
+	changed bool
+}
+
+// NewSession loads (or initializes) an isolated PII vault session for scope.
+func NewSession(ctx context.Context, store VaultStore, scope Scope) (*Session, error) {
+	if store == nil {
+		store = NewMemoryVaultStore()
+	}
+	st, err := store.Load(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	return &Session{
+		scope: scope,
+		store: store,
+		state: st,
+	}, nil
+}
+
+// NewEphemeralSession returns an in-memory-only session for single-request workflows
+// such as synchronous document extraction (never touches Redis or DB).
+func NewEphemeralSession() *Session {
+	return &Session{
+		store: NewMemoryVaultStore(),
+		state: newVaultState(),
+	}
+}
+
+// Save persists modified vault entries to the backing store (no-op if unchanged).
+func (s *Session) Save(ctx context.Context) error {
+	s.mu.Lock()
+	if !s.changed || s.store == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	snapshot := cloneVaultState(s.state)
+	s.changed = false
+	s.mu.Unlock()
+	return s.store.Save(ctx, s.scope, snapshot)
+}
+
+// TokenizeText replaces sensitive spans in untrusted free text with stable
+// session tokens («PII:TIPO:N»). Any literal token markers forged by untrusted input
+// are escaped before scanning so callers cannot spoof vault tokens.
+func (s *Session) TokenizeText(text, targetEntity, targetID string) string {
+	if text == "" {
+		return ""
+	}
+	safe := escapeForgedMarkers(text)
+	matches := pii.ScanText(safe)
+	if len(matches) == 0 {
+		return safe
+	}
+	var b strings.Builder
+	b.Grow(len(safe))
+	last := 0
+	for _, m := range matches {
+		b.WriteString(safe[last:m.Start])
+		tok := s.registerLocked(m.Kind, m.Value, targetEntity, targetID)
+		b.WriteString(tok)
+		last = m.End
+	}
+	b.WriteString(safe[last:])
+	return b.String()
+}
+
+// TokenizeJSON converts a JSON-compatible map/slice/struct tree into a copy where
+// PII fields and text spans are replaced by session tokens.
+func (s *Session) TokenizeJSON(v any, hintEntity string) any {
+	if v == nil {
+		return nil
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var tree any
+	if err := json.Unmarshal(raw, &tree); err != nil {
+		return v
+	}
+	return s.tokenizeNode("", tree, hintEntity, "")
+}
+
+// TokenizeJSONText parses JSON bytes/strings when possible and returns tokenized text.
+func (s *Session) TokenizeJSONText(raw string, hintEntity string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	var tree any
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &tree); err == nil {
+			tokenized := s.tokenizeNode("", tree, hintEntity, "")
+			if out, err := json.Marshal(tokenized); err == nil {
+				return string(out)
+			}
+		}
+	}
+	return s.TokenizeText(raw, hintEntity, "")
+}
+
+// TokenizeDocumentText tokenizes free-text OCR Markdown (CNH, RG, contracts, income proofs),
+// adding explicit labeled personal-name detection before general PII scanning.
+func (s *Session) TokenizeDocumentText(text, docID string) string {
+	if text == "" {
+		return ""
+	}
+	safe := escapeForgedMarkers(text)
+	// First tokenize explicit labeled person names (Nome Completo, Filiação, Locatário...)
+	matches := reOCRNameLine.FindAllStringSubmatchIndex(safe, -1)
+	if len(matches) > 0 {
+		var b strings.Builder
+		b.Grow(len(safe))
+		last := 0
+		for _, sub := range matches {
+			if len(sub) < 4 || sub[2] < 0 || sub[3] <= sub[2] {
+				continue
+			}
+			val := strings.TrimSpace(strings.TrimRight(safe[sub[2]:sub[3]], "| "))
+			if val == "" || strings.EqualFold(val, "cpf") || strings.EqualFold(val, "cnpj") {
+				continue
+			}
+			end := sub[2] + len(strings.TrimRight(safe[sub[2]:sub[3]], "| "))
+			b.WriteString(safe[last:sub[2]])
+			b.WriteString(s.registerLocked(pii.KindName, val, "document", docID))
+			last = end
+		}
+		b.WriteString(safe[last:])
+		safe = b.String()
+	}
+	return s.TokenizeText(safe, "document", docID)
+}
+
+// DetokenizeStringBestEffort resolves known session tokens in extraction responses,
+// leaving unrecognized non-token literals intact and stripping unknown forged markers.
+func (s *Session) DetokenizeStringBestEffort(text string) string {
+	if text == "" || !strings.Contains(text, TokenPrefix) {
+		return text
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return reVaultToken.ReplaceAllStringFunc(text, func(tok string) string {
+		if entry, ok := s.state.ByToken[tok]; ok {
+			return entry.Raw
+		}
+		return "<dado-protegido>"
+	})
+}
+
+// PreserveOrDetokenizeArgs resolves args submitted from a user confirmation form:
+// if the user left a masked preview untouched (matching vaultEntry.Masked), keep the
+// original session token from toolCallArgs so the MCP call executes with real data.
+func (s *Session) PreserveOrDetokenizeArgs(baseArgs map[string]any, submitted map[string]any) (map[string]any, error) {
+	merged := make(map[string]any, len(baseArgs)+len(submitted))
+	for k, v := range baseArgs {
+		merged[k] = v
+	}
+	s.mu.Lock()
+	for k, subVal := range submitted {
+		if subStr, ok := subVal.(string); ok {
+			if origStr, okOrig := baseArgs[k].(string); okOrig && strings.HasPrefix(origStr, TokenPrefix) {
+				if entry, exists := s.state.ByToken[origStr]; exists && strings.TrimSpace(subStr) == entry.Masked {
+					merged[k] = origStr
+					continue
+				}
+			}
+		}
+		merged[k] = subVal
+	}
+	s.mu.Unlock()
+	return s.DetokenizeMap(merged)
+}
+
+// MaskArgsForPersistence converts tool arguments into an irreversibly masked map for
+// ai.tool_invocations and logs.
+func (s *Session) MaskArgsForPersistence(args any) map[string]any {
+	if args == nil {
+		return map[string]any{}
+	}
+	m, ok := args.(map[string]any)
+	if !ok || m == nil {
+		return map[string]any{}
+	}
+	maskedAny := pii.MaskAnyStrict(m)
+	if out, ok := maskedAny.(map[string]any); ok {
+		res := make(map[string]any, len(out))
+		for k, v := range out {
+			if str, ok := v.(string); ok {
+				res[k] = s.FormatForPersistence(str)
+			} else {
+				res[k] = v
+			}
+		}
+		return res
+	}
+	return map[string]any{}
+}
+
+func (s *Session) tokenizeNode(key string, node any, hintEntity, hintID string) any {
+	switch val := node.(type) {
+	case map[string]any:
+		entity := inferEntityContext(key, val, hintEntity)
+		recID := extractRecordID(val, hintID)
+		isPropertyListing := looksLikePropertyListing(entity, val)
+		out := make(map[string]any, len(val))
+		for k, child := range val {
+			if isPropertyListing && isPublicListingField(k) {
+				out[k] = child
+				continue
+			}
+			out[k] = s.tokenizeNode(k, child, entity, recID)
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, child := range val {
+			out[i] = s.tokenizeNode(key, child, hintEntity, hintID)
+		}
+		return out
+	case string:
+		if val == "" {
+			return val
+		}
+		safe := escapeForgedMarkers(val)
+		if kind, ok := pii.InferKindFromKey(key); ok && !isTechnicalIDOrRoute(safe) {
+			if kind == pii.KindDocument {
+				kind = inferDocumentKind(safe)
+			}
+			// Do not confuse empty placeholders or non-PII labels with secrets.
+			return s.registerLocked(kind, safe, hintEntity, hintID)
+		}
+		return s.TokenizeText(safe, hintEntity, hintID)
+	default:
+		return node
+	}
+}
+
+// DetokenizeMap resolves any «PII:...» tokens inside tool invocation arguments back
+// to real values from the current scoped vault. Returns ErrTokenNotFound if any
+// token is missing from this session's vault (fail-closed against cross-session or
+// forged tokens).
+func (s *Session) DetokenizeMap(args map[string]any) (map[string]any, error) {
+	if args == nil {
+		return nil, nil
+	}
+	out := make(map[string]any, len(args))
+	for k, v := range args {
+		resolved, err := s.detokenizeNode(v)
+		if err != nil {
+			return nil, err
+		}
+		out[k] = resolved
+	}
+	return out, nil
+}
+
+// DetokenizeString resolves all session tokens within text, failing closed if an
+// unknown token marker is encountered.
+func (s *Session) DetokenizeString(text string) (string, error) {
+	matches := reVaultToken.FindAllStringIndex(text, -1)
+	if len(matches) == 0 {
+		return text, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var b strings.Builder
+	b.Grow(len(text))
+	last := 0
+	for _, loc := range matches {
+		tok := text[loc[0]:loc[1]]
+		entry, ok := s.state.ByToken[tok]
+		if !ok {
+			return "", fmt.Errorf("%w: %s", ErrTokenNotFound, tok)
+		}
+		b.WriteString(text[last:loc[0]])
+		b.WriteString(entry.Raw)
+		last = loc[1]
+	}
+	b.WriteString(text[last:])
+	return b.String(), nil
+}
+
+// FormatForUserDisplay converts LLM tokens into the UI presentation policy:
+//   - TierOperationalName (names) -> hydrated raw value for live authorized screen view
+//   - TierAlwaysMasked & TierRevealable -> masked representation
+// Also scrubs any residual untokenized PII patterns via pii.MaskText, and returns
+// revealable_pii metadata only for active TierRevealable tokens referenced in text.
+func (s *Session) FormatForUserDisplay(text string) (string, []RevealableToken) {
+	if text == "" {
+		return "", nil
+	}
+	s.mu.Lock()
+	var revealable []RevealableToken
+	seenReveal := make(map[string]struct{})
+	resolved := reVaultToken.ReplaceAllStringFunc(text, func(tok string) string {
+		entry, ok := s.state.ByToken[tok]
+		if !ok {
+			return "<dado-protegido>"
+		}
+		switch entry.Tier {
+		case TierOperationalName:
+			return entry.Raw
+		case TierRevealable:
+			if _, exists := seenReveal[entry.Token]; !exists {
+				seenReveal[entry.Token] = struct{}{}
+				revealable = append(revealable, RevealableToken{
+					Token:        entry.Token,
+					Kind:         entry.Kind,
+					Masked:       entry.Masked,
+					TargetEntity: entry.TargetEntity,
+					TargetID:     entry.TargetID,
+				})
+			}
+			return entry.Masked
+		default:
+			return entry.Masked
+		}
+	})
+	s.mu.Unlock()
+
+	// Never leave residual CPF/CNPJ/email/phone/secret patterns unmasked in display text,
+	// unless the match was already a registered TierOperationalName or belongs to a
+	// masked fragment.
+	maskedText := s.maskResidualPreservingNames(resolved)
+	sort.Slice(revealable, func(i, j int) bool { return revealable[i].Token < revealable[j].Token })
+	return maskedText, revealable
+}
+
+// FormatForPersistence irreversibly masks ALL tiers (including names) and any raw
+// patterns for DB history, tool_invocations, logs, and browser cache.
+func (s *Session) FormatForPersistence(text string) string {
+	if text == "" {
+		return ""
+	}
+	s.mu.Lock()
+	resolved := reVaultToken.ReplaceAllStringFunc(text, func(tok string) string {
+		if entry, ok := s.state.ByToken[tok]; ok {
+			return entry.Masked
+		}
+		return "<dado-protegido>"
+	})
+	s.mu.Unlock()
+	return pii.MaskText(resolved)
+}
+
+// FormatSummaryForPersistence masks all PII and truncates cleanly on rune boundaries.
+func (s *Session) FormatSummaryForPersistence(text string, maxRunes int) string {
+	masked := s.FormatForPersistence(text)
+	masked = strings.TrimSpace(masked)
+	if maxRunes <= 0 {
+		return masked
+	}
+	runes := []rune(masked)
+	if len(runes) <= maxRunes {
+		return masked
+	}
+	return string(runes[:maxRunes])
+}
+
+// ActiveRevealableTokens returns metadata for all TierRevealable entries currently
+// present in this conversation vault (used when loading recent history).
+func (s *Session) ActiveRevealableTokens() []RevealableToken {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]RevealableToken, 0)
+	for _, entry := range s.state.ByToken {
+		if entry.Tier != TierRevealable {
+			continue
+		}
+		out = append(out, RevealableToken{
+			Token:        entry.Token,
+			Kind:         entry.Kind,
+			Masked:       entry.Masked,
+			TargetEntity: entry.TargetEntity,
+			TargetID:     entry.TargetID,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Token < out[j].Token })
+	return out
+}
+
+// Reveal resolves a single TierRevealable token for an authorized user after enforcing
+// policy tier and per-account rate limiting.
+func (s *Session) Reveal(ctx context.Context, token string) (VaultEntry, error) {
+	token = strings.TrimSpace(token)
+	s.mu.Lock()
+	entry, ok := s.state.ByToken[token]
+	s.mu.Unlock()
+	if !ok {
+		return VaultEntry{}, ErrTokenNotFound
+	}
+	if entry.Tier != TierRevealable {
+		return VaultEntry{}, fmt.Errorf("%w: %s", ErrRevealForbidden, entry.Kind)
+	}
+	if s.store != nil {
+		allowed, err := s.store.AllowReveal(ctx, s.scope.TenantID, s.scope.AccountID, RevealLimit, RevealWindow)
+		if err != nil {
+			return VaultEntry{}, err
+		}
+		if !allowed {
+			return VaultEntry{}, ErrRevealRateLimited
+		}
+	}
+	return entry, nil
+}
+
+// HoldsIncompleteTokenSuffix reports whether a streaming chunk ends inside an
+// unclosed «PII:... token so the SSE emitter can buffer only those bytes briefly.
+func HoldsIncompleteTokenSuffix(buf string) int {
+	idx := strings.LastIndex(buf, "«")
+	if idx < 0 {
+		return -1
+	}
+	tail := buf[idx:]
+	if strings.Contains(tail, TokenSuffix) {
+		return -1
+	}
+	// Limit holdback window so malformed prose cannot stall streaming indefinitely.
+	if len(tail) > 32 {
+		return -1
+	}
+	return idx
+}
+
+func (s *Session) registerLocked(kind pii.Kind, raw, targetEntity, targetID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ensureVaultMaps(s.state)
+
+	normKey := string(kind) + "|" + canonicalValueKey(kind, raw)
+	if existing, ok := s.state.ByValueKey[normKey]; ok {
+		return existing
+	}
+
+	label := tokenLabelForKind(kind)
+	seq := s.state.NextSeq[label] + 1
+	if seq > maxTokensPerID {
+		// Fail safe by reusing masked representation rather than unbounded state growth.
+		return pii.MaskString(kind, raw)
+	}
+	s.state.NextSeq[label] = seq
+	tok := fmt.Sprintf("%s%s:%d%s", TokenPrefix, label, seq, TokenSuffix)
+
+	entry := VaultEntry{
+		Token:        tok,
+		Kind:         kind,
+		Tier:         TierForKind(kind),
+		Raw:          raw,
+		Masked:       pii.MaskString(kind, raw),
+		TargetEntity: targetEntity,
+		TargetID:     targetID,
+	}
+	s.state.ByToken[tok] = entry
+	s.state.ByValueKey[normKey] = tok
+	s.changed = true
+	return tok
+}
+
+func (s *Session) detokenizeNode(node any) (any, error) {
+	switch val := node.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, child := range val {
+			res, err := s.detokenizeNode(child)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = res
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(val))
+		for i, child := range val {
+			res, err := s.detokenizeNode(child)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = res
+		}
+		return out, nil
+	case string:
+		return s.DetokenizeString(val)
+	default:
+		return node, nil
+	}
+}
+
+func (s *Session) maskResidualPreservingNames(text string) string {
+	return pii.MaskText(text)
+}
+
+func escapeForgedMarkers(s string) string {
+	if !strings.Contains(s, TokenPrefix) {
+		return s
+	}
+	return strings.ReplaceAll(s, TokenPrefix, "[PII:")
+}
+
+func canonicalValueKey(kind pii.Kind, raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	switch kind {
+	case pii.KindCPF, pii.KindCNPJ, pii.KindPhone:
+		var b strings.Builder
+		for _, r := range trimmed {
+			if r >= '0' && r <= '9' {
+				b.WriteRune(r)
+			}
+		}
+		if d := b.String(); d != "" {
+			return d
+		}
+	case pii.KindEmail, pii.KindName:
+		return strings.ToLower(trimmed)
+	}
+	return trimmed
+}
+
+func inferDocumentKind(val string) pii.Kind {
+	var digits int
+	for _, r := range val {
+		if r >= '0' && r <= '9' {
+			digits++
+		}
+	}
+	if digits == 14 {
+		return pii.KindCNPJ
+	}
+	if digits == 11 {
+		return pii.KindCPF
+	}
+	return pii.KindDocument
+}
+
+func inferEntityContext(parentKey string, obj map[string]any, fallback string) string {
+	lowerKey := strings.ToLower(parentKey)
+	switch {
+	case strings.Contains(lowerKey, "lead"):
+		return "lead"
+	case strings.Contains(lowerKey, "deal"):
+		return "deal"
+	case strings.Contains(lowerKey, "broker") || strings.Contains(lowerKey, "corretor"):
+		return "broker"
+	case strings.Contains(lowerKey, "owner") || strings.Contains(lowerKey, "proprietario"):
+		return "owner"
+	case strings.Contains(lowerKey, "party") || strings.Contains(lowerKey, "parties"):
+		return "party"
+	case strings.Contains(lowerKey, "signer") || strings.Contains(lowerKey, "signator"):
+		return "signer"
+	case strings.Contains(lowerKey, "contract"):
+		return "contract"
+	case strings.Contains(lowerKey, "transfer") || strings.Contains(lowerKey, "charge") || strings.Contains(lowerKey, "invoice"):
+		return "financial"
+	case strings.Contains(lowerKey, "propert") || strings.Contains(lowerKey, "imove"):
+		return "property"
+	}
+	if _, ok := obj["property_type"]; ok {
+		return "property"
+	}
+	if _, ok := obj["pipeline_stage"]; ok {
+		return "deal"
+	}
+	if _, ok := obj["stage"]; ok {
+		if _, hasLead := obj["lead_id"]; hasLead {
+			return "deal"
+		}
+	}
+	return fallback
+}
+
+func extractRecordID(obj map[string]any, fallback string) string {
+	for _, k := range []string{"id", "lead_id", "deal_id", "contract_id", "broker_id", "party_id", "owner_id", "entity_id"} {
+		if v, ok := obj[k].(string); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return fallback
+}
+
+func looksLikePropertyListing(entity string, obj map[string]any) bool {
+	if entity != "property" {
+		return false
+	}
+	if _, hasPropType := obj["property_type"]; hasPropType {
+		return true
+	}
+	if _, hasBedrooms := obj["bedrooms"]; hasBedrooms {
+		return true
+	}
+	if _, hasCode := obj["code"]; hasCode {
+		if _, hasPrice := obj["sale_price"]; hasPrice {
+			return true
+		}
+		if _, hasRent := obj["rent_price"]; hasRent {
+			return true
+		}
+	}
+	return false
+}
+
+func isPublicListingField(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "street", "rua", "neighborhood", "bairro", "city", "cidade", "state", "uf", "complement", "complemento", "formatted_address", "reference_point":
+		return true
+	default:
+		return false
+	}
+}
+
+func isTechnicalIDOrRoute(val string) bool {
+	if strings.HasPrefix(val, "/") {
+		return true
+	}
+	return len(val) == 36 && val[8] == '-' && val[13] == '-' && val[18] == '-' && val[23] == '-'
+}

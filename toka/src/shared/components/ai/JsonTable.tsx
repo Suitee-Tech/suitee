@@ -3,10 +3,15 @@ import { useNavigate } from "react-router";
 
 import { Button } from "../../ui/button";
 import { normalizeAiPath } from "../../utils/aiPaths";
+import { maskAuditValue } from "../../utils/pii-mask";
 import { UserAvatar } from "../UserAvatar";
+import { MaskedValue } from "./MaskedValue";
+import type { RevealablePII } from "../../services/ai.service";
 
 interface JsonTableProps {
   content: string;
+  revealablePii?: RevealablePII[];
+  conversationId?: string | null;
 }
 
 const HIDDEN_COLUMNS = new Set(["path", "open_path"]);
@@ -82,7 +87,7 @@ function getOpenPath(item: Record<string, unknown>): string | undefined {
   return isAppPath(normalized) ? normalized : undefined;
 }
 
-export function JsonTable({ content }: JsonTableProps) {
+export function JsonTable({ content, revealablePii, conversationId }: JsonTableProps) {
   const navigate = useNavigate();
 
   let parsed: unknown;
@@ -180,7 +185,13 @@ export function JsonTable({ content }: JsonTableProps) {
                 )}
                 {tableKeys.map((key) => (
                   <td key={key} className="max-w-[280px] px-3 py-2 align-top text-foreground">
-                    <CellValue value={item[key]} columnKey={key} navigate={navigate} />
+                    <CellValue
+                      value={item[key]}
+                      columnKey={key}
+                      navigate={navigate}
+                      revealablePii={revealablePii}
+                      conversationId={conversationId}
+                    />
                   </td>
                 ))}
                 {hasActions && <td className="px-3 py-2 text-right">{renderActions(item)}</td>}
@@ -220,7 +231,13 @@ export function JsonTable({ content }: JsonTableProps) {
                   <div key={key} className="grid grid-cols-[minmax(84px,32%)_1fr] gap-2 text-xs">
                     <span className="font-semibold text-muted-foreground">{headerLabel(key)}</span>
                     <span className="min-w-0 break-words text-foreground">
-                      <CellValue value={item[key]} columnKey={key} navigate={navigate} />
+                      <CellValue
+                      value={item[key]}
+                      columnKey={key}
+                      navigate={navigate}
+                      revealablePii={revealablePii}
+                      conversationId={conversationId}
+                    />
                     </span>
                   </div>
                 ))}
@@ -241,10 +258,14 @@ function CellValue({
   value,
   columnKey,
   navigate,
+  revealablePii,
+  conversationId,
 }: {
   value: unknown;
   columnKey: string;
   navigate: ReturnType<typeof useNavigate>;
+  revealablePii?: RevealablePII[];
+  conversationId?: string | null;
 }) {
   if (value === null || value === undefined) return <span className="text-muted-foreground/40">—</span>;
 
@@ -289,7 +310,15 @@ function CellValue({
         </a>
       );
     }
-    return <span className="break-words">{value}</span>;
+    const safeCell = maskAuditValue(columnKey, value);
+    return (
+      <MaskedValue
+        value={safeCell}
+        revealablePii={revealablePii}
+        conversationId={conversationId}
+        className="break-words"
+      />
+    );
   }
 
   try {

@@ -71,7 +71,7 @@ func (c *OCRClient) do(ctx context.Context, body any) (*OCRResult, error) {
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
-		return nil, fmt.Errorf("ocr service status=%d body=%s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return nil, formatSafeUpstreamError("ocr service", resp.StatusCode, raw, 2000)
 	}
 
 	var out OCRResult

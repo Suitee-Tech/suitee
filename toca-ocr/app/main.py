@@ -28,6 +28,7 @@ import io
 import ipaddress
 import logging
 import os
+import re
 import socket
 import tempfile
 from contextlib import asynccontextmanager
@@ -221,6 +222,11 @@ def _check_internal_key(provided: Optional[str]) -> None:
 def _filename_from_url(url: str) -> str:
     name = os.path.basename(urlparse(url).path)
     return name or "document"
+
+
+def _sanitize_url_credentials(text: str) -> str:
+    """Remove query string de URLs pré-assinadas ao registrar falhas em log."""
+    return re.sub(r"(https?://[^\s'\"<>?]+)\?[^\s'\"<>]+", r"\1?[redacted]", text)
 
 
 async def _download(url: str) -> bytes:
@@ -468,7 +474,7 @@ async def parse(
         except HTTPException:
             raise
         except httpx.HTTPError as exc:
-            logger.warning("falha ao baixar source_url: %s", exc)
+            logger.warning("falha ao baixar source_url: %s", _sanitize_url_credentials(str(exc)))
             raise HTTPException(status_code=502, detail="falha ao baixar source_url") from exc
     else:
         raise HTTPException(status_code=415, detail="content-type não suportado")

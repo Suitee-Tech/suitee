@@ -26,6 +26,7 @@ import (
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgpii "github.com/oginoino/toca/pkg/pii"
 	"github.com/oginoino/toca/pkg/tracing"
 	"toca-mcp/internal/helpcorpus"
 )
@@ -80,8 +81,9 @@ func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string
 	}
 
 	if statusCode >= 400 {
-		logger.Warn("API returned error", "status", statusCode, "body", string(respBody))
-		return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", statusCode, string(respBody))), nil
+		safeErr := sanitizarErroParaModelo(respBody)
+		logger.Warn("API returned error", "status", statusCode, "body", safeErr)
+		return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", statusCode, safeErr)), nil
 	}
 
 	// Sanitiza ANTES de formatar: o que o modelo recebe define quanto ele demora
@@ -120,27 +122,21 @@ var camposDeDocumento = map[string]bool{
 // nomes: só trata como arquivo o que é grande o bastante para ser um.
 const limiarDeDocumento = 2000
 
-// limiarDeURLAssinada: URLs pré-assinadas de storage (S3 e afins) carregam
-// credenciais TEMPORÁRIAS na query string. Medido num `signed_document_url`:
-// 1.870 caracteres, dos quais 1.316 são o `X-Amz-Security-Token` — credencial
-// da AWS, ao lado de `X-Amz-Credential` e `X-Amz-Signature`.
+// URL pré-assinada de storage (S3 e afins) carrega credenciais TEMPORÁRIAS na
+// query string (`X-Amz-Security-Token`, `X-Amz-Signature`, `sig=`, `token=`).
+// Enviar isso ao modelo gasta contexto e grava segredo no histórico/logs.
 //
-// Enviar isso ao modelo significa (a) gastar contexto com credenciais que não
-// respondem nada, e (b) gravar segredo no histórico da conversa, nos logs e no
-// prompt do provedor. O modelo não precisa do token para nada: para raciocinar
-// basta saber QUE o documento existe. A query é removida e o caminho fica.
-const limiarDeURLAssinada = 300
-
 // parametrosDeAssinatura identificam URL pré-assinada. Só removemos a query
 // quando ela tem cara de credencial — URL comum com filtros continua inteira.
 var parametrosDeAssinatura = []string{
 	"X-Amz-Signature", "X-Amz-Credential", "X-Amz-Security-Token",
-	"X-Goog-Signature", "X-Goog-Credential", "sig=", "se=", "sp=", "sv=",
+	"X-Goog-Signature", "X-Goog-Credential", "sig=",
+	"?se=", "&se=", "?sp=", "&sp=", "?sv=", "&sv=",
 	"token=", "access_token=",
 }
 
 func ehURLAssinada(s string) bool {
-	if len(s) < limiarDeURLAssinada || !strings.Contains(s, "://") {
+	if !strings.Contains(s, "://") || !strings.Contains(s, "?") {
 		return false
 	}
 	for _, p := range parametrosDeAssinatura {
@@ -149,6 +145,18 @@ func ehURLAssinada(s string) bool {
 		}
 	}
 	return false
+}
+
+func sanitizarErroParaModelo(raw []byte) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return ""
+	}
+	masked := strings.TrimSpace(string(pkgpii.MaskJSONBytes([]byte(trimmed))))
+	if len(masked) > 500 {
+		masked = masked[:500]
+	}
+	return masked
 }
 
 func podarURLCredenciada(s string) (string, bool) {
@@ -166,45 +174,56 @@ func sanitizarRespostaParaModelo(raw []byte) []byte {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return raw // não é JSON: devolve como veio
 	}
-	limpo := podarCamposDeDocumento(doc)
+	limpo, mudou := podarCamposDeDocumento(doc)
+	if !mudou {
+		return raw
+	}
 	out, err := json.Marshal(limpo)
 	if err != nil {
 		return raw
 	}
-	if len(out) > 0 && len(out) < len(raw) {
-		logger.Info("resposta sanitizada para o modelo",
-			"antes_bytes", len(raw), "depois_bytes", len(out))
-		return out
-	}
-	return raw
+	logger.Info("resposta sanitizada para o modelo",
+		"antes_bytes", len(raw), "depois_bytes", len(out))
+	return out
 }
 
-func podarCamposDeDocumento(v any) any {
+func podarCamposDeDocumento(v any) (any, bool) {
+	changed := false
 	switch t := v.(type) {
 	case map[string]any:
 		for k, val := range t {
 			if s, ok := val.(string); ok {
 				if camposDeDocumento[k] && len(s) >= limiarDeDocumento {
 					t[k] = fmt.Sprintf("[documento omitido do contexto: %d caracteres]", len(s))
+					changed = true
 					continue
 				}
 				// URL com credencial é podada em QUALQUER campo: o segredo não
 				// pode ir para o prompt nem para o histórico da conversa.
 				if podada, mudou := podarURLCredenciada(s); mudou {
 					t[k] = podada
+					changed = true
 					continue
 				}
 			}
-			t[k] = podarCamposDeDocumento(val)
+			child, cChanged := podarCamposDeDocumento(val)
+			if cChanged {
+				changed = true
+			}
+			t[k] = child
 		}
-		return t
+		return t, changed
 	case []any:
 		for i := range t {
-			t[i] = podarCamposDeDocumento(t[i])
+			child, cChanged := podarCamposDeDocumento(t[i])
+			if cChanged {
+				changed = true
+			}
+			t[i] = child
 		}
-		return t
+		return t, changed
 	default:
-		return v
+		return v, false
 	}
 }
 
@@ -1778,7 +1797,7 @@ func main() {
 			return mcp.NewToolResultError("failed to fetch broker identity"), nil
 		}
 		if status >= 400 {
-			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, string(b))), nil
+			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, sanitizarErroParaModelo(b))), nil
 		}
 		var meWrap struct {
 			Data struct {
@@ -1796,7 +1815,7 @@ func main() {
 			return mcp.NewToolResultError("failed to fetch property"), nil
 		}
 		if status >= 400 {
-			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, string(pb))), nil
+			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, sanitizarErroParaModelo(pb))), nil
 		}
 		var propWrap struct {
 			Data struct {
@@ -1890,7 +1909,7 @@ func main() {
 			return mcp.NewToolResultError("failed to create deal"), nil
 		}
 		if status >= 400 {
-			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, string(created))), nil
+			return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", status, sanitizarErroParaModelo(created))), nil
 		}
 
 		var dealWrap struct {
@@ -1932,7 +1951,7 @@ func main() {
 			"deal_id": dealID,
 			"ops":     ops,
 		}, "", "  ")
-		return mcp.NewToolResultText(string(out)), nil
+		return mcp.NewToolResultText(string(sanitizarRespostaParaModelo(out))), nil
 	})
 
 	// ==========================================
@@ -2039,7 +2058,14 @@ func main() {
 			}
 			defer resp.Body.Close()
 
-			body, _ := io.ReadAll(resp.Body)
+			body, err := readBoundedBody(resp.Body, maxGatewayRespBytes)
+			if err != nil {
+				return nil, err
+			}
+			if resp.StatusCode >= 400 {
+				return nil, fmt.Errorf("dashboard API error (%d): %s", resp.StatusCode, sanitizarErroParaModelo(body))
+			}
+			body = sanitizarRespostaParaModelo(body)
 
 			return []mcp.ResourceContents{
 				mcp.TextResourceContents{

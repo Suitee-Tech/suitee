@@ -1107,6 +1107,11 @@ services:
       - MCP_SERVER_URL=${MCP_SERVER_URL:-http://toca-mcp:8090}
       - GATEWAY_URL=http://gateway:8080
       - OCR_SERVICE_URL=${OCR_SERVICE_URL:-http://toca-ocr:5001}
+      - AI_PII_TOKENIZATION_KEY=${AI_PII_TOKENIZATION_KEY:-}
+      - AI_PII_TTL_MINUTES=${AI_PII_TTL_MINUTES:-60}
+      - AI_A2UI_ENABLED=${AI_A2UI_ENABLED:-true}
+      - AI_A2UI_SPIKE_ENABLED=${AI_A2UI_SPIKE_ENABLED:-true}
+      - AI_LOG_CONTENT=${AI_LOG_CONTENT:-false}
     depends_on:
       toca-mcp:
         condition: service_healthy

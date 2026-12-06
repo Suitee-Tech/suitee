@@ -88,9 +88,9 @@ func (s *ChatService) llmInterpretToolResult(ctx context.Context, userMessage st
 		"Não escreva menu de opções genérico.\n" +
 		"Se usar links ou open_path, use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
 	if listWanted {
-		sys += "O usuário pediu explicitamente uma listagem. Você pode usar no máximo 1 bloco ```suitee_cards``` para listar entidades navegáveis com open_path. Use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
+		sys += "O usuário pediu explicitamente uma listagem. Você pode usar no máximo 1 bloco ```suitee_cards``` (ou ```suitee_a2ui``` com `SuiteePropertyCard`) para listar entidades navegáveis com open_path. Use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
 	} else {
-		sys += "O usuário NÃO pediu listagem explícita. Não use ```suitee_cards```. Prefira resumo e agregações em Markdown.\n"
+		sys += "O usuário NÃO pediu listagem explícita. Prefira análise estruturada em Markdown e, quando houver múltiplos KPIs numéricos ou séries mensais reais nos dados, você pode resumir com um painel ```suitee_a2ui``` (`SuiteeMetricCard` / `SuiteeChartCard`). Não invente métricas.\n"
 	}
 
 	msgs := []DeepseekMessage{
