@@ -85,6 +85,46 @@ interface ThemeContextType {
   updateTheme: <K extends keyof ThemeSettings>(key: K, value: ThemeSettings[K]) => void;
   setTheme: (settings: ThemeSettings) => void;
   resolvedMode: "light" | "dark";
+  refreshTheme?: () => void;
+}
+
+export interface ThemeAuthSession {
+  id?: string;
+  current_company_id?: string;
+}
+
+let bridgedThemeAuth: ThemeAuthSession | null = null;
+let themeRefreshRevision = 0;
+const themeBridgeListeners = new Set<() => void>();
+
+function notifyThemeBridgeListeners() {
+  themeBridgeListeners.forEach((listener) => listener());
+}
+
+/**
+ * Sincroniza o usuário/empresa autenticados do AdminAuthProviders (montado dentro
+ * do RouterProvider) para o ThemeProvider (montado em App.tsx fora das rotas).
+ */
+export function setThemeAuthSession(session: ThemeAuthSession | null): void {
+  const prevWasNull = bridgedThemeAuth === null;
+  const nextIsNull = session === null;
+  if (
+    prevWasNull === nextIsNull &&
+    (bridgedThemeAuth?.id ?? "") === (session?.id ?? "") &&
+    (bridgedThemeAuth?.current_company_id ?? "") === (session?.current_company_id ?? "")
+  ) {
+    return;
+  }
+  bridgedThemeAuth = session
+    ? { id: session.id, current_company_id: session.current_company_id }
+    : null;
+  notifyThemeBridgeListeners();
+}
+
+export function resetThemeAuthSessionForTests(): void {
+  bridgedThemeAuth = null;
+  themeRefreshRevision = 0;
+  notifyThemeBridgeListeners();
 }
 
 // ============================================================
@@ -188,7 +228,26 @@ const ThemeContext = createContext<ThemeContextType>({
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const auth = useOptionalAuth();
-  const user = auth?.user ?? null;
+  const [bridgedSession, setBridgedSession] = useState<ThemeAuthSession | null>(() => bridgedThemeAuth);
+  const [refreshTick, setRefreshTick] = useState<number>(() => themeRefreshRevision);
+
+  useEffect(() => {
+    const syncFromBridge = () => {
+      setBridgedSession(bridgedThemeAuth);
+      setRefreshTick(themeRefreshRevision);
+    };
+    themeBridgeListeners.add(syncFromBridge);
+    syncFromBridge();
+    return () => {
+      themeBridgeListeners.delete(syncFromBridge);
+    };
+  }, []);
+
+  const activeUser = auth?.user ?? bridgedSession;
+  const userId = activeUser?.id;
+  const companyId = activeUser?.current_company_id;
+  const isAuthenticatedUser = Boolean(activeUser);
+
   const [settings, setSettings] = useState<ThemeSettings>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
@@ -201,8 +260,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
-    const companyId = user?.current_company_id;
-    if (!user || !companyId) {
+    if (!isAuthenticatedUser) {
+      // Pré-autenticação (/login) ou restauração de sessão ainda em curso:
+      // preserva o white-label (incluindo logoUrl em showLogoLogin) gravado em
+      // localStorage pela última sessão autenticada deste navegador.
+      return;
+    }
+    if (!companyId) {
       setSettings((prev) => (prev.logoUrl ? { ...prev, logoUrl: undefined } : prev));
       return;
     }
@@ -245,11 +309,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [user, user?.current_company_id]);
+  }, [isAuthenticatedUser, userId, companyId, refreshTick]);
 
   const resolvedMode: "light" | "dark" = (() => {
     if (settings.theme === "auto") {
-      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      return typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
     }
     return settings.theme;
   })();
@@ -267,6 +335,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (settings.theme !== "auto") return;
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const handler = () => applyThemeToDOM(settings, mq.matches ? "dark" : "light");
     mq.addEventListener("change", handler);
@@ -277,9 +346,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setSettings(prev => ({ ...prev, [key]: value }));
   }, []);
 
+  const refreshTheme = useCallback(() => {
+    themeRefreshRevision += 1;
+    notifyThemeBridgeListeners();
+  }, []);
+
   const value = useMemo(
-    () => ({ theme: settings, updateTheme, setTheme: setSettings, resolvedMode }),
-    [settings, updateTheme, resolvedMode],
+    () => ({ theme: settings, updateTheme, setTheme: setSettings, resolvedMode, refreshTheme }),
+    [settings, updateTheme, resolvedMode, refreshTheme],
   );
 
   return (

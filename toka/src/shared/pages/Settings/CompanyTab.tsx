@@ -42,8 +42,8 @@ interface CompanyFormState {
 }
 
 export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
-  const { user, companies, refreshUserData } = useAuth();
-  const { updateTheme } = useTheme();
+  const { user, companies } = useAuth();
+  const { updateTheme, refreshTheme } = useTheme();
   const { can } = usePermissionsContext();
 
   // Grupos são governados por PERFIL no backend
@@ -337,6 +337,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         businessHours: bh ?? undefined,
         logoPreview: company.logoPreview || "",
       });
+      refreshTheme?.();
 
       try {
         const rouletteBH: BusinessHours | undefined = bh ? { timezone: bh.timezone, windows: bh.windows } : undefined;
@@ -363,14 +364,17 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     try {
       const result = await settingsService.uploadCompanyLogo(file);
-      update("logoPreview", result.logo_url);
+      // O backend já persistiu o novo logo em core.company_settings no POST;
+      // atualizamos o estado local e o tema sem marcar a aba inteira como suja.
+      setCompany((prev) => ({ ...prev, logoPreview: result.logo_url }));
       updateTheme("logoUrl", result.logo_url);
+      refreshTheme?.();
       toast.success("Logo carregado com sucesso!");
-      if (refreshUserData) await refreshUserData();
     } catch (error: any) {
       notifyApiError(error, { context: "Enviar logo" });
     }
