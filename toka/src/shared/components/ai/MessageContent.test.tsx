@@ -1,8 +1,17 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { revealPII } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
+
+vi.mock("../../services/ai.service", async () => {
+  const actual = await vi.importActual<typeof import("../../services/ai.service")>("../../services/ai.service");
+  return {
+    ...actual,
+    revealPII: vi.fn(),
+  };
+});
 
 describe("MessageContent", () => {
   it("renderiza tabela com caption e uma versão em cards para o mobile", () => {
@@ -17,6 +26,47 @@ describe("MessageContent", () => {
     expect(screen.getAllByText("Gino")).toHaveLength(2);
     expect(screen.getAllByText("Perfil").length).toBeGreaterThan(0);
     expect(document.querySelectorAll(".rounded-xl")).toHaveLength(1);
+  });
+
+  it("preserva e-mail e telefone reveláveis em listas Markdown e mantém valor revelado após re-render", async () => {
+    vi.mocked(revealPII).mockResolvedValue({
+      token: "«PII:FONE:1»",
+      kind: "phone",
+      value: "(88) 99988-7766",
+      masked: "***7766",
+      expires_in_seconds: 30,
+      target_entity: "chat",
+    });
+
+    const revealable = [
+      { token: "«PII:EMAIL:1»", kind: "email" as const, masked: "m***a@exemplo.com.br" },
+      { token: "«PII:FONE:1»", kind: "phone" as const, masked: "***7766" },
+    ];
+    const content = "- E-mail: m***a@exemplo.com.br\n- CPF: ***4725\n- FONE: ***7766";
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <MessageContent content={content} revealablePii={revealable} conversationId="conv-1" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("m***a@exemplo.com.br")).toBeInTheDocument();
+    const revealButtons = screen.getAllByRole("button", { name: "Revelar contato" });
+    expect(revealButtons).toHaveLength(2);
+
+    fireEvent.click(revealButtons[1]);
+
+    await waitFor(() => {
+      expect(screen.getByText("(88) 99988-7766")).toBeInTheDocument();
+    });
+
+    rerender(
+      <MemoryRouter>
+        <MessageContent content={content} revealablePii={[...revealable]} conversationId="conv-1" />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("(88) 99988-7766")).toBeInTheDocument();
   });
 });
 

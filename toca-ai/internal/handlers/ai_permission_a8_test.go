@@ -156,6 +156,8 @@ func TestAIRoutes_RequireAIUse(t *testing.T) {
 		{http.MethodDelete, "/api/v1/ai/conversations", ""},
 		{http.MethodDelete, "/api/v1/ai/conversations/c1", ""},
 		{http.MethodGet, "/api/v1/ai/conversations/c1/messages", ""},
+		{http.MethodPost, "/api/v1/ai/conversations/c1/pii/reveal", `{"token":"«PII:EMAIL:1»"}`},
+		{http.MethodGet, "/api/v1/ai/a2ui/spike", ""},
 	}
 	for _, tc := range cases {
 		w := doAIRequest(router, tc.method, tc.path, tc.body, token)

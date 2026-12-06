@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://suitee.com.br/schemas/a2ui/suitee.imob.v1.json",
+  "title": "A2UI Envelope (Protocol v1.0 / Catalog suitee.imob.v1)",
+  "type": "object",
+  "required": ["version", "catalogId", "surfaceId"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": "1.0" },
+    "catalogId": { "const": "suitee.imob.v1" },
+    "surfaceId": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "createSurface": {
+      "type": "object",
+      "required": ["surfaceId", "catalogId"],
+      "additionalProperties": false,
+      "properties": {
+        "surfaceId": { "type": "string", "minLength": 1 },
+        "catalogId": { "const": "suitee.imob.v1" },
+        "title": { "type": "string" }
+      }
+    },
+    "updateComponents": {
+      "type": "object",
+      "required": ["surfaceId", "components"],
+      "additionalProperties": false,
+      "properties": {
+        "surfaceId": { "type": "string", "minLength": 1 },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "component"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "parentId": { "type": "string" },
+              "children": { "type": "array", "items": { "type": "string" } },
+              "component": {
+                "type": "string",
+                "enum": [
+                  "Column",
+                  "Row",
+                  "Card",
+                  "Tabs",
+                  "Modal",
+                  "List",
+                  "Divider",
+                  "Text",
+                  "Badge",
+                  "Button",
+                  "TextField",
+                  "CheckBox",
+                  "ChoicePicker",
+                  "DateTimeInput",
+                  "Slider",
+                  "SuiteeSensitiveField",
+                  "SuiteeMetricCard",
+                  "SuiteePropertyCard",
+                  "SuiteeChartCard"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "updateDataModel": {
+      "type": "object",
+      "required": ["surfaceId", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "surfaceId": { "type": "string", "minLength": 1 },
+        "path": { "type": "string" },
+        "data": { "type": "object" }
+      }
+    },
+    "deleteSurface": {
+      "type": "object",
+      "required": ["surfaceId"],
+      "additionalProperties": false,
+      "properties": {
+        "surfaceId": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

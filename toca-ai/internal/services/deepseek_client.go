@@ -7,11 +7,29 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/pii"
 )
+
+// IsAIContentLoggingEnabled reports whether AI_LOG_CONTENT explicitly opts in
+// to verbose content diagnostics (defaults to false for privacy).
+func IsAIContentLoggingEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("AI_LOG_CONTENT")))
+	return v == "true" || v == "1" || v == "yes"
+}
+
+func formatSafeUpstreamError(prefix string, statusCode int, body []byte, maxLen int) error {
+	msg := strings.TrimSpace(string(body))
+	if maxLen > 0 && len(msg) > maxLen {
+		msg = msg[:maxLen]
+	}
+	msg = pii.MaskText(msg)
+	return fmt.Errorf("%s status=%d body=%s", prefix, statusCode, msg)
+}
 
 const DefaultDeepseekModel = "deepseek-v4-flash"
 
@@ -170,11 +188,7 @@ func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, t
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(b))
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek error status=%d body=%s", resp.StatusCode, msg)
+		return DeepseekMessage{}, DeepseekChatUsage{}, formatSafeUpstreamError("deepseek error", resp.StatusCode, b, 500)
 	}
 
 	var out deepseekChatResponse
@@ -202,11 +216,7 @@ func (c *DeepseekClient) doBlocking(ctx context.Context, req deepseekChatRequest
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(b))
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek error status=%d body=%s", resp.StatusCode, msg)
+		return DeepseekMessage{}, DeepseekChatUsage{}, formatSafeUpstreamError("deepseek error", resp.StatusCode, b, 500)
 	}
 
 	var out deepseekChatResponse
@@ -259,11 +269,7 @@ func (c *DeepseekClient) ChatStream(
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 32_000))
-		msg := strings.TrimSpace(string(b))
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek error status=%d body=%s", resp.StatusCode, msg)
+		return DeepseekMessage{}, DeepseekChatUsage{}, formatSafeUpstreamError("deepseek error", resp.StatusCode, b, 500)
 	}
 
 	var content strings.Builder
@@ -368,11 +374,7 @@ func (c *DeepseekClient) ChatNoTools(ctx context.Context, messages []DeepseekMes
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(b))
-		if len(msg) > 500 {
-			msg = msg[:500]
-		}
-		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek error status=%d body=%s", resp.StatusCode, msg)
+		return DeepseekMessage{}, DeepseekChatUsage{}, formatSafeUpstreamError("deepseek error", resp.StatusCode, b, 500)
 	}
 
 	var out deepseekChatResponse

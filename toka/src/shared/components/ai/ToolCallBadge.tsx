@@ -1,5 +1,6 @@
 import { Check, Loader2 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
+import { maskPiiText } from '../../utils/pii-mask';
 
 type Props = {
   toolName: string;
@@ -18,12 +19,12 @@ export function ToolCallBadge({ toolName, status, resultPreview }: Props) {
   const loadingText = `${label}…`;
 
   const previewText = (() => {
-    const raw = (resultPreview || '').trim();
+    const raw = maskPiiText((resultPreview || '').trim());
     if (!raw) return '';
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && typeof (parsed as any).message === 'string') {
-        return (parsed as any).message;
+        return maskPiiText((parsed as any).message);
       }
       return JSON.stringify(parsed, null, 2);
     } catch {
