@@ -68,11 +68,11 @@ func (h *SettingsHandler) GetTenantTimezoneInternal(c *gin.Context) {
 
 func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 	tenantID := getTenantID(c)
-	var req settings.CompanySettings
-	if !validation.BindJSON(c, &req) {
+	var patch settings.CompanySettingsPatch
+	if !validation.BindJSON(c, &patch) {
 		return
 	}
-	if err := h.settingsService.UpdateCompanySettings(c.Request.Context(), tenantID, &req); err != nil {
+	if err := h.settingsService.PatchCompanySettings(c.Request.Context(), tenantID, &patch); err != nil {
 		if errors.Is(err, service.ErrInvalidTimezone) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return

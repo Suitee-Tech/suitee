@@ -74,3 +74,73 @@ func TestUpdateCompanySettingsRejectsUnknownTimezone(t *testing.T) {
 		t.Fatalf("vazio deveria ser aceito: %v", err)
 	}
 }
+
+// Regressão: salvar Geral & Sistema envia apenas currency/autoSave/compactTables/timezone
+// e NÃO pode apagar logoPreview/CRECI/horários salvos pela aba Empresa (e vice-versa).
+func TestPatchCompanySettingsPreservesOtherTabFields(t *testing.T) {
+	ctx := context.Background()
+	creci := "423423-J"
+	logo := "http://localhost:54321/storage/v1/object/public/toca-logos/cariri.png"
+	timezone := "America/Manaus"
+	currency := "BRL"
+	autoSave := true
+	compact := false
+
+	repo := &fakeCompanyRepo{
+		doc: &settings.CompanySettings{
+			TenantID:      "tenant-1",
+			CRECI:         creci,
+			Website:       "https://cariri.com.br",
+			LogoURL:       logo,
+			OpeningHours:  "08:00",
+			ClosingHours:  "18:00",
+			OperatingDays: []string{"Seg", "Ter"},
+			Currency:      "USD",
+			Timezone:      "America/Sao_Paulo",
+			AutoSave:      false,
+			CompactTables: true,
+		},
+	}
+	svc := NewSettingsService(repo, nil, nil, nil, nil, nil, nil)
+
+	// 1) Aba Geral salva apenas suas chaves: logo, CRECI, website e horários continuam intactos.
+	if err := svc.PatchCompanySettings(ctx, "tenant-1", &settings.CompanySettingsPatch{
+		Currency:      &currency,
+		Timezone:      &timezone,
+		AutoSave:      &autoSave,
+		CompactTables: &compact,
+	}); err != nil {
+		t.Fatalf("patch geral falhou: %v", err)
+	}
+	if repo.doc.LogoURL != logo || repo.doc.CRECI != creci || repo.doc.Website != "https://cariri.com.br" {
+		t.Fatalf("patch geral apagou campos da aba Empresa: %+v", repo.doc)
+	}
+	if repo.doc.Timezone != timezone || repo.doc.Currency != currency || !repo.doc.AutoSave {
+		t.Fatalf("patch geral não gravou seus campos: %+v", repo.doc)
+	}
+
+	// 2) Aba Empresa salva apenas suas chaves: timezone/currency/autoSave continuam intactos.
+	newCreci := "999999-J"
+	if err := svc.PatchCompanySettings(ctx, "tenant-1", &settings.CompanySettingsPatch{
+		CRECI: &newCreci,
+	}); err != nil {
+		t.Fatalf("patch empresa falhou: %v", err)
+	}
+	if repo.doc.CRECI != newCreci || repo.doc.LogoURL != logo {
+		t.Fatalf("patch empresa não preservou logo/creci: %+v", repo.doc)
+	}
+	if repo.doc.Timezone != timezone || repo.doc.Currency != currency || !repo.doc.AutoSave {
+		t.Fatalf("patch empresa apagou campos da aba Geral: %+v", repo.doc)
+	}
+
+	// 3) Remover logo explicitamente (ponteiro para string vazia) limpa só o logo.
+	empty := ""
+	if err := svc.PatchCompanySettings(ctx, "tenant-1", &settings.CompanySettingsPatch{
+		LogoURL: &empty,
+	}); err != nil {
+		t.Fatalf("remoção explícita de logo falhou: %v", err)
+	}
+	if repo.doc.LogoURL != "" || repo.doc.Timezone != timezone {
+		t.Fatalf("remoção explícita falhou ou afetou timezone: %+v", repo.doc)
+	}
+}

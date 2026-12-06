@@ -103,9 +103,14 @@ export function Settings() {
     setIsSaving(true);
     try {
       await tabRef.current.save();
-      if (refreshUserData) await refreshUserData();
       setHasChanges(false);
       toast.success("Configurações salvas com sucesso!");
+      if (
+        refreshUserData &&
+        (activeTab === "profile" || activeTab === "company" || activeTab === "permissions")
+      ) {
+        void Promise.resolve(refreshUserData()).catch(() => {});
+      }
     } catch (error: any) {
       const status: number | undefined = error?.response?.status;
       const fields: Array<{ field: string; message: string }> | undefined = error?.response?.data?.data?.fields;
@@ -148,7 +153,7 @@ export function Settings() {
     } finally {
       setIsSaving(false);
     }
-  }, [refreshUserData]);
+  }, [activeTab, refreshUserData]);
 
   return (
     <div className="h-full flex flex-col bg-muted ">
