@@ -127,6 +127,77 @@ func (s *SettingsService) UpdateCompanySettings(ctx context.Context, tenantID st
 	return s.companyRepo.Upsert(ctx, req)
 }
 
+// PatchCompanySettings aplica apenas os campos presentes no payload sobre o
+// registro atual do tenant em core.company_settings. Evita que o PUT parcial
+// da aba Geral apague logoPreview/CRECI/horários (e vice-versa na aba Empresa).
+func (s *SettingsService) PatchCompanySettings(ctx context.Context, tenantID string, patch *settings.CompanySettingsPatch) error {
+	if patch == nil {
+		patch = &settings.CompanySettingsPatch{}
+	}
+
+	var normalizedTimezone string
+	if patch.Timezone != nil {
+		normalized, err := normalizeTimezone(*patch.Timezone)
+		if err != nil {
+			return err
+		}
+		normalizedTimezone = normalized
+	}
+
+	existing, err := s.companyRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		existing = &settings.CompanySettings{
+			TenantID:      tenantID,
+			Currency:      "BRL",
+			AutoSave:      true,
+			CompactTables: false,
+		}
+	}
+
+	existing.TenantID = tenantID
+	if idStr, ok := existing.ID.(string); ok && idStr == "" {
+		existing.ID = nil
+	}
+	if patch.CRECI != nil {
+		existing.CRECI = *patch.CRECI
+	}
+	if patch.Website != nil {
+		existing.Website = *patch.Website
+	}
+	if patch.OpeningHours != nil {
+		existing.OpeningHours = *patch.OpeningHours
+	}
+	if patch.ClosingHours != nil {
+		existing.ClosingHours = *patch.ClosingHours
+	}
+	if patch.OperatingDays != nil {
+		existing.OperatingDays = append([]string(nil), (*patch.OperatingDays)...)
+	}
+	if patch.BusinessHours != nil {
+		existing.BusinessHours = patch.BusinessHours
+	}
+	if patch.LogoURL != nil {
+		existing.LogoURL = *patch.LogoURL
+	}
+	if patch.Currency != nil {
+		existing.Currency = *patch.Currency
+	}
+	if patch.Timezone != nil {
+		existing.Timezone = normalizedTimezone
+	}
+	if patch.AutoSave != nil {
+		existing.AutoSave = *patch.AutoSave
+	}
+	if patch.CompactTables != nil {
+		existing.CompactTables = *patch.CompactTables
+	}
+
+	return s.companyRepo.Upsert(ctx, existing)
+}
+
 func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string, filename string, contentType string, reader io.Reader) (string, error) {
 	if s.storageService == nil {
 		return "", errors.New("storage service not configured")
