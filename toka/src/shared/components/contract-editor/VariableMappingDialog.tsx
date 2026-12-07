@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import {
   Sheet,
+  SHEET_OVER_PANEL_LAYER_CLASS,
   SheetContent,
   SheetHeader,
   SheetTitle,
@@ -109,6 +110,7 @@ export function VariableMappingDialog({
     >
       <SheetContent
         side="right"
+        layerClassName={SHEET_OVER_PANEL_LAYER_CLASS}
         className="p-0 gap-0 overflow-hidden !bg-card sm:max-w-[400px] w-full flex flex-col"
       >
         <SheetHeader className="px-5 pt-5 pb-3 border-b border-border">

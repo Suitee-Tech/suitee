@@ -453,7 +453,13 @@ export function ContractTemplates({
     }
   };
 
+  const resetSelectionOverlays = useCallback(() => {
+    setTextToVarRequest(null);
+    setSelectionQuickAction(null);
+  }, []);
+
   const handleCreateNew = async () => {
+    resetSelectionOverlays();
     setIsCreating(true);
     setEditingTemplate(null);
     setTemplateName("");
@@ -494,6 +500,7 @@ export function ContractTemplates({
   }, [embedded, initialTemplateId, loading, templates]);
 
   const handleEdit = (tpl: ContractTemplate) => {
+    resetSelectionOverlays();
     setIsCreating(false);
     setEditingTemplate(tpl);
     setTemplateName(tpl.name);
@@ -517,6 +524,7 @@ export function ContractTemplates({
       return;
     }
 
+    resetSelectionOverlays();
     editorReadyRef.current = false;
     setTemplateFile(file);
     setHasUnsavedChanges(true);
@@ -1066,6 +1074,7 @@ export function ContractTemplates({
   handleSaveRef.current = handleSaveTemplate;
 
   const closeEditorView = useCallback(() => {
+    resetSelectionOverlays();
     setHasUnsavedChanges(false);
     if (embedded) {
       onExit?.();
@@ -1075,7 +1084,7 @@ export function ContractTemplates({
     setEditingTemplate(null);
     setTemplateFile(null);
     setIsFullScreen(false);
-  }, [embedded, onExit]);
+  }, [embedded, onExit, resetSelectionOverlays]);
 
   const handleRequestExit = useCallback(() => {
     if (!hasUnsavedChanges) {
@@ -1325,6 +1334,12 @@ export function ContractTemplates({
                   onCreateVariable={handleCreateVariableFromText}
                   editorRef={editorRef}
                   externalRequest={textToVarRequest}
+                  fallbackSelection={
+                    selectionQuickAction
+                      ? { text: selectionQuickAction.text, target: selectionQuickAction.target }
+                      : null
+                  }
+                  onRequestConsumed={() => setTextToVarRequest(null)}
                 />
                 <Button
                   type="button"

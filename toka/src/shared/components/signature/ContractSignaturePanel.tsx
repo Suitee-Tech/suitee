@@ -152,7 +152,7 @@ export function ContractSignaturePanel({
   // envelope manda.
   const assinaturaConcluida = activeEnvelope
     ? activeEnvelope.status === "FINISHED"
-    : contract.status === ContractStatus.SIGNED;
+    : contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE;
 
   // A URL do PDF assinado NÃO vem do contrato/envelope: aquele campo guarda um
   // link pré-assinado com validade de ~5 minutos, e reusá-lo depois devolve o

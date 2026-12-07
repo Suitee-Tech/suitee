@@ -7,6 +7,7 @@ import { LAYER, layerOf } from "./layers";
 import { ALERT_DIALOG_LAYER_CLASS } from "./alert-dialog";
 import { DIALOG_LAYER_CLASS } from "./dialog";
 import { FLOATING_LAYER_CLASS } from "./popover";
+import { SHEET_OVER_PANEL_LAYER_CLASS, Sheet, SheetContent, SheetTitle } from "./sheet";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
@@ -21,15 +22,41 @@ describe("escala de camadas", () => {
   it("mantém a ordem de leitura da tela", () => {
     expect(LAYER.panel).toBeLessThan(LAYER.panelAction);
     expect(LAYER.panelAction).toBeLessThan(LAYER.panelTop);
-    expect(LAYER.panelTop).toBeLessThan(LAYER.dialog);
+    expect(LAYER.panelTop).toBeLessThan(LAYER.panelModal);
+    expect(LAYER.panelModal).toBeLessThan(LAYER.dialog);
     expect(LAYER.dialog).toBeLessThan(LAYER.floating);
     expect(LAYER.floating).toBeLessThan(LAYER.floatingTop);
   });
 
   it("usa a escala nos primitivos", () => {
+    expect(layerOf(SHEET_OVER_PANEL_LAYER_CLASS)).toBe(LAYER.panelModal);
     expect(layerOf(ALERT_DIALOG_LAYER_CLASS)).toBe(LAYER.dialog);
     expect(layerOf(DIALOG_LAYER_CLASS)).toBe(LAYER.dialog);
     expect(layerOf(FLOATING_LAYER_CLASS)).toBe(LAYER.floating);
+  });
+
+  it("posiciona Sheet contextual acima de painel panelTop e abaixo de diálogos", () => {
+    render(
+      <ExpandableSidePanel
+        open
+        onClose={vi.fn()}
+        zIndex={LAYER.panelTop}
+        ariaLabel="Editor de modelo"
+      >
+        <Sheet open>
+          <SheetContent layerClassName={SHEET_OVER_PANEL_LAYER_CLASS}>
+            <SheetTitle>Nova Variável</SheetTitle>
+          </SheetContent>
+        </Sheet>
+      </ExpandableSidePanel>,
+    );
+
+    const dialogs = screen.getAllByRole("dialog");
+    const sheetDialog = dialogs.find((el) => el.textContent?.includes("Nova Variável"));
+    expect(sheetDialog).toBeDefined();
+    const sheetLayer = layerOf(sheetDialog!.className);
+    expect(sheetLayer).toBeGreaterThan(LAYER.panelTop);
+    expect(sheetLayer!).toBeLessThan(LAYER.dialog);
   });
 
   it("desenha a confirmação acima do painel que a abriu", () => {
