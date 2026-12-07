@@ -1,5 +1,6 @@
 import { Sparkles, List, BarChart3, Filter, Plus, Wrench, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "../../../ui/button";
+import { Skeleton } from "../../../ui/skeleton";
 import { SuiteeIntelligenceMark } from "../SuiteeIntelligenceMark";
 import { toolLabel } from "./chatConstants";
 
@@ -11,6 +12,7 @@ interface Suggestion {
 interface ChatWelcomeProps {
   greetingName: string;
   contextLabel: string;
+  isPage?: boolean;
   isConnected: boolean | null;
   availableToolNames: string[];
   screenShortcutTools: string[];
@@ -35,6 +37,7 @@ function getSuggestionIcon(label: string) {
 export function ChatWelcome({
   greetingName,
   contextLabel,
+  isPage = false,
   isConnected,
   availableToolNames,
   screenShortcutTools,
@@ -47,20 +50,27 @@ export function ChatWelcome({
   onToolClick,
 }: ChatWelcomeProps) {
   return (
-    <>
-      {(isLoadingSuggestions || suggestions.length > 0) && (
-        <div className="mx-auto w-full max-w-lg rounded-2xl border border-border/60 bg-background/60 p-4 space-y-2 backdrop-blur-sm">
-          <div className="flex items-center gap-2 text-base font-semibold tracking-tight">
-            <SuiteeIntelligenceMark size="md" live />
-            <div>Olá, {greetingName}. Como posso ajudar?</div>
-          </div>
-          <div className="text-sm text-muted-foreground">
-            Você está em <span className="font-medium text-foreground">{contextLabel}</span>.
-          </div>
-          <div className="text-caption text-muted-foreground/70">Ctrl/⌘ J abrir · / comandos · Esc fechar</div>
-          <div className="flex flex-wrap gap-2 pt-2">
-            {isLoadingSuggestions && <div className="text-xs text-muted-foreground">Carregando…</div>}
-            {!isLoadingSuggestions &&
+    <div className="space-y-4">
+      <div className="mx-auto w-full max-w-lg rounded-2xl border border-border bg-card p-4 shadow-token-sm space-y-2.5">
+        <div className="flex items-center gap-2.5 text-base font-semibold tracking-tight text-foreground">
+          <SuiteeIntelligenceMark size="md" live />
+          <div>Olá, {greetingName}. Como posso ajudar?</div>
+        </div>
+        <div className="text-sm text-muted-foreground">
+          Você está em <span className="font-medium text-foreground">{contextLabel}</span>.
+        </div>
+        <div className="hidden text-caption text-muted-foreground/75 md:block">
+          {isPage ? "/ comandos" : "Ctrl/⌘ J abrir · / comandos · Esc fechar"}
+        </div>
+        {(isLoadingSuggestions || suggestions.length > 0) && (
+          <div className="flex flex-wrap gap-2 pt-1.5">
+            {isLoadingSuggestions ? (
+              <>
+                <Skeleton className="h-8 w-28 rounded-full" />
+                <Skeleton className="h-8 w-32 rounded-full" />
+                <Skeleton className="h-8 w-24 rounded-full" />
+              </>
+            ) : (
               suggestions.map((s) => {
                 const Icon = getSuggestionIcon(s.label);
                 return (
@@ -76,13 +86,14 @@ export function ChatWelcome({
                     <span>{s.label}</span>
                   </Button>
                 );
-              })}
+              })
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {isConnected !== null && (
-        <div className="rounded-2xl border border-border/60 bg-background/60 backdrop-blur-sm p-4 space-y-2">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-token-sm space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Wrench className="h-4 w-4 text-primary shrink-0" />
@@ -96,7 +107,7 @@ export function ChatWelcome({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-6 gap-0.5 text-caption text-muted-foreground"
+                className="h-7 gap-0.5 px-2 text-caption text-muted-foreground"
                 onClick={onToggleShowAllTools}
               >
                 {showAllTools ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
@@ -128,7 +139,7 @@ export function ChatWelcome({
                   onClick={() => onToolClick(name)}
                   title={`Usar ferramenta ${name}`}
                 >
-                  <Wrench className="h-3 w-3 text-primary" />
+                  <Wrench className="h-3 w-3 text-primary shrink-0" />
                   <span>{toolLabel(name)}</span>
                 </Button>
               ))}
@@ -136,6 +147,6 @@ export function ChatWelcome({
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }

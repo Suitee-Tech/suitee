@@ -1,12 +1,12 @@
 import { ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router";
-
+import type { RevealablePII } from "../../services/ai.service";
+import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { normalizeAiPath } from "../../utils/aiPaths";
-import { maskAuditValue } from "../../utils/pii-mask";
+import { maskAuditValue, maskPiiText } from "../../utils/pii-mask";
 import { UserAvatar } from "../UserAvatar";
 import { MaskedValue } from "./MaskedValue";
-import type { RevealablePII } from "../../services/ai.service";
 
 interface JsonTableProps {
   content: string;
@@ -15,6 +15,9 @@ interface JsonTableProps {
 }
 
 const HIDDEN_COLUMNS = new Set(["path", "open_path"]);
+const OPERATIONAL_NAME_COLUMNS = new Set(["name", "nome", "firstname", "lastname", "fullname", "holdername", "holder_name"]);
+const MAX_DESKTOP_COLUMNS = 5;
+
 const HEADER_LABELS: Record<string, string> = {
   title: "Título",
   name: "Nome",
@@ -33,13 +36,14 @@ const HEADER_LABELS: Record<string, string> = {
   total: "Total",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  PENDING: "Pendente",
-  APPROVED: "Aprovado",
-  PAID: "Pago",
-  ACTIVE: "Ativo",
-  INACTIVE: "Inativo",
-  CANCELLED: "Cancelado",
+const STATUS_META: Record<string, { label: string; variant: "pending" | "success" | "warning" | "critical" | "neutral" }> = {
+  PENDING: { label: "Pendente", variant: "pending" },
+  APPROVED: { label: "Aprovado", variant: "success" },
+  PAID: { label: "Pago", variant: "success" },
+  ACTIVE: { label: "Ativo", variant: "success" },
+  INACTIVE: { label: "Inativo", variant: "neutral" },
+  CANCELLED: { label: "Cancelado", variant: "critical" },
+  OVERDUE: { label: "Em atraso", variant: "warning" },
 };
 
 function friendlyEntity(path: string): string {
@@ -68,7 +72,9 @@ function friendlyEntity(path: string): string {
 }
 
 function isAppPath(value: string): boolean {
-  return /^\/(leads|imoveis|esteira|contratos|financeiro|documentos|mensagens|agenda|relatorios|parceiros|locacao|manutencao|chamados)(\/|$)/i.test(value);
+  return /^\/(leads|imoveis|esteira|contratos|financeiro|documentos|mensagens|agenda|relatorios|parceiros|locacao|manutencao|chamados)(\/|$)/i.test(
+    value,
+  );
 }
 
 function isImageKey(key: string): boolean {
@@ -107,7 +113,7 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
     for (const key of Object.keys(item)) allKeys.add(key);
   }
 
-  const priorityKeys = ["title", "name", "nome", "subtitle", "description", "descricao"];
+  const priorityKeys = ["title", "name", "nome", "subtitle", "status", "value", "total", "description", "descricao"];
   const keys = Array.from(allKeys).sort((a, b) => {
     const aImg = isImageKey(a);
     const bImg = isImageKey(b);
@@ -122,9 +128,11 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
   });
 
   const imageKeys = keys.filter(isImageKey);
-  const tableKeys = keys.filter((key) => !imageKeys.includes(key) && !HIDDEN_COLUMNS.has(key));
+  const allTableKeys = keys.filter((key) => !imageKeys.includes(key) && !HIDDEN_COLUMNS.has(key));
+  const tableKeys = allTableKeys.slice(0, MAX_DESKTOP_COLUMNS);
+  const omittedCount = Math.max(0, allTableKeys.length - tableKeys.length);
   const hasActions = items.some((item) => Boolean(getOpenPath(item)));
-  const titleOf = (item: Record<string, unknown>) => String(item.title ?? item.name ?? item.nome ?? "");
+  const titleOf = (item: Record<string, unknown>) => maskPiiText(String(item.title ?? item.name ?? item.nome ?? ""));
   const getImage = (item: Record<string, unknown>) => {
     for (const key of imageKeys) {
       const value = item[key];
@@ -152,14 +160,14 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
 
   return (
     <div className="@container my-3 min-w-0">
-      <div className="hidden overflow-x-auto rounded-lg border border-border/60 @[700px]:block">
-        <table className="w-full table-fixed border-collapse text-xs">
+      <div className="hidden overflow-x-auto rounded-lg border border-border bg-card shadow-token-xs @[700px]:block">
+        <table className="w-full border-collapse text-xs">
           <caption className="sr-only">Resultados da consulta</caption>
           <thead>
             <tr className="bg-muted/50">
               {imageKeys.length > 0 && <th className="w-8 px-3 py-2 text-left font-semibold text-muted-foreground" />}
               {tableKeys.map((key) => (
-                <th key={key} className="break-words px-3 py-2 text-left font-semibold text-muted-foreground">
+                <th key={key} className="whitespace-nowrap px-3 py-2 text-left font-semibold text-muted-foreground">
                   {headerLabel(key)}
                 </th>
               ))}
@@ -168,7 +176,7 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
           </thead>
           <tbody>
             {items.map((item, index) => (
-              <tr key={index} className="border-t border-border/40 transition-colors hover:bg-muted/20">
+              <tr key={index} className="border-t border-border/50 transition-colors hover:bg-muted/20">
                 {imageKeys.length > 0 && (
                   <td className="px-3 py-2">
                     {getImage(item) ? (
@@ -184,7 +192,7 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
                   </td>
                 )}
                 {tableKeys.map((key) => (
-                  <td key={key} className="max-w-[280px] px-3 py-2 align-top text-foreground">
+                  <td key={key} className="max-w-[260px] px-3 py-2 align-top text-foreground">
                     <CellValue
                       value={item[key]}
                       columnKey={key}
@@ -199,17 +207,20 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
             ))}
           </tbody>
         </table>
-        <div className="border-t border-border/40 bg-muted/20 px-3 py-1.5 text-caption text-muted-foreground/70">
-          {items.length} {items.length === 1 ? "registro" : "registros"}
+        <div className="flex items-center justify-between border-t border-border/50 bg-muted/20 px-3 py-1.5 text-caption text-muted-foreground">
+          <span>
+            {items.length} {items.length === 1 ? "registro" : "registros"}
+          </span>
+          {omittedCount > 0 && <span>+{omittedCount} colunas adicionais</span>}
         </div>
       </div>
 
       <div className="space-y-2 @[700px]:hidden">
         {items.map((item, index) => {
           const title = titleOf(item);
-          const details = tableKeys.filter((key) => !["title", "name", "nome", "subtitle"].includes(key));
+          const details = allTableKeys.filter((key) => !["title", "name", "nome", "subtitle"].includes(key));
           return (
-            <div key={index} className="rounded-xl border border-border/60 bg-background/70 p-3">
+            <div key={index} className="rounded-xl border border-border bg-card p-3 shadow-token-xs">
               <div className="flex items-start gap-2">
                 {getImage(item) && (
                   <UserAvatar
@@ -222,22 +233,22 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-foreground">{title || `Registro ${index + 1}`}</p>
                   {typeof item.subtitle === "string" && item.subtitle && (
-                    <p className="mt-0.5 text-xs text-muted-foreground">{item.subtitle}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{maskPiiText(item.subtitle)}</p>
                   )}
                 </div>
               </div>
               <div className="mt-2 space-y-1.5">
                 {details.map((key) => (
-                  <div key={key} className="grid grid-cols-[minmax(84px,32%)_1fr] gap-2 text-xs">
+                  <div key={key} className="grid grid-cols-[minmax(84px,34%)_1fr] gap-2 text-xs">
                     <span className="font-semibold text-muted-foreground">{headerLabel(key)}</span>
                     <span className="min-w-0 break-words text-foreground">
                       <CellValue
-                      value={item[key]}
-                      columnKey={key}
-                      navigate={navigate}
-                      revealablePii={revealablePii}
-                      conversationId={conversationId}
-                    />
+                        value={item[key]}
+                        columnKey={key}
+                        navigate={navigate}
+                        revealablePii={revealablePii}
+                        conversationId={conversationId}
+                      />
                     </span>
                   </div>
                 ))}
@@ -246,7 +257,7 @@ export function JsonTable({ content, revealablePii, conversationId }: JsonTableP
             </div>
           );
         })}
-        <p className="px-1 text-caption text-muted-foreground/70">
+        <p className="px-1 text-caption text-muted-foreground">
           {items.length} {items.length === 1 ? "registro" : "registros"}
         </p>
       </div>
@@ -283,8 +294,13 @@ function CellValue({
 
   if (typeof value === "string") {
     if (columnKey === "status") {
-      const label = STATUS_LABELS[value] ?? value;
-      return <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-caption font-semibold text-foreground">{label}</span>;
+      const upper = value.toUpperCase();
+      const meta = STATUS_META[upper];
+      return (
+        <Badge variant={meta?.variant ?? "neutral"} className="rounded-full text-caption">
+          {meta?.label ?? value}
+        </Badge>
+      );
     }
     const normalized = normalizeAiPath(value);
     if (isAppPath(normalized)) {
@@ -295,7 +311,11 @@ function CellValue({
       );
     }
     if (/^[a-f0-9-]{32,}$/i.test(value.trim())) {
-      return <span className="break-all font-mono text-muted-foreground" title={value}>{value.slice(0, 8)}…</span>;
+      return (
+        <span className="break-all font-mono text-muted-foreground" title={value}>
+          {value.slice(0, 8)}…
+        </span>
+      );
     }
     if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
       const date = new Date(value);
@@ -310,7 +330,12 @@ function CellValue({
         </a>
       );
     }
-    const safeCell = maskAuditValue(columnKey, value);
+
+    const colKey = columnKey.toLowerCase();
+    const safeCell = OPERATIONAL_NAME_COLUMNS.has(colKey)
+      ? maskPiiText(value)
+      : maskAuditValue(columnKey, value);
+
     return (
       <MaskedValue
         value={safeCell}

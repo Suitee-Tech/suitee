@@ -27,6 +27,7 @@
         "surfaceId": { "type": "string", "minLength": 1 },
         "components": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "type": "object",
             "required": ["id", "component"],
@@ -58,7 +59,24 @@
                   "SuiteeChartCard"
                 ]
               }
-            }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "component": { "const": "SuiteeSensitiveField" } } },
+                "then": { "required": ["value"] }
+              },
+              {
+                "if": { "properties": { "component": { "const": "SuiteeMetricCard" } } },
+                "then": { "required": ["value"] }
+              },
+              {
+                "if": { "properties": { "component": { "const": "Tabs" } } },
+                "then": {
+                  "required": ["items"],
+                  "properties": { "items": { "type": "array" } }
+                }
+              }
+            ]
           }
         }
       }

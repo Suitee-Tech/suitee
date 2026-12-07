@@ -92,29 +92,29 @@ export function SuiteeIntelligenceMark({
       {prominent ? (
         <>
           {/* Brilho de topo: dá volume ao núcleo sólido sem gradiente colorido. */}
-          <span className="absolute inset-0 rounded-full bg-gradient-to-b from-white/25 to-transparent" />
+          <span className="absolute inset-0 rounded-full bg-gradient-to-b from-primary-foreground/25 to-transparent" />
           {live && <span className="absolute inset-0 rounded-full bg-accent/30 motion-safe:animate-ai-core" />}
         </>
       ) : (
         <span
           className={clsx(
-            "absolute inset-0 rounded-full bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20",
+            "absolute inset-0 rounded-full bg-gradient-to-br from-primary/20 via-accent/30 to-primary/10",
             live && "motion-safe:animate-ai-core",
           )}
         />
       )}
       {overlay && (
-        <span className="absolute inset-0 z-10 rounded-full bg-white/40 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-white/10" />
+        <span className="absolute inset-0 z-10 rounded-full bg-background/40 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-foreground/10" />
       )}
       {shimmer && (
         <span className="absolute inset-0 z-10 overflow-hidden rounded-full">
-          <span className="absolute inset-y-0 -left-full w-1/2 bg-gradient-to-tr from-transparent via-white/50 to-transparent transition-transform duration-1000 group-hover:translate-x-[300%]" />
+          <span className="absolute inset-y-0 -left-full w-1/2 bg-gradient-to-tr from-transparent via-primary-foreground/50 to-transparent transition-transform duration-1000 group-hover:translate-x-[300%]" />
         </span>
       )}
       <Glyph
         className={clsx(
           "relative z-20",
-          prominent ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]" : "drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]",
+          prominent ? "drop-shadow-[0_1px_2px_hsl(var(--foreground)/0.25)]" : "drop-shadow-[0_0_6px_hsl(var(--primary)/0.5)]",
           dims.glyph,
         )}
       />
