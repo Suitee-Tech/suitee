@@ -117,4 +117,54 @@ describe("contract variable actions", () => {
     expect(dataTransfer.setData).toHaveBeenCalledWith("text/plain", example);
     expect(dataTransfer.effectAllowed).toBe("copy");
   });
+
+  it("renders variable Sheet above panelTop (200), awaits async mousedown selection, and consumes externalRequest once", async () => {
+    const onCreateVariable = vi.fn().mockResolvedValue(true);
+    const onRequestConsumed = vi.fn();
+    let resolveSelection!: (value: { text: string; selectionTarget: { from: number; to: number } }) => void;
+    const selectionPromise = new Promise<{ text: string; selectionTarget: { from: number; to: number } }>((resolve) => {
+      resolveSelection = resolve;
+    });
+    const editorRef = {
+      current: {
+        getInstance: () => ({
+          activeEditor: {
+            doc: { selection: { current: vi.fn(() => selectionPromise) } },
+          },
+        }),
+      },
+    } as unknown as React.RefObject<SuperDocRef | null>;
+
+    const { rerender } = render(
+      <TextToVariablePopover
+        onCreateVariable={onCreateVariable}
+        editorRef={editorRef}
+        externalRequest={null}
+        onRequestConsumed={onRequestConsumed}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Criar Variável" });
+    fireEvent.mouseDown(trigger);
+    fireEvent.click(trigger);
+    resolveSelection({ text: "Cláusula Quinta", selectionTarget: { from: 4, to: 19 } });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.className).toContain("z-[250]");
+    expect(screen.getByText('"Cláusula Quinta"')).toBeInTheDocument();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    rerender(
+      <TextToVariablePopover
+        onCreateVariable={onCreateVariable}
+        editorRef={editorRef}
+        externalRequest={{ text: "Prazo", target: { from: 20, to: 25 }, nonce: 99 }}
+        onRequestConsumed={onRequestConsumed}
+      />,
+    );
+
+    await waitFor(() => expect(onRequestConsumed).toHaveBeenCalledWith(99));
+    expect(await screen.findByText('"Prazo"')).toBeInTheDocument();
+  });
 });
