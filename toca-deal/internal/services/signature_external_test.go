@@ -500,3 +500,57 @@ func TestMarkSignedExternally_BackfillsExternalEnvelopeIDWhenAlreadySigned(t *te
 		t.Errorf("caminho idempotente não pode republicar eventos, publicou %d", len(bus.published))
 	}
 }
+
+type stubPortalDocsLookup struct {
+	url string
+}
+
+func (s *stubPortalDocsLookup) SyncFromContractStatus(_ context.Context, _, _, _ string) (int, error) {
+	return 0, nil
+}
+func (s *stubPortalDocsLookup) EnsureForContract(_ context.Context, _, _, _, _, _ string) error {
+	return nil
+}
+func (s *stubPortalDocsLookup) UploadDocxForContract(_ context.Context, _, _ string, _ []byte, _ string) error {
+	return nil
+}
+func (s *stubPortalDocsLookup) GetSignedFileURL(_ context.Context, _, _ string) (string, error) {
+	return s.url, nil
+}
+func (s *stubPortalDocsLookup) EnsureSignedPDFURL(_ context.Context, _, _ string) (string, error) {
+	return s.url, nil
+}
+
+type portalContractRepo struct {
+	mockContractRepo
+}
+
+func (p *portalContractRepo) GetByDealID(_ context.Context, _, dealID string) ([]*contract.Contract, error) {
+	if p.c != nil && p.c.DealID == dealID {
+		return []*contract.Contract{p.c}, nil
+	}
+	return nil, nil
+}
+
+func TestGetPortalSignatureView_ReturnsSignedDocURLWhenActive(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusActive
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	repo := &portalContractRepo{mockContractRepo: mockContractRepo{c: c}}
+	sc := &envelopeReturningSignatureClient{env: &clients.SignatureEnvelopeDTO{
+		ID:         "env-active",
+		ContractID: "contract-1",
+		Status:     "FINISHED",
+		CreatedAt:  time.Now(),
+	}}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, &recordingBus{}, nil, sc)
+	svc.WithDocumentSyncer(&stubPortalDocsLookup{url: "https://cdn.example.com/signed.pdf"})
+
+	view, err := svc.GetPortalSignatureView(context.Background(), "tenant-1", "deal-1", "inq@x.com")
+	if err != nil {
+		t.Fatalf("GetPortalSignatureView() error = %v", err)
+	}
+	if view.SignedDocURL != "https://cdn.example.com/signed.pdf" {
+		t.Fatalf("SignedDocURL = %q, want https://cdn.example.com/signed.pdf", view.SignedDocURL)
+	}
+}
