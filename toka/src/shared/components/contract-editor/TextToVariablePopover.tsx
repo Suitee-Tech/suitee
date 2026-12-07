@@ -5,6 +5,7 @@ import { SuperDocRef } from "@superdoc-dev/react";
 
 import {
   Sheet,
+  SHEET_OVER_PANEL_LAYER_CLASS,
   SheetContent,
   SheetHeader,
   SheetTitle,
@@ -34,12 +35,16 @@ interface TextToVariablePopoverProps {
   ) => boolean | Promise<boolean>;
   editorRef: React.RefObject<SuperDocRef | null>;
   externalRequest?: TextToVariableExternalRequest | null;
+  fallbackSelection?: { text: string; target?: unknown } | null;
+  onRequestConsumed?: (nonce: number) => void;
 }
 
 export function TextToVariablePopover({
   onCreateVariable,
   editorRef,
   externalRequest,
+  fallbackSelection,
+  onRequestConsumed,
 }: TextToVariablePopoverProps) {
   const [open, setOpen] = useState(false);
   const [selectedText, setSelectedText] = useState("");
@@ -49,6 +54,7 @@ export function TextToVariablePopover({
   const [loading, setLoading] = useState(false);
   const [selectionTarget, setSelectionTarget] = useState<unknown>();
   const pendingSelectionRef = useRef<{ text: string; target?: unknown } | null>(null);
+  const pendingCapturePromiseRef = useRef<Promise<{ text: string; target?: unknown }> | null>(null);
   const lastHandledNonceRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -61,7 +67,8 @@ export function TextToVariablePopover({
     setMode("choose");
     setSearch("");
     setOpen(true);
-  }, [externalRequest]);
+    onRequestConsumed?.(externalRequest.nonce);
+  }, [externalRequest, onRequestConsumed]);
 
   const searchLower = search.toLowerCase();
 
@@ -89,18 +96,28 @@ export function TextToVariablePopover({
       text = sel?.toString().trim() || "";
     }
 
-    return { text, target };
-  }, [editorRef]);
+    if (!text && fallbackSelection?.text?.trim()) {
+      text = fallbackSelection.text.trim();
+      target = fallbackSelection.target;
+    }
 
-  const handleMouseDown = useCallback(async (e: React.MouseEvent) => {
+    return { text, target };
+  }, [editorRef, fallbackSelection]);
+
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
     // Impede perda prematura de foco/seleção antes de capturar o trecho no editor.
     e.preventDefault();
-    try {
-      const snapshot = await captureCurrentEditorSelection();
-      pendingSelectionRef.current = snapshot.text ? snapshot : null;
-    } catch {
-      pendingSelectionRef.current = null;
-    }
+    pendingSelectionRef.current = null;
+    const capturePromise = captureCurrentEditorSelection()
+      .then((snapshot) => {
+        pendingSelectionRef.current = snapshot.text ? snapshot : null;
+        return snapshot;
+      })
+      .catch(() => {
+        pendingSelectionRef.current = null;
+        return { text: "", target: undefined };
+      });
+    pendingCapturePromiseRef.current = capturePromise;
   }, [captureCurrentEditorSelection]);
 
   const handleOpen = useCallback(async (e: React.MouseEvent) => {
@@ -109,9 +126,17 @@ export function TextToVariablePopover({
     setLoading(true);
 
     try {
+      const inFlight = pendingCapturePromiseRef.current;
+      pendingCapturePromiseRef.current = null;
+      const awaited = inFlight ? await inFlight : null;
       const cached = pendingSelectionRef.current;
       pendingSelectionRef.current = null;
-      const resolved = cached?.text ? cached : await captureCurrentEditorSelection();
+      const resolved =
+        cached?.text
+          ? cached
+          : awaited?.text
+            ? awaited
+            : await captureCurrentEditorSelection();
 
       if (!resolved.text) {
         toast.info("Selecione um trecho de texto no documento primeiro");
@@ -165,6 +190,7 @@ export function TextToVariablePopover({
       </SheetTrigger>
       <SheetContent
         side="right"
+        layerClassName={SHEET_OVER_PANEL_LAYER_CLASS}
         className="p-0 gap-0 overflow-hidden !bg-card sm:max-w-[400px] w-full flex flex-col"
       >
         <SheetHeader className="px-5 pt-5 pb-3 border-b border-border">

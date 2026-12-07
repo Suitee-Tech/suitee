@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -461,14 +462,61 @@ func signedPDFNeedsRefresh(d *document.Document) bool {
 // contractPDFRequiresPersist returns true when a contract-linked PDF needs to
 // be downloaded and persisted again — either because it lacks a source hash
 // (legacy row) or because its object is no longer present in object storage.
+func signatureInternalTargets() []string {
+	seen := make(map[string]struct{}, 2)
+	var targets []string
+	for _, envName := range []string{"SIGNATURE_SERVICE_URL", "TOCA_SIGNATURE_SELF_URL"} {
+		target := strings.TrimSpace(os.Getenv(envName))
+		if target == "" {
+			continue
+		}
+		if _, ok := seen[target]; ok {
+			continue
+		}
+		seen[target] = struct{}{}
+		targets = append(targets, target)
+	}
+	return targets
+}
+
+func isSignatureInternalURL(rawURL string) bool {
+	parsed, err := neturl.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return false
+	}
+	for _, target := range signatureInternalTargets() {
+		base, err := neturl.Parse(target)
+		if err != nil || base.Scheme == "" || base.Host == "" {
+			continue
+		}
+		if !strings.EqualFold(parsed.Scheme, base.Scheme) || !strings.EqualFold(parsed.Host, base.Host) {
+			continue
+		}
+		basePath := strings.TrimRight(base.Path, "/")
+		if basePath == "" || parsed.Path == basePath || strings.HasPrefix(parsed.Path, basePath+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func attachSignatureInternalAuth(ctx context.Context, req *http.Request, tenantID string) {
+	for _, target := range signatureInternalTargets() {
+		clients.AttachInternalAuthHeadersIfTarget(ctx, req, target, tenantID)
+	}
+}
+
 func (s *DocumentService) contractPDFRequiresPersist(ctx context.Context, d *document.Document) bool {
 	if signedPDFNeedsRefresh(d) {
 		return true
 	}
-	if !isSystemContractDocument(d) || d.ContractID == "" || d.StorageKey == "" {
+	if !isSystemContractDocument(d) || d.ContractID == "" {
 		return false
 	}
-	if !strings.EqualFold(d.FileType, "application/pdf") {
+	if d.Status == document.StatusAssinado && (d.StorageKey == "" || !strings.EqualFold(d.FileType, "application/pdf")) {
+		return true
+	}
+	if d.StorageKey == "" || !strings.EqualFold(d.FileType, "application/pdf") {
 		return false
 	}
 	if s.storage != nil && s.contractLookup != nil {
@@ -477,6 +525,12 @@ func (s *DocumentService) contractPDFRequiresPersist(ctx context.Context, d *doc
 		}
 	}
 	return false
+}
+
+func isSignedContractMissingPDF(doc *document.Document) bool {
+	return isSystemContractDocument(doc) &&
+		doc.Status == document.StatusAssinado &&
+		!strings.EqualFold(doc.FileType, "application/pdf")
 }
 
 func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*document.Document, []byte, error) {
@@ -494,6 +548,9 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 				doc = fresh
 			}
 		}
+	}
+	if isSignedContractMissingPDF(doc) {
+		return doc, nil, fmt.Errorf("signed PDF not available yet (document has no file uploaded)")
 	}
 	if doc.FileURL == "" && doc.StorageKey == "" {
 		return doc, nil, fmt.Errorf("document has no file uploaded")
@@ -592,6 +649,9 @@ func (s *DocumentService) getDownloadURL(ctx context.Context, id, tenantID strin
 	}
 	if s.contractPDFRequiresPersist(ctx, doc) && s.contractLookup != nil {
 		if fresh, refreshErr := s.EnsureSignedPDFURL(ctx, tenantID, doc.ContractID); refreshErr == nil && fresh != "" {
+			if refreshedDoc, derr := s.GetByID(ctx, tenantID, id); derr == nil && refreshedDoc != nil {
+				doc = refreshedDoc
+			}
 			if internal && doc.StorageKey != "" && s.storage != nil {
 				if internalURL, ierr := presign(documentBucket, doc.StorageKey); ierr == nil && internalURL != "" {
 					return internalURL, nil
@@ -599,6 +659,9 @@ func (s *DocumentService) getDownloadURL(ctx context.Context, id, tenantID strin
 			}
 			return fresh, nil
 		}
+	}
+	if isSignedContractMissingPDF(doc) {
+		return "", fmt.Errorf("signed PDF not available yet (document has no file uploaded)")
 	}
 	if doc.StorageKey != "" {
 		if s.storage == nil {
@@ -620,11 +683,15 @@ func (s *DocumentService) getDownloadURL(ctx context.Context, id, tenantID strin
 		if externalURL != "" {
 			// Best-effort persist. If it succeeds the next call lands on
 			// the Supabase path above. If it fails we still have the
-			// Clicksign URL to hand back below.
+			// Clicksign URL to hand back below (unless it is an internal
+			// service URL that browsers cannot reach directly).
 			if err := s.PersistSignedContractPDF(ctx, tenantID, doc.ContractID, externalURL); err == nil {
 				if fresh, ferr := s.repo.GetByID(ctx, tenantID, id); ferr == nil && fresh != nil && fresh.StorageKey != "" {
 					return presign(documentBucket, fresh.StorageKey)
 				}
+			}
+			if !internal && isSignatureInternalURL(externalURL) {
+				return "", fmt.Errorf("signed PDF not available yet (document has no file uploaded)")
 			}
 			// Hand back the external URL — but record the fallback so
 			// the dashboard surfaces sustained reliance on it (means
@@ -872,8 +939,13 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	if err != nil {
 		return s.markPersistFailed(ctx, d, "request", fmt.Errorf("build request for signed PDF: %w", err))
 	}
-	clients.AttachInternalAuthHeadersIfTarget(ctx, req, os.Getenv("SIGNATURE_SERVICE_URL"), tenantID)
-	client := &http.Client{Timeout: 10 * time.Second}
+	attachSignatureInternalAuth(ctx, req, tenantID)
+	downloadTimeout := 15 * time.Second
+	if isSignatureInternalURL(sourceURL) {
+		// Internal Documenso PDF certification can invoke Gotenberg Chromium.
+		downloadTimeout = 120 * time.Second
+	}
+	client := &http.Client{Timeout: downloadTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
 		return s.markPersistFailed(ctx, d, "download", fmt.Errorf("download signed PDF: %w", err))
