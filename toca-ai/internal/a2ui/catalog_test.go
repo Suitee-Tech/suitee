@@ -60,4 +60,32 @@ func TestValidateEnvelopeRejectsUnlistedComponentsAndVersionDrift(t *testing.T) 
 	if err := ValidateEnvelope(badCatalog); err == nil {
 		t.Fatal("expected rejection for non-versioned custom catalog")
 	}
+
+	emptyComps := Envelope{
+		Version:   ProtocolVersion,
+		CatalogID: CatalogID,
+		SurfaceID: "s1",
+		UpdateComponents: &UpdateComponents{
+			SurfaceID:  "s1",
+			Components: []map[string]any{},
+		},
+	}
+	if err := ValidateEnvelope(emptyComps); err == nil {
+		t.Fatal("expected rejection for empty components list")
+	}
+
+	missingSensitiveValue := Envelope{
+		Version:   ProtocolVersion,
+		CatalogID: CatalogID,
+		SurfaceID: "s1",
+		UpdateComponents: &UpdateComponents{
+			SurfaceID: "s1",
+			Components: []map[string]any{
+				{"id": "sf1", "component": "SuiteeSensitiveField", "label": "CPF"},
+			},
+		},
+	}
+	if err := ValidateEnvelope(missingSensitiveValue); err == nil {
+		t.Fatal("expected rejection for SuiteeSensitiveField missing value")
+	}
 }

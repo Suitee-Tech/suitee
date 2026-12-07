@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,11 +22,13 @@ interface ChatConfirmDialogProps {
 }
 
 export function ChatConfirmDialog({ confirmState, onOpenChange, onConfirm }: ChatConfirmDialogProps) {
+  const [pending, setPending] = useState(false);
+
   return (
     <AlertDialog
       open={confirmState.open}
       onOpenChange={(o) => {
-        if (!o) onOpenChange(false);
+        if (!o && !pending) onOpenChange(false);
       }}
     >
       <AlertDialogContent>
@@ -36,16 +39,24 @@ export function ChatConfirmDialog({ confirmState, onOpenChange, onConfirm }: Cha
           <AlertDialogDescription>
             {confirmState.open && confirmState.mode === "clear"
               ? "Isso remove todas as conversas do histórico desta conta. Você pode iniciar novas conversas depois."
-              : "Essa ação não pode ser desfeita."}
+              : confirmState.open && confirmState.mode === "delete"
+                ? `A conversa "${confirmState.title}" será removida permanentemente.`
+                : "Essa ação não pode ser desfeita."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>Cancelar</AlertDialogCancel>
           <AlertDialogAction
+            disabled={pending}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            onClick={onConfirm}
+            onClick={(e) => {
+              e.preventDefault();
+              if (pending) return;
+              setPending(true);
+              void onConfirm().finally(() => setPending(false));
+            }}
           >
-            Confirmar
+            {pending ? "Removendo…" : "Confirmar"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

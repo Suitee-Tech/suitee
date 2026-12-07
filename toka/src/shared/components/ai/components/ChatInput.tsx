@@ -1,11 +1,10 @@
-import { Send, Square } from "lucide-react";
-import { Wand2 } from "lucide-react";
+import { Send, Square, Wand2 } from "lucide-react";
+import type { RefObject } from "react";
 import { Button } from "../../../ui/button";
 import { Textarea } from "../../../ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../ui/tooltip";
-import { SlashMenu } from "../SlashMenu";
+import { SLASH_MENU_ID, slashOptionId, SlashMenu } from "../SlashMenu";
 import type { SlashCommand } from "../slashCommands";
-import type { RefObject } from "react";
 
 interface ChatInputProps {
   input: string;
@@ -42,10 +41,13 @@ export function ChatInput({
   onSlashIndexChange,
   onSlashOpenChange,
 }: ChatInputProps) {
+  const activeDescendant =
+    slashOpen && slashCommands.length > 0 ? slashOptionId(Math.min(slashActiveIndex, slashCommands.length - 1)) : undefined;
+
   return (
     <div
-      className={`border-t border-border/50 p-4 bg-background shrink-0 ${isPage ? "" : "transition-opacity duration-700"} ${
-        open ? "opacity-100 delay-300" : "opacity-0 delay-0"
+      className={`border-t border-border bg-card p-3 sm:p-4 shrink-0 ${isPage ? "" : "transition-opacity duration-300"} ${
+        open ? "opacity-100" : "opacity-0"
       }`}
     >
       <form
@@ -68,6 +70,12 @@ export function ChatInput({
             ref={inputRef}
             rows={1}
             value={input}
+            role="combobox"
+            aria-label="Pergunte à Suitee Intelligence"
+            aria-autocomplete="list"
+            aria-expanded={slashOpen}
+            aria-controls={slashOpen ? SLASH_MENU_ID : undefined}
+            aria-activedescendant={activeDescendant}
             onChange={(e) => {
               const v = e.target.value;
               onInputChange(v);
@@ -76,18 +84,30 @@ export function ChatInput({
               if (openNow) onSlashIndexChange(0);
             }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === "Enter" && !e.shiftKey && !slashOpen) {
                 e.preventDefault();
+                if (!input.trim()) {
+                  onInputChange("");
+                  return;
+                }
                 onSend();
                 return;
               }
               if (!slashOpen) return;
               if (e.key === "Escape") {
+                e.preventDefault();
                 e.stopPropagation();
                 onSlashOpenChange(false);
                 return;
               }
-              if (slashCommands.length === 0) return;
+              if (slashCommands.length === 0) {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  onSlashOpenChange(false);
+                }
+                return;
+              }
               if (e.key === "ArrowDown") {
                 e.preventDefault();
                 onSlashIndexChange((i) => (i + 1) % slashCommands.length);
@@ -105,18 +125,18 @@ export function ChatInput({
               }
             }}
             placeholder="Pergunte à Suitee Intelligence..."
-            className="w-full rounded-3xl border border-border/50 bg-muted/30 pl-5 pr-12 py-3.5 text-sm outline-none transition-all focus:border-primary/50 focus:bg-background focus:ring-4 focus:ring-primary/10 shadow-sm placeholder:text-muted-foreground/70 max-h-[160px] overflow-y-auto"
+            className="w-full min-h-[48px] rounded-2xl border border-border bg-muted/30 pl-4 pr-12 py-3 text-sm outline-none transition-colors focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15 shadow-none placeholder:text-muted-foreground/70 max-h-[160px] overflow-y-auto"
           />
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 type={isTyping ? "button" : "submit"}
                 size="icon"
-                className={`absolute right-1.5 top-1.5 h-9 w-9 rounded-full shrink-0 transition-all ${
+                className={`absolute right-1.5 bottom-1.5 h-9 w-9 rounded-full shrink-0 transition-all ${
                   isTyping
-                    ? "bg-destructive text-destructive-foreground shadow-md hover:scale-105"
+                    ? "bg-destructive text-destructive-foreground shadow-sm hover:scale-105"
                     : input.trim() && !slashOpen
-                      ? "bg-primary text-primary-foreground shadow-md hover:scale-105"
+                      ? "bg-primary text-primary-foreground shadow-sm hover:scale-105"
                       : "bg-muted text-muted-foreground"
                 }`}
                 disabled={isTyping ? false : !input.trim() || slashOpen}
@@ -136,12 +156,12 @@ export function ChatInput({
           </Tooltip>
         </div>
       </form>
-      <div className="mt-2 text-center text-caption text-muted-foreground/60 dark:text-muted-foreground/80">
+      <div className="mt-2 hidden text-center text-caption text-muted-foreground/70 md:block">
         Enter para enviar · Shift+Enter para nova linha
       </div>
-      <div className="mt-3 text-center text-caption text-muted-foreground/70 flex items-center justify-center gap-1.5">
-        <Wand2 className="w-3 h-3" />
-        A inteligência pode cometer erros. Verifique informações importantes.
+      <div className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-caption text-muted-foreground/75">
+        <Wand2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>A inteligência pode cometer erros. Verifique informações importantes.</span>
       </div>
     </div>
   );

@@ -82,4 +82,30 @@ describe("MaskedValue and MessageContent PII masking", () => {
       expect(screen.getByText("(85) 99876-5432")).toBeInTheDocument();
     });
   });
+
+  it("reveals revealable substrings inside composite card text with >=24px touch button", async () => {
+    vi.spyOn(aiService, "revealPII").mockResolvedValue({
+      token: "«PII:EMAIL:9»",
+      kind: "email",
+      value: "maria@cariri.com.br",
+      masked: "m***a@cariri.com.br",
+      expires_in_seconds: 30,
+    });
+
+    render(
+      <MaskedValue
+        value="Principal: m***a@cariri.com.br"
+        conversationId="conv-composite"
+        revealablePii={[{ token: "«PII:EMAIL:9»", kind: "email", masked: "m***a@cariri.com.br" }]}
+      />,
+    );
+
+    const btn = screen.getByRole("button", { name: "Revelar contato" });
+    expect(btn.className).toContain("min-h-[24px]");
+    fireEvent.click(btn);
+
+    await waitFor(() => {
+      expect(screen.getByText("maria@cariri.com.br")).toBeInTheDocument();
+    });
+  });
 });

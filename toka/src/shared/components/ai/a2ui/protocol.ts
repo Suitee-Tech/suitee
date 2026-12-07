@@ -32,7 +32,31 @@ export const a2uiComponentSchema = z
     parentId: z.string().optional(),
     children: z.array(z.string()).optional(),
   })
-  .catchall(z.unknown());
+  .catchall(z.unknown())
+  .superRefine((comp, ctx) => {
+    const rec = comp as Record<string, unknown>;
+    if (comp.component === "SuiteeSensitiveField" && rec.value === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "SuiteeSensitiveField requer campo value.",
+        path: ["value"],
+      });
+    }
+    if (comp.component === "SuiteeMetricCard" && rec.value === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "SuiteeMetricCard requer campo value.",
+        path: ["value"],
+      });
+    }
+    if (comp.component === "Tabs" && !Array.isArray(rec.items)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Tabs requer lista items.",
+        path: ["items"],
+      });
+    }
+  });
 
 export type A2UIComponentDef = z.infer<typeof a2uiComponentSchema>;
 
@@ -52,7 +76,7 @@ export const a2uiEnvelopeSchema = z
     updateComponents: z
       .object({
         surfaceId: z.string().min(1),
-        components: z.array(a2uiComponentSchema),
+        components: z.array(a2uiComponentSchema).min(1),
       })
       .strict()
       .optional(),
@@ -100,11 +124,24 @@ export function parseA2UIEnvelope(input: unknown): A2UIEnvelope | null {
   return res.success ? res.data : null;
 }
 
+function splitPointerSegments(pointer?: string): string[] {
+  if (!pointer || pointer === "/") return [];
+  return pointer
+    .replace(/^\/+/, "")
+    .split("/")
+    .filter(Boolean)
+    .map((seg) => seg.replace(/~1/g, "/").replace(/~0/g, "~"));
+}
+
 export function getByPointer(root: Record<string, unknown>, pointer?: string): unknown {
-  if (!pointer || pointer === "/") return root;
-  const parts = pointer.replace(/^\/+/, "").split("/").filter(Boolean);
+  const parts = splitPointerSegments(pointer);
+  if (parts.length === 0) return root;
   let cur: unknown = root;
   for (const part of parts) {
+    if (Array.isArray(cur) && /^\d+$/.test(part)) {
+      cur = cur[Number(part)];
+      continue;
+    }
     if (!cur || typeof cur !== "object") return undefined;
     cur = (cur as Record<string, unknown>)[part];
   }
@@ -116,7 +153,7 @@ export function setByPointer(
   pointer: string,
   value: unknown,
 ): Record<string, unknown> {
-  const parts = pointer.replace(/^\/+/, "").split("/").filter(Boolean);
+  const parts = splitPointerSegments(pointer);
   if (parts.length === 0) {
     return value && typeof value === "object" && !Array.isArray(value)
       ? { ...(value as Record<string, unknown>) }

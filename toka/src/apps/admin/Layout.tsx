@@ -41,10 +41,12 @@ import { SidebarPlanIndicator, planIndicatorView } from "../../shared/components
 
 export function Layout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>({});
   const sidebarRef = useRef<HTMLElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const aiTriggerRef = useRef<HTMLButtonElement | null>(null);
   const isDesktop = useIsDesktop();
   const mobileNavOpen = !isDesktop && sidebarOpen;
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
@@ -80,14 +82,19 @@ export function Layout() {
         return;
       }
       if (key === "j") {
+        if (!canUseAI) return;
         e.preventDefault();
+        if (!canUseAIPlan) {
+          navigate("/assinatura");
+          return;
+        }
         setIsAIPanelOpen((prev) => !prev);
         return;
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [canUseAI, canUseAIPlan, navigate]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -135,8 +142,6 @@ export function Layout() {
     return () => node.removeEventListener("keydown", onKeyDown);
   }, [mobileNavOpen]);
 
-  const navigate = useNavigate();
-
   const handleSearchOpenChange = useCallback((open: boolean) => {
     setSearchOpen(open);
     if (!open) setSearchQuery("");
@@ -169,6 +174,15 @@ export function Layout() {
     };
   }, []);
 
+  const handleCloseAI = useCallback(() => {
+    setIsAIPanelOpen(false);
+    window.requestAnimationFrame(() => {
+      if (aiTriggerRef.current?.isConnected) {
+        aiTriggerRef.current.focus();
+      }
+    });
+  }, []);
+
   const handleAIToggle = () => {
     if (!canUseAI) return;
     if (!canUseAIPlan) {
@@ -184,7 +198,7 @@ export function Layout() {
         aiTimerRef.current = null;
       }, 350);
     } else if (isAIPanelOpen) {
-      setIsAIPanelOpen(false);
+      handleCloseAI();
     }
   };
 
@@ -478,6 +492,7 @@ export function Layout() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
+                    ref={aiTriggerRef}
                     type="button"
                     aria-label={canUseAIPlan ? "Assistente de inteligência artificial" : "Conheça o plano Pro para usar a inteligência artificial"}
                     aria-expanded={isAIPanelOpen}
@@ -641,7 +656,12 @@ export function Layout() {
         </Dialog>
 
         <div className="flex-1 flex overflow-hidden relative">
-          <main id="admin-content" tabIndex={-1} className="flex-1 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60">
+          <main
+            id="admin-content"
+            tabIndex={-1}
+            inert={isAIPanelOpen && canUseAI}
+            className="flex-1 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+          >
             <AcceptLeadModal userId={user?.id} isAuthenticated />
             <TermsAcceptanceModal policyPath="/privacy" termsPath="/terms" onLogout={logout} />
             <Outlet />
@@ -691,7 +711,7 @@ export function Layout() {
           {/* P1/A8: o servidor exige `ai:use` nas rotas do assistente; o painel
               só aparece para quem tem a permissão (antes aparecia para todos e o
               botão viraria 403 depois de uma revogação por tenant). */}
-          {canUseAI && (isAIPanelOpen || hasOpenedAI) && <Suspense fallback={<p role="status">Carregando assistente…</p>}><AIChat isOpen={isAIPanelOpen} onClose={() => setIsAIPanelOpen(false)} /></Suspense>}
+          {canUseAI && (isAIPanelOpen || hasOpenedAI) && <Suspense fallback={<p role="status" className="sr-only">Carregando assistente…</p>}><AIChat isOpen={isAIPanelOpen} onClose={handleCloseAI} /></Suspense>}
         </div>
       </div>
     </div>
