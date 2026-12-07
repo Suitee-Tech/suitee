@@ -22,5 +22,18 @@ export default function Inteligencia() {
     );
   }
 
-  return <AIChat isOpen={true} mode="page" onClose={() => navigate(-1)} />;
+  return (
+    <AIChat
+      isOpen={true}
+      mode="page"
+      onClose={() => {
+        const idx = (window.history.state as { idx?: number } | null)?.idx;
+        if (typeof idx === "number" && idx > 0) {
+          navigate(-1);
+        } else {
+          navigate("/");
+        }
+      }}
+    />
+  );
 }

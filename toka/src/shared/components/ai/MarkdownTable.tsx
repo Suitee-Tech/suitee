@@ -20,18 +20,14 @@ function rowsOf(node: ReactNode): React.ReactElement[] {
 }
 
 function cellsOf(row: React.ReactElement): React.ReactElement[] {
-  // O ReactMarkdown troca <td>/<th> pelos componentes customizados de
-  // MessageContent (funções, não strings). A linha contém apenas células,
-  // então preservamos todos os elementos filhos.
   return childrenOf((row.props as { children?: ReactNode }).children);
 }
 
 /**
  * Tabela de resposta da IA.
  *
- * Desktop mantém a tabela semântica. No mobile cada linha vira um card com
- * “rótulo: valor”, evitando a coluna cortada e a rolagem horizontal da página.
- * O conteúdo das células (links, botões e ênfases) é preservado nos dois modos.
+ * Desktop mantém a tabela semântica com largura fluida. No mobile cada linha vira
+ * um card "rótulo: valor", evitando colunas cortadas e rolagem horizontal.
  */
 export function MarkdownTable({ children }: { children?: ReactNode }) {
   const top = childrenOf(children);
@@ -44,8 +40,8 @@ export function MarkdownTable({ children }: { children?: ReactNode }) {
 
   return (
     <div className="@container my-3 min-w-0">
-      <div className="hidden overflow-x-auto rounded-lg border border-border/60 @[700px]:block">
-        <table className="w-full table-fixed border-collapse text-xs">
+      <div className="hidden overflow-x-auto rounded-lg border border-border bg-card shadow-token-xs @[700px]:block">
+        <table className="w-full border-collapse text-xs">
           <caption className="sr-only">Tabela da resposta</caption>
           {children}
         </table>
@@ -55,11 +51,11 @@ export function MarkdownTable({ children }: { children?: ReactNode }) {
         {bodyRows.map((row, rowIndex) => {
           const cells = cellsOf(row);
           return (
-            <div key={`ai-table-row-${rowIndex}`} className="rounded-xl border border-border/60 bg-background/70 p-3">
+            <div key={`ai-table-row-${rowIndex}`} className="rounded-xl border border-border bg-card p-3 shadow-token-xs">
               {cells.map((cell, cellIndex) => (
                 <div
                   key={`ai-table-cell-${rowIndex}-${cellIndex}`}
-                  className="grid grid-cols-[minmax(84px,32%)_1fr] gap-2 border-b border-border/30 py-1.5 text-xs last:border-0 last:pb-0 first:pt-0"
+                  className="grid grid-cols-[minmax(84px,34%)_1fr] gap-2 border-b border-border/40 py-1.5 text-xs last:border-0 last:pb-0 first:pt-0"
                 >
                   <span className="font-semibold text-muted-foreground">{headers[cellIndex] || `Campo ${cellIndex + 1}`}</span>
                   <span className="min-w-0 break-words text-foreground">

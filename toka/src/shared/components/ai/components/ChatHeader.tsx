@@ -1,4 +1,4 @@
-import { RefreshCw, Clock, Plus, Minimize2, Maximize2, X } from "lucide-react";
+import { ArrowLeft, RefreshCw, Clock, Plus, Minimize2, Maximize2, X } from "lucide-react";
 import { Button } from "../../../ui/button";
 import { SuiteeIntelligenceMark } from "../SuiteeIntelligenceMark";
 
@@ -25,16 +25,30 @@ export function ChatHeader({
   onToggleExpand,
   onClose,
 }: ChatHeaderProps) {
+  const dotBg =
+    isConnected === false
+      ? "bg-status-critical"
+      : isConnected === true
+        ? "bg-status-ok"
+        : "bg-status-warning";
+
+  const dotPulse =
+    isConnected === false
+      ? "bg-status-critical/50"
+      : isConnected === true
+        ? "bg-status-ok/50"
+        : "bg-status-warning/50";
+
   return (
-    <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-background/50 px-3 py-2 backdrop-blur-sm sm:px-4">
+    <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
       <div className="flex min-w-0 items-center gap-2.5">
         <SuiteeIntelligenceMark size="md" live pulse="hover" overlay />
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold tracking-tight">Suitee Intelligence</h3>
+          <h3 className="truncate text-sm font-semibold tracking-tight text-foreground">Suitee Intelligence</h3>
           <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption font-medium text-muted-foreground">
-            <span className="relative flex h-1.5 w-1.5 shrink-0">
-              <span className="motion-safe:animate-pulse absolute inline-flex h-full w-full rounded-full bg-primary/60" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-primary" />
+            <span className="relative flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
+              <span className={`motion-safe:animate-pulse absolute inline-flex h-full w-full rounded-full ${dotPulse}`} />
+              <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dotBg}`} />
             </span>
             <span aria-live="polite" className="truncate">
               {isConnected === false
@@ -63,11 +77,12 @@ export function ChatHeader({
           </p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-1">
         <Button
+          type="button"
           variant="ghost"
           size="icon"
-          className="h-8 w-8 text-muted-foreground hover:bg-muted"
+          className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={onOpenHistory}
           title="Histórico"
           aria-label="Histórico"
@@ -75,9 +90,10 @@ export function ChatHeader({
           <Clock className="h-4 w-4" />
         </Button>
         <Button
+          type="button"
           variant="ghost"
           size="icon"
-          className="h-8 w-8 text-muted-foreground hover:bg-muted"
+          className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={onNewConversation}
           title="Nova conversa"
           aria-label="Nova conversa"
@@ -86,27 +102,45 @@ export function ChatHeader({
         </Button>
         {!isPage && (
           <Button
+            type="button"
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-muted-foreground hover:bg-muted"
+            className="hidden h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground md:inline-flex"
             onClick={onToggleExpand}
             title={isExpanded ? "Reduzir painel" : "Expandir painel"}
             aria-label={isExpanded ? "Reduzir painel" : "Expandir painel"}
+            aria-pressed={isExpanded}
           >
             {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground"
-          onClick={onClose}
-          title="Fechar inteligência"
-          aria-label="Fechar inteligência"
-        >
-          <X className="h-4 w-4" />
-        </Button>
+        {isPage ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 px-2.5 text-xs"
+            onClick={onClose}
+            title="Voltar ao painel"
+            aria-label="Voltar ao painel"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Voltar ao painel</span>
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={onClose}
+            title="Fechar (Esc)"
+            aria-label="Fechar painel"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        )}
       </div>
-    </div>
+    </header>
   );
 }

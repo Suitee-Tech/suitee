@@ -1,44 +1,64 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Suspense, lazy, memo, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Check, ChevronDown, ChevronUp, Copy, RotateCcw, Wrench } from "lucide-react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { UserAvatar } from "../../UserAvatar";
-import { SuiteeIntelligenceMark } from "../SuiteeIntelligenceMark";
-import { MessageContent } from "../MessageContent";
-import { ResultCards } from "../ResultCards";
-import { ActionCard, type SuiteeAction } from "../ActionCard";
-import { parseSuiteeActions, parseSuiteeCards, getRenderableAssistantContent } from "./chatParsers";
+import type { A2UISurfaceEnvelope } from "../../../services/ai.service";
+import { Button } from "../../../ui/button";
+import { Skeleton } from "../../../ui/skeleton";
 import { normalizeAiPath } from "../../../utils/aiPaths";
 import { maskPiiText } from "../../../utils/pii-mask";
-import { Button } from "../../../ui/button";
-import type { A2UISurfaceEnvelope, RevealablePII } from "../../../services/ai.service";
-import {
-  setByPointer,
-  type A2UIActionDispatch,
-  type A2UISurfaceState,
-} from "../a2ui/protocol";
+import { UserAvatar } from "../../UserAvatar";
+import { ActionCard, type SuiteeAction } from "../ActionCard";
+import { MessageContent } from "../MessageContent";
+import { ResultCards, type SuiteeCardItem, type SuiteeCardsBlock } from "../ResultCards";
+import { SuiteeIntelligenceMark } from "../SuiteeIntelligenceMark";
+import { ToolCallBadge } from "../ToolCallBadge";
 import {
   buildA2UISurfacesFromEnvelopes,
   parseSuiteeA2UIFences,
   suiteeCardsToA2UIEnvelopes,
 } from "../a2ui/adapter";
+import {
+  setByPointer,
+  type A2UIActionDispatch,
+  type A2UISurfaceState,
+} from "../a2ui/protocol";
+import type { ChatMessage, RetryPayload } from "../types";
+import { getRenderableAssistantContent, parseSuiteeActions, parseSuiteeCards } from "./chatParsers";
 
 const A2UISurface = lazy(() =>
   import("../a2ui/A2UISurface").then((m) => ({ default: m.A2UISurface })),
 );
 
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  timestamp: Date;
-  streaming?: boolean;
-  revealablePii?: RevealablePII[];
-  a2uiEnvelopes?: A2UISurfaceEnvelope[];
+function extractFallbackCardsFromA2UIEnvelopes(envelopes?: A2UISurfaceEnvelope[]): SuiteeCardsBlock[] {
+  if (!Array.isArray(envelopes) || envelopes.length === 0) return [];
+  const surfaces = buildA2UISurfacesFromEnvelopes(envelopes);
+  const blocks: SuiteeCardsBlock[] = [];
+  for (const surf of surfaces) {
+    const items: SuiteeCardItem[] = [];
+    for (const def of Object.values(surf.components)) {
+      if (def.component === "SuiteePropertyCard") {
+        items.push({
+          key: def.id,
+          title: typeof def.title === "string" ? def.title : "Registro",
+          subtitle: typeof def.subtitle === "string" ? def.subtitle : undefined,
+          badges: Array.isArray(def.badges) ? def.badges.map(String) : undefined,
+          open_path: typeof def.openPath === "string" ? def.openPath : undefined,
+          copy: typeof def.copy === "string" ? def.copy : undefined,
+          action_prompt: typeof def.actionPrompt === "string" ? def.actionPrompt : undefined,
+        });
+      }
+    }
+    if (items.length > 0) {
+      blocks.push({ title: surf.title, items });
+    }
+  }
+  return blocks;
 }
 
 interface ChatMessageItemProps {
-  msg: Message;
+  msg: ChatMessage;
+  isOrphanedLastUserMessage?: boolean;
   conversationId?: string | null;
   userName: string;
   avatarUrl?: string;
@@ -46,13 +66,15 @@ interface ChatMessageItemProps {
   a2uiEnabled?: boolean;
   onSendMessage: (prompt: string) => void;
   onExecuteAction: (action: SuiteeAction, inputs: Record<string, unknown>) => void;
+  onRetry?: (messageId: string, payload: RetryPayload) => void;
   onA2UIAction?: (action: A2UIActionDispatch) => void;
   onSetInput: (value: string) => void;
   onFocusInput: () => void;
 }
 
-export function ChatMessageItem({
+export const ChatMessageItem = memo(function ChatMessageItem({
   msg,
+  isOrphanedLastUserMessage = false,
   conversationId,
   userName,
   avatarUrl,
@@ -60,12 +82,14 @@ export function ChatMessageItem({
   a2uiEnabled = true,
   onSendMessage,
   onExecuteAction,
+  onRetry,
   onA2UIAction,
   onSetInput,
   onFocusInput,
 }: ChatMessageItemProps) {
   const navigate = useNavigate();
   const [copiedReply, setCopiedReply] = useState(false);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
   const [surfaceDataOverrides, setSurfaceDataOverrides] = useState<
     Record<string, Record<string, unknown>>
   >({});
@@ -74,30 +98,43 @@ export function ChatMessageItem({
   useEffect(() => {
     setSurfaceDataOverrides({});
     setDismissedSurfaces({});
+    setToolsExpanded(false);
   }, [msg.id]);
 
-  const raw =
-    msg.role === "assistant"
-      ? getRenderableAssistantContent(msg.content, msg.streaming)
-      : (msg.content ?? "");
+  const raw = useMemo(
+    () =>
+      msg.role === "assistant"
+        ? getRenderableAssistantContent(msg.content, msg.streaming)
+        : (msg.content ?? ""),
+    [msg.content, msg.role, msg.streaming],
+  );
 
-  const actionsParsed =
-    msg.role === "assistant" && !msg.streaming
-      ? parseSuiteeActions(raw)
-      : { cleaned: raw, actions: [] as SuiteeAction[] };
+  const actionsParsed = useMemo(
+    () =>
+      msg.role === "assistant" && !msg.streaming
+        ? parseSuiteeActions(raw)
+        : { cleaned: raw, actions: [] as SuiteeAction[] },
+    [msg.role, msg.streaming, raw],
+  );
 
-  const a2uiFencesParsed =
-    msg.role === "assistant" && !msg.streaming
-      ? parseSuiteeA2UIFences(actionsParsed.cleaned, `msg-${msg.id}`)
-      : { cleaned: actionsParsed.cleaned, envelopes: [] as A2UISurfaceEnvelope[] };
+  const a2uiFencesParsed = useMemo(
+    () =>
+      msg.role === "assistant" && !msg.streaming
+        ? parseSuiteeA2UIFences(actionsParsed.cleaned, `msg-${msg.id}`)
+        : { cleaned: actionsParsed.cleaned, envelopes: [] as A2UISurfaceEnvelope[] },
+    [actionsParsed.cleaned, msg.id, msg.role, msg.streaming],
+  );
 
-  const cardsParsed =
-    msg.role === "assistant" && !msg.streaming
-      ? parseSuiteeCards(a2uiFencesParsed.cleaned)
-      : {
-          cleaned: a2uiFencesParsed.cleaned,
-          blocks: [] as ReturnType<typeof parseSuiteeCards>["blocks"],
-        };
+  const cardsParsed = useMemo(
+    () =>
+      msg.role === "assistant" && !msg.streaming
+        ? parseSuiteeCards(a2uiFencesParsed.cleaned)
+        : {
+            cleaned: a2uiFencesParsed.cleaned,
+            blocks: [] as ReturnType<typeof parseSuiteeCards>["blocks"],
+          },
+    [a2uiFencesParsed.cleaned, msg.role, msg.streaming],
+  );
 
   const inlineA2UISurfaces = useMemo<A2UISurfaceState[]>(() => {
     if (!a2uiEnabled || msg.role !== "assistant" || msg.streaming) {
@@ -116,8 +153,21 @@ export function ChatMessageItem({
     return buildA2UISurfacesFromEnvelopes(envelopes);
   }, [a2uiEnabled, a2uiFencesParsed.envelopes, cardsParsed.blocks, msg.a2uiEnvelopes, msg.id, msg.role, msg.streaming]);
 
+  const fallbackA2UICards = useMemo(
+    () =>
+      !a2uiEnabled && cardsParsed.blocks.length === 0
+        ? extractFallbackCardsFromA2UIEnvelopes(msg.a2uiEnvelopes)
+        : [],
+    [a2uiEnabled, cardsParsed.blocks.length, msg.a2uiEnvelopes],
+  );
+
   const visibleInlineSurfaces = inlineA2UISurfaces.filter((s) => !dismissedSurfaces[s.surfaceId]);
-  const showFallbackCards = !a2uiEnabled || inlineA2UISurfaces.length === 0;
+  const fallbackBlocksToRender =
+    !a2uiEnabled || inlineA2UISurfaces.length === 0
+      ? cardsParsed.blocks.length > 0
+        ? cardsParsed.blocks
+        : fallbackA2UICards
+      : [];
 
   const timeLabel = useMemo(() => {
     const d = msg.timestamp;
@@ -130,7 +180,7 @@ export function ChatMessageItem({
     !msg.streaming &&
     !cardsParsed.cleaned &&
     actionsParsed.actions.length === 0 &&
-    cardsParsed.blocks.length === 0 &&
+    fallbackBlocksToRender.length === 0 &&
     inlineA2UISurfaces.length === 0
   ) {
     return null;
@@ -147,6 +197,9 @@ export function ChatMessageItem({
       toast.error("Não foi possível copiar a resposta");
     }
   };
+
+  const isError = msg.status === "error";
+  const isInterrupted = msg.status === "interrupted";
 
   return (
     <div className={`group flex gap-3 sm:gap-4 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
@@ -165,13 +218,77 @@ export function ChatMessageItem({
       <div
         className={`max-w-[92%] sm:max-w-[85%] text-sm leading-relaxed ${
           msg.role === "user"
-            ? "bg-primary text-primary-foreground rounded-2xl rounded-tr-sm px-5 py-3 shadow-sm"
+            ? "flex flex-col items-end gap-1.5"
             : "text-foreground pt-1 flex-1 min-w-0"
         }`}
       >
         {msg.role === "assistant" ? (
           <div className="space-y-3">
-            {cardsParsed.cleaned && (
+            {msg.toolTraces && msg.toolTraces.length > 0 && !msg.streaming && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setToolsExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-caption font-medium text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <Wrench className="h-3 w-3 text-primary" />
+                  <span>
+                    {msg.toolTraces.length === 1
+                      ? "1 consulta ao sistema"
+                      : `${msg.toolTraces.length} consultas ao sistema`}
+                  </span>
+                  {toolsExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                </button>
+                {toolsExpanded && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {msg.toolTraces.map((t) => (
+                      <ToolCallBadge
+                        key={t.tool_call_id}
+                        toolName={t.tool_name}
+                        status={t.status}
+                        resultPreview={t.result_preview}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(isError || isInterrupted) && (
+              <div
+                role="alert"
+                className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                  isError
+                    ? "border-status-critical/30 bg-status-critical-soft/50 text-foreground"
+                    : "border-status-warning/30 bg-status-warning-soft/50 text-foreground"
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle
+                    className={`h-4 w-4 shrink-0 mt-0.5 ${
+                      isError ? "text-status-critical" : "text-status-warning"
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1 text-sm">{maskPiiText(cardsParsed.cleaned || raw)}</div>
+                </div>
+                {msg.retryPayload && onRetry && (
+                  <div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1.5 bg-card text-xs"
+                      onClick={() => onRetry(msg.id, msg.retryPayload!)}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Tentar novamente
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!isError && !isInterrupted && cardsParsed.cleaned && (
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1">
                   <MessageContent
@@ -191,7 +308,7 @@ export function ChatMessageItem({
               return (
                 <Suspense
                   key={surface.surfaceId}
-                  fallback={<div className="text-xs text-muted-foreground">Carregando painel…</div>}
+                  fallback={<Skeleton className="h-28 w-full rounded-2xl" />}
                 >
                   <A2UISurface
                     surface={mergedSurface}
@@ -225,25 +342,25 @@ export function ChatMessageItem({
               );
             })}
 
-            {showFallbackCards &&
-              cardsParsed.blocks.map((b, idx) => (
-                <ResultCards
-                  key={`${msg.id}_cards_${idx}`}
-                  block={b}
-                  revealablePii={msg.revealablePii}
-                  conversationId={conversationId}
-                  onOpen={(path) => navigate(normalizeAiPath(path))}
-                  onCopy={async (text) => {
-                    try {
-                      await navigator.clipboard.writeText(maskPiiText(text));
-                      toast.success("Copiado");
-                    } catch {
-                      toast.error("Não foi possível copiar");
-                    }
-                  }}
-                  onAction={(prompt) => onSendMessage(prompt)}
-                />
-              ))}
+            {fallbackBlocksToRender.map((b, idx) => (
+              <ResultCards
+                key={`${msg.id}_cards_${idx}`}
+                block={b}
+                revealablePii={msg.revealablePii}
+                conversationId={conversationId}
+                onOpen={(path) => navigate(normalizeAiPath(path))}
+                onCopy={async (text) => {
+                  try {
+                    await navigator.clipboard.writeText(maskPiiText(text));
+                    return true;
+                  } catch {
+                    toast.error("Não foi possível copiar");
+                    return false;
+                  }
+                }}
+                onAction={(prompt) => onSendMessage(prompt)}
+              />
+            ))}
 
             {actionsParsed.actions.map((a, idx) => (
               <ActionCard
@@ -258,7 +375,7 @@ export function ChatMessageItem({
               />
             ))}
 
-            {!msg.streaming && (cardsParsed.cleaned || timeLabel) && (
+            {!msg.streaming && !isError && !isInterrupted && (cardsParsed.cleaned || timeLabel) && (
               <div className="flex items-center gap-2 pt-0.5 opacity-80 transition-opacity group-hover:opacity-100">
                 {timeLabel && <span className="text-caption text-muted-foreground">{timeLabel}</span>}
                 {cardsParsed.cleaned && (
@@ -267,7 +384,7 @@ export function ChatMessageItem({
                     variant="ghost"
                     size="sm"
                     onClick={() => void handleCopyAssistant()}
-                    className="h-6 gap-1 px-1.5 text-caption text-muted-foreground hover:text-foreground"
+                    className="h-7 gap-1 px-2 text-caption text-muted-foreground hover:text-foreground"
                     title="Copiar resposta mascarada"
                     aria-label="Copiar resposta"
                   >
@@ -279,9 +396,26 @@ export function ChatMessageItem({
             )}
           </div>
         ) : (
-          maskPiiText(raw)
+          <>
+            <div className="bg-primary text-primary-foreground rounded-2xl rounded-tr-sm px-4 py-2.5 shadow-sm">
+              {maskPiiText(raw)}
+            </div>
+            {isOrphanedLastUserMessage && onRetry && raw.trim() && (
+              <div className="flex items-center gap-2 text-caption text-muted-foreground">
+                <span>Resposta anterior não concluída.</span>
+                <button
+                  type="button"
+                  onClick={() => onRetry(msg.id, { kind: "prompt", text: raw })}
+                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reenviar
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
   );
-}
+});
