@@ -1220,7 +1220,7 @@ function DocumentDetailDrawer({
               toast.error("Não foi possível baixar este documento.");
             }
           }}
-          disabled={!doc.fileUrl}
+          disabled={!doc.fileUrl && !canPreview}
         >
           <Download className="w-4 h-4" /> Download
         </Button>

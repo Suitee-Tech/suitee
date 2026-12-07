@@ -657,7 +657,12 @@ export function ContractTab({
 
   // A signed contract's legal artifact is the Clicksign PDF, not the editable
   // DOCX draft.
-  const contractSigned = (contract?.status ?? "").toString().toUpperCase() === "SIGNED";
+  const contractStatusUpper = (contract?.status ?? "").toString().toUpperCase();
+  const contractSigned =
+    contractStatusUpper === "SIGNED" ||
+    contractStatusUpper === "ACTIVE" ||
+    contractStatusUpper === "EXPIRED" ||
+    contractStatusUpper === "TERMINATED";
   useEffect(() => {
     if (!dealDetails?.property_id) return;
     propertyService

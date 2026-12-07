@@ -6,6 +6,13 @@ import { Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react";
 
 import { cn } from "./utils";
 
+/**
+ * Camada de Sheet contextual aberto por cima de painéis elevados (`panelTop`,
+ * camada 200 — ver `layers.ts`), mantendo confirmações/diálogos (`dialog`, 300)
+ * e menus flutuantes (`floating`, 400) acima dele.
+ */
+export const SHEET_OVER_PANEL_LAYER_CLASS = "z-[250]";
+
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
 }
@@ -45,19 +52,21 @@ const SheetContent = React.forwardRef<
     side?: "top" | "right" | "bottom" | "left";
     expandable?: boolean;
     expandedWidth?: string;
+    layerClassName?: string;
   }
->(({ className, children, side = "right", expandable = false, expandedWidth = "sm:max-w-4xl lg:max-w-5xl", ...props }, ref) => {
+>(({ className, children, side = "right", expandable = false, expandedWidth = "sm:max-w-4xl lg:max-w-5xl", layerClassName = "z-50", ...props }, ref) => {
   const [isExpanded, setIsExpanded] = React.useState(false);
 
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay className={layerClassName} />
       <SheetPrimitive.Content
         ref={ref}
         data-slot="sheet-content"
         data-expanded={isExpanded || undefined}
         className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg transition-[width,max-width,transform] ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
+          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed flex flex-col gap-4 shadow-lg transition-[width,max-width,transform] ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500",
+          layerClassName,
           side === "right" &&
             "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm",
           side === "left" &&

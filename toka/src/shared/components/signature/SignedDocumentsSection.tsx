@@ -23,7 +23,13 @@ export function SignedDocumentsSection({ contract, title = "Documentos assinados
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const signedDocument = useSignedContractDocument(contract?.id);
 
-  const contractIsSigned = (contract?.status ?? "").toString().toUpperCase() === "SIGNED";
+  const status = (contract?.status ?? "").toString().toUpperCase();
+  const contractIsSigned =
+    status === "SIGNED" ||
+    status === "ACTIVE" ||
+    status === "EXPIRED" ||
+    status === "TERMINATED" ||
+    Boolean(contract?.signed_document_url);
 
   useEffect(() => {
     if (!contractIsSigned || !contract?.id) {

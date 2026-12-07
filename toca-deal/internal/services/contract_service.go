@@ -1492,7 +1492,7 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 	// the app origin and the presigned link expires in ~5 min.
 	// EnsureSignedPDFURL downloads + caches the PDF server-side on first
 	// access; SignedDocURL stays empty until the contract is signed.
-	if s.documents != nil && c.Status == contract.StatusSigned {
+	if s.documents != nil && (c.Status == contract.StatusSigned || c.Status == contract.StatusActive || c.Status == contract.StatusExpired || c.Status == contract.StatusTerminated || c.SignedDocumentURL != "") {
 		if url, err := s.documents.EnsureSignedPDFURL(ctx, tenantID, c.ID); err == nil {
 			view.SignedDocURL = url
 		}

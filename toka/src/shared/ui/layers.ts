@@ -15,10 +15,14 @@
  *                           porque a lista que disparou a ação continua atrás;
  *   3. `panelTop` (200)   — painel que por decisão própria fica acima de outros
  *                           painéis (BrokerCapabilitiesPanel hoje);
- *   4. `dialog` (300)     — QUALQUER diálogo (Dialog e AlertDialog/ConfirmDialog)
+ *   4. `panelModal` (250) — Sheet/drawer contextual aberto de dentro de um
+ *                           painel elevado (`panelTop`), ex.: painel de variáveis
+ *                           no editor de modelos embutido na esteira; ainda fica
+ *                           abaixo de `dialog` (300);
+ *   5. `dialog` (300)     — QUALQUER diálogo (Dialog e AlertDialog/ConfirmDialog)
  *                           precisa ficar acima de QUALQUER painel: a
  *                           confirmação é a última decisão antes do efeito;
- *   5. `floating` (400)   — menus flutuantes (Popover, Select, DropdownMenu,
+ *   6. `floating` (400)   — menus flutuantes (Popover, Select, DropdownMenu,
  *                           ContextMenu, Tooltip, HoverCard). Ficam acima dos
  *                           diálogos porque precisam funcionar DENTRO deles.
  *
@@ -32,6 +36,7 @@ export const LAYER = {
   panel: 50,
   panelAction: 60,
   panelTop: 200,
+  panelModal: 250,
   dialog: 300,
   floating: 400,
   floatingTop: 420,

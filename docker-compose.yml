@@ -506,6 +506,7 @@ services:
       - COMM_SERVICE_URL=http://toca-comm:8086
       - CORE_SERVICE_URL=http://toca-core:8082
       - SIGNATURE_SERVICE_URL=http://toca-signature:8093
+      - TOCA_SIGNATURE_SELF_URL=${TOCA_SIGNATURE_SELF_URL:-http://toca-signature:8093}
       # Roteador de provider: "documenso" ou "clicksign" (padrão).
       - SIGNATURE_PROVIDER=${SIGNATURE_PROVIDER:-clicksign}
       # P1-13: antivírus do funil de uploads (fail-closed).
