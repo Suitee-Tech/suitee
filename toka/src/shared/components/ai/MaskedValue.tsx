@@ -17,6 +17,13 @@ export function findRevealableToken(value: string, list?: RevealablePII[]): Reve
   return list.find((item) => item.masked === value && (item.kind === "email" || item.kind === "phone"));
 }
 
+function hasEmbeddedRevealable(text: string, list?: RevealablePII[]): boolean {
+  if (!text || !Array.isArray(list) || list.length === 0) return false;
+  return list.some(
+    (item) => item.masked && (item.kind === "email" || item.kind === "phone") && text.includes(item.masked),
+  );
+}
+
 export function MaskedValue({ value, kind, revealablePii, conversationId, className }: MaskedValueProps) {
   const safeMasked = maskPiiText(value);
   const match = findRevealableToken(value, revealablePii) ?? findRevealableToken(safeMasked, revealablePii);
@@ -63,8 +70,8 @@ export function MaskedValue({ value, kind, revealablePii, conversationId, classN
         setRevealedValue(null);
         timerRef.current = null;
       }, ttlMs);
-    } catch (err: any) {
-      const status = err?.response?.status;
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } } | null)?.response?.status;
       if (status === 429) {
         toast.error("Limite de revelações por minuto atingido.");
       } else if (status === 403) {
@@ -81,7 +88,9 @@ export function MaskedValue({ value, kind, revealablePii, conversationId, classN
 
   if (canReveal) {
     return (
-      <span className={`inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 align-baseline ${className ?? ""}`}>
+      <span
+        className={`inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/5 pl-2 pr-0.5 py-0.5 align-middle ${className ?? ""}`}
+      >
         <span className={revealedValue ? "font-medium text-foreground" : "font-mono text-muted-foreground"}>
           {revealedValue ?? safeMasked}
         </span>
@@ -90,27 +99,32 @@ export function MaskedValue({ value, kind, revealablePii, conversationId, classN
           onClick={() => void handleToggleReveal()}
           disabled={loading}
           aria-label={revealedValue ? "Ocultar contato" : "Revelar contato"}
-          title={revealedValue ? "Ocultar contato (oculta automaticamente em 30s)" : "Revelar contato (ação auditada)"}
-          className="inline-flex h-4 w-4 items-center justify-center rounded text-primary hover:bg-primary/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+          title={revealedValue ? "Ocultar contato (oculta automaticamente em 30s)" : "Revelar contato (ação auditada por 30s)"}
+          className="inline-flex h-6 w-6 min-h-[24px] min-w-[24px] items-center justify-center rounded text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           {loading ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : revealedValue ? (
-            <EyeOff className="h-3 w-3" />
+            <EyeOff className="h-3.5 w-3.5" />
           ) : (
-            <Eye className="h-3 w-3" />
+            <Eye className="h-3.5 w-3.5" />
           )}
         </button>
       </span>
     );
   }
 
+  // Se for uma string composta contendo um ou mais trechos mascarados reveláveis, renderiza inline por trecho.
+  if (conversationId && hasEmbeddedRevealable(safeMasked, revealablePii)) {
+    return <span className={className}>{renderTextWithRevealables(safeMasked, revealablePii, conversationId)}</span>;
+  }
+
   const showLock = isMaskedPiiDisplay(safeMasked) || kind === "always_masked";
   if (showLock) {
     return (
       <span
-        className={`inline-flex items-center gap-1 font-mono text-muted-foreground ${className ?? ""}`}
-        title="Dado pessoal protegido no chat"
+        className={`inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 font-mono text-muted-foreground cursor-default ${className ?? ""}`}
+        title="Dado protegido pela política LGPD no chat — consulte a ficha para ver completo"
       >
         <Lock className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
         <span>{safeMasked}</span>
