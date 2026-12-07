@@ -141,4 +141,20 @@ describe("ContractSignaturePanel — PDF assinado", () => {
 
     expect(screen.queryByRole("button", { name: "Baixar PDF assinado" })).toBeNull();
   });
+
+  it("oferece o download quando o contrato já está vigente (ACTIVE) sem envelope carregado", async () => {
+    signatureMocks.envelope = null as unknown as SignatureEnvelope;
+    render(
+      <ContractSignaturePanel
+        contract={{ ...contract, status: ContractStatus.ACTIVE } as unknown as Contract}
+        envelope={null}
+        onEnvelopeChange={vi.fn()}
+        onContractChange={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Baixar PDF assinado" }));
+    await waitFor(() => expect(getSignedFileUrl).toHaveBeenCalledWith("contract-1"));
+  });
 });
