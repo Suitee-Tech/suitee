@@ -1,10 +1,20 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { A2UISurface } from "./A2UISurface";
 import { buildA2UISurfacesFromEnvelopes, parseSuiteeA2UIFences, suiteeCardsToA2UIEnvelopes } from "./adapter";
 import { isA2UIEnabled, parseA2UIEnvelope, A2UI_PROTOCOL_VERSION, SUITE_CATALOG_ID } from "./protocol";
 import { applyEnvelopeToSurfaces, useA2UISurfaces } from "./useA2UISurfaces";
+
+beforeAll(() => {
+  if (typeof globalThis.ResizeObserver === "undefined") {
+    globalThis.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+  }
+});
 
 describe("A2UI v1.0 Protocol Conformance & Native Surface Renderer", () => {
   it("validates official createSurface, updateComponents, updateDataModel, and deleteSurface envelopes", () => {
@@ -249,5 +259,101 @@ describe("A2UI v1.0 Protocol Conformance & Native Surface Renderer", () => {
     const parsedInvalid = parseSuiteeA2UIFences(invalid);
     expect(parsedInvalid.envelopes).toHaveLength(0);
     expect(parsedInvalid.cleaned).toContain("```suitee_a2ui");
+  });
+
+  it("rejects empty components or malformed SuiteeMetricCard and renders both subtitle and price with inline copy", () => {
+    expect(
+      parseA2UIEnvelope({
+        version: A2UI_PROTOCOL_VERSION,
+        catalogId: SUITE_CATALOG_ID,
+        surfaceId: "s-empty",
+        updateComponents: { surfaceId: "s-empty", components: [] },
+      }),
+    ).toBeNull();
+
+    expect(
+      parseA2UIEnvelope({
+        version: A2UI_PROTOCOL_VERSION,
+        catalogId: SUITE_CATALOG_ID,
+        surfaceId: "s-metric",
+        updateComponents: {
+          surfaceId: "s-metric",
+          components: [{ id: "m1", component: "SuiteeMetricCard", label: "Sem valor" }],
+        },
+      }),
+    ).toBeNull();
+
+    const surfaces = buildA2UISurfacesFromEnvelopes([
+      {
+        version: A2UI_PROTOCOL_VERSION,
+        catalogId: SUITE_CATALOG_ID,
+        surfaceId: "prop-1",
+        createSurface: { surfaceId: "prop-1", catalogId: SUITE_CATALOG_ID, title: "Resumo" },
+      },
+      {
+        version: A2UI_PROTOCOL_VERSION,
+        catalogId: SUITE_CATALOG_ID,
+        surfaceId: "prop-1",
+        updateComponents: {
+          surfaceId: "prop-1",
+          components: [
+            { id: "root", component: "Column", children: ["card1", "picker1", "slider1"] },
+            {
+              id: "card1",
+              component: "SuiteePropertyCard",
+              title: "Cobertura Jardins",
+              subtitle: "3 suítes · 180m²",
+              price: "R$ 1.850.000",
+              copy: "Ref: CJ-10",
+            },
+            {
+              id: "picker1",
+              component: "ChoicePicker",
+              label: "Prioridade",
+              valuePath: "/filtros/prioridade",
+              options: ["Alta", "Normal"],
+            },
+            {
+              id: "slider1",
+              component: "Slider",
+              label: "Desconto (%)",
+              valuePath: "/filtros/desconto",
+              min: 0,
+              max: 20,
+            },
+          ],
+        },
+      },
+      {
+        version: A2UI_PROTOCOL_VERSION,
+        catalogId: SUITE_CATALOG_ID,
+        surfaceId: "prop-1",
+        updateDataModel: {
+          surfaceId: "prop-1",
+          data: { filtros: { prioridade: "Alta", desconto: 5 } },
+        },
+      },
+    ]);
+
+    const onAction = vi.fn();
+    render(
+      <MemoryRouter>
+        <A2UISurface surface={surfaces[0]} onUpdateData={vi.fn()} onAction={onAction} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("3 suítes · 180m²")).toBeInTheDocument();
+    expect(screen.getByText("R$ 1.850.000")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Prioridade" })).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Desconto (%)" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copiar" }));
+    expect(screen.getByRole("button", { name: "Copiado" })).toBeInTheDocument();
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionName: "copy",
+        context: expect.objectContaining({ inlineFeedback: true }),
+      }),
+    );
   });
 });

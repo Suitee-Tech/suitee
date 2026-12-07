@@ -1,21 +1,21 @@
-import React, { useState } from "react";
-import { ChevronDown, ChevronUp, Copy, ExternalLink, LayoutGrid, Sparkles, Wand2, X } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "../../../ui/card";
+import React, { useId, useState } from "react";
+import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, LayoutGrid, Sparkles, Wand2, X } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import type { RevealablePII } from "../../../services/ai.service";
 import { Badge } from "../../../ui/badge";
 import { Button } from "../../../ui/button";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "../../../ui/card";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "../../../ui/chart";
 import { Checkbox } from "../../../ui/checkbox";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "../../../ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "../../../ui/dialog";
 import { Input } from "../../../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../ui/select";
 import { Separator } from "../../../ui/separator";
 import { Slider } from "../../../ui/slider";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../ui/tabs";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "../../../ui/chart";
 import { normalizeAiPath } from "../../../utils/aiPaths";
 import { maskPiiText } from "../../../utils/pii-mask";
 import { MaskedValue } from "../MaskedValue";
-import type { RevealablePII } from "../../../services/ai.service";
 import {
   getByPointer,
   resolveBinding,
@@ -33,19 +33,45 @@ type A2UISurfaceProps = {
   onDismiss?: (surfaceId: string) => void;
 };
 
-const METRIC_TONE_CLASSES: Record<string, string> = {
-  ok: "border-l-status-ok text-status-ok",
-  warning: "border-l-status-warning text-status-warning",
-  critical: "border-l-status-critical text-status-critical",
-  info: "border-l-status-info text-status-info",
+const METRIC_TONE_BAR: Record<string, string> = {
+  ok: "bg-status-ok",
+  warning: "bg-status-warning",
+  critical: "bg-status-critical",
+  info: "bg-status-info",
 };
 
-const CARD_STATUS_BORDER: Record<string, string> = {
-  green: "border-l-4 border-l-status-ok",
-  yellow: "border-l-4 border-l-status-warning",
-  red: "border-l-4 border-l-status-critical",
-  gray: "border-l-4 border-l-muted-foreground",
+const METRIC_TONE_TEXT: Record<string, string> = {
+  ok: "text-status-ok",
+  warning: "text-status-warning",
+  critical: "text-status-critical",
+  info: "text-status-info",
 };
+
+const CARD_STATUS_BAR: Record<string, string> = {
+  green: "bg-status-ok",
+  yellow: "bg-status-warning",
+  red: "bg-status-critical",
+  gray: "bg-muted-foreground/60",
+};
+
+function resolveBadgeVariant(text: string): "success" | "warning" | "pending" | "critical" | "info" | "neutral" {
+  const low = text.toLowerCase();
+  if (/priorit|quente|aprovad|pago|ativ|conclu|ok/.test(low)) return "success";
+  if (/pendent|aguard|audit|anális/.test(low)) return "pending";
+  if (/atras|atenç|vencid|alerta/.test(low)) return "warning";
+  if (/cancel|crític|rejeit|inadimp/.test(low)) return "critical";
+  if (/propost|lead|imóv|spike|demo/.test(low)) return "info";
+  return "neutral";
+}
+
+function isSafeOpenPath(rawPath: string): string | null {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return null;
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return null;
+  const normalized = normalizeAiPath(trimmed);
+  if (!normalized.startsWith("/")) return null;
+  return normalized;
+}
 
 function labelForMetaKind(kind: string): string {
   switch (kind) {
@@ -72,6 +98,46 @@ function formatCompactChartTick(val: unknown): string {
   return String(num);
 }
 
+const CHART_PALETTE = [
+  "hsl(var(--primary))",
+  "hsl(var(--status-info))",
+  "hsl(var(--status-ok))",
+  "hsl(var(--status-warning))",
+];
+
+function ChoicePickerField({
+  label,
+  val,
+  options,
+  onSelect,
+}: {
+  label: string;
+  val: string;
+  options: string[];
+  onSelect: (next: string) => void;
+}) {
+  const fieldId = useId();
+  return (
+    <div className="space-y-1">
+      <label htmlFor={fieldId} className="block text-caption font-medium text-muted-foreground">
+        {label}
+      </label>
+      <Select value={val} onValueChange={onSelect}>
+        <SelectTrigger id={fieldId} className="h-9">
+          <SelectValue placeholder="Selecione" />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((opt) => (
+            <SelectItem key={opt} value={opt}>
+              {opt}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 export function A2UISurface({
   surface,
   conversationId,
@@ -81,8 +147,9 @@ export function A2UISurface({
   onOpenPath,
   onDismiss,
 }: A2UISurfaceProps) {
-  const [modalOpenId, setModalOpenId] = useState<string | null>(null);
+  const [openModalIds, setOpenModalIds] = useState<Record<string, boolean>>({});
   const [collapsed, setCollapsed] = useState(false);
+  const [copiedCompId, setCopiedCompId] = useState<string | null>(null);
   const visited = new Set<string>();
   const isSyntheticDemo = surface.surfaceId.startsWith("spike-");
 
@@ -100,7 +167,7 @@ export function A2UISurface({
         return <div className="flex flex-col gap-3">{childNodes}</div>;
 
       case "Row":
-        return <div className="flex flex-wrap items-stretch gap-2">{childNodes}</div>;
+        return <div className="flex flex-wrap items-stretch gap-2.5">{childNodes}</div>;
 
       case "List":
         return <div className="space-y-2.5">{childNodes}</div>;
@@ -109,15 +176,16 @@ export function A2UISurface({
         return <Separator className="my-1" />;
 
       case "Card": {
-        const title = typeof def.title === "string" ? String(resolveBinding(def.title, surface.dataModel) ?? "") : "";
+        const rawTitle = def.title !== undefined ? String(resolveBinding(def.title, surface.dataModel) ?? "") : "";
+        const title = maskPiiText(rawTitle);
         return (
-          <Card className="border-border/60 bg-background/70 shadow-none">
+          <Card className="border-border bg-card shadow-token-sm gap-3 py-4">
             {title && (
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm">{title}</CardTitle>
+              <CardHeader className="px-4 py-0 pb-0">
+                <CardTitle className="text-sm font-semibold">{title}</CardTitle>
               </CardHeader>
             )}
-            <CardContent className="space-y-3 pt-2">{childNodes}</CardContent>
+            <CardContent className="px-4 py-0 space-y-3">{childNodes}</CardContent>
           </Card>
         );
       }
@@ -131,9 +199,10 @@ export function A2UISurface({
             <TabsList className="inline-flex w-full justify-start overflow-x-auto">
               {items.map((it, idx) => {
                 const tabId = String(it.id || `tab-${idx}`);
+                const resolvedTabLabel = maskPiiText(String(resolveBinding(it.label ?? tabId, surface.dataModel) ?? tabId));
                 return (
                   <TabsTrigger key={tabId} value={tabId} className="shrink-0">
-                    {String(it.label || tabId)}
+                    {resolvedTabLabel}
                   </TabsTrigger>
                 );
               })}
@@ -142,7 +211,7 @@ export function A2UISurface({
               const tabId = String(it.id || `tab-${idx}`);
               const childId = typeof it.child === "string" ? it.child : "";
               return (
-                <TabsContent key={tabId} value={tabId} className="pt-2">
+                <TabsContent key={tabId} value={tabId} className="pt-2.5">
                   {childId ? renderNode(childId) : null}
                 </TabsContent>
               );
@@ -152,11 +221,14 @@ export function A2UISurface({
       }
 
       case "Modal": {
-        const triggerLabel = typeof def.triggerLabel === "string" ? def.triggerLabel : "Visualizar";
-        const modalTitle = typeof def.title === "string" ? def.title : "Detalhes";
+        const triggerLabel = maskPiiText(String(resolveBinding(def.triggerLabel ?? "Visualizar", surface.dataModel) ?? "Visualizar"));
+        const modalTitle = maskPiiText(String(resolveBinding(def.title ?? "Detalhes", surface.dataModel) ?? "Detalhes"));
         const bodyId = typeof def.child === "string" ? def.child : "";
         return (
-          <Dialog open={modalOpenId === def.id} onOpenChange={(open) => setModalOpenId(open ? def.id : null)}>
+          <Dialog
+            open={Boolean(openModalIds[def.id])}
+            onOpenChange={(open) => setOpenModalIds((prev) => ({ ...prev, [def.id]: open }))}
+          >
             <DialogTrigger asChild>
               <Button type="button" size="sm" variant="outline">
                 {triggerLabel}
@@ -165,6 +237,7 @@ export function A2UISurface({
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>{modalTitle}</DialogTitle>
+                <DialogDescription className="sr-only">{modalTitle}</DialogDescription>
               </DialogHeader>
               {bodyId ? renderNode(bodyId) : childNodes}
             </DialogContent>
@@ -173,7 +246,7 @@ export function A2UISurface({
       }
 
       case "Text": {
-        const resolved = String(resolveBinding(def.text, surface.dataModel) ?? "");
+        const resolved = maskPiiText(String(resolveBinding(def.text, surface.dataModel) ?? ""));
         const variant = typeof def.variant === "string" ? def.variant : "body";
         const cls =
           variant === "subtitle"
@@ -185,20 +258,21 @@ export function A2UISurface({
       }
 
       case "Badge": {
-        const rawBadge = String(resolveBinding(def.text, surface.dataModel) ?? "");
+        const rawBadge = maskPiiText(String(resolveBinding(def.text, surface.dataModel) ?? ""));
         const displayBadge = isSyntheticDemo && rawBadge.toLowerCase().includes("spike") ? "Demonstração" : rawBadge;
         return (
-          <Badge variant="outline" className="rounded-full">
+          <Badge variant={resolveBadgeVariant(displayBadge)} className="rounded-full text-caption">
             {displayBadge}
           </Badge>
         );
       }
 
       case "Button": {
-        const label = String(resolveBinding(def.label, surface.dataModel) ?? "Executar");
+        const label = maskPiiText(String(resolveBinding(def.label ?? "Executar", surface.dataModel) ?? "Executar"));
         const variantRaw = typeof def.variant === "string" ? def.variant : "default";
         const btnVariant =
           variantRaw === "outline" || variantRaw === "secondary" || variantRaw === "ghost" ? variantRaw : "default";
+        const disabled = Boolean(resolveBinding(def.disabled, surface.dataModel));
         const actionDef = (def.action ?? {}) as Record<string, unknown>;
         const actionName = typeof actionDef.name === "string" ? actionDef.name : "a2ui.action";
         const contextPath = typeof actionDef.contextPath === "string" ? actionDef.contextPath : undefined;
@@ -215,6 +289,7 @@ export function A2UISurface({
             type="button"
             size="sm"
             variant={btnVariant}
+            disabled={disabled}
             onClick={() =>
               onAction({
                 surfaceId: surface.surfaceId,
@@ -230,7 +305,7 @@ export function A2UISurface({
       }
 
       case "TextField": {
-        const label = typeof def.label === "string" ? def.label : def.id;
+        const label = maskPiiText(String(resolveBinding(def.label ?? def.id, surface.dataModel) ?? def.id));
         const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
         const val = String(getByPointer(surface.dataModel, path) ?? "");
         return (
@@ -246,14 +321,16 @@ export function A2UISurface({
       }
 
       case "DateTimeInput": {
-        const label = typeof def.label === "string" ? def.label : def.id;
+        const label = maskPiiText(String(resolveBinding(def.label ?? def.id, surface.dataModel) ?? def.id));
         const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
+        const mode = typeof def.mode === "string" ? def.mode : "date";
+        const inputType = mode === "datetime" ? "datetime-local" : mode === "time" ? "time" : "date";
         const val = String(getByPointer(surface.dataModel, path) ?? "");
         return (
           <label className="block space-y-1">
             <span className="text-caption font-medium text-muted-foreground">{label}</span>
             <Input
-              type="date"
+              type={inputType}
               value={val}
               onChange={(e) => onUpdateData(surface.surfaceId, path, e.target.value)}
               className="h-9"
@@ -263,7 +340,7 @@ export function A2UISurface({
       }
 
       case "CheckBox": {
-        const label = typeof def.label === "string" ? def.label : def.id;
+        const label = maskPiiText(String(resolveBinding(def.label ?? def.id, surface.dataModel) ?? def.id));
         const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
         const checked = Boolean(getByPointer(surface.dataModel, path));
         return (
@@ -278,31 +355,22 @@ export function A2UISurface({
       }
 
       case "ChoicePicker": {
-        const label = typeof def.label === "string" ? def.label : def.id;
+        const label = maskPiiText(String(resolveBinding(def.label ?? def.id, surface.dataModel) ?? def.id));
         const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
         const options = Array.isArray(def.options) ? (def.options as string[]) : [];
         const val = String(getByPointer(surface.dataModel, path) ?? "");
         return (
-          <div className="space-y-1">
-            <span className="text-caption font-medium text-muted-foreground">{label}</span>
-            <Select value={val} onValueChange={(next) => onUpdateData(surface.surfaceId, path, next)}>
-              <SelectTrigger className="h-9">
-                <SelectValue placeholder="Selecione" />
-              </SelectTrigger>
-              <SelectContent>
-                {options.map((opt) => (
-                  <SelectItem key={opt} value={opt}>
-                    {opt}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <ChoicePickerField
+            label={label}
+            val={val}
+            options={options}
+            onSelect={(next) => onUpdateData(surface.surfaceId, path, next)}
+          />
         );
       }
 
       case "Slider": {
-        const label = typeof def.label === "string" ? def.label : def.id;
+        const label = maskPiiText(String(resolveBinding(def.label ?? def.id, surface.dataModel) ?? def.id));
         const path = typeof def.valuePath === "string" ? def.valuePath : `/${def.id}`;
         const min = typeof def.min === "number" ? def.min : 0;
         const max = typeof def.max === "number" ? def.max : 100;
@@ -313,9 +381,10 @@ export function A2UISurface({
           <div className="space-y-2">
             <div className="flex items-center justify-between text-caption">
               <span className="font-medium text-muted-foreground">{label}</span>
-              <span className="font-semibold text-foreground">{current}</span>
+              <span className="font-semibold text-foreground tabular-nums">{current}</span>
             </div>
             <Slider
+              aria-label={label}
               value={[current]}
               min={min}
               max={max}
@@ -329,12 +398,12 @@ export function A2UISurface({
       }
 
       case "SuiteeSensitiveField": {
-        const label = typeof def.label === "string" ? def.label : "Dado";
+        const label = maskPiiText(String(resolveBinding(def.label ?? "Dado", surface.dataModel) ?? "Dado"));
         const tier = typeof def.tier === "string" ? def.tier : "always_masked";
         const resolved = String(resolveBinding(def.value, surface.dataModel) ?? "");
         return (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/20 px-3 py-2 text-xs">
-            <span className="text-muted-foreground">{label}</span>
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
+            <span className="text-muted-foreground shrink-0">{label}</span>
             <MaskedValue
               value={resolved}
               kind={tier}
@@ -346,53 +415,64 @@ export function A2UISurface({
       }
 
       case "SuiteeMetricCard": {
-        const label = typeof def.label === "string" ? def.label : "";
-        const value = String(resolveBinding(def.value, surface.dataModel) ?? "—");
+        const label = maskPiiText(String(resolveBinding(def.label ?? "", surface.dataModel) ?? ""));
+        const value = maskPiiText(String(resolveBinding(def.value, surface.dataModel) ?? "—"));
+        const change = def.change ? maskPiiText(String(resolveBinding(def.change, surface.dataModel) ?? "")) : "";
         const tone = typeof def.tone === "string" ? def.tone : "info";
-        const toneCls = METRIC_TONE_CLASSES[tone] ?? METRIC_TONE_CLASSES.info;
+        const barCls = METRIC_TONE_BAR[tone] ?? METRIC_TONE_BAR.info;
+        const textCls = METRIC_TONE_TEXT[tone] ?? METRIC_TONE_TEXT.info;
         return (
-          <div className={`min-w-[115px] flex-1 rounded-xl border border-border/60 border-l-4 bg-background/80 p-2.5 shadow-xs ${toneCls}`}>
+          <div className="relative min-w-[120px] flex-1 overflow-hidden rounded-xl border border-border bg-card py-2.5 pl-3.5 pr-3 shadow-token-xs">
+            <span aria-hidden="true" className={`absolute inset-y-2 left-0 w-1 rounded-r-full ${barCls}`} />
             <div className="text-caption text-muted-foreground">{label}</div>
-            <div className="mt-0.5 text-base font-bold text-foreground tabular-nums">{value}</div>
+            <div className={`mt-0.5 text-base font-bold tabular-nums ${textCls}`}>{value}</div>
+            {change && <div className="mt-0.5 text-caption text-muted-foreground">{change}</div>}
           </div>
         );
       }
 
       case "SuiteePropertyCard": {
-        const title = String(resolveBinding(def.title, surface.dataModel) ?? "Registro");
-        const subtitle = def.subtitle ? String(resolveBinding(def.subtitle, surface.dataModel) ?? "") : "";
-        const price = def.price ? String(resolveBinding(def.price, surface.dataModel) ?? "") : "";
+        const title = maskPiiText(String(resolveBinding(def.title, surface.dataModel) ?? "Registro"));
+        const subtitle = def.subtitle ? maskPiiText(String(resolveBinding(def.subtitle, surface.dataModel) ?? "")) : "";
+        const price = def.price ? maskPiiText(String(resolveBinding(def.price, surface.dataModel) ?? "")) : "";
         const statusColor = typeof def.statusColor === "string" ? def.statusColor : "";
-        const badges = Array.isArray(def.badges) ? (def.badges as unknown[]).map(String).filter(Boolean) : [];
+        const badges = Array.isArray(def.badges)
+          ? (def.badges as unknown[]).map((b) => maskPiiText(String(b))).filter(Boolean)
+          : [];
         const metadata = Array.isArray(def.metadata)
           ? (def.metadata as Array<{ kind?: string; value?: unknown }>)
           : [];
         const details = Array.isArray(def.details)
           ? (def.details as Array<{ label?: string; value?: unknown }>)
           : [];
-        const openPath = typeof def.openPath === "string" ? def.openPath : "";
-        const copyVal = typeof def.copy === "string" ? def.copy : "";
-        const actionPrompt = typeof def.actionPrompt === "string" ? def.actionPrompt : "";
+        const openPathRaw = def.openPath ? String(resolveBinding(def.openPath, surface.dataModel) ?? "") : "";
+        const safeOpenPath = openPathRaw ? isSafeOpenPath(openPathRaw) : null;
+        const copyVal = def.copy ? String(resolveBinding(def.copy, surface.dataModel) ?? "") : "";
+        const actionPrompt = def.actionPrompt ? String(resolveBinding(def.actionPrompt, surface.dataModel) ?? "") : "";
+        const isCopied = copiedCompId === def.id;
 
         return (
-          <Card className={`border-border/60 bg-background/75 transition-colors hover:border-border ${CARD_STATUS_BORDER[statusColor] ?? ""}`}>
-            <CardHeader className="pb-2">
+          <Card className="relative overflow-hidden border-border bg-card shadow-token-sm gap-3 py-4 transition-colors hover:border-border/80">
+            {statusColor && CARD_STATUS_BAR[statusColor] && (
+              <span
+                aria-hidden="true"
+                className={`absolute inset-y-3 left-0 w-1 rounded-r-full ${CARD_STATUS_BAR[statusColor]}`}
+              />
+            )}
+            <CardHeader className="px-4 py-0 pb-0">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <CardTitle className="text-sm font-semibold leading-snug text-foreground">
-                    {maskPiiText(title)}
-                  </CardTitle>
-                  {(subtitle || price) && (
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      {maskPiiText(subtitle || price)}
-                    </div>
+                  <CardTitle className="text-sm font-semibold leading-snug text-foreground">{title}</CardTitle>
+                  {subtitle && <div className="mt-1 text-xs text-muted-foreground">{subtitle}</div>}
+                  {price && (
+                    <div className="mt-1 text-xs font-semibold text-foreground tabular-nums">{price}</div>
                   )}
                 </div>
               </div>
               {badges.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {badges.map((b) => (
-                    <Badge key={b} variant="outline" className="rounded-full text-caption">
+                    <Badge key={b} variant={resolveBadgeVariant(b)} className="rounded-full text-caption">
                       {b}
                     </Badge>
                   ))}
@@ -401,14 +481,14 @@ export function A2UISurface({
             </CardHeader>
 
             {(metadata.length > 0 || details.length > 0) && (
-              <CardContent className="space-y-2 pt-0">
+              <CardContent className="px-4 py-0 space-y-2.5">
                 {metadata.length > 0 && (
-                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                  <div className="flex flex-wrap gap-x-3 gap-y-1.5">
                     {metadata.slice(0, 4).map((m, idx) => {
                       const val = String(resolveBinding(m.value, surface.dataModel) ?? "");
                       const lbl = labelForMetaKind(String(m.kind ?? ""));
                       return (
-                        <span key={idx} className="inline-flex items-center gap-1 text-caption text-muted-foreground">
+                        <span key={idx} className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
                           {lbl && <span className="text-foreground/75">{lbl}:</span>}
                           <MaskedValue
                             value={val}
@@ -427,9 +507,12 @@ export function A2UISurface({
                     {details.slice(0, 6).map((d, idx) => {
                       const val = String(resolveBinding(d.value, surface.dataModel) ?? "");
                       return (
-                        <div key={idx} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
-                          <span className="shrink-0 text-foreground/75">{d.label}</span>
-                          <span className="min-w-0 max-w-full break-all">
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-3 border-b border-border/40 pb-1.5 text-caption text-muted-foreground last:border-0 last:pb-0"
+                        >
+                          <span className="shrink-0 font-medium text-foreground/75">{d.label}</span>
+                          <span className="min-w-0 text-right break-words">
                             <MaskedValue
                               value={val}
                               revealablePii={revealablePii}
@@ -444,29 +527,28 @@ export function A2UISurface({
               </CardContent>
             )}
 
-            {(openPath || copyVal || actionPrompt) && (
-              <CardFooter className="flex-wrap gap-2 pt-0">
-                {openPath && (
+            {(safeOpenPath || copyVal || actionPrompt) && (
+              <CardFooter className="px-4 py-0 flex-wrap gap-2">
+                {safeOpenPath && (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 gap-1.5 px-2.5 text-caption"
+                    className="h-8 gap-1.5 px-2.5 text-xs"
                     onClick={() => {
-                      const normalized = normalizeAiPath(openPath);
                       if (onOpenPath) {
-                        onOpenPath(normalized);
+                        onOpenPath(safeOpenPath);
                       } else {
                         onAction({
                           surfaceId: surface.surfaceId,
                           componentId: def.id,
                           actionName: "open_path",
-                          context: { openPath: normalized },
+                          context: { openPath: safeOpenPath },
                         });
                       }
                     }}
                   >
-                    <ExternalLink className="h-3 w-3" />
+                    <ExternalLink className="h-3.5 w-3.5" />
                     Abrir ficha
                   </Button>
                 )}
@@ -475,18 +557,22 @@ export function A2UISurface({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 gap-1.5 px-2 text-caption text-muted-foreground hover:text-foreground"
-                    onClick={() =>
+                    className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      setCopiedCompId(def.id);
+                      window.setTimeout(() => {
+                        setCopiedCompId((prev) => (prev === def.id ? null : prev));
+                      }, 1800);
                       onAction({
                         surfaceId: surface.surfaceId,
                         componentId: def.id,
                         actionName: "copy",
-                        context: { text: maskPiiText(copyVal) },
-                      })
-                    }
+                        context: { text: maskPiiText(copyVal), inlineFeedback: true },
+                      });
+                    }}
                   >
-                    <Copy className="h-3 w-3" />
-                    Copiar
+                    {isCopied ? <Check className="h-3.5 w-3.5 text-status-ok" /> : <Copy className="h-3.5 w-3.5" />}
+                    {isCopied ? "Copiado" : "Copiar"}
                   </Button>
                 )}
                 {actionPrompt && (
@@ -494,7 +580,8 @@ export function A2UISurface({
                     type="button"
                     size="sm"
                     variant="secondary"
-                    className="h-7 gap-1.5 px-2.5 text-caption"
+                    className="h-8 gap-1.5 px-2.5 text-xs"
+                    title="Enviar análise automática no chat"
                     onClick={() =>
                       onAction({
                         surfaceId: surface.surfaceId,
@@ -504,7 +591,7 @@ export function A2UISurface({
                       })
                     }
                   >
-                    <Wand2 className="h-3 w-3" />
+                    <Wand2 className="h-3.5 w-3.5" />
                     Analisar
                   </Button>
                 )}
@@ -515,35 +602,73 @@ export function A2UISurface({
       }
 
       case "SuiteeChartCard": {
-        const title = typeof def.title === "string" ? def.title : "Indicadores";
+        const title = maskPiiText(String(resolveBinding(def.title ?? "Indicadores", surface.dataModel) ?? "Indicadores"));
         const dataPath = typeof def.dataPath === "string" ? def.dataPath : "/chart";
         const xKey = typeof def.xKey === "string" ? def.xKey : "label";
         const yKey = typeof def.yKey === "string" ? def.yKey : "value";
+        const chartType = typeof def.chartType === "string" && def.chartType === "line" ? "line" : "bar";
+        const rawSeries = Array.isArray(def.series)
+          ? (def.series as Array<{ key?: string; label?: string; color?: string }>).filter((s) => typeof s.key === "string")
+          : [];
+        const series =
+          rawSeries.length > 0
+            ? rawSeries.map((s, idx) => ({
+                key: s.key!,
+                label: s.label || s.key!,
+                color: s.color || CHART_PALETTE[idx % CHART_PALETTE.length],
+              }))
+            : [{ key: yKey, label: title, color: CHART_PALETTE[0] }];
+
         const rowsRaw = getByPointer(surface.dataModel, dataPath);
         const rows = Array.isArray(rowsRaw) ? (rowsRaw as Array<Record<string, unknown>>) : [];
-        const cfg: ChartConfig = {
-          [yKey]: { label: title, color: "hsl(var(--primary))" },
-        };
+        const cfg: ChartConfig = {};
+        for (const s of series) {
+          cfg[s.key] = { label: s.label, color: s.color };
+        }
+
         return (
-          <Card className="border-border/60 bg-background/80 shadow-none">
-            <CardHeader className="pb-2">
+          <Card className="border-border bg-card shadow-token-sm gap-3 py-4">
+            <CardHeader className="px-4 py-0 pb-0">
               <CardTitle className="text-xs font-semibold text-muted-foreground">{title}</CardTitle>
             </CardHeader>
-            <CardContent className="pt-0">
+            <CardContent className="px-4 py-0">
               {rows.length === 0 ? (
                 <div className="flex h-[120px] items-center justify-center text-caption text-muted-foreground">
                   Sem dados disponíveis para exibir no gráfico.
                 </div>
               ) : (
-                <ChartContainer config={cfg} className="h-[170px] w-full">
-                  <BarChart data={rows}>
-                    <CartesianGrid vertical={false} />
-                    <XAxis dataKey={xKey} tickLine={false} axisLine={false} />
-                    <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={formatCompactChartTick} />
-                    <ChartTooltip content={<ChartTooltipContent />} />
-                    <Bar dataKey={yKey} fill={`var(--color-${yKey})`} radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ChartContainer>
+                <div role="img" aria-label={`Gráfico: ${title} (${rows.length} pontos)`}>
+                  <ChartContainer config={cfg} className="aspect-auto h-[185px] w-full">
+                    {chartType === "line" ? (
+                      <LineChart data={rows}>
+                        <CartesianGrid vertical={false} />
+                        <XAxis dataKey={xKey} tickLine={false} axisLine={false} />
+                        <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={formatCompactChartTick} />
+                        <ChartTooltip content={<ChartTooltipContent />} />
+                        {series.map((s) => (
+                          <Line
+                            key={s.key}
+                            type="monotone"
+                            dataKey={s.key}
+                            stroke={`var(--color-${s.key})`}
+                            strokeWidth={2}
+                            dot={{ r: 3 }}
+                          />
+                        ))}
+                      </LineChart>
+                    ) : (
+                      <BarChart data={rows}>
+                        <CartesianGrid vertical={false} />
+                        <XAxis dataKey={xKey} tickLine={false} axisLine={false} />
+                        <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={formatCompactChartTick} />
+                        <ChartTooltip content={<ChartTooltipContent />} />
+                        {series.map((s) => (
+                          <Bar key={s.key} dataKey={s.key} fill={`var(--color-${s.key})`} radius={[6, 6, 0, 0]} />
+                        ))}
+                      </BarChart>
+                    )}
+                  </ChartContainer>
+                </div>
               )}
             </CardContent>
           </Card>
@@ -557,7 +682,7 @@ export function A2UISurface({
 
   return (
     <div
-      className="rounded-2xl border border-primary/15 bg-card/95 p-3 shadow-xs space-y-2.5"
+      className="rounded-2xl border border-border bg-card p-3 shadow-token-sm space-y-2.5"
       data-a2ui-surface={surface.surfaceId}
     >
       <div className="flex items-center justify-between gap-2">
@@ -571,7 +696,7 @@ export function A2UISurface({
             {surface.title || "Painel interativo"}
           </span>
           {isSyntheticDemo && (
-            <Badge variant="outline" className="rounded-full text-caption">
+            <Badge variant="info" className="rounded-full text-caption">
               Demonstração
             </Badge>
           )}
@@ -581,7 +706,7 @@ export function A2UISurface({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-6 w-6 text-muted-foreground hover:text-foreground"
+            className="h-7 w-7 text-muted-foreground hover:text-foreground"
             onClick={() => setCollapsed((c) => !c)}
             aria-label={collapsed ? "Expandir painel" : "Recolher painel"}
             title={collapsed ? "Expandir painel" : "Recolher painel"}
@@ -593,7 +718,7 @@ export function A2UISurface({
               type="button"
               variant="ghost"
               size="icon"
-              className="h-6 w-6 text-muted-foreground hover:text-foreground"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
               onClick={() => onDismiss(surface.surfaceId)}
               aria-label="Fechar painel"
               title="Fechar painel"

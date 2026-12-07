@@ -1,10 +1,26 @@
 import { useCallback, useState } from "react";
 import {
+  getByPointer,
   parseA2UIEnvelope,
   setByPointer,
+  type A2UIComponentDef,
   type A2UIEnvelope,
   type A2UISurfaceState,
 } from "./protocol";
+
+const CONTAINER_COMPONENTS = new Set(["Column", "Row", "Card", "List", "Tabs"]);
+
+function resolveRootId(compMap: Record<string, A2UIComponentDef>, currentRoot: string, ordered: A2UIComponentDef[]): string {
+  if (compMap.root) return "root";
+  if (currentRoot && compMap[currentRoot]) return currentRoot;
+  const firstContainer = ordered.find((c) => CONTAINER_COMPONENTS.has(c.component));
+  if (firstContainer) return firstContainer.id;
+  return ordered[0]?.id || currentRoot || "root";
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
 
 export function applyEnvelopeToSurfaces(
   prev: Record<string, A2UISurfaceState>,
@@ -41,21 +57,23 @@ export function applyEnvelopeToSurfaces(
 
   if (env.updateComponents) {
     const compMap = { ...surface.components };
-    let rootId = surface.rootId;
     for (const c of env.updateComponents.components) {
       compMap[c.id] = c;
-      if (c.id === "root" || !compMap[rootId]) {
-        rootId = compMap["root"] ? "root" : c.id;
-      }
     }
+    const rootId = resolveRootId(compMap, surface.rootId, env.updateComponents.components);
     surface = { ...surface, components: compMap, rootId };
   }
 
   if (env.updateDataModel) {
     const targetPath = env.updateDataModel.path;
-    const nextData = targetPath
-      ? setByPointer(surface.dataModel, targetPath, env.updateDataModel.data)
-      : { ...surface.dataModel, ...env.updateDataModel.data };
+    let nextData: Record<string, unknown>;
+    if (targetPath && targetPath !== "/") {
+      const existing = getByPointer(surface.dataModel, targetPath);
+      const merged = isPlainRecord(existing) ? { ...existing, ...env.updateDataModel.data } : env.updateDataModel.data;
+      nextData = setByPointer(surface.dataModel, targetPath, merged);
+    } else {
+      nextData = { ...surface.dataModel, ...env.updateDataModel.data };
+    }
     surface = { ...surface, dataModel: nextData };
   }
 
