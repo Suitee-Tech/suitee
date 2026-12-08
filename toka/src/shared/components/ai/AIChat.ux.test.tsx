@@ -15,8 +15,10 @@ import { ChatHistorySheet } from "./components/ChatHistorySheet";
 import { ChatInput } from "./components/ChatInput";
 import { ChatMessageItem } from "./components/ChatMessageItem";
 import { ChatWelcome } from "./components/ChatWelcome";
+import { TOOL_LABELS, toolPrompt } from "./components/chatConstants";
 import { SlashMenu } from "./SlashMenu";
-import { resolveContextLabel } from "./hooks/useAIChatContext";
+import { filterSlashCommands } from "./slashCommands";
+import { resolveContextLabel, useAIChatContext } from "./hooks/useAIChatContext";
 import { useAISSEStream } from "./hooks/useAISSEStream";
 import type { ChatMessage } from "./types";
 
@@ -836,5 +838,118 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
       window.matchMedia = originalMatchMedia;
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     }
+  });
+
+  it("filters slash commands by accent-insensitive query, RBAC tools, and screen entity priority", () => {
+    const leadCommands = filterSlashCommands("", {
+      availableToolNames: ["get_matched_properties", "add_lead_note_from_screen", "search_leads"],
+      entity: "lead",
+      screenPath: "/leads/lead-1",
+    });
+    expect(leadCommands[0].command).toBe("resumo");
+    expect(leadCommands.slice(0, 3).map((c) => c.command)).toContain("match");
+    expect(leadCommands.slice(0, 3).map((c) => c.command)).toContain("nota");
+    expect(leadCommands.some((c) => c.command === "cobrancas")).toBe(false);
+
+    const accentMatch = filterSlashCommands("cobranca");
+    expect(accentMatch.some((c) => c.command === "cobrancas")).toBe(true);
+
+    const aliasMatch = filterSlashCommands("limpar");
+    expect(aliasMatch.some((c) => c.command === "clear")).toBe(true);
+  });
+
+  it("supports SlashMenu category badges, ChatInput '/' toggle button, and Tab template fill", () => {
+    const onInputChange = vi.fn();
+    const onSlashOpenChange = vi.fn();
+    const onSlashTabComplete = vi.fn();
+    const onSlashSelect = vi.fn();
+    const cmd = {
+      command: "nota",
+      label: "/nota",
+      description: "Registrar nota rápida",
+      kind: "prompt" as const,
+      category: "Contexto" as const,
+      template: "Registre esta nota no histórico do lead atual: ",
+      expand: "...",
+    };
+
+    const { rerender } = render(
+      <TooltipProvider>
+        <ChatInput
+          input=""
+          isTyping={false}
+          isPage={false}
+          open={true}
+          slashOpen={false}
+          slashQuery=""
+          slashCommands={[cmd]}
+          slashActiveIndex={0}
+          inputRef={createRef<HTMLTextAreaElement>()}
+          onInputChange={onInputChange}
+          onSend={vi.fn()}
+          onAbort={vi.fn()}
+          onSlashSelect={onSlashSelect}
+          onSlashTabComplete={onSlashTabComplete}
+          onSlashIndexChange={vi.fn()}
+          onSlashOpenChange={onSlashOpenChange}
+        />
+      </TooltipProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir comandos rápidos" }));
+    expect(onInputChange).toHaveBeenCalledWith("/");
+    expect(onSlashOpenChange).toHaveBeenCalledWith(true);
+
+    rerender(
+      <TooltipProvider>
+        <ChatInput
+          input="/"
+          isTyping={false}
+          isPage={false}
+          open={true}
+          slashOpen={true}
+          slashQuery=""
+          slashCommands={[cmd]}
+          slashActiveIndex={0}
+          inputRef={createRef<HTMLTextAreaElement>()}
+          onInputChange={onInputChange}
+          onSend={vi.fn()}
+          onAbort={vi.fn()}
+          onSlashSelect={onSlashSelect}
+          onSlashTabComplete={onSlashTabComplete}
+          onSlashIndexChange={vi.fn()}
+          onSlashOpenChange={onSlashOpenChange}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByText("Contexto")).toBeInTheDocument();
+    const textbox = screen.getByRole("combobox", { name: "Pergunte à Suitee Intelligence" });
+    fireEvent.keyDown(textbox, { key: "Tab" });
+    expect(onSlashTabComplete).toHaveBeenCalledWith(cmd);
+    expect(onSlashSelect).not.toHaveBeenCalled();
+  });
+
+  it("provides specific Portuguese labels, prompts, and context routes for new domain tools", () => {
+    for (const name of [
+      "get_matched_properties",
+      "search_inspections",
+      "get_inspection_by_id",
+      "list_checklist_templates",
+      "search_tickets",
+      "get_deal_stats",
+      "get_financial_summary",
+    ]) {
+      expect(TOOL_LABELS[name]).toBeTruthy();
+      expect(toolPrompt(name)).not.toContain(`Consulte "${TOOL_LABELS[name]}"`);
+    }
+
+    const { result } = renderHook(() =>
+      useAIChatContext("/contratos/ctr-9", "", ["get_contract_by_id", "search_inspections"]),
+    );
+    expect(result.current.screenContext.entity).toBe("contract");
+    expect(result.current.screenContext.entity_id).toBe("ctr-9");
+    expect(result.current.screenShortcutTools).toEqual(["get_contract_by_id", "search_inspections"]);
+    expect(resolveContextLabel("/vistorias")).toBe("Vistorias");
   });
 });

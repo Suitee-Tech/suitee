@@ -126,3 +126,44 @@ func TestRejectMaskedLeadArgsAndNormalizeCreateLeadArgs(t *testing.T) {
 		t.Fatalf("unexpected normalized lead args: %#v", args)
 	}
 }
+
+func TestNormalizeToolHelpersAndDryRunPreview(t *testing.T) {
+	appt := map[string]any{"date": "2026-04-10T17:00:00Z", "type": "visit", "status": "confirmed", "priority": "high"}
+	normalizeAppointmentArgs(appt, false)
+	if appt["date"] != "2026-04-10" || appt["time"] != "14:00" || appt["end_time"] != "15:00" || appt["type"] != "Visita" || appt["status"] != "Confirmado" || appt["priority"] != "Alta" {
+		t.Fatalf("unexpected normalized appointment args: %#v", appt)
+	}
+
+	insp := map[string]any{"type": "saida", "status": "concluida"}
+	normalizeInspectionArgs(insp, false)
+	if insp["type"] != "EXIT" || insp["status"] != "Concluída" || insp["time_zone"] != "America/Sao_Paulo" {
+		t.Fatalf("unexpected normalized inspection args: %#v", insp)
+	}
+
+	if got := normalizeChecklistStatus("aprovado"); got != "APPROVED" {
+		t.Fatalf("expected APPROVED, got %q", got)
+	}
+
+	prop := buildCreatePropertyPayload(map[string]any{
+		"title":        "Apartamento Jardins",
+		"type":         "apartment",
+		"status":       "available",
+		"price":        float64(1500000),
+		"bedrooms":     float64(3),
+		"area":         float64(120),
+		"neighborhood": "Jardins",
+	})
+	if prop["property_type"] != "apartment" || prop["listing_type"] != "sale" || prop["publication_status"] != "published" {
+		t.Fatalf("unexpected buildCreatePropertyPayload header fields: %#v", prop)
+	}
+
+	ep := appendQueryParams("/api/v1/properties?limit=10", map[string]any{"min_price": float64(1500000)}, nil, []string{"min_price"}, nil)
+	if strings.Contains(ep, "e+06") || !strings.Contains(ep, "min_price=1500000") {
+		t.Fatalf("expected non-scientific float encoding, got %q", ep)
+	}
+
+	dry := dryRunResult("create_lead", "POST", "/api/v1/leads", map[string]any{"name": "Teste"})
+	if dry == nil || dry.IsError {
+		t.Fatalf("expected valid dry-run result, got %+v", dry)
+	}
+}

@@ -1260,7 +1260,9 @@ services:
       NEXT_PRIVATE_SMTP_FROM_ADDRESS: ${DOCUMENSO_FROM_EMAIL:-contratos@suitee.com.br}
       NEXT_PRIVATE_SMTP_FROM_NAME: ${DOCUMENSO_FROM_NAME:-Suitee — Assinatura}
       # ── Signing ──────────────────────────────────────────────────────────
+      NEXT_PRIVATE_SIGNING_TRANSPORT: ${DOCUMENSO_SIGNING_TRANSPORT:-local}
       NEXT_PRIVATE_SIGNING_LOCAL_FILE_CONTENTS: ${DOCUMENSO_SIGNING_CERT:-}
+      NEXT_PRIVATE_SIGNING_LOCAL_FILE_PATH: ${DOCUMENSO_SIGNING_CERT_PATH:-/tmp/documenso-cert.p12}
       NEXT_PRIVATE_SIGNING_PASSPHRASE: ${DOCUMENSO_SIGNING_PASSPHRASE:-}
       # Permite o toca-signature receber webhooks internos (bypass SSRF para serviços na mesma rede)
       NEXT_PRIVATE_WEBHOOK_SSRF_BYPASS_HOSTS: toca-signature,toca-toca-signature-1
@@ -1278,6 +1280,7 @@ services:
       NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: ${DOCUMENSO_ENCRYPTION_SECONDARY_KEY:-12345678901234567890123456789012}
       # Provisionamento idempotente local de ApiToken/Webhook quando DB está vazio
       DOCUMENSO_ENV: ${APP_ENV:-development}
+      DOCUMENSO_DISABLE_TELEMETRY: "true"
       DOCUMENSO_BOOTSTRAP_API_KEY: ${DOCUMENSO_API_KEY:-}
       DOCUMENSO_BOOTSTRAP_WEBHOOK_SECRET: ${DOCUMENSO_WEBHOOK_SECRET:-}
       DOCUMENSO_BOOTSTRAP_WEBHOOK_URL: http://toca-signature:8093/webhooks/documenso
@@ -1285,12 +1288,11 @@ services:
       - documenso_data:/data
     command: ["sh", "/docker-patches/start-wrapper.sh"]
     healthcheck:
-      # Documenso v2 não tem /health — testa se a aplicação responde na porta 3000
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ 2>&1 | grep -iq '<!DOCTYPE html>' && exit 0 || exit 1"]
-      interval: 10s
+      test: ["CMD-SHELL", "wget -T 5 -qO- http://127.0.0.1:3000/api/health 2>&1 | grep -q '\"status\":\"ok\"' && exit 0 || exit 1"]
+      interval: 15s
       timeout: 10s
       retries: 6
-      start_period: 90s
+      start_period: 150s
     networks:
       - toca-network
 
