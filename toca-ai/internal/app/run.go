@@ -104,7 +104,8 @@ func Run() {
 	convHandler := handlers.NewConversationHandler(repo).
 		WithPrivacyStore(vaultStore).
 		WithPermissionProvider(permProvider)
-	suggestionsHandler := handlers.NewSuggestionsHandler(deepseek, mcpClient)
+	suggestionsHandler := handlers.NewSuggestionsHandler(deepseek, mcpClient).
+		WithChatService(chatSvc)
 	extractionHandler := handlers.NewExtractionHandler(extractionSvc)
 	r := handlers.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler, extractionHandler)
 

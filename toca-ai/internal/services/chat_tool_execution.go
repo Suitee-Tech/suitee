@@ -321,6 +321,8 @@ func entityHintFromToolName(toolName string) string {
 	case strings.Contains(lower, "appointment") || strings.Contains(lower, "calendar") ||
 		strings.Contains(lower, "inspection"):
 		return "appointment"
+	case strings.Contains(lower, "ticket"):
+		return "ticket"
 	default:
 		return ""
 	}

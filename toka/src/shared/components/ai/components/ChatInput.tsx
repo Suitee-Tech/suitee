@@ -20,6 +20,7 @@ interface ChatInputProps {
   onSend: () => void;
   onAbort: () => void;
   onSlashSelect: (cmd: SlashCommand) => void;
+  onSlashTabComplete?: (cmd: SlashCommand) => void;
   onSlashIndexChange: (index: number | ((prev: number) => number)) => void;
   onSlashOpenChange: (open: boolean) => void;
 }
@@ -38,6 +39,7 @@ export function ChatInput({
   onSend,
   onAbort,
   onSlashSelect,
+  onSlashTabComplete,
   onSlashIndexChange,
   onSlashOpenChange,
 }: ChatInputProps) {
@@ -66,7 +68,46 @@ export function ChatInput({
             activeIndex={slashActiveIndex}
             onSelect={onSlashSelect}
           />
-          <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-muted/30 p-1.5 pl-4 transition-colors focus-within:border-primary/50 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15">
+          <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-muted/30 p-1.5 pl-2 transition-colors focus-within:border-primary/50 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={isTyping}
+                  aria-label="Abrir comandos rápidos"
+                  aria-expanded={slashOpen}
+                  aria-controls={SLASH_MENU_ID}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                  }}
+                  onClick={() => {
+                    if (slashOpen) {
+                      onSlashOpenChange(false);
+                      if (input.trim() === "/") onInputChange("");
+                    } else {
+                      if (!input.startsWith("/")) {
+                        onInputChange("/");
+                      }
+                      onSlashIndexChange(0);
+                      onSlashOpenChange(true);
+                    }
+                    inputRef.current?.focus({ preventScroll: true });
+                  }}
+                  className={`h-8 w-8 rounded-full shrink-0 font-mono text-xs font-semibold transition-colors ${
+                    slashOpen
+                      ? "bg-primary/15 text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  /
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6}>
+                Comandos rápidos (/)
+              </TooltipContent>
+            </Tooltip>
             <Textarea
               ref={inputRef}
               rows={1}
@@ -119,13 +160,26 @@ export function ChatInput({
                   onSlashIndexChange((i) => (i - 1 + slashCommands.length) % slashCommands.length);
                   return;
                 }
+                if (e.key === "Tab") {
+                  e.preventDefault();
+                  const cmd = slashCommands[slashActiveIndex] ?? slashCommands[0];
+                  if (cmd) {
+                    if (onSlashTabComplete) {
+                      onSlashTabComplete(cmd);
+                    } else {
+                      onInputChange(cmd.template ?? `${cmd.label} `);
+                      onSlashOpenChange(false);
+                    }
+                  }
+                  return;
+                }
                 if (e.key === "Enter") {
                   e.preventDefault();
                   const cmd = slashCommands[slashActiveIndex] ?? slashCommands[0];
                   if (cmd) onSlashSelect(cmd);
                 }
               }}
-              placeholder="Pergunte à Suitee Intelligence..."
+              placeholder="Pergunte ou digite / para comandos..."
               className="min-h-[36px] max-h-[160px] flex-1 resize-none border-0 bg-transparent px-0 py-1.5 text-sm shadow-none outline-none focus-visible:ring-0 placeholder:text-muted-foreground/70 overflow-y-auto"
             />
             <Tooltip>
