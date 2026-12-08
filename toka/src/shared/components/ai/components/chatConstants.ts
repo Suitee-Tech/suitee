@@ -1,7 +1,7 @@
 import { formatTimestampBR } from "../../../utils/format";
 
 // ── Ferramentas do sistema (MCP): rótulo amigável em pt-BR + prompt natural
-// que dispara a ferramenta no backend com cobertura de todas as 58 ferramentas.
+// que dispara a ferramenta no backend com cobertura de todas as ferramentas MCP.
 export const TOOL_LABELS: Record<string, string> = {
   get_company_settings: "Configurações da empresa",
   search_leads: "Buscar leads",
@@ -9,6 +9,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_lead_by_email: "Lead por e-mail",
   get_lead_by_phone: "Lead por telefone",
   get_lead_by_display_id: "Lead por código",
+  get_matched_properties: "Imóveis compatíveis",
   create_lead: "Criar lead",
   add_lead_note: "Adicionar nota ao lead",
   add_lead_note_from_screen: "Nota ao lead da tela",
@@ -26,10 +27,12 @@ export const TOOL_LABELS: Record<string, string> = {
   get_broker_performance: "Desempenho do corretor",
   search_deals: "Buscar negócios",
   get_deal_by_id: "Detalhar negócio",
+  get_deal_stats: "Indicadores de negócios",
   get_deals_pipeline: "Pipeline de negócios",
   create_deal: "Criar negócio",
   create_deal_from_lead_and_property: "Negócio de lead + imóvel",
   update_deal_status: "Mover etapa do negócio",
+  list_checklist_templates: "Templates de checklist",
   init_deal_checklist: "Iniciar checklist do negócio",
   add_deal_checklist_item: "Adicionar item ao checklist",
   solicit_deal_checklist_item: "Solicitar item do checklist",
@@ -44,6 +47,7 @@ export const TOOL_LABELS: Record<string, string> = {
   search_transactions: "Buscar transações",
   search_transfers: "Buscar repasses",
   search_invoices: "Buscar faturas",
+  get_financial_summary: "Indicadores financeiros",
   get_financial_dashboard: "Resumo financeiro",
   get_financial_transactions: "Transações financeiras",
   get_financial_charges: "Cobranças financeiras",
@@ -57,8 +61,11 @@ export const TOOL_LABELS: Record<string, string> = {
   create_contract: "Gerar contrato",
   get_fiscal_reports: "Relatórios fiscais",
   get_delinquency_aging: "Inadimplência",
+  search_inspections: "Buscar vistorias",
+  get_inspection_by_id: "Detalhar vistoria",
   create_inspection: "Criar vistoria",
   update_inspection: "Atualizar vistoria",
+  search_tickets: "Buscar chamados",
   search_help: "Central de Ajuda",
   get_help_topic: "Guia da plataforma",
 };
@@ -600,14 +607,30 @@ export const toolPrompt = (name: string): string => {
     case "get_deals_pipeline":
     case "search_deals":
       return "Mostre o pipeline completo com quantidade e valor por etapa.";
+    case "get_matched_properties":
+      return "Encontre os imóveis compatíveis com o perfil e faixa de interesse deste lead.";
+    case "get_deal_stats":
+      return "Mostre os indicadores de propostas e vendas da Esteira Digital.";
+    case "get_financial_summary":
+      return "Mostre o resumo financeiro consolidado (recebimentos, repasses e inadimplência).";
     case "get_financial_dashboard":
-      return "Mostre o resumo financeiro do mês corrente.";
+      return "Mostre o resumo financeiro do mês corrente e os indicadores de inadimplência.";
     case "get_lead_by_id":
       return "Resuma este lead em detalhes, incluindo notas e próxima ação.";
+    case "get_lead_by_email":
+    case "get_lead_by_phone":
+    case "get_lead_by_display_id":
+      return "Quero localizar um lead específico. Pergunte o e-mail, telefone ou código.";
     case "get_property_by_id":
       return "Resuma este imóvel em detalhes, incluindo status, valor e condições.";
     case "get_deal_by_id":
       return "Resuma este negócio em detalhes, incluindo proposta e checklist.";
+    case "get_contract_by_id":
+      return "Resuma os detalhes, partes e vigência deste contrato.";
+    case "get_contract_template_by_id":
+      return "Mostre as variáveis e detalhes deste modelo de contrato.";
+    case "get_appointment_by_id":
+      return "Mostre os detalhes deste compromisso da agenda.";
     case "search_charges":
     case "get_financial_charges":
       return "Mostre as cobranças em atraso com valor, cliente e dias de atraso.";
@@ -624,19 +647,40 @@ export const toolPrompt = (name: string): string => {
       return "Quais contratos temos cadastrados, com partes, status e valor?";
     case "list_contract_templates":
       return "Liste os modelos de contrato disponíveis para emissão.";
+    case "list_checklist_templates":
+      return "Liste os templates de checklist disponíveis para negociações.";
     case "get_documents":
       return "Liste os documentos disponíveis na central de arquivos.";
     case "get_fiscal_reports":
-      return "Mostre os relatórios fiscais disponíveis.";
+      return "Mostre os relatórios fiscais disponíveis (DIMOB/DRE).";
     case "get_delinquency_aging":
       return "Mostre o detalhamento da inadimplência por faixa de atraso.";
+    case "get_company_settings":
+      return "Mostre as configurações e identidade visual ativa da empresa.";
     case "get_brokers":
     case "search_brokers":
       return "Liste os corretores ativos da equipe.";
+    case "get_broker_by_id":
+    case "get_broker_performance":
+      return "Mostre os indicadores de desempenho do corretor.";
+    case "search_inspections":
+    case "get_inspection_by_id":
+      return "Liste as vistorias agendadas ou em andamento com imóvel e responsável.";
+    case "search_tickets":
+      return "Liste os chamados de manutenção e suporte em aberto.";
+    case "search_help":
+    case "get_help_topic":
+      return "Como posso executar um fluxo específico na plataforma? Consulte a Central de Ajuda.";
     case "create_lead":
       return "Quero criar um novo lead. Me pergunte os dados e prepare a confirmação.";
     case "create_property":
       return "Quero cadastrar um novo imóvel. Me pergunte os dados essenciais e prepare a confirmação.";
+    case "add_property_owner":
+      return "Quero vincular um proprietário a este imóvel.";
+    case "link_lead_to_property":
+      return "Quero vincular um lead interessado a este imóvel.";
+    case "unlink_lead_from_property":
+      return "Quero remover um lead interessado deste imóvel.";
     case "create_deal":
     case "create_deal_from_lead_and_property":
       return "Quero abrir uma nova negociação. Me oriente com os dados necessários.";
@@ -644,10 +688,24 @@ export const toolPrompt = (name: string): string => {
       return "Quero gerar um contrato. Liste os dados necessários e prepare a ação.";
     case "create_appointment":
       return "Quero agendar um compromisso. Pergunte cliente, imóvel, data e horário.";
+    case "update_appointment":
+      return "Quero reagendar ou atualizar o status de um compromisso.";
+    case "create_inspection":
+      return "Quero agendar uma nova vistoria para um imóvel.";
+    case "update_inspection":
+      return "Quero atualizar o status ou observações de uma vistoria.";
     case "update_deal_status":
       return "Quero avançar a etapa deste negócio. Me mostre as opções de status.";
+    case "init_deal_checklist":
+      return "Quero inicializar o checklist desta negociação a partir de um template.";
     case "add_deal_checklist_item":
       return "Quero adicionar um item ao checklist desta negociação.";
+    case "solicit_deal_checklist_item":
+      return "Quero solicitar ao cliente um item pendente do checklist.";
+    case "update_deal_checklist_item_status":
+      return "Quero atualizar o status de um item do checklist desta negociação.";
+    case "remove_deal_checklist_item":
+      return "Quero remover um item do checklist desta negociação.";
     case "add_lead_note":
     case "add_lead_note_from_screen":
       return "Quero registrar uma nova anotação para este lead.";

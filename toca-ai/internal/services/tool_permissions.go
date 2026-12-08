@@ -122,9 +122,16 @@ var toolReadPermissions = map[string][]string{
 	"get_financial_transactions": {"finance:read"},
 	"get_financial_transfers":    {"finance:read"},
 	"get_financial_invoices":     {"finance:read"},
+	"get_financial_summary":      {"finance:read"},
 	"get_financial_dashboard":    {"collections:read", "charges:read"},
 	"get_delinquency_aging":      {"collections:read", "charges:read"},
 	"get_fiscal_reports":         {"fiscal:read"},
+	"get_matched_properties":     {"leads:read"},
+	"get_deal_stats":             {"deals:read"},
+	"list_checklist_templates":   {"deals:read"},
+	"search_inspections":         {"rentals:inspect"},
+	"get_inspection_by_id":       {"rentals:inspect"},
+	"search_tickets":             {"tickets:read"},
 }
 
 // ToolWritePermission devolve a permissão exigida por uma tool de escrita.

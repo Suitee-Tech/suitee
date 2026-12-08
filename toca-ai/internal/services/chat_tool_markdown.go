@@ -10,8 +10,14 @@ func userExplicitlyRequestsList(userMessage string) bool {
 	if u == "" {
 		return false
 	}
-	if strings.HasPrefix(u, "/leads") || strings.HasPrefix(u, "/imoveis") || strings.HasPrefix(u, "/imóveis") || strings.HasPrefix(u, "/pipeline") {
-		return true
+	for _, prefix := range []string{
+		"/leads", "/imoveis", "/imóveis", "/pipeline", "/agenda",
+		"/financeiro", "/inadimplencia", "/contratos", "/corretores",
+		"/documentos", "/vistorias", "/chamados", "/match",
+	} {
+		if strings.HasPrefix(u, prefix) {
+			return true
+		}
 	}
 	return strings.Contains(u, "liste") ||
 		strings.Contains(u, "listar") ||
@@ -180,7 +186,7 @@ func formatDealMarkdown(deal map[string]any) string {
 		b.WriteString("- Cliente: " + customer + "\n")
 	}
 	if updatedAt != "" {
-		b.WriteString("- Atualizado em: " + updatedAt + "\n")
+		b.WriteString("- Atualizado em: " + formatDateTimePtBR(updatedAt) + "\n")
 	}
 	b.WriteString("\nQuer que eu resuma as pendências do checklist e sugira o próximo passo para avançar este deal?")
 	return strings.TrimSpace(b.String())
@@ -325,7 +331,18 @@ func formatAgendaMarkdown(items []any) string {
 	for i := 0; i < limit; i++ {
 		m, _ := items[i].(map[string]any)
 		title := strings.TrimSpace(firstString(m, "title", "name", "summary"))
-		start := strings.TrimSpace(firstString(m, "start_at", "start", "starts_at", "date"))
+		start := strings.TrimSpace(firstString(m, "start_at", "start", "starts_at"))
+		if start == "" {
+			d := strings.TrimSpace(firstString(m, "date"))
+			tm := strings.TrimSpace(firstString(m, "time"))
+			if d != "" && tm != "" {
+				start = formatDateTimePtBR(d) + " " + tm
+			} else if d != "" {
+				start = formatDateTimePtBR(d)
+			}
+		} else {
+			start = formatDateTimePtBR(start)
+		}
 		where := strings.TrimSpace(firstString(m, "location", "place"))
 		line := ""
 		if start != "" && title != "" {
