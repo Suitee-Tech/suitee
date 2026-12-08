@@ -861,7 +861,7 @@ check_compose_structure() {
     [[ -n "$unpinned_image" ]] || continue
     die "imagem de infraestrutura sem digest (P1-16): $unpinned_image"
   done < <(grep -hE '^\s+image:\s+' \
-    docker-compose.yml docker-compose.test.yml docker-compose.prod.yml 2>/dev/null \
+    docker-compose*.yml 2>/dev/null \
     | sed -E 's/^\s*image:\s*//' \
     | grep -vE 'ghcr\.io/\$\{GITHUB_REPOSITORY\}/|@sha256:' || true)
 
@@ -890,7 +890,10 @@ check_shell_syntax() {
     [[ -n "$shell_script" ]] || continue
     bash -n "$shell_script"
     script_count=$((script_count + 1))
-  done < <(find scripts -type f -name '*.sh' -print | LC_ALL=C sort)
+  done < <({
+    find scripts docker toca-ocr/scripts -type f -name '*.sh' 2>/dev/null
+    [[ -f toka/docker-entrypoint.sh ]] && printf '%s\n' "toka/docker-entrypoint.sh"
+  } | LC_ALL=C sort)
 
   (( script_count > 0 )) || die "nenhum script shell encontrado"
   printf '[stack] sintaxe válida em %d script(s) shell\n' "$script_count"

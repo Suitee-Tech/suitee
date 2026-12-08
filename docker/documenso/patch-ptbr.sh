@@ -174,32 +174,68 @@ const payload  = JSON.stringify({ type: 'BYTES_64', data: logoB64 });
 const dbUrl = process.env.NEXT_PRIVATE_DATABASE_URL || process.env.NEXT_PRIVATE_DIRECT_DATABASE_URL;
 const client = new Client(dbUrl);
 
-client.connect().then(async () => {
-  // Organisation branding
-  const orgRes = await client.query(
-    'SELECT \"organisationGlobalSettingsId\" FROM \"Organisation\" WHERE id = \$1',
-    ['org_suitee_admin_1']
-  );
-  if (orgRes.rows.length > 0) {
-    const sid = orgRes.rows[0].organisationGlobalSettingsId;
-    await client.query(
-      'UPDATE \"OrganisationGlobalSettings\" SET \"brandingEnabled\"=true, \"brandingLogo\"=\$1, \"brandingUrl\"=\$2 WHERE id=\$3',
-      [payload, 'https://suitee.com.br', sid]
-    );
-    console.log('[branding patch] ✅ Organisation branding set');
+(async () => {
+  try {
+    await client.connect();
+
+    const orgOverride = (process.env.DOCUMENSO_ORG_ID || '').trim();
+    const teamOverride = (process.env.DOCUMENSO_TEAM_ID || '').trim();
+
+    let orgRow = null;
+    if (orgOverride) {
+      const orgRes = await client.query(
+        'SELECT id, \"organisationGlobalSettingsId\" FROM \"Organisation\" WHERE id = \$1 LIMIT 1',
+        [orgOverride]
+      );
+      orgRow = orgRes.rows[0] || null;
+    } else {
+      const orgRes = await client.query(
+        'SELECT id, \"organisationGlobalSettingsId\" FROM \"Organisation\" ORDER BY CASE WHEN LOWER(name) LIKE \x27%suitee%\x27 THEN 0 WHEN id = \x27org_suitee_admin_1\x27 THEN 1 ELSE 2 END, id ASC LIMIT 1'
+      );
+      orgRow = orgRes.rows[0] || null;
+    }
+
+    if (orgRow && orgRow.organisationGlobalSettingsId) {
+      await client.query(
+        'UPDATE \"OrganisationGlobalSettings\" SET \"brandingEnabled\"=true, \"brandingLogo\"=\$1, \"brandingUrl\"=\$2 WHERE id=\$3',
+        [payload, 'https://suitee.com.br', orgRow.organisationGlobalSettingsId]
+      );
+      console.log('[branding patch] ✅ Organisation branding set (org=' + orgRow.id + ')');
+    }
+
+    let teamRow = null;
+    if (teamOverride && /^\d+$/.test(teamOverride)) {
+      const tRes = await client.query(
+        'SELECT id, \"teamGlobalSettingsId\" FROM \"Team\" WHERE id = \$1 LIMIT 1',
+        [Number(teamOverride)]
+      );
+      teamRow = tRes.rows[0] || null;
+    } else if (orgRow) {
+      const tRes = await client.query(
+        'SELECT id, \"teamGlobalSettingsId\" FROM \"Team\" WHERE \"organisationId\" = \$1 OR LOWER(name) LIKE \x27%suitee%\x27 ORDER BY CASE WHEN LOWER(name) LIKE \x27%suitee%\x27 THEN 0 ELSE 1 END, id ASC LIMIT 1',
+        [orgRow.id]
+      );
+      teamRow = tRes.rows[0] || null;
+    } else {
+      const tRes = await client.query(
+        'SELECT id, \"teamGlobalSettingsId\" FROM \"Team\" ORDER BY CASE WHEN LOWER(name) LIKE \x27%suitee%\x27 THEN 0 ELSE 1 END, id ASC LIMIT 1'
+      );
+      teamRow = tRes.rows[0] || null;
+    }
+
+    if (teamRow && teamRow.teamGlobalSettingsId) {
+      await client.query(
+        'UPDATE \"TeamGlobalSettings\" SET \"brandingEnabled\"=true, \"brandingLogo\"=\$1, \"brandingUrl\"=\$2 WHERE id=\$3',
+        [payload, 'https://suitee.com.br', teamRow.teamGlobalSettingsId]
+      );
+      console.log('[branding patch] ✅ Team branding set (team=' + teamRow.id + ')');
+    }
+  } catch (e) {
+    console.error('[branding patch] DB error:', e.message);
+  } finally {
+    await client.end().catch(() => {});
   }
-  // Team branding (team id = 3, name Suitee Admin)
-  const tRes = await client.query('SELECT \"teamGlobalSettingsId\" FROM \"Team\" WHERE id=3');
-  if (tRes.rows.length > 0) {
-    const tsid = tRes.rows[0].teamGlobalSettingsId;
-    await client.query(
-      'UPDATE \"TeamGlobalSettings\" SET \"brandingEnabled\"=true, \"brandingLogo\"=\$1, \"brandingUrl\"=\$2 WHERE id=\$3',
-      [payload, 'https://suitee.com.br', tsid]
-    );
-    console.log('[branding patch] ✅ Team branding set');
-  }
-  await client.end();
-}).catch(e => console.error('[branding patch] DB error:', e.message));
+})();
 " "$SUITEE_LOGO_SRC"
   echo "[pt-BR patch] ✅ Suitee branding configured."
 else

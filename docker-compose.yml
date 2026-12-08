@@ -205,9 +205,11 @@ services:
     image: grafana/promtail:3.1.1@sha256:34a7b851f2f300e35d6b37020aa62c5454d07a40b8ce655a9a1d3eefbb8ae333
     command:
       - "-config.file=/etc/promtail/promtail.yml"
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./docs/observability/promtail/promtail.yml:/etc/promtail/promtail.yml:ro
-      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
     depends_on:
       - loki
@@ -740,6 +742,7 @@ services:
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - STORAGE_PROVIDER=supabase
+      - CLAMAV_URL=clamav:3310
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
@@ -1073,6 +1076,7 @@ services:
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
+      - CLAMAV_URL=${CLAMAV_URL:-clamav:3310}
     volumes:
       - docling_app_models:/home/app/.cache
     mem_limit: ${OCR_MEMORY_LIMIT:-4g}
@@ -1155,6 +1159,16 @@ services:
       - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
       interval: 30s
@@ -1177,6 +1191,13 @@ services:
     image: ghcr.io/rmyndharis/openwa:latest@sha256:9fd6fa75f4ab615ad7860416918bb2a7fc1449c2306154cefa229528b637346e
     profiles:
       - openwa  # habilitar com: docker compose --profile openwa up
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "${OPENWA_PORT:-2785}:2785"
     environment:
