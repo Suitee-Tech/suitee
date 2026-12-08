@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import {
   fetchA2UISpikeDemo,
@@ -10,7 +11,9 @@ import {
   type MCPTool,
 } from "../../services/ai.service";
 import { useOptionalAuth } from "../../context/AuthContext";
+import { useIsAtLeastMd } from "../../hooks/useMediaQuery";
 import { Skeleton } from "../../ui/skeleton";
+import { cn } from "../../ui/utils";
 import { normalizeAiPath } from "../../utils/aiPaths";
 import { maskPiiText } from "../../utils/pii-mask";
 import { type SuiteeAction } from "./ActionCard";
@@ -49,6 +52,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const location = useLocation();
   const navigate = useNavigate();
   const auth = useOptionalAuth();
+  const isDesktop = useIsAtLeastMd();
+  const prefersReducedMotion = useReducedMotion();
   const user = (userProp ?? auth?.user ?? null) as AIChatUser;
   const isPage = mode === "page";
   const open = isPage ? true : isOpen;
@@ -73,10 +78,10 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const [suggestions, setSuggestions] = useState<Array<{ label: string; prompt: string }>>([]);
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
   const [isNearBottom, setIsNearBottom] = useState(true);
+  const [executedActionIds, setExecutedActionIds] = useState<Set<string>>(() => new Set());
 
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const hasUserInteractedRef = useRef(false);
   const messagesLenRef = useRef(0);
@@ -89,7 +94,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   useEffect(() => {
     if (!open) return;
     setShowSuggestions(true);
-    const id = window.requestAnimationFrame(() => inputRef.current?.focus());
+    const id = window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     return () => window.cancelAnimationFrame(id);
   }, [open]);
 
@@ -169,9 +174,23 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     async (action: SuiteeAction, inputs: Record<string, unknown>) => {
       isNearBottomRef.current = true;
       setIsNearBottom(true);
+      const aid = (action.action_id || action.id || "").trim();
+      const hasActionId = Boolean(aid);
+      if (!hasActionId || !history.currentConversationIdRef.current) {
+        const promptFallback =
+          (action.confirm_message || action.prefill || "").trim() ||
+          `Execute a ação "${action.title || "solicitada"}" com estes parâmetros: ${JSON.stringify(inputs)}`;
+        await runStreamTurn({ kind: "prompt", text: promptFallback });
+        return;
+      }
       await runStreamTurn({ kind: "action", action, inputs });
+      setExecutedActionIds((prev) => {
+        const next = new Set(prev);
+        next.add(aid);
+        return next;
+      });
     },
-    [runStreamTurn],
+    [history.currentConversationIdRef, runStreamTurn],
   );
 
   const handleRetryTurn = useCallback(
@@ -192,6 +211,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     history.setCurrentConversationId(null);
     history.currentConversationIdRef.current = null;
     setMessages([]);
+    setExecutedActionIds(new Set());
     clearSurfaces();
     setShowSuggestions(true);
     setInput("");
@@ -210,7 +230,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         return;
       }
       if (confirmState.open) return;
-      if (document.querySelector('[data-slot="dialog-content"], [role="alertdialog"]')) return;
+      if (document.querySelector('[data-slot="dialog-content"], [data-slot="popover-content"], [data-slot="select-content"], [role="alertdialog"]')) return;
       if (historyOpen) {
         setHistoryOpen(false);
         return;
@@ -223,12 +243,13 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [confirmState.open, historyOpen, isPage, onClose, open, slashOpen]);
 
-  // Contenção simples de Tab dentro do painel quando aberto como drawer overlay.
+  // Contenção de Tab no sheet modal em telas estreitas (mobile).
+  // No desktop, o popover flutuante permanece não-bloqueante para o usuário consultar a tela ao lado.
   useEffect(() => {
-    if (!open || isPage) return;
+    if (!open || isPage || isDesktop) return;
     const handleTabTrap = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !panelRef.current) return;
-      if (document.querySelector('[data-slot="dialog-content"], [role="alertdialog"]')) return;
+      if (document.querySelector('[data-slot="dialog-content"], [data-slot="popover-content"], [data-slot="select-content"], [role="alertdialog"]')) return;
       const focusable = Array.from(
         panelRef.current.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -252,6 +273,15 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     };
     document.addEventListener("keydown", handleTabTrap);
     return () => document.removeEventListener("keydown", handleTabTrap);
+  }, [isDesktop, isPage, open]);
+
+  // Foca o campo de entrada suavemente ao abrir a janela flutuante.
+  useEffect(() => {
+    if (!open || isPage) return;
+    const raf = window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [isPage, open]);
 
   const reloadTools = useCallback(async () => {
@@ -273,26 +303,49 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   }, [open, reloadTools]);
 
   useEffect(() => {
-    if (!open || !showSuggestions || messages.length > 0) return;
+    if (!open || !showSuggestions || messages.length > 0 || history.isHydratingInitial) return;
+    let cancelled = false;
     setIsLoadingSuggestions(true);
     getSuggestions(contextLabel, location.pathname)
-      .then((s) => setSuggestions(s || []))
-      .catch(() => setSuggestions(DEFAULT_SUGGESTIONS(contextLabel)))
-      .finally(() => setIsLoadingSuggestions(false));
-  }, [contextLabel, open, messages.length, showSuggestions, location.pathname]);
+      .then((s) => {
+        if (!cancelled) setSuggestions(s || []);
+      })
+      .catch(() => {
+        if (!cancelled) setSuggestions(DEFAULT_SUGGESTIONS(contextLabel));
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingSuggestions(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contextLabel, open, messages.length, showSuggestions, location.pathname, history.isHydratingInitial]);
 
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
-    messagesEndRef.current?.scrollIntoView({ behavior });
-    isNearBottomRef.current = true;
-    setIsNearBottom(true);
+  const scrollContainerToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top: el.scrollHeight, behavior });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
   }, []);
+
+  const scrollToBottom = useCallback(
+    (behavior: ScrollBehavior = "smooth") => {
+      scrollContainerToBottom(behavior);
+      isNearBottomRef.current = true;
+      setIsNearBottom(true);
+    },
+    [scrollContainerToBottom],
+  );
 
   useEffect(() => {
     if (!open) return;
     if (isNearBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: isTyping ? "auto" : "smooth" });
+      scrollContainerToBottom(isTyping ? "auto" : "smooth");
     }
-  }, [messages, isTyping, open]);
+  }, [messages, isTyping, open, scrollContainerToBottom]);
 
   const slashQuery = useMemo(() => (input.startsWith("/") ? input.slice(1) : ""), [input]);
   const slashCommands = useMemo(() => (slashOpen ? filterSlashCommands(slashQuery) : []), [slashOpen, slashQuery]);
@@ -315,20 +368,56 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const handleA2UIAction = useCallback(
     (action: A2UIActionDispatch) => {
       const ctx = action.context ?? {};
-      if (action.actionName === "open_path" || action.actionName === "navigate") {
-        const target = ctx.openPath ?? ctx.path;
-        if (typeof target === "string" && target.trim()) {
-          const normalized = normalizeAiPath(target);
+      const actionKey = action.actionName.trim().toLowerCase();
+      const routeTarget =
+        ctx.openPath ?? ctx.open_path ?? ctx.path ?? ctx.route ?? ctx.url ?? ctx.href ?? ctx.contextPath;
+
+      if (
+        actionKey === "open_path" ||
+        actionKey === "navigate" ||
+        actionKey === "open" ||
+        actionKey === "open_url" ||
+        actionKey === "go_to" ||
+        actionKey === "view" ||
+        actionKey === "view_details" ||
+        actionKey === "ver_detalhes"
+      ) {
+        if (typeof routeTarget === "string" && routeTarget.trim()) {
+          const normalized = normalizeAiPath(routeTarget);
           if (normalized.startsWith("/")) {
             navigate(normalized);
             return;
           }
         }
       }
-      if (action.actionName === "send_prompt" || action.actionName === "prompt" || action.actionName === "followup") {
-        const basePrompt = typeof ctx.prompt === "string" ? ctx.prompt.trim() : "";
+
+      const rawPrompt = ctx.prompt ?? ctx.message ?? ctx.query ?? ctx.text;
+      if (
+        actionKey === "send_prompt" ||
+        actionKey === "prompt" ||
+        actionKey === "followup" ||
+        actionKey === "ask" ||
+        actionKey === "analyze" ||
+        actionKey === "analisar" ||
+        actionKey === "search" ||
+        actionKey === "filter" ||
+        actionKey === "chat" ||
+        actionKey === "query"
+      ) {
+        const basePrompt =
+          typeof rawPrompt === "string" && rawPrompt.trim()
+            ? rawPrompt.trim()
+            : typeof ctx.label === "string" && ctx.label.trim()
+              ? ctx.label.trim()
+              : "";
         const extraKeys = Object.entries(ctx).filter(
-          ([k, v]) => k !== "prompt" && v !== undefined && v !== null && String(v).trim() !== "",
+          ([k, v]) =>
+            k !== "prompt" &&
+            k !== "label" &&
+            k !== "contextPath" &&
+            v !== undefined &&
+            v !== null &&
+            String(v).trim() !== "",
         );
         if (basePrompt) {
           const contextSuffix =
@@ -342,7 +431,10 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         }
       }
       if (
-        (action.actionName === "confirm_action" || action.actionName === "execute_action") &&
+        (actionKey === "confirm_action" ||
+          actionKey === "execute_action" ||
+          actionKey === "run_tool" ||
+          actionKey === "call_tool") &&
         typeof ctx.action_id === "string" &&
         ctx.action_id.trim()
       ) {
@@ -359,8 +451,10 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         );
         return;
       }
-      if (action.actionName === "copy") {
-        const text = typeof ctx.text === "string" ? maskPiiText(ctx.text) : "";
+      if (actionKey === "copy" || actionKey === "copy_text") {
+        const text = typeof (ctx.text ?? ctx.value ?? ctx.copy) === "string"
+          ? maskPiiText(String(ctx.text ?? ctx.value ?? ctx.copy))
+          : "";
         if (text && typeof navigator !== "undefined" && navigator.clipboard) {
           void navigator.clipboard
             .writeText(text)
@@ -373,7 +467,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
           return;
         }
       }
-      if (action.actionName === "dismiss" || action.actionName === "close") {
+      if (actionKey === "dismiss" || actionKey === "close") {
         dispatchEnvelope({
           version: "1.0",
           catalogId: "suitee.imob.v1",
@@ -382,13 +476,34 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         });
         return;
       }
-      if (action.actionName === "spike.simulate_proposal") {
+      if (actionKey === "spike.simulate_proposal") {
         const titulo = typeof ctx.titulo === "string" && ctx.titulo.trim() ? ctx.titulo.trim() : "Proposta";
         const sinal = typeof ctx.sinalPercent === "number" ? ` · sinal de ${ctx.sinalPercent}%` : "";
         toast.success(`Parâmetros registrados: ${titulo}${sinal}.`);
         return;
       }
-      toast.info("Esta ação não possui executor configurado no momento.");
+
+      // Fallbacks inteligentes: nunca frustrar um botão clicável quando há rota, prompt ou ferramenta.
+      if (typeof routeTarget === "string" && routeTarget.trim()) {
+        const normalized = normalizeAiPath(routeTarget);
+        if (normalized.startsWith("/")) {
+          navigate(normalized);
+          return;
+        }
+      }
+      if (typeof rawPrompt === "string" && rawPrompt.trim()) {
+        void sendMessageRef.current(rawPrompt.trim());
+        return;
+      }
+      if (typeof ctx.tool_name === "string" && ctx.tool_name.trim()) {
+        void sendMessageRef.current(`Prossiga com a operação "${ctx.tool_name.replace(/_/g, " ")}" conforme o contexto atual.`);
+        return;
+      }
+      if (typeof ctx.label === "string" && ctx.label.trim()) {
+        void sendMessageRef.current(ctx.label.trim());
+        return;
+      }
+      toast.info("Não há parâmetros suficientes para executar esta ação.");
     },
     [dispatchEnvelope, navigate],
   );
@@ -400,7 +515,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       setInput("");
       if (cmd.kind === "action" && cmd.action === "clear") {
         handleNewConversation();
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
         return;
       }
       if (cmd.expand) {
@@ -452,79 +567,53 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     return undefined;
   }, [messages]);
 
-  if (!open && !isPage) return null;
-
-  const panelBody = (
-    <div
-      ref={panelRef}
-      role={isPage ? "main" : "dialog"}
-      aria-modal={isPage ? undefined : true}
-      aria-label="Suitee Intelligence"
-      className={
-        isPage
-          ? "fixed inset-0 z-50 flex h-dvh w-full flex-col bg-card"
-          : `fixed bottom-0 right-0 top-16 z-50 flex w-full flex-col border-l border-border bg-card shadow-2xl transition-[width] duration-200 ${
-              isExpanded ? "md:w-[620px]" : "md:w-[420px]"
-            }`
-      }
-    >
-      <div className="relative flex h-full w-full flex-col overflow-hidden">
+  const panelInner = (
+      <div className="relative flex h-full min-h-0 w-full flex-col overflow-clip">
         <ChatHeader
           isConnected={isConnected}
           availableToolNames={availableToolNames}
           isExpanded={isExpanded}
           isPage={isPage}
           onReloadTools={() => void reloadTools()}
-          onOpenHistory={() => setHistoryOpen(true)}
+          onOpenHistory={() => {
+            setSlashOpen(false);
+            setHistoryOpen(true);
+          }}
           onNewConversation={handleNewConversation}
           onToggleExpand={() => setIsExpanded((v) => !v)}
           onClose={onClose}
         />
 
-        <ChatHistorySheet
-          open={historyOpen}
-          onOpenChange={setHistoryOpen}
-          historyLoading={history.historyLoading}
-          historyError={history.historyError}
-          conversations={history.conversations}
-          conversationPreviews={history.conversationPreviews}
-          currentConversationId={history.currentConversationId}
-          onNewConversation={handleNewConversation}
-          onClearHistory={() => setConfirmState({ open: true, mode: "clear" })}
-          onRefresh={() => void history.refreshConversations()}
-          onLoadConversation={(id) => void history.loadConversation(id)}
-          onDeleteConversation={(id, title) =>
-            setConfirmState({ open: true, mode: "delete", conversationId: id, title })
-          }
-          formatConversationTime={formatConversationTime}
-        />
-
-        <ChatConfirmDialog
-          confirmState={confirmState}
-          onOpenChange={(o) => {
-            if (!o) setConfirmState({ open: false });
-          }}
-          onConfirm={handleConfirm}
-        />
-
-        <div
-          ref={scrollContainerRef}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-            if (isNearBottomRef.current !== near) {
-              isNearBottomRef.current = near;
-              setIsNearBottom(near);
-            }
-          }}
-          className="relative flex-1 overflow-y-auto bg-gradient-to-b from-background to-muted/20"
-        >
-          <div className="mx-auto w-full max-w-3xl space-y-6 p-4">
+        <div className="relative z-0 flex flex-1 min-h-0 flex-col">
+          <div
+            ref={scrollContainerRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+              const near = isNearBottomRef.current ? distFromBottom < 140 : distFromBottom < 48;
+              if (isNearBottomRef.current !== near) {
+                isNearBottomRef.current = near;
+                setIsNearBottom(near);
+              }
+            }}
+            className="flex-1 overflow-y-auto bg-gradient-to-b from-background to-muted/20"
+          >
+          <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pt-5 pb-6">
             <div role="log" aria-label="Conversa com a Suitee Intelligence" className="space-y-6">
               {history.isHydratingInitial && messages.length === 0 && (
-                <div className="space-y-4" aria-busy="true" aria-label="Carregando conversa">
-                  <Skeleton className="ml-auto h-10 w-2/3 rounded-2xl" />
-                  <Skeleton className="h-28 w-11/12 rounded-2xl" />
+                <div className="space-y-5" aria-busy="true" aria-label="Carregando conversa">
+                  <div className="flex justify-end gap-3">
+                    <Skeleton className="h-10 w-3/5 rounded-2xl bg-muted/70" />
+                    <Skeleton className="h-8 w-8 shrink-0 rounded-full bg-muted/70" />
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <Skeleton className="h-8 w-8 shrink-0 rounded-full bg-muted/70" />
+                    <div className="flex-1 space-y-2 pt-1">
+                      <Skeleton className="h-4 w-5/6 rounded-md bg-muted/70" />
+                      <Skeleton className="h-4 w-3/4 rounded-md bg-muted/70" />
+                      <Skeleton className="h-4 w-1/2 rounded-md bg-muted/70" />
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -539,13 +628,14 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                   userName={userName}
                   avatarUrl={user?.avatar_url}
                   executingActionId={executingActionId}
+                  executedActionIds={executedActionIds}
                   a2uiEnabled={a2uiEnabled}
                   onSendMessage={(p) => void sendMessage(p)}
                   onExecuteAction={(a, inp) => void executeAction(a, inp)}
                   onRetry={handleRetryTurn}
                   onA2UIAction={handleA2UIAction}
                   onSetInput={setInput}
-                  onFocusInput={() => inputRef.current?.focus()}
+                  onFocusInput={() => inputRef.current?.focus({ preventScroll: true })}
                 />
               ))}
 
@@ -605,16 +695,16 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               />
             )}
 
-            {isTyping && <ChatTypingIndicator activeTools={activeTools} />}
-            <div ref={messagesEndRef} />
+              {isTyping && <ChatTypingIndicator activeTools={activeTools} />}
+            </div>
           </div>
 
           {!isNearBottom && messages.length > 2 && (
-            <div className="sticky bottom-3 flex justify-center pointer-events-none">
+            <div className="flex shrink-0 justify-center border-t border-border/50 bg-muted/25 px-4 py-1.5">
               <button
                 type="button"
                 onClick={() => scrollToBottom("smooth")}
-                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-caption font-medium text-foreground shadow-md hover:bg-muted"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1 text-caption font-medium text-foreground shadow-token-xs transition-colors hover:bg-muted cursor-pointer"
                 aria-label="Ir para o fim da conversa"
               >
                 <ChevronDown className="h-3.5 w-3.5" />
@@ -641,22 +731,103 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
           onSlashIndexChange={setSlashActiveIndex}
           onSlashOpenChange={setSlashOpen}
         />
+
+        <ChatHistorySheet
+          open={historyOpen}
+          onOpenChange={setHistoryOpen}
+          historyLoading={history.historyLoading}
+          historyError={history.historyError}
+          conversations={history.conversations}
+          conversationPreviews={history.conversationPreviews}
+          currentConversationId={history.currentConversationId}
+          onNewConversation={handleNewConversation}
+          onClearHistory={() => setConfirmState({ open: true, mode: "clear" })}
+          onRefresh={() => void history.refreshConversations()}
+          onLoadConversation={(id) => void history.loadConversation(id)}
+          onDeleteConversation={(id, title) =>
+            setConfirmState({ open: true, mode: "delete", conversationId: id, title })
+          }
+          formatConversationTime={formatConversationTime}
+        />
+
+        <ChatConfirmDialog
+          confirmState={confirmState}
+          onOpenChange={(o) => {
+            if (!o) setConfirmState({ open: false });
+          }}
+          onConfirm={handleConfirm}
+        />
       </div>
-    </div>
   );
 
   if (isPage) {
-    return panelBody;
+    return (
+      <div
+        ref={panelRef}
+        role="main"
+        aria-label="Suitee Intelligence"
+        className="fixed inset-0 z-50 flex h-dvh w-full flex-col bg-card"
+      >
+        {panelInner}
+      </div>
+    );
   }
 
+  const desktopSizeCls = isExpanded
+    ? "md:w-[min(740px,calc(100vw-2.5rem))] md:h-[min(820px,calc(100dvh-3.5rem))]"
+    : "md:w-[min(460px,calc(100vw-2.5rem))] md:h-[min(680px,calc(100dvh-5.5rem))]";
+
+  const motionInitial = prefersReducedMotion
+    ? { opacity: 0 }
+    : isDesktop
+      ? { opacity: 0, scale: 0.92, y: 18 }
+      : { opacity: 0, y: 40 };
+
+  const motionExit = prefersReducedMotion
+    ? { opacity: 0 }
+    : isDesktop
+      ? { opacity: 0, scale: 0.94, y: 14 }
+      : { opacity: 0, y: 32 };
+
   return (
-    <>
-      <div
-        aria-hidden="true"
-        onClick={onClose}
-        className="fixed bottom-0 left-0 right-0 top-16 z-40 bg-foreground/15 backdrop-blur-[1px] transition-opacity"
-      />
-      {panelBody}
-    </>
+    <AnimatePresence>
+      {open && (
+        <>
+          {!isDesktop && (
+            <motion.div
+              key="suitee-ai-mobile-backdrop"
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0.08 : 0.18 }}
+              onClick={onClose}
+              className="fixed inset-0 z-40 bg-foreground/25 backdrop-blur-[1px]"
+            />
+          )}
+          <motion.div
+            key="suitee-ai-floating-panel"
+            id="suitee-ai-panel"
+            ref={panelRef}
+            role="dialog"
+            aria-modal={!isDesktop}
+            aria-label="Suitee Intelligence"
+            initial={motionInitial}
+            animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+            exit={motionExit}
+            transition={{
+              duration: prefersReducedMotion ? 0.08 : 0.24,
+              ease: [0.16, 1, 0.3, 1],
+            }}
+            className={cn(
+              "fixed z-50 flex flex-col bg-card overflow-hidden origin-bottom-right transition-[width,height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none inset-x-0 bottom-0 h-[88dvh] max-h-[88dvh] rounded-t-2xl border-t border-border shadow-2xl pb-[env(safe-area-inset-bottom)] md:inset-x-auto md:bottom-6 md:right-6 md:max-h-none md:rounded-2xl md:border md:border-border/80 md:pb-0 md:shadow-[0_24px_64px_-16px_hsl(var(--foreground)/0.22),0_4px_16px_-4px_hsl(var(--foreground)/0.08)]",
+              desktopSizeCls,
+            )}
+          >
+            {panelInner}
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
   );
 }

@@ -32,7 +32,7 @@ import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
 import { useTheme } from "../../shared/context/ThemeContext";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
-import { useIsDesktop } from "../../shared/hooks/useMediaQuery";
+import { useIsAtLeastMd, useIsDesktop } from "../../shared/hooks/useMediaQuery";
 const AIChat = lazy(() => import("../../shared/components/ai/AIChat").then(module => ({ default: module.AIChat })));
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
@@ -47,7 +47,11 @@ export function Layout() {
   const sidebarRef = useRef<HTMLElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const aiTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const aiBubbleRef = useRef<HTMLButtonElement | null>(null);
+  const lastAiOpenerRef = useRef<"topbar" | "bubble">("bubble");
   const isDesktop = useIsDesktop();
+  const isAtLeastMd = useIsAtLeastMd();
+  const isDedicatedAiRoute = location.pathname.startsWith("/inteligencia");
   const mobileNavOpen = !isDesktop && sidebarOpen;
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
   const [hasOpenedAI, setHasOpenedAI] = useState(false);
@@ -72,6 +76,24 @@ export function Layout() {
     setIsExpanded(theme.sidebarStyle === "default");
   }, [theme.sidebarStyle]);
 
+  const handleCloseAI = useCallback(() => {
+    setIsAIPanelOpen(false);
+    window.requestAnimationFrame(() => {
+      const isFocusableLauncher = (el: HTMLButtonElement | null): el is HTMLButtonElement => {
+        if (!el?.isConnected || el.disabled) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden";
+      };
+      const preferred = lastAiOpenerRef.current === "topbar" ? aiTriggerRef.current : aiBubbleRef.current;
+      const fallback = lastAiOpenerRef.current === "topbar" ? aiBubbleRef.current : aiTriggerRef.current;
+      if (isFocusableLauncher(preferred)) {
+        preferred.focus();
+      } else if (isFocusableLauncher(fallback)) {
+        fallback.focus();
+      }
+    });
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -82,19 +104,24 @@ export function Layout() {
         return;
       }
       if (key === "j") {
-        if (!canUseAI) return;
+        if (!canUseAI || isDedicatedAiRoute) return;
         e.preventDefault();
         if (!canUseAIPlan) {
           navigate("/assinatura");
           return;
         }
-        setIsAIPanelOpen((prev) => !prev);
+        lastAiOpenerRef.current = focusMode ? "topbar" : "bubble";
+        if (isAIPanelOpen) {
+          handleCloseAI();
+        } else {
+          setIsAIPanelOpen(true);
+        }
         return;
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canUseAI, canUseAIPlan, navigate]);
+  }, [canUseAI, canUseAIPlan, focusMode, handleCloseAI, isAIPanelOpen, isDedicatedAiRoute, navigate]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -174,21 +201,13 @@ export function Layout() {
     };
   }, []);
 
-  const handleCloseAI = useCallback(() => {
-    setIsAIPanelOpen(false);
-    window.requestAnimationFrame(() => {
-      if (aiTriggerRef.current?.isConnected) {
-        aiTriggerRef.current.focus();
-      }
-    });
-  }, []);
-
-  const handleAIToggle = () => {
+  const handleAIToggle = (source: "topbar" | "bubble" = "topbar") => {
     if (!canUseAI) return;
     if (!canUseAIPlan) {
       navigate("/assinatura");
       return;
     }
+    lastAiOpenerRef.current = source;
     if (!isAIPanelOpen && !isScanning) {
       if (aiTimerRef.current != null) window.clearTimeout(aiTimerRef.current);
       setIsScanning(true);
@@ -196,7 +215,7 @@ export function Layout() {
         setIsScanning(false);
         setIsAIPanelOpen(true);
         aiTimerRef.current = null;
-      }, 350);
+      }, 240);
     } else if (isAIPanelOpen) {
       handleCloseAI();
     }
@@ -213,7 +232,7 @@ export function Layout() {
   // a página inteira rolava e empurrava o cabeçalho e o input do chat para fora
   // da tela. Com dvh o shell acompanha o viewport visível.
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-muted text-foreground">
+    <div className="flex h-dvh w-full overflow-clip bg-muted text-foreground">
       <a
         href="#admin-content"
         className="sr-only z-[60] rounded-lg bg-card px-4 py-2 font-semibold text-foreground shadow-lg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
@@ -278,10 +297,14 @@ export function Layout() {
             variant="ghost"
             size="icon"
             onClick={() => setIsExpanded(!isExpanded)}
-            className="hidden lg:flex size-9 shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
+            className="group hidden lg:flex size-9 shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
             title={isExpanded ? "Recolher menu" : "Expandir menu"}
           >
-            {isExpanded ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeft className="w-5 h-5" />}
+            {isExpanded ? (
+              <PanelLeftClose className="w-5 h-5 sidebar-icon" data-icon-motion="nudge-left" />
+            ) : (
+              <PanelLeft className="w-5 h-5 sidebar-icon" data-icon-motion="nudge-right" />
+            )}
           </Button>
         </div>
 
@@ -356,7 +379,11 @@ export function Layout() {
                           }
                           title={!isExpanded ? item.label : undefined}
                         >
-                          <item.icon className="w-5 h-5 shrink-0" />
+                          <item.icon
+                            className="w-5 h-5 shrink-0 sidebar-icon"
+                            data-icon-motion={item.iconMotion ?? "lift"}
+                            aria-hidden="true"
+                          />
                           <span
                             className={clsx(
                               "transition-all duration-300 whitespace-nowrap",
@@ -406,13 +433,13 @@ export function Layout() {
                 size="icon"
                 onClick={() => navigate("/company-selection")}
                 className={clsx(
-                  "size-9 shrink-0 text-muted-foreground hover:text-primary-700 hover:bg-primary-100",
+                  "group size-9 shrink-0 text-muted-foreground hover:text-primary-700 hover:bg-primary-100",
                   !isExpanded && "lg:w-full",
                 )}
                 title="Trocar empresa"
                 aria-label="Trocar empresa"
               >
-                <Building2 className="w-4 h-4" />
+                <Building2 className="w-4 h-4 sidebar-icon" data-icon-motion="lift" aria-hidden="true" />
               </Button>
             )}
             <Button
@@ -420,19 +447,19 @@ export function Layout() {
               size="icon"
               onClick={() => logout()}
               className={clsx(
-                "size-9 shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10",
+                "group size-9 shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10",
                 !isExpanded && "lg:w-full",
               )}
               title="Sair"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 sidebar-icon" data-icon-motion="exit" aria-hidden="true" />
             </Button>
           </div>
         </div>
       </aside>
 
       <div
-        className="flex-1 flex flex-col min-w-0 overflow-hidden relative"
+        className="flex-1 flex flex-col min-w-0 overflow-clip relative"
         inert={mobileNavOpen ? true : undefined}
         aria-hidden={mobileNavOpen ? true : undefined}
       >
@@ -442,13 +469,13 @@ export function Layout() {
               ref={menuButtonRef}
               variant="ghost"
               size="icon"
-              className="lg:hidden -ml-2 size-9 text-muted-foreground"
+              className="group lg:hidden -ml-2 size-9 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
               onClick={() => setSidebarOpen(true)}
               aria-label="Abrir menu de navegação"
               aria-expanded={sidebarOpen}
               aria-controls="admin-sidebar"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-5 h-5 sidebar-icon" data-icon-motion="nudge-right" />
             </Button>
 
             <TooltipProvider delayDuration={200}>
@@ -459,10 +486,10 @@ export function Layout() {
                     variant="ghost"
                     size="icon"
                     aria-label="Buscar"
-                    className="sm:hidden size-9 text-muted-foreground"
+                    className="group sm:hidden size-9 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
                     onClick={() => setSearchOpen(true)}
                   >
-                    <Search className="w-5 h-5" />
+                    <Search className="w-5 h-5 sidebar-icon" data-icon-motion="tilt" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" sideOffset={8}>
@@ -474,56 +501,63 @@ export function Layout() {
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="hidden sm:flex items-center max-w-md w-full relative text-left"
+              className="group hidden sm:flex items-center max-w-md w-full relative text-left"
               aria-label="Abrir busca geral"
             >
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 pointer-events-none" />
-              <span className="w-full pl-10 pr-16 py-2 border-transparent rounded-lg text-sm bg-muted text-muted-foreground hover:bg-muted/80 transition-colors truncate">
+              <Search
+                className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors absolute left-3 pointer-events-none sidebar-icon"
+                data-icon-motion="tilt"
+              />
+              <span className="w-full pl-10 pr-16 py-2 border border-transparent rounded-lg text-sm bg-muted text-muted-foreground group-hover:bg-muted/85 group-hover:border-primary/20 group-hover:text-foreground transition-all truncate">
                 Buscar leads, imóveis, corretores, negócios...
               </span>
-              <kbd className="pointer-events-none absolute right-3 hidden sm:inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-caption font-mono font-medium text-muted-foreground">
+              <kbd className="pointer-events-none absolute right-3 hidden sm:inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-caption font-mono font-medium text-muted-foreground transition-colors group-hover:border-primary/25 group-hover:text-foreground">
                 ⌘K
               </kbd>
             </button>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4">
-            <TooltipProvider delayDuration={200}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    ref={aiTriggerRef}
-                    type="button"
-                    aria-label={canUseAIPlan ? "Assistente de inteligência artificial" : "Conheça o plano Pro para usar a inteligência artificial"}
-                    aria-expanded={isAIPanelOpen}
-                    onClick={handleAIToggle}
-                    disabled={isScanning}
-                    className={clsx(
-                      // `p-1.5` + marca de 28px mantém o botão nos MESMOS 40px de
-                      // altura dos ícones vizinhos: a marca fica mais rica sem
-                      // mexer no ritmo da barra.
-                      "relative p-1.5 rounded-full transition-all duration-500 flex items-center justify-center group",
-                      isAIPanelOpen || isScanning ? "text-primary" : "text-muted-foreground hover:text-primary",
-                      !isAIPanelOpen && !isScanning && "hover:animate-living-glow",
-                      isScanning && "animate-ai-pulse",
-                    )}
-                  >
-                    <SuiteeIntelligenceMark
-                      size="sm"
-                      tone="prominent"
-                      locked={!canUseAIPlan}
-                      live={isAIPanelOpen || isScanning}
-                      pulse={isScanning ? "always" : "hover"}
-                      overlay
-                      shimmer
-                    />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" sideOffset={8}>
-                  {!canUseAIPlan ? "Suitee Intelligence — conheça o plano Pro" : isScanning ? "Analisando tela..." : "Suitee Intelligence (⌘J)"}
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            {canUseAI && focusMode && !isDedicatedAiRoute && (
+              <TooltipProvider delayDuration={200}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      ref={aiTriggerRef}
+                      type="button"
+                      data-testid="suitee-ai-navbar-trigger"
+                      aria-label={canUseAIPlan ? "Assistente de inteligência artificial" : "Conheça o plano Pro para usar a inteligência artificial"}
+                      aria-expanded={isAIPanelOpen}
+                      aria-controls={isAIPanelOpen ? "suitee-ai-panel" : undefined}
+                      onClick={() => handleAIToggle("topbar")}
+                      disabled={isScanning}
+                      className={clsx(
+                        // `p-1.5` + marca de 28px mantém o botão nos MESMOS 40px de
+                        // altura dos ícones vizinhos e aparece somente no Modo Foco,
+                        // quando o bubble flutuante inferior direito fica recolhido.
+                        "relative p-1.5 rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] flex items-center justify-center group",
+                        isAIPanelOpen || isScanning ? "text-primary" : "text-muted-foreground hover:text-primary",
+                        !isAIPanelOpen && !isScanning && "hover:animate-living-glow",
+                        isScanning && "animate-ai-pulse",
+                      )}
+                    >
+                      <SuiteeIntelligenceMark
+                        size="sm"
+                        tone="prominent"
+                        locked={!canUseAIPlan}
+                        live={isAIPanelOpen || isScanning}
+                        pulse={isScanning ? "always" : "hover"}
+                        overlay
+                        shimmer
+                      />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" sideOffset={8}>
+                    {!canUseAIPlan ? "Suitee Intelligence — conheça o plano Pro" : isScanning ? "Analisando tela..." : "Suitee Intelligence (⌘J)"}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
 
             <TooltipProvider delayDuration={200}>
               <Tooltip>
@@ -537,11 +571,19 @@ export function Layout() {
                     aria-label={focusMode ? "Desativar Modo Foco" : "Ativar Modo Foco"}
                     aria-pressed={focusMode}
                     className={clsx(
-                      "relative size-9 rounded-full",
-                      focusMode ? "bg-primary/15 text-primary hover:bg-primary/15" : "text-muted-foreground",
+                      "group relative size-9 rounded-full transition-colors duration-200",
+                      focusMode
+                        ? "bg-primary/15 text-primary hover:bg-primary/20"
+                        : "text-muted-foreground hover:text-primary hover:bg-primary/10",
                     )}
                   >
-                    {focusMode ? <Focus className="w-5 h-5" /> : <Focus className="w-5 h-5 opacity-40" />}
+                    <Focus
+                      className={clsx(
+                        "w-5 h-5 sidebar-icon",
+                        !focusMode && "opacity-55 group-hover:opacity-100",
+                      )}
+                      data-icon-motion="focus"
+                    />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" sideOffset={8}>
@@ -552,8 +594,8 @@ export function Layout() {
             <NotificationBell userId={user?.id} />
             <SystemNotificationPermissionPrompt />
             {!location.pathname.startsWith("/leads") && (
-              <Button onClick={() => navigate("/leads")} className="hidden sm:flex" variant="default">
-                <Plus className="w-4 h-4" />
+              <Button onClick={() => navigate("/leads")} className="group hidden sm:flex" variant="default">
+                <Plus className="w-4 h-4 sidebar-icon" data-icon-motion="plus-turn" />
                 Novo Lead
               </Button>
             )}
@@ -659,7 +701,7 @@ export function Layout() {
           <main
             id="admin-content"
             tabIndex={-1}
-            inert={isAIPanelOpen && canUseAI}
+            inert={isAIPanelOpen && canUseAI && !isAtLeastMd}
             className="flex-1 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
           >
             <AcceptLeadModal userId={user?.id} isAuthenticated />
@@ -679,28 +721,28 @@ export function Layout() {
                 style={{ animationDuration: "3s" }}
               />
 
-              <div className="absolute inset-0 opacity-80 dark:opacity-60 mix-blend-screen dark:mix-blend-lighten">
-                <div className="absolute -top-[20%] -right-[10%] w-[60%] h-[60%] bg-gradient-to-b from-primary/80 via-accent/80 to-primary/40 rounded-full blur-[100px] animate-aurora-1" />
-                <div className="absolute -top-[10%] -left-[10%] w-[50%] h-[50%] bg-gradient-to-br from-accent/80 via-primary/80 to-accent/40 rounded-full blur-[120px] animate-aurora-2" />
-                <div className="absolute -bottom-[20%] -left-[10%] w-[60%] h-[60%] bg-gradient-to-tr from-primary/80 via-secondary/80 to-accent/80 rounded-full blur-[100px] animate-aurora-3" />
-                <div className="absolute -bottom-[10%] -right-[10%] w-[50%] h-[50%] bg-gradient-to-tl from-accent/80 via-primary/80 to-primary/40 rounded-full blur-[120px] animate-aurora-4" />
+              <div className="absolute inset-0 opacity-65 dark:opacity-50 mix-blend-screen dark:mix-blend-lighten">
+                <div className="absolute -top-[20%] -right-[10%] w-[60%] h-[60%] bg-gradient-to-b from-primary/50 via-status-info/25 to-accent/35 rounded-full blur-[110px] animate-aurora-1" />
+                <div className="absolute -top-[10%] -left-[10%] w-[50%] h-[50%] bg-gradient-to-br from-status-info/30 via-primary/45 to-accent/25 rounded-full blur-[130px] animate-aurora-2" />
+                <div className="absolute -bottom-[20%] -left-[10%] w-[60%] h-[60%] bg-gradient-to-tr from-primary/45 via-accent/35 to-status-info/30 rounded-full blur-[110px] animate-aurora-3" />
+                <div className="absolute -bottom-[10%] -right-[10%] w-[50%] h-[50%] bg-gradient-to-tl from-accent/40 via-status-info/25 to-primary/35 rounded-full blur-[130px] animate-aurora-4" />
               </div>
 
-              <div className="absolute inset-2 rounded-[2rem] border border-primary/20 dark:border-primary/10 shadow-[inset_0_0_60px_hsl(var(--primary)_/_0.1)] dark:shadow-[inset_0_0_60px_hsl(var(--primary)_/_0.05)]" />
+              <div className="absolute inset-2 rounded-[2rem] border border-primary/15 dark:border-primary/10 shadow-[inset_0_0_52px_color-mix(in_oklch,hsl(var(--primary))_14%,hsl(var(--status-info))_8%)]" />
 
               <div
                 className={clsx(
-                  "absolute top-10 left-1/2 -translate-x-1/2 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                  "absolute top-10 left-1/2 -translate-x-1/2 transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]",
                   isScanning ? "opacity-100 translate-y-0 scale-100 blur-none" : "opacity-0 -translate-y-4 scale-95 blur-sm",
                 )}
               >
-                <div className="flex items-center gap-3.5 px-6 py-3 bg-background/80 dark:bg-card/80 backdrop-blur-2xl border border-border/50 rounded-full shadow-[0_16px_40px_-12px_hsl(var(--primary)_/_0.2)] dark:shadow-[0_16px_40px_-12px_hsl(var(--primary)_/_0.3)]">
+                <div className="flex items-center gap-3.5 px-6 py-3 bg-card/85 backdrop-blur-2xl border border-primary/20 rounded-full shadow-[0_18px_44px_-12px_color-mix(in_oklch,hsl(var(--primary))_32%,hsl(var(--status-info))_24%)]">
                   <div className="relative flex items-center justify-center">
                     <Sparkles className="w-4 h-4 text-primary relative z-10" />
-                    <div className="absolute inset-[-4px] rounded-full border border-primary/30 animate-ai-pulse" />
-                    <div className="absolute inset-0 bg-primary/20 blur-md rounded-full animate-ai-core" />
+                    <div className="absolute inset-[-5px] rounded-full border border-primary/35 animate-ai-pulse" />
+                    <div className="ai-orb-aura absolute inset-[-2px] blur-md rounded-full animate-ai-core" />
                   </div>
-                  <span className="text-sm font-medium tracking-tight bg-gradient-to-r from-primary to-primary/70 bg-clip-text text-transparent">
+                  <span className="ai-text-gradient text-sm font-medium tracking-tight bg-clip-text text-transparent animate-ai-gradient">
                     Analisando o contexto da tela...
                   </span>
                 </div>
@@ -708,10 +750,56 @@ export function Layout() {
             </div>
           </main>
 
+          {canUseAI && !isDedicatedAiRoute && !focusMode && (
+            <TooltipProvider delayDuration={200}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    ref={aiBubbleRef}
+                    type="button"
+                    data-testid="suitee-ai-bubble"
+                    aria-label={canUseAIPlan ? "Abrir assistente Suitee Intelligence" : "Conheça o plano Pro para usar a inteligência artificial"}
+                    aria-expanded={isAIPanelOpen}
+                    aria-controls={isAIPanelOpen ? "suitee-ai-panel" : undefined}
+                    aria-hidden={isAIPanelOpen || undefined}
+                    tabIndex={isAIPanelOpen ? -1 : undefined}
+                    onClick={() => handleAIToggle("bubble")}
+                    disabled={isScanning}
+                    className={clsx(
+                      "ai-bubble-shell fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 group flex h-14 w-14 items-center justify-center rounded-full border border-primary/25 backdrop-blur-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                      "transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                      isAIPanelOpen
+                        ? "pointer-events-none scale-75 opacity-0"
+                        : "hover:-translate-y-1 hover:scale-[1.06] hover:border-primary/40 active:scale-95",
+                      isScanning && "animate-ai-pulse",
+                    )}
+                  >
+                    <SuiteeIntelligenceMark
+                      size="lg"
+                      tone="prominent"
+                      locked={!canUseAIPlan}
+                      live={isScanning || isAIPanelOpen}
+                      pulse={isScanning ? "always" : "hover"}
+                      overlay
+                      shimmer
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="left" sideOffset={10}>
+                  {!canUseAIPlan ? "Suitee Intelligence — conheça o plano Pro" : "Suitee Intelligence (⌘J)"}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+
           {/* P1/A8: o servidor exige `ai:use` nas rotas do assistente; o painel
               só aparece para quem tem a permissão (antes aparecia para todos e o
               botão viraria 403 depois de uma revogação por tenant). */}
-          {canUseAI && (isAIPanelOpen || hasOpenedAI) && <Suspense fallback={<p role="status" className="sr-only">Carregando assistente…</p>}><AIChat isOpen={isAIPanelOpen} onClose={handleCloseAI} /></Suspense>}
+          {canUseAI && !isDedicatedAiRoute && (isAIPanelOpen || hasOpenedAI) && (
+            <Suspense fallback={<p role="status" className="sr-only">Carregando assistente…</p>}>
+              <AIChat isOpen={isAIPanelOpen} onClose={handleCloseAI} />
+            </Suspense>
+          )}
         </div>
       </div>
     </div>

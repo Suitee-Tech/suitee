@@ -171,6 +171,12 @@ function iconFor(view: PlanIndicatorView): LucideIcon {
   return toneIcon[view.tone];
 }
 
+function iconMotionFor(view: PlanIndicatorView): "trend" | "ring" | "crown" {
+  if (view.kind === "upgrade") return "trend";
+  if (view.tone === "warning") return "ring";
+  return "crown";
+}
+
 export function SidebarPlanIndicator({
   view,
   expanded,
@@ -201,7 +207,7 @@ export function SidebarPlanIndicator({
       }
     >
       <span className={clsx("flex size-8 shrink-0 items-center justify-center rounded-full", iconClass[view.tone])}>
-        <Icon className="size-4" aria-hidden="true" />
+        <Icon className="size-4 sidebar-icon" data-icon-motion={iconMotionFor(view)} aria-hidden="true" />
       </span>
       <span className={clsx("min-w-0 flex-1 flex-col gap-0.5", expanded ? "flex" : "flex lg:hidden")}>
         {/* O selo desce para a linha de baixo quando o rótulo não cabe: o nome

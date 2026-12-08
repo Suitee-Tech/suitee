@@ -33,8 +33,8 @@ describe("SuiteeIntelligenceMark", () => {
     u2();
   });
 
-  it("no tom de destaque usa a cor primária sólida e um halo permanente", () => {
-    render(<SuiteeIntelligenceMark tone="prominent" />);
+  it("no tom de destaque usa a cor primária sólida, halo em gradiente OKLCH e camada fluida", () => {
+    render(<SuiteeIntelligenceMark tone="prominent" live />);
 
     const marca = screen.getByTestId("suitee-intelligence-mark");
     // Sólido na primária (não o gradiente suave do chat) — é o que dá destaque
@@ -43,6 +43,16 @@ describe("SuiteeIntelligenceMark", () => {
     expect(marca.className).not.toContain("from-primary/10");
     const halo = marca.querySelector('[class*="blur-md"]');
     expect(halo).not.toBeNull();
+    expect(halo?.className).toContain("ai-orb-aura");
+    const orbGradient = marca.querySelector(".ai-orb-gradient");
+    expect(orbGradient).not.toBeNull();
+    expect(orbGradient?.className).toContain("animate-ai-gradient");
+  });
+
+  it("no tom suave aplica superfície frosted com transição refinada de gradiente", () => {
+    render(<SuiteeIntelligenceMark tone="soft" />);
+    const marca = screen.getByTestId("suitee-intelligence-mark");
+    expect(marca.querySelector(".ai-orb-soft-surface")).not.toBeNull();
   });
 
   it("é decorativa: o nome acessível fica no botão que a contém", () => {

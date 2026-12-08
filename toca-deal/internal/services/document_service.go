@@ -506,6 +506,25 @@ func attachSignatureInternalAuth(ctx context.Context, req *http.Request, tenantI
 	}
 }
 
+// withSignatureContractID ensures internal Documenso signed-PDF fetches pass
+// contract_id so the certification footer/page embed the contract UUID.
+func withSignatureContractID(rawURL, contractID string) string {
+	contractID = strings.TrimSpace(contractID)
+	if contractID == "" || !isSignatureInternalURL(rawURL) {
+		return rawURL
+	}
+	parsed, err := neturl.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	q := parsed.Query()
+	if strings.TrimSpace(q.Get("contract_id")) == "" {
+		q.Set("contract_id", contractID)
+		parsed.RawQuery = q.Encode()
+	}
+	return parsed.String()
+}
+
 func (s *DocumentService) contractPDFRequiresPersist(ctx context.Context, d *document.Document) bool {
 	if signedPDFNeedsRefresh(d) {
 		return true
@@ -935,13 +954,14 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	// cheaper than holding a worker hostage. Previous value was 60s and was
 	// observed pinning the deal-side pool when running against a sandbox
 	// that couldn't reach the Clicksign signed-PDF host.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	downloadURL := withSignatureContractID(sourceURL, contractID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return s.markPersistFailed(ctx, d, "request", fmt.Errorf("build request for signed PDF: %w", err))
 	}
 	attachSignatureInternalAuth(ctx, req, tenantID)
 	downloadTimeout := 15 * time.Second
-	if isSignatureInternalURL(sourceURL) {
+	if isSignatureInternalURL(downloadURL) {
 		// Internal Documenso PDF certification can invoke Gotenberg Chromium.
 		downloadTimeout = 120 * time.Second
 	}

@@ -14,10 +14,11 @@ import (
 
 func TestPersistSignedContractPDF_AttachesInternalAuthForSelfURLAndProtectsExternal(t *testing.T) {
 	pdfBody := buildFakeSignedPDF("contract-self-url")
-	var selfInternalKey, selfTenantID string
+	var selfInternalKey, selfTenantID, selfContractID string
 	selfSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		selfInternalKey = r.Header.Get("X-Internal-Key")
 		selfTenantID = r.Header.Get("X-Tenant-Id")
+		selfContractID = r.URL.Query().Get("contract_id")
 		if selfInternalKey != "test-internal-key" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -55,8 +56,8 @@ func TestPersistSignedContractPDF_AttachesInternalAuthForSelfURLAndProtectsExter
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-self-url", selfSrv.URL+"/api/v1/signature/internal/documenso/signed-pdf/env-1"); err != nil {
 		t.Fatalf("PersistSignedContractPDF() error = %v", err)
 	}
-	if selfInternalKey != "test-internal-key" || selfTenantID != "tenant-1" {
-		t.Fatalf("expected internal auth headers for TOCA_SIGNATURE_SELF_URL, got key=%q tenant=%q", selfInternalKey, selfTenantID)
+	if selfInternalKey != "test-internal-key" || selfTenantID != "tenant-1" || selfContractID != "contract-self-url" {
+		t.Fatalf("expected internal auth headers + contract_id for TOCA_SIGNATURE_SELF_URL, got key=%q tenant=%q contract_id=%q", selfInternalKey, selfTenantID, selfContractID)
 	}
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-ext-url", extSrv.URL+"/signed.pdf"); err != nil {

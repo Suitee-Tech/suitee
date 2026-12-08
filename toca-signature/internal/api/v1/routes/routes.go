@@ -86,7 +86,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	envelopeHandler := handlers.NewEnvelopeHandler(deps.Repo, deps.EnvelopeService)
 	webhookHandler := handlers.NewWebhookHandler(deps.WebhookService, deps.Creds, parseAllowedIPs())
 	configHandler := handlers.NewConfigHandler(deps.Creds)
-	documensoProxyHandler := handlers.NewDocumensoProxyHandler(deps.DocumensoDBReader)
+	documensoProxyHandler := handlers.NewDocumensoProxyHandler(deps.DocumensoDBReader).
+		WithEnvelopeRepo(deps.Repo)
 
 	// Public webhooks — NO JWT.
 	// Clicksign: gated by HMAC + IP allowlist.

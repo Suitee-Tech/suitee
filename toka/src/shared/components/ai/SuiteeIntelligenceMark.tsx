@@ -61,60 +61,69 @@ export function SuiteeIntelligenceMark({
   const Glyph = locked ? Crown : Sparkles;
   const prominent = tone === "prominent";
 
+  const interactive = pulse === "hover" || shimmer || prominent;
+
   return (
     <span
       aria-hidden="true"
       data-testid="suitee-intelligence-mark"
       className={clsx(
-        "relative flex shrink-0 items-center justify-center rounded-full overflow-visible",
-        "transition-transform duration-300 group-hover:scale-105",
+        "relative isolate flex shrink-0 items-center justify-center rounded-full overflow-visible",
+        interactive && "transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-hover:scale-105",
         prominent
-          ? "bg-primary text-primary-foreground border border-primary/40 shadow-md shadow-primary/30"
+          ? "bg-primary text-primary-foreground border border-primary-foreground/25 shadow-[0_6px_18px_-4px_color-mix(in_oklch,hsl(var(--primary))_48%,hsl(var(--status-info))_28%)]"
           : "bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 shadow-sm",
         dims.frame,
         className,
       )}
     >
-      {/* Halo permanente no tom de destaque: é o que separa a marca dos outros
-          botões de ícone da barra mesmo sem hover. */}
+      {/* Halo permanente com gradiente em OKLCH: separa a marca sem competir com o resto da barra. */}
       {prominent && (
-        <span className="absolute -inset-1 rounded-full bg-primary/20 blur-md transition-colors group-hover:bg-primary/30" />
+        <span className="ai-orb-aura absolute -inset-1.5 rounded-full blur-md opacity-80 group-hover:scale-110 group-hover:opacity-100" />
       )}
       <span
         className={clsx(
-          "absolute rounded-full border",
-          prominent ? "border-primary-foreground/30" : "border-primary/30",
+          "absolute rounded-full border transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          prominent ? "border-primary-foreground/35" : "border-primary/30",
           dims.ring,
           pulse === "always" && "opacity-100 motion-safe:animate-ai-pulse",
-          pulse === "hover" && "opacity-0 transition-opacity group-hover:opacity-100 motion-safe:group-hover:animate-ai-pulse",
+          pulse === "hover" && "opacity-0 group-hover:opacity-100 motion-safe:group-hover:animate-ai-pulse",
         )}
       />
       {prominent ? (
         <>
-          {/* Brilho de topo: dá volume ao núcleo sólido sem gradiente colorido. */}
-          <span className="absolute inset-0 rounded-full bg-gradient-to-b from-primary-foreground/25 to-transparent" />
-          {live && <span className="absolute inset-0 rounded-full bg-accent/30 motion-safe:animate-ai-core" />}
+          {/* Núcleo com gradiente orgânico multi-camada e transição suave no hover / estado ativo. */}
+          <span
+            className={clsx(
+              "ai-orb-gradient absolute inset-0 rounded-full",
+              live && "motion-safe:animate-ai-gradient",
+            )}
+          />
+          {/* Reflexo especular superior para acabamento óptico refinado. */}
+          <span className="absolute inset-0 rounded-full bg-gradient-to-b from-primary-foreground/30 via-primary-foreground/5 to-transparent" />
+          {live && <span className="ai-orb-gradient absolute inset-0 rounded-full opacity-70 motion-safe:animate-ai-core" />}
         </>
       ) : (
         <span
           className={clsx(
-            "absolute inset-0 rounded-full bg-gradient-to-br from-primary/20 via-accent/30 to-primary/10",
+            "ai-orb-soft-surface absolute inset-0 rounded-full border border-primary-foreground/35",
             live && "motion-safe:animate-ai-core",
           )}
         />
       )}
       {overlay && (
-        <span className="absolute inset-0 z-10 rounded-full bg-background/40 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-foreground/10" />
+        <span className="absolute inset-0 z-10 rounded-full bg-primary-foreground/15 opacity-0 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:opacity-100" />
       )}
       {shimmer && (
         <span className="absolute inset-0 z-10 overflow-hidden rounded-full">
-          <span className="absolute inset-y-0 -left-full w-1/2 bg-gradient-to-tr from-transparent via-primary-foreground/50 to-transparent transition-transform duration-1000 group-hover:translate-x-[300%]" />
+          <span className="absolute -inset-y-2 -left-[120%] w-[72%] -skew-x-18 bg-gradient-to-r from-transparent via-primary-foreground/45 to-transparent transition-transform duration-900 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none group-hover:translate-x-[360%]" />
         </span>
       )}
       <Glyph
         className={clsx(
-          "relative z-20",
-          prominent ? "drop-shadow-[0_1px_2px_hsl(var(--foreground)/0.25)]" : "drop-shadow-[0_0_6px_hsl(var(--primary)/0.5)]",
+          "relative z-20 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          interactive && "group-hover:scale-110 group-hover:rotate-6",
+          prominent ? "drop-shadow-[0_1px_2px_hsl(var(--foreground)/0.28)]" : "text-primary",
           dims.glyph,
         )}
       />
