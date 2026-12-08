@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { downloadCsv } from "../utils/csvExport";
+import { formatDateISOBRT } from "../utils/format";
 import { printHtml } from "../utils/printDocument";
 import { escapeCsvCell, escapeHtml } from "../utils/sanitizeHtmlUrl";
 import { useQuery } from "@tanstack/react-query";
@@ -263,7 +264,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
     });
 
     const content = lines.join("\r\n");
-    downloadCsv(`audit-trail-${entityId || "completo"}-${new Date().toISOString().split("T")[0]}.csv`, content);
+    downloadCsv(`audit-trail-${entityId || "completo"}-${formatDateISOBRT()}.csv`, content);
   };
 
   const handleExportPDF = () => {

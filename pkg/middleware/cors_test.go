@@ -65,3 +65,55 @@ func TestSetupCORS_Wildcard(t *testing.T) {
 		t.Fatalf("wildcard origin: want %q, got %q", "*", got)
 	}
 }
+
+func TestSetupCORS_WildcardNeverSendsCredentialsWhileExactKeepsThem(t *testing.T) {
+	r := gin.New()
+	r.Use(SetupCORS(config.CORSConfig{
+		AllowedOrigins:   []string{"https://app.toca.dev", "https://*.imoveis.suitee.com.br"},
+		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type"},
+		AllowCredentials: true,
+	}))
+	r.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	// Exact origin keeps AllowCredentials: true
+	reqExact := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqExact.Header.Set("Origin", "https://app.toca.dev")
+	wExact := httptest.NewRecorder()
+	r.ServeHTTP(wExact, reqExact)
+	if got := wExact.Header().Get("Access-Control-Allow-Origin"); got != "https://app.toca.dev" {
+		t.Fatalf("exact origin ACAO: want %q, got %q", "https://app.toca.dev", got)
+	}
+	if got := wExact.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Fatalf("exact origin ACAC: want %q, got %q", "true", got)
+	}
+
+	// Subdomain wildcard matches origin but must never receive AllowCredentials: true
+	reqWild := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqWild.Header.Set("Origin", "https://acme.imoveis.suitee.com.br")
+	wWild := httptest.NewRecorder()
+	r.ServeHTTP(wWild, reqWild)
+	if got := wWild.Header().Get("Access-Control-Allow-Origin"); got != "https://acme.imoveis.suitee.com.br" {
+		t.Fatalf("wildcard origin ACAO: want %q, got %q", "https://acme.imoveis.suitee.com.br", got)
+	}
+	if got := wWild.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("wildcard origin must not emit Allow-Credentials, got %q", got)
+	}
+
+	// Global "*" with AllowCredentials=true also forces credentials off
+	rAll := gin.New()
+	rAll.Use(SetupCORS(config.CORSConfig{
+		AllowedOrigins:   []string{"*"},
+		AllowedMethods:   []string{"GET"},
+		AllowedHeaders:   []string{"Content-Type"},
+		AllowCredentials: true,
+	}))
+	rAll.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+	reqAll := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqAll.Header.Set("Origin", "https://evil.example")
+	wAll := httptest.NewRecorder()
+	rAll.ServeHTTP(wAll, reqAll)
+	if got := wAll.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("global wildcard must not emit Allow-Credentials, got %q", got)
+	}
+}

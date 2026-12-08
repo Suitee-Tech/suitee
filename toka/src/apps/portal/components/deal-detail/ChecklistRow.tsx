@@ -9,8 +9,7 @@ import { DocumentInput } from "../../../../shared/ui/document-input";
 import { ChecklistItemDTO, DealDTO } from "../../../../shared/services/deal.service";
 import { PortalPartyFieldsUpdateRequest } from "../../services/portal.service";
 import { fetchPortalContent, toPortalOwnedFileUrl } from "../../services/portal-content";
-import { withGatewayToken, toGatewayUrl } from "../../../../shared/services/api";
-import { getPortalAccessToken } from "../../services/portal-api";
+import { toGatewayUrl } from "../../../../shared/services/api";
 import { CHECKLIST_CATEGORY_LABELS } from "../../../../shared/data";
 import { formatISODateBR } from "../../../../shared/utils/format";
 import { useChecklistRow } from "../../hooks/useChecklistRow";
@@ -83,7 +82,7 @@ export function ChecklistRow({
 
   const currentFileUrl =
     item.status === "UPLOADED" && item.file_url
-      ? withGatewayToken(toGatewayUrl(toPortalOwnedFileUrl(item.file_url)), getPortalAccessToken())
+      ? toGatewayUrl(toPortalOwnedFileUrl(item.file_url))
       : null;
 
   const fileMetadata = [

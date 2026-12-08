@@ -255,3 +255,87 @@ func TestWithdrawalService_Approve_DoesNotDoubleReserve(t *testing.T) {
 		t.Fatalf("expected exactly one reserve entry, got %d", count)
 	}
 }
+
+func TestWithdrawalService_Approve_AllowsEarnedRevenueMinusExpensesAndLiabilities(t *testing.T) {
+	withdrawalRepo := newFakeWithdrawalRepo()
+	journalRepo := newFakeJournalRepo()
+	journalSvc := NewJournalService(journalRepo)
+	ctx := context.Background()
+
+	// Simula liquidação real: caixa recebe 2.367.000, receita é creditada em 5.880.000,
+	// comissões representam despesa de 3.528.000 e tributos/outras retenções somam 15.000.
+	// Saldo livre disponível = 2.352.000 centavos.
+	entry, err := journal.New("tenant-1", "contract-1", "Receita real líquida", time.Now().UTC(), []journal.Leg{
+		{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: 2_367_000},
+		{Account: journal.AccountCommissionExpense, Direction: journal.Debit, AmountCents: 3_528_000},
+		{Account: journal.AccountRevenue, Direction: journal.Credit, AmountCents: 5_880_000},
+		{Account: journal.AccountTaxWithheld, Direction: journal.Credit, AmountCents: 10_000},
+		{Account: journal.AccountOtherPayable, Direction: journal.Credit, AmountCents: 5_000},
+	})
+	if err != nil {
+		t.Fatalf("journal.New: %v", err)
+	}
+	if err := journalSvc.Create(ctx, entry); err != nil {
+		t.Fatalf("journalSvc.Create: %v", err)
+	}
+
+	svc := NewWithdrawalService(withdrawalRepo).WithJournalService(journalSvc)
+
+	over, err := svc.Request(ctx, "tenant-1", 2_352_001, "acima do livre", "requester")
+	if err != nil {
+		t.Fatalf("Request over: %v", err)
+	}
+	if _, err := svc.Approve(ctx, "tenant-1", over.ID, "approver"); !errors.Is(err, withdrawal.ErrInsufficientBalance) {
+		t.Fatalf("expected ErrInsufficientBalance above free equity, got %v", err)
+	}
+
+	exact, err := svc.Request(ctx, "tenant-1", 2_352_000, "saque líquido", "requester")
+	if err != nil {
+		t.Fatalf("Request exact: %v", err)
+	}
+	approved, err := svc.Approve(ctx, "tenant-1", exact.ID, "approver")
+	if err != nil {
+		t.Fatalf("Approve free revenue: %v", err)
+	}
+	if approved.Status != withdrawal.StatusApproved {
+		t.Fatalf("expected APPROVED, got %s", approved.Status)
+	}
+
+	// Após reservar os 2.352.000, nenhuma nova solicitação (>= R$ 3,50) pode ser aprovada.
+	extra, err := svc.Request(ctx, "tenant-1", 500, "excedente", "requester")
+	if err != nil {
+		t.Fatalf("Request extra: %v", err)
+	}
+	if _, err := svc.Approve(ctx, "tenant-1", extra.ID, "approver"); !errors.Is(err, withdrawal.ErrInsufficientBalance) {
+		t.Fatalf("expected ErrInsufficientBalance after full reserve, got %v", err)
+	}
+}
+
+func TestWithdrawalService_Approve_ProtectsCommittedThirdPartyFunds(t *testing.T) {
+	withdrawalRepo := newFakeWithdrawalRepo()
+	journalRepo := newFakeJournalRepo()
+	journalSvc := NewJournalService(journalRepo)
+	ctx := context.Background()
+
+	// Caixa tem 100.000, mas 90.000 são repasse do proprietário — só 10.000 são livres.
+	entry, err := journal.New("tenant-1", "contract-2", "Aluguel recebido", time.Now().UTC(), []journal.Leg{
+		{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: 100_000},
+		{Account: journal.AccountOwnerPayable, Direction: journal.Credit, AmountCents: 90_000},
+		{Account: journal.AccountRevenue, Direction: journal.Credit, AmountCents: 10_000},
+	})
+	if err != nil {
+		t.Fatalf("journal.New: %v", err)
+	}
+	if err := journalSvc.Create(ctx, entry); err != nil {
+		t.Fatalf("journalSvc.Create: %v", err)
+	}
+
+	svc := NewWithdrawalService(withdrawalRepo).WithJournalService(journalSvc)
+	w, err := svc.Request(ctx, "tenant-1", 15_000, "saque invadindo repasse", "requester")
+	if err != nil {
+		t.Fatalf("Request: %v", err)
+	}
+	if _, err := svc.Approve(ctx, "tenant-1", w.ID, "approver"); !errors.Is(err, withdrawal.ErrInsufficientBalance) {
+		t.Fatalf("expected ErrInsufficientBalance when touching owner payable, got %v", err)
+	}
+}

@@ -2,8 +2,11 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
@@ -88,5 +91,32 @@ func TestCanHoldSessionLockDuringWork(t *testing.T) {
 				t.Fatalf("CanHoldSessionLockDuringWork() = %v, want %v", got, tt.expected)
 			}
 		})
+	}
+}
+
+func TestJwtHookSettings_BoundsAnonymousStatementTimeout(t *testing.T) {
+	now := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
+
+	claimsJSON, timeout := jwtHookSettings(context.Background(), now)
+	if claimsJSON != "{}" {
+		t.Fatalf("anonymous claims = %q, want {}", claimsJSON)
+	}
+	if timeout != defaultStatementTimeoutMS || timeout == "0" {
+		t.Fatalf("anonymous statement_timeout = %q, want non-zero backstop %q", timeout, defaultStatementTimeoutMS)
+	}
+
+	ctx := appCtx.WithTenantID(appCtx.WithAccountID(context.Background(), "acc-1"), "tenant-1")
+	dlCtx, cancel := context.WithDeadline(ctx, now.Add(6*time.Second))
+	defer cancel()
+	claimsJSON, timeout = jwtHookSettings(dlCtx, now)
+	if timeout != "4500" {
+		t.Fatalf("deadline statement_timeout = %q, want 4500", timeout)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(claimsJSON), &parsed); err != nil {
+		t.Fatalf("unmarshal claimsJSON: %v", err)
+	}
+	if parsed["sub"] != "acc-1" {
+		t.Fatalf("claims[sub] = %v, want acc-1", parsed["sub"])
 	}
 }

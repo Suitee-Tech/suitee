@@ -19,11 +19,19 @@ import (
 // GET devolve o estado mascarado (nunca segredos) e GET /rotations a
 // trilha de rotação. Guarda: settings:manage_integrations (admin).
 type CredentialHandler struct {
-	provider *credential.DBCredentialProvider
+	provider     *credential.DBCredentialProvider
+	onInvalidate func(tenantID string)
 }
 
 func NewCredentialHandler(provider *credential.DBCredentialProvider) *CredentialHandler {
 	return &CredentialHandler{provider: provider}
+}
+
+// WithCacheInvalidator registers a callback invoked after tenant credentials
+// are stored/rotated so cached provider HTTP clients drop stale secrets.
+func (h *CredentialHandler) WithCacheInvalidator(fn func(tenantID string)) *CredentialHandler {
+	h.onInvalidate = fn
+	return h
 }
 
 // StoreCredentialRequest é o corpo do PUT — os segredos NUNCA são ecoados
@@ -82,6 +90,10 @@ func (h *CredentialHandler) StoreCredential(c *gin.Context) {
 		}
 		respondCredentialError(c, err)
 		return
+	}
+
+	if h.onInvalidate != nil {
+		h.onInvalidate(tenantID)
 	}
 
 	audit.Record(c.Request.Context(), audit.Entry{

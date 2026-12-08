@@ -62,7 +62,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 	// `tenant_id` do corpo) que o chamador escolhia, e com a chave compartilhada
 	// isso significava acesso a qualquer tenant.
 	internalGroup := v1.Group("/ops/internal")
-	internalGroup.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+	internalGroup.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 	{
 		internalGroup.POST("/maintenance-tickets", maintenanceHandler.Create)
 		internalGroup.GET("/properties/:id/maintenance-tickets", maintenanceHandler.ListByProperty)

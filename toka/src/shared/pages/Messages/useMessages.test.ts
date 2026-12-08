@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   getMessages: vi.fn(),
   listTemplates: vi.fn(),
   markRead: vi.fn(),
+  getLeadById: vi.fn(),
+  getBrokerById: vi.fn(),
 }));
 
 vi.mock("react-router", () => ({
@@ -28,8 +30,12 @@ vi.mock("../../services/message.service", () => ({
 vi.mock("../../services/settings.service", () => ({
   settingsService: { listCompanyMembers: vi.fn().mockResolvedValue([]) },
 }));
-vi.mock("../../services/lead.service", () => ({ leadService: {} }));
-vi.mock("../../services/broker.service", () => ({ brokerService: {} }));
+vi.mock("../../services/lead.service", () => ({
+  leadService: { getById: mocks.getLeadById },
+}));
+vi.mock("../../services/broker.service", () => ({
+  brokerService: { getById: mocks.getBrokerById },
+}));
 vi.mock("../../services/api", () => ({
   getAccessToken: () => "tok",
   toGatewayUrl: (u: string) => u,
@@ -56,6 +62,8 @@ describe("useMessages", () => {
     mocks.markRead.mockResolvedValue(undefined);
     mocks.listTemplates.mockResolvedValue([]);
     mocks.getMessages.mockResolvedValue([]);
+    mocks.getBrokerById.mockRejectedValue(new Error("not found"));
+    mocks.getLeadById.mockRejectedValue(new Error("not found"));
     mocks.listChannels.mockResolvedValue([
       {
         id: "ch-1",
@@ -91,5 +99,44 @@ describe("useMessages", () => {
       result.current.setChannelSearch("#c3a67381");
     });
     expect(result.current.filteredChannels.map((c) => c.id)).toEqual(["ch-2"]);
+  });
+
+  it("resolve participante UUID uma única vez sem loop nem poluição por sender_name UUID", async () => {
+    const brokerUUID = "11111111-1111-4111-8111-111111111111";
+    const missingUUID = "22222222-2222-4222-8222-222222222222";
+    mocks.listChannels.mockResolvedValue([
+      {
+        id: "ch-participants",
+        type: "direct",
+        name: "Atendimento",
+        status: "active",
+        participants: [brokerUUID, missingUUID],
+        last_message: {
+          id: "m-1",
+          channel_id: "ch-participants",
+          sender_id: brokerUUID,
+          sender_name: brokerUUID, // UUID cru não deve impedir resolução nem poluir o mapa
+          content: "Olá",
+          content_type: "text",
+          sent_at: "2026-12-03T10:00:00Z",
+        },
+        updated_at: "2026-12-03T10:00:00Z",
+      },
+    ]);
+    mocks.getBrokerById.mockImplementation(async (id: string) => {
+      if (id === brokerUUID) return { data: { data: { id: brokerUUID, name: "Mariana Corretora" } } };
+      throw new Error("not found");
+    });
+
+    const { result } = renderHook(() => useMessages());
+    await waitFor(() => {
+      expect(result.current.resolveParticipantName(brokerUUID)).toBe("Mariana Corretora");
+    });
+    expect(mocks.getBrokerById).toHaveBeenCalledTimes(2);
+    expect(mocks.getBrokerById).toHaveBeenCalledWith(brokerUUID);
+    expect(mocks.getBrokerById).toHaveBeenCalledWith(missingUUID);
+    expect(mocks.getLeadById).toHaveBeenCalledTimes(1);
+    expect(mocks.getLeadById).toHaveBeenCalledWith(missingUUID);
+    expect(result.current.resolveParticipantName(missingUUID)).toBe("22222222");
   });
 });

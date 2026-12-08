@@ -50,6 +50,18 @@ func NewCrossCompanyHandler(
 // franchise royalty when applicable. Cross-company lookup and write failures
 // are fail-fast so the chained handler does not continue to broker payouts.
 func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
+	if err := h.HandleSplit(ctx, in); err != nil {
+		return err
+	}
+	return h.HandleRoyalty(ctx, in)
+}
+
+// HandleSplit resolves and writes fixed partnership fees and the owner-company
+// commission slice BEFORE BrokerCommissionHandler runs, conserving exact
+// integer cents between owner and closing company. Non-net royalties are also
+// materialized here so SALE composition freeze includes them; net_commission
+// royalties are deferred to HandleRoyalty after broker commissions exist.
+func (h *CrossCompanyHandler) HandleSplit(ctx context.Context, in ContractFinancialsInput) error {
 	if h.crossRepo == nil {
 		return nil
 	}
@@ -78,6 +90,7 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	}
 
 	ownerShareCents := valueobjects.NewMoney(commissionCents).Percentage(ownerPct).Cents()
+	closingShareCents := commissionCents - ownerShareCents
 	if ownerShareCents > 0 {
 		if h.txService == nil {
 			return fmt.Errorf("cross-company owner-share transaction service is required for partnership %s", pf.ID)
@@ -86,14 +99,21 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 			return fmt.Errorf("cross-company settlement carrier is required for partnership %s", pf.ID)
 		}
 	}
+	if pf.IsFranchise() && pf.RoyaltyPercentage > 0 {
+		if h.partnerRoyaltyService == nil {
+			return fmt.Errorf("cross-company franchise royalty for partnership %s: partner royalty service is required", pf.ID)
+		}
+		if pf.EffectiveRoyaltyBase() == "net_commission" && h.commissionService == nil {
+			return fmt.Errorf("cross-company franchise royalty for partnership %s: commission service is required for net-commission royalty", pf.ID)
+		}
+	}
 
-	// Write the royalty first. A failure stops the owner and broker legs. If the
-	// owner write then fails, retrying is safe because both writes use stable
-	// source-event identifiers.
+	// Write fixed fees & non-net royalty first; net_commission royalty waits for
+	// HandleRoyalty after broker commissions exist.
 	royaltyAmountCents := int64(0)
 	royaltyPayeeTenant := ""
-	if pf.IsFranchise() {
-		royaltyAmountCents, royaltyPayeeTenant, err = h.writeFranchiseRoyalty(ctx, in, pf, float64(commissionCents)/100.0)
+	if pf.IsFranchise() && pf.EffectiveRoyaltyBase() != "net_commission" {
+		royaltyAmountCents, royaltyPayeeTenant, err = h.writeFranchiseRoyalty(ctx, in, pf, dealValueCents, commissionCents)
 		if err != nil {
 			return fmt.Errorf("cross-company franchise royalty for partnership %s: %w", pf.ID, err)
 		}
@@ -110,13 +130,11 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 		}
 	}
 	if ownerShareCents > 0 {
-		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionCents, ownerPct); err != nil {
+		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, ownerShareCents, ownerPct); err != nil {
 			return fmt.Errorf("cross-company owner share for partnership %s: %w", pf.ID, err)
 		}
 	}
 
-	// Publish the settlement only after every monetary write succeeded. The
-	// payout step must never observe a share that failed to reach the ledger.
 	if in.CrossCompany != nil {
 		if len(fees) > 0 {
 			in.CrossCompany.FeePayerTenant = fees[0].PayerTenant
@@ -126,24 +144,56 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 		in.CrossCompany.OwnerPercentage = ownerPct
 		in.CrossCompany.ClosingPercentage = closingPct
 		in.CrossCompany.OwnerAmountCents = ownerShareCents
+		in.CrossCompany.ClosingAmountCents = closingShareCents
+		in.CrossCompany.HasClosingAmount = true
 		in.CrossCompany.RoyaltyPercentage = pf.RoyaltyPercentage
 		in.CrossCompany.RoyaltyBaseMode = pf.EffectiveRoyaltyBase()
 		in.CrossCompany.RoyaltyAmountCents = royaltyAmountCents
 		in.CrossCompany.RoyaltyPayeeTenant = royaltyPayeeTenant
 	}
 
-	// The broker step runs next and distributes only the closing company's
-	// slice. The owner-company share above plus this reduced slice conserve
-	// exactly 100% of the original commission base.
+	// Keep payload percentage aligned for downstream observability/logs while
+	// BrokerCommissionHandler consumes exact ClosingAmountCents so owner +
+	// closing shares never gain or lose rounding cents.
 	p.CommissionPct = p.CommissionPct * closingPct / 100
 	return nil
 }
 
-func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, contractID, dealID, ownerTenant string, commissionCents int64, ownerPct float64) error {
+// HandleRoyalty records net_commission franchise royalties AFTER
+// BrokerCommissionHandler has materialized the deal commissions.
+func (h *CrossCompanyHandler) HandleRoyalty(ctx context.Context, in ContractFinancialsInput) error {
+	if h.crossRepo == nil || in.CrossCompany == nil || in.CrossCompany.PartnershipID == "" {
+		return nil
+	}
+	if in.CrossCompany.RoyaltyPercentage <= 0 || in.CrossCompany.RoyaltyBaseMode != "net_commission" {
+		return nil
+	}
+	p := in.Payload
+	pf, _, err := repository.ResolveDealPartnership(ctx, h.crossRepo, p.DealID, p.PropertyID, p.TenantID)
+	if err != nil {
+		return fmt.Errorf("condições financeiras da parceria: %w", err)
+	}
+	if pf == nil || !pf.IsFranchise() {
+		return nil
+	}
+	dealValueCents := valueobjects.NewMoneyFromFloat(p.Value).Cents()
+	commissionCents := in.CrossCompany.OwnerAmountCents + in.CrossCompany.ClosingAmountCents
+	if !in.CrossCompany.HasClosingAmount {
+		commissionCents = valueobjects.NewMoney(dealValueCents).Percentage(p.CommissionPct).Cents()
+	}
+	royaltyAmountCents, royaltyPayeeTenant, err := h.writeFranchiseRoyalty(ctx, in, pf, dealValueCents, commissionCents)
+	if err != nil {
+		return fmt.Errorf("cross-company franchise royalty for partnership %s: %w", pf.ID, err)
+	}
+	in.CrossCompany.RoyaltyAmountCents = royaltyAmountCents
+	in.CrossCompany.RoyaltyPayeeTenant = royaltyPayeeTenant
+	return nil
+}
+
+func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, _ string, contractID, dealID, ownerTenant string, ownerShareCents int64, ownerPct float64) error {
 	if h.txService == nil {
 		return fmt.Errorf("transaction service is required")
 	}
-	ownerShareCents := valueobjects.NewMoney(commissionCents).Percentage(ownerPct).Cents()
 	if ownerShareCents <= 0 {
 		return nil
 	}
@@ -158,13 +208,13 @@ func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, cont
 	return nil
 }
 
-func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in ContractFinancialsInput, pf *repository.PartnershipFinancials, commissionAmount float64) (int64, string, error) {
+func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in ContractFinancialsInput, pf *repository.PartnershipFinancials, dealValueCents, commissionCents int64) (int64, string, error) {
 	p := in.Payload
 	if pf.RoyaltyPercentage <= 0 {
 		return 0, "", nil
 	}
 
-	var totalDeductions float64
+	var totalDeductionsCents int64
 	if pf.EffectiveRoyaltyBase() == "net_commission" {
 		if h.commissionService == nil {
 			return 0, "", fmt.Errorf("commission service is required for net-commission royalty")
@@ -175,11 +225,11 @@ func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in Cont
 			return 0, "", fmt.Errorf("load commissions for net-commission royalty: %w", err)
 		}
 		for _, c := range commissions {
-			totalDeductions += c.SumDeductions()
+			totalDeductionsCents += valueobjects.NewMoneyFromFloat(c.SumDeductions()).Cents()
 		}
 	}
-	base := royaltyBaseAmount(pf.EffectiveRoyaltyBase(), p.Value, commissionAmount, totalDeductions)
-	if base <= 0 {
+	baseCents := royaltyBaseAmountCents(pf.EffectiveRoyaltyBase(), dealValueCents, commissionCents, totalDeductionsCents)
+	if baseCents <= 0 {
 		return 0, "", nil
 	}
 	if h.partnerRoyaltyService == nil {
@@ -191,7 +241,7 @@ func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in Cont
 		return 0, "", fmt.Errorf("invalid franchise direction for partnership %s", pf.ID)
 	}
 	sourceEventID := events.DeriveNotificationID(in.EventID, "partner_royalty", pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant)
-	royalty, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceEventID, pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant, base, pf.RoyaltyPercentage)
+	royalty, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceEventID, pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant, float64(baseCents)/100.0, pf.RoyaltyPercentage)
 	if err != nil {
 		log.Printf("[WARN] cross-company: failed to record franchise royalty for deal %s partnership %s: %v", p.DealID, pf.ID, err)
 		return 0, "", err

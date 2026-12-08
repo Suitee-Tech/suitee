@@ -20,7 +20,7 @@
 // app admin (compatibilidade).
 type SessionRefreshListener = (active: boolean) => void;
 
-export type SessionRefreshHub = {
+export type SessionRefreshHub<R = string> = {
   /** Há renovação de sessão em andamento neste momento? */
   isActive: () => boolean;
   /** Observa o começo/fim de uma renovação de sessão. */
@@ -29,13 +29,13 @@ export type SessionRefreshHub = {
    * Executa `work` uma única vez por vez. Chamadas concorrentes recebem a MESMA
    * promise (a primeira é quem de fato troca o refresh token).
    */
-  run: <T>(work: () => Promise<T>) => Promise<T>;
+  run: (work: () => Promise<R>) => Promise<R>;
   /** Só para testes: zera o estado do hub entre casos. */
   resetForTests: () => void;
 };
 
-export function createSessionRefreshHub(): SessionRefreshHub {
-  let inFlight: Promise<unknown> | null = null;
+export function createSessionRefreshHub<R = string>(): SessionRefreshHub<R> {
+  let inFlight: Promise<R> | null = null;
   let active = false;
   const listeners = new Set<SessionRefreshListener>();
 
@@ -50,8 +50,8 @@ export function createSessionRefreshHub(): SessionRefreshHub {
     });
   }
 
-  function run<T>(work: () => Promise<T>): Promise<T> {
-    if (inFlight) return inFlight as Promise<T>;
+  function run(work: () => Promise<R>): Promise<R> {
+    if (inFlight) return inFlight;
 
     notify(true);
     const promise = (async () => {
@@ -86,7 +86,7 @@ export function createSessionRefreshHub(): SessionRefreshHub {
 
 // Hub padrão do app admin. O portal cria o próprio hub em
 // apps/portal/services/portal-api.ts (ciclo de sessão independente).
-const adminHub = createSessionRefreshHub();
+const adminHub = createSessionRefreshHub<string>();
 
 export function isSessionRefreshActive(): boolean {
   return adminHub.isActive();
@@ -96,7 +96,7 @@ export function subscribeSessionRefresh(listener: SessionRefreshListener): () =>
   return adminHub.subscribe(listener);
 }
 
-export function runSessionRefresh<T>(work: () => Promise<T>): Promise<T> {
+export function runSessionRefresh(work: () => Promise<string>): Promise<string> {
   return adminHub.run(work);
 }
 

@@ -208,36 +208,26 @@ func (e *SignatureEnvelope) MarkSignerViewed(clicksignKey string, viewedAt time.
 // MarkSignerSigned localiza o signer pela ClicksignSignerKey e o marca como
 // SIGNED. Retorna o signer atualizado e se TODOS já assinaram.
 func (e *SignatureEnvelope) MarkSignerSigned(clicksignKey string, signedAt time.Time) (*Signer, bool) {
-	var sig *Signer
-	allSigned := true
+	if e.IsTerminal() || strings.TrimSpace(clicksignKey) == "" {
+		return nil, false
+	}
 	for i := range e.Signers {
 		if e.Signers[i].ClicksignSignerKey == clicksignKey {
-			e.Signers[i].Status = SignerStatusSigned
-			e.Signers[i].SignedAt = &signedAt
-			sig = &e.Signers[i]
-		}
-		if e.Signers[i].Status != SignerStatusSigned {
-			allSigned = false
+			return e.markSignerSignedAt(i, signedAt)
 		}
 	}
-	if sig != nil {
-		if allSigned {
-			e.Status = StatusFinished
-			e.FinishedAt = &signedAt
-		} else {
-			e.Status = StatusPartiallySigned
-		}
-		e.UpdatedAt = time.Now()
-	}
-	return sig, allSigned
+	return nil, false
 }
 
 // MarkRefused marca o envelope inteiro como REFUSED e o signer (se identificado)
 // como REFUSED. Se clicksignKey for vazio, apenas o envelope é marcado.
 func (e *SignatureEnvelope) MarkRefused(clicksignKey, _ string) *Signer {
+	if e.IsTerminal() {
+		return nil
+	}
 	var sig *Signer
 	now := time.Now()
-	if clicksignKey != "" {
+	if strings.TrimSpace(clicksignKey) != "" {
 		for i := range e.Signers {
 			if e.Signers[i].ClicksignSignerKey == clicksignKey {
 				e.Signers[i].Status = SignerStatusRefused
@@ -251,6 +241,9 @@ func (e *SignatureEnvelope) MarkRefused(clicksignKey, _ string) *Signer {
 }
 
 func (e *SignatureEnvelope) MarkCanceled() {
+	if e.IsTerminal() {
+		return
+	}
 	e.Status = StatusCanceled
 	e.UpdatedAt = time.Now()
 }
@@ -290,6 +283,9 @@ func (e *SignatureEnvelope) IsTerminal() bool {
 // `deadline` e `expired` da Clicksign. FinishedAt permanece null porque o
 // envelope NÃO foi concluído — apenas atingiu o prazo.
 func (e *SignatureEnvelope) MarkExpired(at time.Time) {
+	if e.IsTerminal() {
+		return
+	}
 	e.Status = StatusExpired
 	if at.IsZero() {
 		at = time.Now()
@@ -330,11 +326,39 @@ func (e *SignatureEnvelope) SignerByEmail(email string) *Signer {
 // them as SIGNED — used as a fallback when the provider key does not match.
 // Returns the updated signer and whether all signers have now signed.
 func (e *SignatureEnvelope) MarkSignerSignedByEmail(email string, signedAt time.Time) (*Signer, bool) {
-	lower := strings.ToLower(email)
+	if e.IsTerminal() || strings.TrimSpace(email) == "" {
+		return nil, false
+	}
+	lower := strings.ToLower(strings.TrimSpace(email))
 	for i := range e.Signers {
-		if strings.ToLower(e.Signers[i].Email) == lower {
-			return e.MarkSignerSigned(e.Signers[i].ClicksignSignerKey, signedAt)
+		if strings.ToLower(strings.TrimSpace(e.Signers[i].Email)) == lower {
+			return e.markSignerSignedAt(i, signedAt)
 		}
 	}
 	return nil, false
+}
+
+func (e *SignatureEnvelope) markSignerSignedAt(idx int, signedAt time.Time) (*Signer, bool) {
+	if signedAt.IsZero() {
+		signedAt = time.Now()
+	}
+	e.Signers[idx].Status = SignerStatusSigned
+	e.Signers[idx].SignedAt = &signedAt
+	sig := &e.Signers[idx]
+
+	allSigned := true
+	for i := range e.Signers {
+		if e.Signers[i].Status != SignerStatusSigned {
+			allSigned = false
+			break
+		}
+	}
+	if allSigned {
+		e.Status = StatusFinished
+		e.FinishedAt = &signedAt
+	} else {
+		e.Status = StatusPartiallySigned
+	}
+	e.UpdatedAt = time.Now()
+	return sig, allSigned
 }

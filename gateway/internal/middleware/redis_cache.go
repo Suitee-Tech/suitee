@@ -64,8 +64,11 @@ func RedisCache(rdb *redis.Client) gin.HandlerFunc {
 			return
 		}
 
-		tenantHeader := c.GetHeader("X-Tenant-Id")
-		rawKey := c.Request.URL.Path + "?" + c.Request.URL.RawQuery + "|" + tenantHeader + "|" + authHeader
+		tenantHeader := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Tenant-Id")))
+		siteHost := strings.ToLower(strings.TrimSpace(c.GetHeader("X-Site-Host")))
+		reqHost := strings.ToLower(strings.TrimSpace(c.Request.Host))
+		origin := strings.ToLower(strings.TrimSpace(c.GetHeader("Origin")))
+		rawKey := c.Request.URL.Path + "?" + c.Request.URL.RawQuery + "|" + tenantHeader + "|" + siteHost + "|" + reqHost + "|" + origin + "|" + authHeader
 		hash := sha256.Sum256([]byte(rawKey))
 		cacheKey := "gateway:cache:" + hex.EncodeToString(hash[:])
 

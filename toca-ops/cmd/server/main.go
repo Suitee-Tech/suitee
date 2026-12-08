@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-ops/internal/handlers"
 	"github.com/oginoino/toca/toca-ops/internal/repositories/postgres"
 	"github.com/oginoino/toca/toca-ops/internal/services"
@@ -86,6 +88,10 @@ func main() {
 		ticketService.WithStorage(storageService)
 		log.Println("Storage configured for inspection photo uploads")
 	}
+	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
+		inspectionService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
+		log.Println("ClamAV virus scanner wired for inspection uploads")
+	}
 	// Issue #435 — wire renderer de PDF para gerar laudo de vistoria.
 	// Sem GOTENBERG_URL, NewRendererFromEnv devolve NoopRenderer e
 	// GenerateLaudoPDF falha com erro descritivo (503) — operador
@@ -125,8 +131,10 @@ func main() {
 
 	// Start Server
 	srv := &http.Server{
-		Addr:    ":" + cfg.Port,
-		Handler: r,
+		Addr:              ":" + cfg.Port,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	go func() {

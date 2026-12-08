@@ -42,6 +42,10 @@ var (
 	// ErrInvalidPayload: corpo não é JSON do payload de lead, ou sem
 	// email e telefone → 400.
 	ErrInvalidPayload = errors.New("invalid webhook payload")
+	// ErrCRMUpstreamFailed: falha ao encaminhar o lead para o toca-crm → 502.
+	// Propagar o erro permite que o portal externo tente reenvio automático em
+	// vez de silenciar falhas com HTTP 2xx.
+	ErrCRMUpstreamFailed = errors.New("failed to forward lead to CRM")
 )
 
 // defaultWebhookRatePerMin é o limite por integração (eventos/minuto).
@@ -299,62 +303,73 @@ func (s *WebhookService) ProcessWebhookWithHeaders(ctx context.Context, integrat
 
 	// 8. Idempotency from the provider's stable identifier. Grupo OLX retries
 	// the same originLeadId; return a duplicate result without creating a CRM
-	// record twice.
+	// record twice, EXCEPT when the previous attempt failed to reach the CRM.
+	var portalLead *lead.PortalLead
 	if payload.OriginLeadID != "" {
 		existing, err := s.leadRepo.FindByOriginLeadID(ctx, integ.TenantID, integ.ID, payload.OriginLeadID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to check origin lead id: %w", err)
 		}
 		if existing != nil {
-			duplicate := *existing
-			duplicate.MarkDuplicate()
-			return &duplicate, nil
-		}
-	}
-
-	// 9. Create portal lead record
-	portalLead := lead.NewPortalLead(
-		integ.TenantID,
-		integ.ID,
-		integ.Portal,
-		string(rawBody),
-		payload.Name,
-		payload.Email,
-		payload.Phone,
-		payload.Message,
-		payload.PortalListingID,
-	)
-
-	portalLead.OriginLeadID = payload.OriginLeadID
-	portalLead.OriginListingID = payload.OriginListingID
-	portalLead.ClientListingID = payload.ClientListingID
-	portalLead.LeadOrigin = payload.LeadOrigin
-	portalLead.TransactionType = payload.TransactionType
-	portalLead.Temperature = payload.Temperature
-	portalLead.ExtraData = payload.ExtraData
-	portalLead.PropertyID = payload.PropertyID
-
-	if err := s.leadRepo.Create(ctx, portalLead); err != nil {
-		// A concurrent retry may win the unique originLeadId insert. Re-read
-		// before returning 500 so the provider receives a 2xx idempotent result.
-		if payload.OriginLeadID != "" {
-			if existing, findErr := s.leadRepo.FindByOriginLeadID(ctx, integ.TenantID, integ.ID, payload.OriginLeadID); findErr == nil && existing != nil {
+			if existing.Status != lead.PortalLeadFailed {
 				duplicate := *existing
 				duplicate.MarkDuplicate()
 				return &duplicate, nil
 			}
+			portalLead = existing
 		}
-		return nil, fmt.Errorf("failed to store portal lead: %w", err)
 	}
 
-	// 10. Fallback duplicate detection for providers without a stable lead ID
-	if payload.Email != "" || payload.Phone != "" {
-		existing, err := s.leadRepo.FindDuplicate(ctx, integ.TenantID, integ.ID, payload.Email, payload.Phone, portalLead.PropertyID)
-		if err == nil && existing != nil && existing.ID != portalLead.ID {
-			portalLead.MarkDuplicate()
-			_ = s.leadRepo.Update(ctx, portalLead)
-			log.Printf("[WebhookService] Duplicate lead detected for email %s, tenant %s", payload.Email, integ.TenantID)
-			return portalLead, nil
+	if portalLead == nil {
+		// 9. Create portal lead record
+		portalLead = lead.NewPortalLead(
+			integ.TenantID,
+			integ.ID,
+			integ.Portal,
+			string(rawBody),
+			payload.Name,
+			payload.Email,
+			payload.Phone,
+			payload.Message,
+			payload.PortalListingID,
+		)
+
+		portalLead.OriginLeadID = payload.OriginLeadID
+		portalLead.OriginListingID = payload.OriginListingID
+		portalLead.ClientListingID = payload.ClientListingID
+		portalLead.LeadOrigin = payload.LeadOrigin
+		portalLead.TransactionType = payload.TransactionType
+		portalLead.Temperature = payload.Temperature
+		portalLead.ExtraData = payload.ExtraData
+		portalLead.PropertyID = payload.PropertyID
+
+		if err := s.leadRepo.Create(ctx, portalLead); err != nil {
+			// A concurrent retry may win the unique originLeadId insert. Re-read
+			// before returning 500 so the provider receives a 2xx idempotent result.
+			if payload.OriginLeadID != "" {
+				if existing, findErr := s.leadRepo.FindByOriginLeadID(ctx, integ.TenantID, integ.ID, payload.OriginLeadID); findErr == nil && existing != nil {
+					if existing.Status != lead.PortalLeadFailed {
+						duplicate := *existing
+						duplicate.MarkDuplicate()
+						return &duplicate, nil
+					}
+					portalLead = existing
+				}
+			}
+			if portalLead.ID == "" || portalLead.Status != lead.PortalLeadFailed {
+				return nil, fmt.Errorf("failed to store portal lead: %w", err)
+			}
+		}
+
+		// 10. Fallback duplicate detection for providers without a stable lead ID
+		if payload.Email != "" || payload.Phone != "" {
+			existing, err := s.leadRepo.FindDuplicate(ctx, integ.TenantID, integ.ID, payload.Email, payload.Phone, portalLead.PropertyID)
+			if err == nil && existing != nil && existing.ID != portalLead.ID {
+				portalLead.MarkDuplicate()
+				_ = s.leadRepo.Update(ctx, portalLead)
+				log.Printf("[WebhookService] Duplicate lead detected for email %s, tenant %s", payload.Email, integ.TenantID)
+				return portalLead, nil
+			}
 		}
 	}
 
@@ -364,7 +379,7 @@ func (s *WebhookService) ProcessWebhookWithHeaders(ctx context.Context, integrat
 		portalLead.MarkFailed(err.Error())
 		_ = s.leadRepo.Update(ctx, portalLead)
 		log.Printf("[WebhookService] Failed to create CRM lead: %v", err)
-		return portalLead, nil // Don't return error, lead is stored
+		return nil, err
 	}
 
 	portalLead.MarkProcessed(crmLeadID)
@@ -414,10 +429,14 @@ func (s *WebhookService) createCRMLead(ctx context.Context, integ *integration.P
 		return "", err
 	}
 
-	url := fmt.Sprintf("%s/api/v1/leads", s.crmServiceURL)
+	if strings.TrimSpace(s.crmServiceURL) == "" {
+		return "", fmt.Errorf("%w: CRM_SERVICE_URL not configured", ErrCRMUpstreamFailed)
+	}
+
+	url := fmt.Sprintf("%s/api/v1/leads", strings.TrimRight(s.crmServiceURL, "/"))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %v", ErrCRMUpstreamFailed, err)
 	}
 
 	req.Header.Set("X-Internal-Key", s.internalKey)
@@ -426,13 +445,25 @@ func (s *WebhookService) createCRMLead(ctx context.Context, integ *integration.P
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("failed to call toca-crm: %w", err)
+		return "", fmt.Errorf("%w: %v", ErrCRMUpstreamFailed, err)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusConflict {
+		var result struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&result); err == nil && result.Data.ID != "" {
+			return result.Data.ID, nil
+		}
+		return "", nil
+	}
+
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return "", fmt.Errorf("toca-crm returned status %d: %s", resp.StatusCode, string(respBody))
+		return "", fmt.Errorf("%w: status %d: %s", ErrCRMUpstreamFailed, resp.StatusCode, string(respBody))
 	}
 
 	var result struct {
@@ -442,7 +473,7 @@ func (s *WebhookService) createCRMLead(ctx context.Context, integ *integration.P
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("failed to decode CRM response: %w", err)
+		return "", fmt.Errorf("%w: decode CRM response: %v", ErrCRMUpstreamFailed, err)
 	}
 
 	return result.Data.ID, nil

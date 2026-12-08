@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"html"
 	"log"
 	"strings"
 	"sync"
@@ -204,9 +205,9 @@ func (e *ChatReminderEngine) sendReminder(ctx context.Context, cand repository.C
 		channelName = "uma conversa"
 	}
 	snippet := strings.TrimSpace(cand.Snippet)
-	body := fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você tem uma mensagem não lida de <strong>%s</strong> em <strong>%s</strong>.</p>", sender, channelName)
+	body := fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você tem uma mensagem não lida de <strong>%s</strong> em <strong>%s</strong>.</p>", html.EscapeString(sender), html.EscapeString(channelName))
 	if snippet != "" {
-		body += fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 14px; color: #6b7280;'>\"%s\"</p>", snippet)
+		body += fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 14px; color: #6b7280;'>\"%s\"</p>", html.EscapeString(snippet))
 	}
 
 	dispatched, _ := e.notifier.Notify(ctx, NotifyOptions{

@@ -304,6 +304,7 @@ func (r *transferPostgresRepository) getTransferByDeductionClaim(ctx context.Con
 		JOIN financial.transfers t
 		  ON t.id = c.transfer_id
 		 AND t.tenant_id = c.tenant_id
+		 AND t.deleted_at IS NULL
 		WHERE c.tenant_id = $1
 		  AND c.reference_id = $2
 		LIMIT 1
@@ -543,7 +544,7 @@ func (r *transferPostgresRepository) UpdateIfVersion(ctx context.Context, item *
 }
 
 func (r *transferPostgresRepository) UpdateStatus(ctx context.Context, tenantID, id string, status transfer.Status) error {
-	_, err := r.db.Exec(ctx, "UPDATE financial.transfers SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.transfers SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", status, id, tenantID)
 	return err
 }
 

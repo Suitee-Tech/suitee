@@ -52,6 +52,13 @@ type AuthService struct {
 	credentialServiceRepo auth.ServiceRepository
 	// otpLimiter aplica a cota POR CONTATO do /auth/otp/request (M14).
 	otpLimiter *OTPContactLimiter
+	db         *database.PostgresDB
+}
+
+// WithDB attaches the Postgres handle used for transactional FOR UPDATE locks.
+func (s *AuthService) WithDB(db *database.PostgresDB) *AuthService {
+	s.db = db
+	return s
 }
 
 type otpStore interface {
@@ -416,6 +423,22 @@ var (
 	ErrAuthUpstreamUnavailable = errors.New("auth upstream unavailable")
 )
 
+// PartialRefreshUpstreamError preserves a rotated TokenPair issued by GoTrue
+// when a post-rotation step encounters an upstream/DB unavailability so HTTP
+// handlers can still write the new cookie instead of dropping a single-use token.
+type PartialRefreshUpstreamError struct {
+	Tokens *auth.TokenPair
+	Err    error
+}
+
+func (e *PartialRefreshUpstreamError) Error() string {
+	return e.Err.Error()
+}
+
+func (e *PartialRefreshUpstreamError) Unwrap() error {
+	return e.Err
+}
+
 func wrapAuthUpstreamErr(err error) error {
 	if supabaseauth.IsUpstreamUnavailable(err) || database.IsTimeout(err) {
 		return fmt.Errorf("%w: %v", ErrAuthUpstreamUnavailable, err)
@@ -442,13 +465,23 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 	// membership_refresh.go. O portal tem modelo de vínculo próprio (lead/deal,
 	// não CompanyMember), então a checagem vale só para o contexto de operador.
 	portal := len(isPortal) > 0 && isPortal[0]
-	if !portal {
-		if err := s.assertMembershipOnRefresh(ctx, session); err != nil {
-			if upstream := wrapAuthUpstreamErr(err); upstream != nil {
-				return nil, upstream
+	var checkErr error
+	if portal {
+		checkErr = s.assertAccountActiveOnRefresh(ctx, session)
+	} else {
+		checkErr = s.assertMembershipOnRefresh(ctx, session)
+	}
+	if checkErr != nil {
+		if upstream := wrapAuthUpstreamErr(checkErr); upstream != nil {
+			return nil, &PartialRefreshUpstreamError{
+				Tokens: &auth.TokenPair{
+					AccessToken:  session.AccessToken,
+					RefreshToken: session.RefreshToken,
+				},
+				Err: upstream,
 			}
-			return nil, err
 		}
+		return nil, checkErr
 	}
 
 	return &auth.TokenPair{
@@ -462,94 +495,118 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 		return nil, errors.New("supabase auth not configured")
 	}
 
-	// 1. Verify User
-	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	// 1. Verify User via service pool when wired so RLS doesn't hide rows when
+	// context carries no tenant or differs from the target company.
+	userAcc, err := s.getAccountForRefresh(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	if userAcc == nil {
 		return nil, errors.New("user not found")
 	}
-
-	// 2. Verify Company Membership
-	companyAcc, err := s.accountRepo.GetByID(ctx, companyID)
-	if err != nil {
-		return nil, err
-	}
-	if companyAcc == nil || companyAcc.Type != account.AccountTypeCompany {
-		return nil, errors.New("company not found")
+	if userAcc.Individual != nil && !userAcc.Individual.IsActive {
+		return nil, ErrAccountInactive
 	}
 
-	isMember := false
-	memberActive := false
-	for _, member := range companyAcc.Company.Members {
-		if member.AccountID == userID {
+	// 2 & 3. Verify company membership and persist lazy role defaults inside a
+	// transaction with SELECT ... FOR UPDATE so concurrent member updates cannot be overwritten.
+	var (
+		permission     = "member"
+		functionalRole string
+	)
+	switchTxFn := func(txCtx context.Context) error {
+		var companyAcc *account.Account
+		if s.accountServiceRepo != nil {
+			companyAcc, err = getAccountForUpdateService(txCtx, s.accountServiceRepo, companyID)
+		} else {
+			companyAcc, err = getAccountForUpdate(txCtx, s.accountRepo, companyID)
+		}
+		if err != nil {
+			return err
+		}
+		if companyAcc == nil || companyAcc.Type != account.AccountTypeCompany || companyAcc.Company == nil {
+			return errors.New("company not found")
+		}
+
+		isMember := false
+		memberActive := false
+		memberIndex := -1
+		for i, member := range companyAcc.Company.Members {
+			if member.AccountID == userID {
+				isMember = true
+				memberActive = member.Active()
+				permission = member.Profile
+				functionalRole = member.FunctionalRole
+				memberIndex = i
+				break
+			}
+		}
+		if !isMember && strings.TrimSpace(companyAcc.Company.OwnerID) == userID {
 			isMember = true
-			memberActive = member.Active()
-			break
+			memberActive = true
+			permission = "owner"
+			functionalRole = "admin"
 		}
-	}
-
-	if !isMember {
-		return nil, errors.New("user is not a member of this company")
-	}
-
-	// P2/M7: vínculo suspenso não recebe token novo. Sem isto, o usuário
-	// suspenso voltaria a entrar trocando de contexto (a marca de revogação
-	// cobre o token vigente, não a emissão de um novo).
-	if !memberActive {
-		audit.Record(ctx, audit.Entry{
-			Action:     "auth.switch_context_denied_inactive_member",
-			EntityType: "company_member",
-			EntityID:   userID,
-			Metadata:   map[string]any{"company_id": companyID},
-		})
-		logger.Warn("auth.switch_context_denied_inactive_member",
-			"event", "auth.switch_context_denied_inactive_member",
-			"company_id", companyID, "account_id", userID)
-		return nil, ErrMembershipInactive
-	}
-
-	// 3. Determine role/profile in the specific company
-	permission := "member" // default
-	functionalRole := ""
-	memberIndex := -1
-	for i, member := range companyAcc.Company.Members {
-		if member.AccountID == userID {
-			permission = member.Profile
-			functionalRole = member.FunctionalRole
-			memberIndex = i
-			break
+		if !isMember {
+			return errors.New("user is not a member of this company")
 		}
-	}
 
-	// Immediate upgrade if user is owner
-	if permission == "owner" && functionalRole != "admin" {
-		functionalRole = "admin"
-		if memberIndex != -1 {
-			companyAcc.Company.Members[memberIndex].FunctionalRole = "admin"
-			_ = s.accountRepo.Update(ctx, companyAcc)
+		// P2/M7: vínculo suspenso não recebe token novo. Sem isto, o usuário
+		// suspenso voltaria a entrar trocando de contexto (a marca de revogação
+		// cobre o token vigente, não a emissão de um novo).
+		if !memberActive {
+			audit.Record(txCtx, audit.Entry{
+				Action:     "auth.switch_context_denied_inactive_member",
+				EntityType: "company_member",
+				EntityID:   userID,
+				Metadata:   map[string]any{"company_id": companyID},
+			})
+			logger.Warn("auth.switch_context_denied_inactive_member",
+				"event", "auth.switch_context_denied_inactive_member",
+				"company_id", companyID, "account_id", userID)
+			return ErrMembershipInactive
 		}
-	}
 
-	// Lazy migration: if FunctionalRole is empty, fetch default and save it
-	if functionalRole == "" {
-		if s.tenantSettingsRepo != nil {
-			defRole, err := s.tenantSettingsRepo.GetDefaultRole(ctx, companyID)
-			if err != nil || defRole == "" {
-				functionalRole = "corretor" // fallback
-			} else {
+		dirty := false
+		if permission == "owner" && functionalRole != "admin" {
+			functionalRole = "admin"
+			if memberIndex != -1 {
+				companyAcc.Company.Members[memberIndex].FunctionalRole = "admin"
+				dirty = true
+			}
+		}
+		if functionalRole == "" {
+			if s.tenantSettingsRepo != nil {
+				defRole, err := s.tenantSettingsRepo.GetDefaultRole(txCtx, companyID)
+				if err != nil {
+					return fmt.Errorf("resolve default role: %w", err)
+				}
 				functionalRole = defRole
 			}
-		} else {
-			functionalRole = "corretor" // fallback
+			if functionalRole == "" {
+				functionalRole = "corretor"
+			}
+			if memberIndex != -1 {
+				companyAcc.Company.Members[memberIndex].FunctionalRole = functionalRole
+				dirty = true
+			}
 		}
+		if dirty {
+			companyAcc.UpdatedAt = time.Now()
+			if s.accountServiceRepo != nil {
+				return s.accountServiceRepo.UpdateService(txCtx, companyAcc)
+			}
+			return s.accountRepo.Update(txCtx, companyAcc)
+		}
+		return nil
+	}
 
-		if memberIndex != -1 {
-			companyAcc.Company.Members[memberIndex].FunctionalRole = functionalRole
-			// Save the updated company member
-			_ = s.accountRepo.Update(ctx, companyAcc)
+	if s.db != nil && s.accountServiceRepo != nil {
+		if err := s.db.RunInServiceContext(ctx, switchTxFn); err != nil {
+			return nil, err
 		}
+	} else if err := runInAccountTx(ctx, s.db, switchTxFn); err != nil {
+		return nil, err
 	}
 
 	// Papel BASE do perfil de acesso: quando o membro tem um perfil
@@ -560,9 +617,11 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 	// (incidente de 2026-09-21).
 	baseRole := ""
 	if pkgAuth.IsAccessProfileID(functionalRole) && s.tenantSettingsRepo != nil {
-		if resolved, err := s.tenantSettingsRepo.GetAccessProfileBaseRole(ctx, companyID, functionalRole); err == nil {
-			baseRole = resolved
+		resolved, err := s.tenantSettingsRepo.GetAccessProfileBaseRole(ctx, companyID, functionalRole)
+		if err != nil {
+			return nil, fmt.Errorf("resolve access profile base role: %w", err)
 		}
+		baseRole = resolved
 	}
 
 	name := ""
@@ -882,6 +941,10 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		if err := s.accountServiceRepo.CreateService(ctx, acc); err != nil {
 			return nil, err
 		}
+	}
+
+	if acc.Individual != nil && !acc.Individual.IsActive {
+		return nil, ErrAccountInactive
 	}
 
 	appMeta := map[string]interface{}{

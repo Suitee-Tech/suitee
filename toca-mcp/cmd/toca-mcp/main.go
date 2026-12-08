@@ -12,8 +12,10 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -154,10 +156,7 @@ func sanitizarErroParaModelo(raw []byte) string {
 		return ""
 	}
 	masked := strings.TrimSpace(string(pkgpii.MaskJSONBytes([]byte(trimmed))))
-	if len(masked) > 500 {
-		masked = masked[:500]
-	}
-	return masked
+	return pkgpii.TruncateSafe(masked, 500)
 }
 
 func podarURLCredenciada(s string) (string, bool) {
@@ -848,25 +847,26 @@ type toolPermReq struct {
 //   - Admin: minRank=4
 var toolPermissions = map[string]toolPermReq{
 	// ── Financeiro leitura ─────────────────────────────────────────────────
-	// Requerem papel funcional "financeiro" OU rank ≥ 3 (gestor/admin).
+	// Requerem papel funcional "financeiro" OU "auditor" (alinhado a
+	// PermissionCatalog finance:read) OU rank ≥ 3 (gestor/admin).
 	// Um corretor (rank=2) não deve ver dados financeiros brutos da imobiliária.
-	"search_charges":            {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"search_transactions":       {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"search_transfers":          {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"search_invoices":           {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_financial_transactions":{minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_financial_charges":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_financial_transfers":   {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_financial_dashboard":   {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_financial_invoices":    {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_fiscal_reports":        {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_delinquency_aging":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
-	"get_financial_summary":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	"search_charges":            {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"search_transactions":       {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"search_transfers":          {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"search_invoices":           {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_financial_transactions":{minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_financial_charges":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_financial_transfers":   {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_financial_dashboard":   {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_financial_invoices":    {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_fiscal_reports":        {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_delinquency_aging":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
+	"get_financial_summary":     {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "auditor", "gestor", "admin"}},
 
 	// ── CRM operações sensíveis (gestor ou superior) ───────────────────────
 	// create_contract e create_deal geram compromissos financeiros/jurídicos.
-	"create_contract": {minRank: 3, allowedFunctionalRoles: nil},
-	"create_deal":     {minRank: 3, allowedFunctionalRoles: nil},
+	"create_contract":                    {minRank: 3, allowedFunctionalRoles: nil},
+	"create_deal":                        {minRank: 3, allowedFunctionalRoles: nil},
 	"create_deal_from_lead_and_property": {minRank: 3, allowedFunctionalRoles: nil},
 
 	// ── Operações destrutivas (gestor ou superior) ─────────────────────────
@@ -874,7 +874,8 @@ var toolPermissions = map[string]toolPermReq{
 	"unlink_lead_from_property":  {minRank: 3, allowedFunctionalRoles: nil},
 
 	// ── Configurações e dados de desempenho de corretores ──────────────────
-	"get_broker_performance": {minRank: 1, allowedFunctionalRoles: []string{"financeiro", "gestor", "admin"}},
+	// Alinhado a PermissionCatalog brokers:read (admin, gestor, operacoes).
+	"get_broker_performance": {minRank: 2, allowedFunctionalRoles: []string{"operacoes", "gestor", "admin"}},
 	"get_company_settings":   {minRank: 3, allowedFunctionalRoles: nil},
 }
 
@@ -1031,13 +1032,71 @@ func main() {
 		server.WithLogging(),
 	)
 
-	// ==========================================
-	// READ TOOLS (Consultas)
-	// ==========================================
+	registerCoreToolsAndResources(s, gatewayURL)
+
+	if corpus, err := helpcorpus.Load(helpCorpusDir()); err != nil {
+		logger.Error("Central de Ajuda indisponível — search_help/get_help_topic vão falhar", "error", err)
+	} else {
+		registerHelpTools(s, corpus)
+		logger.Info("Central de Ajuda carregada", "topicos", len(corpus.Topics))
+	}
+
+	// Instrumenta TODAS as ferramentas registradas de uma vez.
+	//
+	// Feito aqui, e não em cada um dos 56 registros, para não poluir o código e
+	// para que ferramentas adicionadas depois também sejam cobertas. Quando o
+	// cliente reporta "timeout waiting for SSE response", há duas causas
+	// possíveis e indistinguíveis sem log: a ferramenta não rodou, ou rodou e a
+	// resposta não voltou pelo stream SSE.
+	ferramentasRegistradas := s.ListTools()
+	logger.Info("instrumentando ferramentas", "total", len(ferramentasRegistradas))
+	for nome, st := range ferramentasRegistradas {
+		handlerOriginal := st.Handler
+		nome := nome
+		s.AddTools(server.ServerTool{
+			Tool:    st.Tool,
+			Handler: instrumentarFerramenta(nome, wrapWithRBAC(nome, handlerOriginal)),
+		})
+	}
+
+	// Set up Gin Router
+	router := newRouter(newMCPSSEServer(s))
+
+	srv := &http.Server{
+		Addr:    ":" + port,
+		Handler: router,
+	}
+
+	go func() {
+		logger.Info("Server started", "port", port)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Error("Failed to start server", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+	logger.Info("Shutting down toca-mcp server...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		logger.Error("Server forced to shutdown", "error", err)
+	}
+
+	logger.Info("toca-mcp server exiting")
+}
+
+func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 
 	s.AddTool(toolWithMeta(mcp.NewTool("get_company_settings",
 		mcp.WithDescription("Fetch the active company settings and white-label preferences (Theme, Appearance) for the current tenant."),
 	), "settings", "owner", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "owner"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "GET", "/api/v1/company-settings/appearance", nil)
 	})
 
@@ -1663,7 +1722,10 @@ func main() {
 	s.AddTool(toolWithMeta(mcp.NewTool("get_broker_performance",
 		mcp.WithDescription("Fetch performance metrics and statistics for a specific broker."),
 		mcp.WithString("broker_id", mcp.Required(), mcp.Description("The ID of the broker")),
-	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	), "crm", "broker", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "broker"); err != nil {
+			return mcp.NewToolResultError("forbidden"), nil
+		}
 		args := requestArgs(request)
 		brokerID, errRes := requireStringArg(args, "broker_id")
 		if errRes != nil {
@@ -1839,8 +1901,8 @@ func main() {
 		mcp.WithString("customer_id", mcp.Description("Optional customer ID (defaults to lead_id)")),
 		mcp.WithString("broker_id", mcp.Description("Optional broker ID (defaults to caller /auth/me)")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
-	), "deals", "broker", false, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := requireMinRole(ctx, "broker"); err != nil {
+	), "deals", "owner", false, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "owner"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
@@ -2007,8 +2069,8 @@ func main() {
 		mcp.WithString("deal_id", mcp.Required(), mcp.Description("Deal ID")),
 		mcp.WithString("item_id", mcp.Required(), mcp.Description("Checklist item ID")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
-	), "deals", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := requireMinRole(ctx, "broker"); err != nil {
+	), "deals", "owner", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "owner"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
@@ -2070,8 +2132,8 @@ func main() {
 		mcp.WithString("end_date", mcp.Description("Optional contract end date (YYYY-MM-DD or RFC3339)")),
 		mcp.WithString("content", mcp.Description("Optional contract HTML/content")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
-	), "contracts", "broker", false, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := requireMinRole(ctx, "broker"); err != nil {
+	), "contracts", "owner", false, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "owner"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
@@ -2341,8 +2403,8 @@ func main() {
 		mcp.WithString("property_id", mcp.Required(), mcp.Description("Property ID")),
 		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
-	), "inventory", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := requireMinRole(ctx, "broker"); err != nil {
+	), "inventory", "owner", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "owner"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
@@ -2483,8 +2545,8 @@ func main() {
 		mcp.WithBoolean("set_active_deal", mcp.Description("When true, sets the created deal as property active_deal (default true)")),
 		mcp.WithString("source", mcp.Description("Source for interested link (default mcp)")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, returns a preview without persisting changes.")),
-	), "deals", "broker", false, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if err := requireMinRole(ctx, "broker"); err != nil {
+	), "deals", "owner", false, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if err := requireMinRole(ctx, "owner"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
@@ -2776,62 +2838,6 @@ func main() {
 			}, nil
 		},
 	)
-
-	// Instrumenta TODAS as ferramentas registradas de uma vez.
-	//
-	// Feito aqui, e não em cada um dos 56 registros, para não poluir o código e
-	// para que ferramentas adicionadas depois também sejam cobertas. Quando o
-	// cliente reporta "timeout waiting for SSE response", há duas causas
-	// possíveis e indistinguíveis sem log: a ferramenta não rodou, ou rodou e a
-	// Central de Ajuda (docs/help-center) como tools locais para a Suitee IA.
-	// Registra ANTES da instrumentação para seguirem o mesmo caminho das demais.
-	if corpus, err := helpcorpus.Load(helpCorpusDir()); err != nil {
-		logger.Error("Central de Ajuda indisponível — search_help/get_help_topic vão falhar", "error", err)
-	} else {
-		registerHelpTools(s, corpus)
-		logger.Info("Central de Ajuda carregada", "topicos", len(corpus.Topics))
-	}
-
-	// resposta não voltou pelo stream SSE.
-	ferramentasRegistradas := s.ListTools()
-	logger.Info("instrumentando ferramentas", "total", len(ferramentasRegistradas))
-	for nome, st := range ferramentasRegistradas {
-		handlerOriginal := st.Handler
-		nome := nome
-		s.AddTools(server.ServerTool{
-			Tool:    st.Tool,
-			Handler: instrumentarFerramenta(nome, wrapWithRBAC(nome, handlerOriginal)),
-		})
-	}
-
-	// Set up Gin Router
-	router := newRouter(newMCPSSEServer(s))
-
-	srv := &http.Server{
-		Addr:    ":" + port,
-		Handler: router,
-	}
-
-	go func() {
-		logger.Info("Server started", "port", port)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("Failed to start server", "error", err)
-			os.Exit(1)
-		}
-	}()
-
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	logger.Info("Shutting down toca-mcp server...")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		logger.Error("Server forced to shutdown", "error", err)
-	}
-
-	logger.Info("toca-mcp server exiting")
 }
 
 // jwksURLFromEnv resolve a URL do JWKS com a mesma precedência do pkg/config:
@@ -2940,6 +2946,79 @@ func newMCPSSEServer(s *server.MCPServer) *server.SSEServer {
 // assinatura. As rotas /mcp/* passam a viver num grupo com
 // pkgAuth.Middleware (mesmo JWKS dos outros 12 serviços) + requireVerifiedTenant.
 // Os probes de infraestrutura (/health, /live, /ready, /metrics) seguem públicos.
+type sseSessionOwner struct {
+	TenantID  string
+	AccountID string
+}
+
+type sseSessionRegistry struct {
+	mu       sync.RWMutex
+	sessions map[string]sseSessionOwner
+}
+
+func newSSESessionRegistry() *sseSessionRegistry {
+	return &sseSessionRegistry{sessions: make(map[string]sseSessionOwner)}
+}
+
+func (r *sseSessionRegistry) Register(sessionID, tenantID, accountID string) {
+	if sessionID == "" {
+		return
+	}
+	r.mu.Lock()
+	r.sessions[sessionID] = sseSessionOwner{
+		TenantID:  strings.TrimSpace(tenantID),
+		AccountID: strings.TrimSpace(accountID),
+	}
+	r.mu.Unlock()
+}
+
+func (r *sseSessionRegistry) Unregister(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	r.mu.Lock()
+	delete(r.sessions, sessionID)
+	r.mu.Unlock()
+}
+
+func (r *sseSessionRegistry) Authorize(sessionID, tenantID, accountID string) (known bool, allowed bool) {
+	r.mu.RLock()
+	owner, ok := r.sessions[sessionID]
+	r.mu.RUnlock()
+	if !ok {
+		return false, false
+	}
+	return true, owner.TenantID == strings.TrimSpace(tenantID) && owner.AccountID == strings.TrimSpace(accountID)
+}
+
+var sseEndpointSessionRe = regexp.MustCompile(`sessionId=([A-Za-z0-9._-]+)`)
+
+type sseSessionCaptureWriter struct {
+	gin.ResponseWriter
+	onSession func(string)
+	captured  bool
+	buf       bytes.Buffer
+}
+
+func (w *sseSessionCaptureWriter) Write(p []byte) (int, error) {
+	if !w.captured && w.buf.Len() < 1024 {
+		w.buf.Write(p)
+		if m := sseEndpointSessionRe.FindSubmatch(w.buf.Bytes()); len(m) == 2 {
+			w.captured = true
+			w.onSession(string(m[1]))
+		}
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *sseSessionCaptureWriter) WriteString(s string) (int, error) {
+	return w.Write([]byte(s))
+}
+
+func (w *sseSessionCaptureWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 func newRouter(sseServer *server.SSEServer) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
@@ -3024,24 +3103,43 @@ func newRouter(sseServer *server.SSEServer) *gin.Engine {
 	})
 	mcpGroup.Use(requireVerifiedTenant())
 
-	// Instrumentação do ciclo de sessão SSE.
-	//
-	// O SDK remove a sessão do mapa quando o handler do stream SSE retorna, e
-	// qualquer POST posterior passa a receber 400 "Invalid session ID". Sem
-	// registrar abertura e fechamento do stream, uma sessão que morre cedo é
-	// indistinguível de um cliente que usa a sessão errada.
+	// Instrumentação e isolamento do ciclo de sessão SSE: cada sessionId emitido em
+	// GET /mcp/sse fica vinculado ao (tenant_id, account_id) verificado daquele
+	// stream e é validado em POST /mcp/messages para impedir sequestro de sessão.
+	sseSessions := newSSESessionRegistry()
 	sseHandler := sseServer.SSEHandler()
 	mcpGroup.GET("/sse", func(c *gin.Context) {
-		sessao := c.Query("sessionId")
+		tenantID, _ := pkgcontext.GetTenantID(c.Request.Context())
+		accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
+		sessao := strings.TrimSpace(c.Query("sessionId"))
+		var capturedID string
+		var mu sync.Mutex
+		if sessao != "" {
+			capturedID = sessao
+			sseSessions.Register(sessao, tenantID, accountID)
+		}
 		inicio := time.Now()
 		logger.Info("sse stream abrindo", "session_id", sessao)
 		defer func() {
+			mu.Lock()
+			idToDrop := capturedID
+			mu.Unlock()
+			sseSessions.Unregister(idToDrop)
 			logger.Info("sse stream fechou",
-				"session_id", sessao,
+				"session_id", idToDrop,
 				"ms", time.Since(inicio).Milliseconds(),
 			)
 		}()
-		sseHandler.ServeHTTP(c.Writer, c.Request)
+		captureWriter := &sseSessionCaptureWriter{
+			ResponseWriter: c.Writer,
+			onSession: func(id string) {
+				mu.Lock()
+				capturedID = id
+				mu.Unlock()
+				sseSessions.Register(id, tenantID, accountID)
+			},
+		}
+		sseHandler.ServeHTTP(captureWriter, c.Request)
 	})
 
 	mensagensHandler := sseServer.MessageHandler()
@@ -3061,6 +3159,17 @@ func newRouter(sseServer *server.SSEServer) *gin.Engine {
 		}
 		c.Request.Body = io.NopCloser(bytes.NewReader(corpo))
 
+		sessionID := strings.TrimSpace(c.Query("sessionId"))
+		tenantID, _ := pkgcontext.GetTenantID(c.Request.Context())
+		accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
+		if known, allowed := sseSessions.Authorize(sessionID, tenantID, accountID); sessionID == "" || !known {
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "invalid or expired sessionId"})
+			return
+		} else if !allowed {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "session does not belong to authenticated caller"})
+			return
+		}
+
 		var envelope struct {
 			ID     any    `json:"id"`
 			Method string `json:"method"`
@@ -3071,7 +3180,7 @@ func newRouter(sseServer *server.SSEServer) *gin.Engine {
 		_ = json.Unmarshal(corpo, &envelope)
 
 		logger.Info("post de mensagem",
-			"session_id", c.Query("sessionId"),
+			"session_id", sessionID,
 			"metodo", envelope.Method,
 			"tool", envelope.Params.Name,
 			"tem_id", envelope.ID != nil,

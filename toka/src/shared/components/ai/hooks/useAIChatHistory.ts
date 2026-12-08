@@ -118,7 +118,8 @@ export function useAIChatHistory({
   onResetConversation,
   canSkipHydration,
 }: UseAIChatHistoryOptions) {
-  const [companyId, setCompanyId] = useState<string>(() => user?.current_company_id || readStoredCompanyId() || "no_tenant");
+  const [storedCompanyId, setStoredCompanyId] = useState<string>(() => readStoredCompanyId());
+  const companyId = user?.email ? (user.current_company_id || storedCompanyId || "no_tenant") : "no_tenant";
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -126,6 +127,9 @@ export function useAIChatHistory({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationPreviews, setConversationPreviews] = useState<Record<string, string>>({});
 
+  const userKey = user?.email || "anon";
+  const scopeKey = `${companyId}:${userKey}`;
+  const prevScopeKeyRef = useRef<string>(scopeKey);
   const currentConversationIdRef = useRef<string | null>(null);
   const conversationPreviewsRef = useRef<Record<string, string>>({});
   const hydratedCacheKeyRef = useRef<string | null>(null);
@@ -133,14 +137,8 @@ export function useAIChatHistory({
   const previewSeqRef = useRef(0);
 
   useEffect(() => {
-    const nextCompany = user?.current_company_id || readStoredCompanyId() || "no_tenant";
-    setCompanyId(nextCompany);
-  }, [user?.current_company_id]);
-
-  useEffect(() => {
     const syncCompany = () => {
-      const next = user?.current_company_id || readStoredCompanyId() || "no_tenant";
-      setCompanyId(next);
+      setStoredCompanyId(readStoredCompanyId());
     };
     window.addEventListener("storage", syncCompany);
     window.addEventListener("company-changed", syncCompany);
@@ -148,9 +146,8 @@ export function useAIChatHistory({
       window.removeEventListener("storage", syncCompany);
       window.removeEventListener("company-changed", syncCompany);
     };
-  }, [user?.current_company_id]);
+  }, []);
 
-  const userKey = user?.email || "anon";
   const lastConversationStorageKey = useMemo(
     () => `suitee.ai.lastConversationId:${companyId}:${userKey}`,
     [companyId, userKey],
@@ -168,14 +165,27 @@ export function useAIChatHistory({
     conversationPreviewsRef.current = conversationPreviews;
   }, [conversationPreviews]);
 
-  // Restaura cache local do tenant ativo antes de permitir gravações nele.
+  // Restaura cache local do tenant/usuário ativo e zera conversa em memória na troca/logout.
   useEffect(() => {
+    if (prevScopeKeyRef.current !== scopeKey) {
+      prevScopeKeyRef.current = scopeKey;
+      hydrationSeqRef.current += 1;
+      previewSeqRef.current += 1;
+      setCurrentConversationId(null);
+      currentConversationIdRef.current = null;
+      onResetConversation();
+    }
     hydratedCacheKeyRef.current = null;
+    if (!user?.email || companyId === "no_tenant") {
+      setConversations([]);
+      setConversationPreviews({});
+      return;
+    }
     const cached = readCachedHistory(historyCacheStorageKey);
     setConversations(cached.conversations);
     setConversationPreviews(cached.previews);
     hydratedCacheKeyRef.current = historyCacheStorageKey;
-  }, [historyCacheStorageKey]);
+  }, [historyCacheStorageKey, scopeKey, user?.email, companyId, onResetConversation]);
 
   useEffect(() => {
     if (hydratedCacheKeyRef.current !== historyCacheStorageKey) return;

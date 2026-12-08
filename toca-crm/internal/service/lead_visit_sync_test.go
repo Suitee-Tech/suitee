@@ -139,3 +139,30 @@ func TestAppointmentVisitSyncIsIdempotent(t *testing.T) {
 		t.Fatal("redelivery regravou o lead (não idempotente)")
 	}
 }
+
+func TestAppointmentVisitSyncAdvancesPascalCaseStatusAndHealsExistingVisit(t *testing.T) {
+	l := seedLead("lead-2", "tenant-a")
+	l.Status = lead.LeadStatusNew
+	repo := newAcceptRepo(l)
+	handler := NewAppointmentVisitSyncHandler(repo)
+
+	evt := appointmentCreated(map[string]interface{}{
+		"id": "appt-11", "tenant_id": "tenant-a", "lead_id": "lead-2",
+		"type": "Visita", "date": "2026-10-05", "time": "14:00", "end_time": "15:00", "status": "Pendente",
+	})
+	if err := handler(context.Background(), evt); err != nil {
+		t.Fatalf("primeira entrega: %v", err)
+	}
+	if repo.leads["lead-2"].Status != lead.LeadStatusVisitScheduled {
+		t.Fatalf("Status = %q, want %q", repo.leads["lead-2"].Status, lead.LeadStatusVisitScheduled)
+	}
+
+	// Mesmo se o status tiver voltado para NEW com VisitRequest igual, deve avançar novamente.
+	repo.leads["lead-2"].Status = lead.LeadStatusNew
+	if err := handler(context.Background(), evt); err != nil {
+		t.Fatalf("segunda entrega: %v", err)
+	}
+	if repo.leads["lead-2"].Status != lead.LeadStatusVisitScheduled {
+		t.Fatalf("Status pós-retry = %q, want %q", repo.leads["lead-2"].Status, lead.LeadStatusVisitScheduled)
+	}
+}

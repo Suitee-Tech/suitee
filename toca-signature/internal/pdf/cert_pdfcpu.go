@@ -135,12 +135,7 @@ func generateCertPagePdfcpu(info CertInfo) ([]byte, error) {
 		})
 		yBase -= 18
 		for i, s := range info.Signers {
-			status := "✓ Assinado"
-			col := "#1a7a4a"
-			if s.SignedAt.IsZero() {
-				status = "⏳ Pendente"
-				col = "#b45309"
-			}
+			status, col := signerPdfcpuStatus(s)
 			name := safeStr(s.Name, s.Email)
 			role := safeStr(s.Role, "Signatário")
 			line := fmt.Sprintf("%d. %s <%s> — %s", i+1, name, s.Email, role)
@@ -153,7 +148,7 @@ func generateCertPagePdfcpu(info CertInfo) ([]byte, error) {
 			})
 			yBase -= 14
 			statusLine := fmt.Sprintf("   Status: %s", status)
-			if !s.SignedAt.IsZero() {
+			if !s.SignedAt.IsZero() && status == "✓ Assinado" {
 				statusLine += fmt.Sprintf(" em %s BRT", s.SignedAt.In(brt).Format("02/01/2006 15:04:05"))
 			}
 			if s.IPAddress != "" {
@@ -246,6 +241,23 @@ func generateCertPagePdfcpu(info CertInfo) ([]byte, error) {
 		return nil, fmt.Errorf("cert page: pdfcpu create: %w", err)
 	}
 	return out.Bytes(), nil
+}
+
+func signerPdfcpuStatus(s SignerInfo) (string, string) {
+	switch strings.ToUpper(strings.TrimSpace(s.Status)) {
+	case "REJECTED", "REFUSED", "DECLINED":
+		return "✗ Recusado", "#b91c1c"
+	case "SIGNED":
+		if !s.SignedAt.IsZero() {
+			return "✓ Assinado", "#1a7a4a"
+		}
+		return "⏳ Pendente", "#b45309"
+	case "":
+		if !s.SignedAt.IsZero() {
+			return "✓ Assinado", "#1a7a4a"
+		}
+	}
+	return "⏳ Pendente", "#b45309"
 }
 
 // safeStr returns s if non-empty, otherwise def.

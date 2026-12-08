@@ -5,7 +5,6 @@ import { MessageSquare, Plus } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { type Message, type Attachment, type MessageTemplate } from "../services/message.service";
-import { getAccessToken, toGatewayUrl, withGatewayToken } from "../services/api";
 import { toast } from "sonner";
 import { messageService } from "../services/message.service";
 import { DocumentViewerDialog } from "../components/DocumentViewerDialog";

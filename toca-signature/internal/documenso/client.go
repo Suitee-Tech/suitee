@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
@@ -84,6 +86,20 @@ func NewClientWithDB(creds DocumensoCredentialProvider, dbDSN, selfBaseURL strin
 	var dr *DBReader
 	if dbDSN != "" {
 		dr = NewDBReader(dbDSN)
+	}
+	return &Client{
+		creds:       creds,
+		db:          dr,
+		selfBaseURL: strings.TrimRight(selfBaseURL, "/"),
+		cache:       make(map[string]*tenantClient),
+	}
+}
+
+// NewClientWithPool cria um Client compartilhando um pgxpool.Pool pré-alocado.
+func NewClientWithPool(creds DocumensoCredentialProvider, pool *pgxpool.Pool, selfBaseURL string) *Client {
+	var dr *DBReader
+	if pool != nil {
+		dr = NewDBReaderWithPool(pool)
 	}
 	return &Client{
 		creds:       creds,

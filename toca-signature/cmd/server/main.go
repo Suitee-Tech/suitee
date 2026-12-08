@@ -125,6 +125,7 @@ func main() {
 	// Durante a migração, ambos podem rodar em paralelo — a env define o default.
 	var signatureProvider clicksign.API
 	var documensoDBReader *documenso.DBReader
+	var auditReader *documenso.AuditReader
 	signatureProviderName := strings.ToLower(strings.TrimSpace(config.GetEnv("SIGNATURE_PROVIDER", "clicksign")))
 	switch signatureProviderName {
 	case "documenso":
@@ -134,12 +135,24 @@ func main() {
 		// construir o link proxy de PDF para o toca-deal.
 		// Ex: http://toca-toca-signature-1:8093
 		selfURL := strings.TrimSpace(config.GetEnv("TOCA_SIGNATURE_SELF_URL", ""))
-		docClient := documenso.NewClientWithDB(documenso.NewEnvDocumensoCredentialProvider(), documensoDBDSN, selfURL)
-		signatureProvider = docClient
 		if documensoDBDSN != "" {
-			documensoDBReader = documenso.NewDBReader(documensoDBDSN)
-			log.Println("[INFO] Documenso: banco configurado — proxy de PDF assinado ativo")
+			docPool, err := documenso.NewPool(context.Background(), documensoDBDSN)
+			if err != nil {
+				log.Printf("[WARN] Documenso: falha ao criar pgxpool (%v) — proxy/certificação usarão fallback lazy", err)
+				signatureProvider = documenso.NewClientWithDB(documenso.NewEnvDocumensoCredentialProvider(), documensoDBDSN, selfURL)
+				documensoDBReader = documenso.NewDBReader(documensoDBDSN)
+				auditReader = documenso.NewAuditReader(documensoDBDSN)
+				defer documensoDBReader.Close()
+				defer auditReader.Close()
+			} else {
+				defer docPool.Close()
+				signatureProvider = documenso.NewClientWithPool(documenso.NewEnvDocumensoCredentialProvider(), docPool, selfURL)
+				documensoDBReader = documenso.NewDBReaderWithPool(docPool)
+				auditReader = documenso.NewAuditReaderWithPool(docPool)
+			}
+			log.Println("[INFO] Documenso: banco configurado — proxy de PDF assinado ativo (pgxpool compartilhado)")
 		} else {
+			signatureProvider = documenso.NewClientWithDB(documenso.NewEnvDocumensoCredentialProvider(), "", selfURL)
 			log.Println("[WARN] Documenso: DOCUMENSO_DATABASE_URL não configurado — proxy de PDF assinado INATIVO")
 		}
 	default:
@@ -184,29 +197,33 @@ func main() {
 	//   - Footer stamp on every page (pdfcpu watermark)
 	//   - Certification page appended at the end (HTML → Gotenberg → PDF)
 	var certifier *pdf.Certifier
-	var auditReader *documenso.AuditReader
 	if signatureProviderName == "documenso" && documensoDBReader != nil {
 		gotenbergURL := strings.TrimSpace(config.GetEnv("GOTENBERG_URL", ""))
 		if gotenbergURL != "" {
 			certifier = pdf.NewCertifier(gotenbergURL)
-			docDBDSN := strings.TrimSpace(os.Getenv("DOCUMENSO_DATABASE_URL"))
-			auditReader = documenso.NewAuditReader(docDBDSN)
 			log.Println("[INFO] Documenso: PDF certification enabled (pdfcpu stamp + Gotenberg cert page)")
 		} else {
+			auditReader = nil
 			log.Println("[INFO] Documenso: PDF certification DISABLED (GOTENBERG_URL not set)")
 		}
 	}
 
+	var onCredentialRotated func(string)
+	if inv, ok := signatureProvider.(interface{ InvalidateTenant(string) }); ok {
+		onCredentialRotated = inv.InvalidateTenant
+	}
+
 	// Setup Router (registers global RequestID/tracing/timeout middlewares BEFORE routes)
 	r := routes.SetupRouter(cfg, pgDB, routes.Deps{
-		Repo:              envelopeRepo,
-		Creds:             credsProvider,
-		WebhookService:    webhookService,
-		EnvelopeService:   envelopeService,
-		CredentialAdmin:   credsAdmin,
-		DocumensoDBReader: documensoDBReader,
-		Certifier:         certifier,
-		AuditReader:       auditReader,
+		Repo:                envelopeRepo,
+		Creds:               credsProvider,
+		WebhookService:      webhookService,
+		EnvelopeService:     envelopeService,
+		CredentialAdmin:     credsAdmin,
+		DocumensoDBReader:   documensoDBReader,
+		Certifier:           certifier,
+		AuditReader:         auditReader,
+		OnCredentialRotated: onCredentialRotated,
 	})
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))

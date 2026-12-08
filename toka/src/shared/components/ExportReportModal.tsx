@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { downloadCsv } from "../utils/csvExport";
+import { formatDateISOBRT } from "../utils/format";
 import { printHtml } from "../utils/printDocument";
 import { escapeCsvCell, escapeHtml, safeCssColor } from "../utils/sanitizeHtmlUrl";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
@@ -235,7 +236,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
   const handleExport = () => {
     setExporting(true);
 
-    const timestamp = new Date().toISOString().split("T")[0];
+    const timestamp = formatDateISOBRT();
     const slug = effectiveConfig.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, "");
     const finish = () => {
       setExporting(false);

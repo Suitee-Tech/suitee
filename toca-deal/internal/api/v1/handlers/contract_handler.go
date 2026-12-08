@@ -471,21 +471,24 @@ func (h *ContractHandler) Sign(c *gin.Context) {
 	callerEmail, _ := context.GetEmail(c.Request.Context())
 	signer := service.SignerIdentity{AccountID: callerAccountID, Email: callerEmail}
 
-	contract, err := h.service.SignContract(c.Request.Context(), tenantID, id, req.SignatoryID, req.Signature, signer)
+	contractModel, err := h.service.SignContract(c.Request.Context(), tenantID, id, req.SignatoryID, req.Signature, signer)
 	if err != nil {
-		if err.Error() == "contract not found" {
+		switch {
+		case err.Error() == "contract not found":
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "unauthorized" {
+		case err.Error() == "unauthorized":
 			response.Forbidden(c, "signatory identity does not match the authenticated caller")
-		} else if err.Error() == "signatory not found in contract" {
+		case err.Error() == "signatory not found in contract":
 			response.ValidationError(c, err.Error())
-		} else {
+		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		default:
 			response.InternalError(c, err)
 		}
 		return
 	}
 
-	response.Success(c, "Contract signed successfully", contract)
+	response.Success(c, "Contract signed successfully", contractModel)
 }
 
 // SignedFileResponse is the shape returned by GET /contracts/:id/signed-file.

@@ -29,6 +29,12 @@ type CommissionPlanInput struct {
 	// into the PlanHash so preview and materialisation produce the same
 	// fingerprint for partnership deals.
 	CrossCompany *CrossCompanyPlanInput
+	// TargetTotalCents overrides the computed pool cents when a cross-company
+	// split already fixed exact integer-cent conservation (owner + closer ==
+	// original commission pool). Excluded from computePlanHash so preview and
+	// materialization fingerprints stay identical.
+	TargetTotalCents    int64
+	UseTargetTotalCents bool
 }
 
 // CrossCompanyPlanInput is the pure cross-company context needed to make the
@@ -121,11 +127,15 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 
 	dealValueCents := valueobjects.NewMoneyFromFloat(in.DealValue).Cents()
 	totalCents := valueobjects.NewMoney(dealValueCents).Percentage(pct).Cents()
+	if in.UseTargetTotalCents {
+		totalCents = in.TargetTotalCents
+	}
 
 	shares := make([]ResolvedCommissionShare, 0, len(in.BrokerParticipations))
 	seen := make(map[string]struct{}, len(in.BrokerParticipations))
 	var distributedPct float64
 	var retainedPct float64
+	var allocatedCents int64
 	for _, bp := range in.BrokerParticipations {
 		brokerID := strings.TrimSpace(bp.BrokerID)
 		role := commission.Role(strings.ToLower(strings.TrimSpace(bp.Role)))
@@ -154,11 +164,13 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 			continue
 		}
 		distributedPct += sharePct
+		shareCents := valueobjects.NewMoney(totalCents).Percentage(sharePct).Cents()
+		allocatedCents += shareCents
 		shares = append(shares, ResolvedCommissionShare{
 			BrokerID:    brokerID,
 			Role:        string(role),
 			Percentage:  sharePct,
-			AmountCents: valueobjects.NewMoney(totalCents).Percentage(sharePct).Cents(),
+			AmountCents: shareCents,
 		})
 	}
 	// Regra fechada dos dois lados (Configurações › Comissões): a distribuição
@@ -175,16 +187,47 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 		return ResolvedCommissionPlan{}, fmt.Errorf("commission distribution must not exceed 100%%: got %.2f%%", distributedPct)
 	}
 	if math.Abs(distributedPct-100) > 0.02 {
-		// O que faltou para 100% é retenção da imobiliária — a soma não é mais
-		// usada depois deste ponto, então o reajuste não é reatribuído.
 		retainedPct += 100 - distributedPct
+	}
+
+	var retainedCents int64
+	if retainedPct > 0 {
+		retainedCents = totalCents - allocatedCents
+		if retainedCents < 0 {
+			excess := -retainedCents
+			retainedCents = 0
+			for i := len(shares) - 1; i >= 0 && excess > 0; i-- {
+				if shares[i].AmountCents > 0 {
+					cut := excess
+					if cut > shares[i].AmountCents {
+						cut = shares[i].AmountCents
+					}
+					shares[i].AmountCents -= cut
+					allocatedCents -= cut
+					excess -= cut
+				}
+			}
+		}
+	} else if len(shares) > 0 && allocatedCents != totalCents {
+		// Reconcile half-up/half-down cent remainder across broker shares so
+		// sum(Shares) strictly equals totalCents with zero orphaned or invented cents.
+		diff := totalCents - allocatedCents
+		for i := len(shares) - 1; i >= 0 && diff != 0; i-- {
+			if diff > 0 {
+				shares[i].AmountCents++
+				diff--
+			} else if shares[i].AmountCents > 0 {
+				shares[i].AmountCents--
+				diff++
+			}
+		}
 	}
 
 	return ResolvedCommissionPlan{
 		CommissionPct:       pct,
 		TotalAmountCents:    totalCents,
 		RetainedPercentage:  retainedPct,
-		RetainedAmountCents: valueobjects.NewMoney(totalCents).Percentage(retainedPct).Cents(),
+		RetainedAmountCents: retainedCents,
 		Shares:              shares,
 		PlanHash:            planHash,
 	}, nil

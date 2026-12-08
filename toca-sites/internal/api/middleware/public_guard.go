@@ -4,6 +4,7 @@
 package middleware
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const maxLimiterBuckets = 10000
+
 // PublicGuard aplica:
 //   - Content-Type application/json nos POST públicos (form cross-site não
 //     consegue mandar JSON simples sem preflight);
@@ -21,12 +24,14 @@ import (
 //     `{marca}.{suffix}`; a API pode estar em outro host, então a lista de
 //     origens é configurada);
 //   - body limit de 64 KiB (lead/mensagem não precisa de mais);
-//   - rate limit por Host+IP.
+//   - validação e canonicalização de X-Site-Host (rejeita host forjado/malformado);
+//   - rate limit composto por Host+IP e rate limit independente por IP.
 type PublicGuard struct {
 	scheme      string
 	suffix      string
 	extraOrigin string
 	limiter     *tokenBucketLimiter
+	ipLimiter   *tokenBucketLimiter
 	maxBody     int64
 }
 
@@ -39,6 +44,7 @@ func NewPublicGuard(scheme, suffix, extraOrigin string, perMinute float64) *Publ
 		suffix:      strings.Trim(strings.TrimSpace(suffix), "."),
 		extraOrigin: strings.TrimRight(strings.TrimSpace(extraOrigin), "/"),
 		limiter:     newTokenBucketLimiter(perMinute),
+		ipLimiter:   newTokenBucketLimiter(perMinute),
 		maxBody:     64 << 10,
 	}
 }
@@ -55,15 +61,22 @@ func (g *PublicGuard) Middleware() gin.HandlerFunc {
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, g.maxBody)
 		}
 
-		if origin := strings.TrimSpace(c.GetHeader("Origin")); origin != "" && !g.originAllowed(origin) {
+		origin := strings.TrimSpace(c.GetHeader("Origin"))
+		if origin != "" && !g.originAllowed(origin) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "origin not allowed"})
 			c.Abort()
 			return
 		}
 
-		host := publicHost(c)
-		key := host + "|" + c.ClientIP()
-		if !g.limiter.allow(key) {
+		host, ok := g.validatedPublicHost(c, origin)
+		if !ok {
+			c.JSON(http.StatusForbidden, gin.H{"error": "host not allowed"})
+			c.Abort()
+			return
+		}
+
+		clientIP := c.ClientIP()
+		if !g.ipLimiter.allow(clientIP) || !g.limiter.allow(host+"|"+clientIP) {
 			c.Header("Retry-After", strconv.Itoa(60))
 			c.JSON(http.StatusTooManyRequests, gin.H{"error": "rate limit exceeded"})
 			c.Abort()
@@ -71,6 +84,27 @@ func (g *PublicGuard) Middleware() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+func (g *PublicGuard) validatedPublicHost(c *gin.Context, origin string) (string, bool) {
+	rawSiteHost := strings.TrimSpace(c.GetHeader("X-Site-Host"))
+	if rawSiteHost != "" {
+		norm := normalizePublicHost(rawSiteHost)
+		if !isValidPublicHostname(norm) {
+			return "", false
+		}
+		// Se o browser enviou Origin de uma vitrine pública, X-Site-Host não
+		// pode apontar para outro domínio (evita spoofing/bypasses).
+		if origin != "" && origin != g.extraOrigin {
+			if u, err := url.Parse(origin); err == nil {
+				if normalizePublicHost(u.Hostname()) != norm {
+					return "", false
+				}
+			}
+		}
+		return norm, true
+	}
+	return publicHost(c), true
 }
 
 func (g *PublicGuard) originAllowed(origin string) bool {
@@ -88,7 +122,7 @@ func (g *PublicGuard) originAllowed(origin string) bool {
 	if u.Scheme != scheme {
 		return false
 	}
-	host := strings.ToLower(u.Hostname())
+	host := normalizePublicHost(u.Hostname())
 	suffix := strings.ToLower(g.suffix)
 	if suffix == "" || !strings.HasSuffix(host, "."+suffix) {
 		return false
@@ -101,14 +135,51 @@ func (g *PublicGuard) originAllowed(origin string) bool {
 // conexão, que atrás do proxy é sempre o do serviço.
 func publicHost(c *gin.Context) string {
 	if h := strings.TrimSpace(c.GetHeader("X-Site-Host")); h != "" {
-		return strings.ToLower(h)
+		return normalizePublicHost(h)
 	}
-	return strings.ToLower(c.Request.Host)
+	if h := strings.TrimSpace(c.GetHeader("X-Forwarded-Host")); h != "" {
+		return normalizePublicHost(h)
+	}
+	return normalizePublicHost(c.Request.Host)
 }
 
-// tokenBucketLimiter é um token bucket em processo, com limpeza preguiçosa.
-// O limite real de borda continua sendo o do gateway; este protege o Postgres
-// e o CRM de rajadas por host/IP mesmo quando a chamada vem da rede interna.
+func normalizePublicHost(raw string) string {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if i := strings.Index(h, "://"); i >= 0 {
+		h = h[i+3:]
+	}
+	if i := strings.IndexAny(h, "/?#"); i >= 0 {
+		h = h[:i]
+	}
+	if hostOnly, _, err := net.SplitHostPort(h); err == nil {
+		h = hostOnly
+	} else if i := strings.LastIndex(h, ":"); i >= 0 && !strings.Contains(h[i+1:], "]") {
+		h = h[:i]
+	}
+	return strings.TrimSuffix(h, ".")
+}
+
+func isValidPublicHostname(host string) bool {
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	if strings.HasPrefix(host, ".") || strings.HasPrefix(host, "-") || strings.HasSuffix(host, "-") {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		ch := host[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// tokenBucketLimiter é um token bucket em processo, com limpeza preguiçosa e
+// capacidade máxima limitada. O limite real de borda continua sendo o do
+// gateway; este protege o Postgres e o CRM de rajadas por host/IP mesmo
+// quando a chamada vem da rede interna.
 type tokenBucketLimiter struct {
 	mu       sync.Mutex
 	buckets  map[string]*bucket
@@ -147,6 +218,26 @@ func (l *tokenBucketLimiter) allow(key string) bool {
 
 	b, ok := l.buckets[key]
 	if !ok {
+		if len(l.buckets) >= maxLimiterBuckets {
+			for k, existing := range l.buckets {
+				if now.Sub(existing.last) > 10*time.Minute {
+					delete(l.buckets, k)
+				}
+			}
+			if len(l.buckets) >= maxLimiterBuckets {
+				var oldestKey string
+				var oldestTime time.Time
+				for k, existing := range l.buckets {
+					if oldestKey == "" || existing.last.Before(oldestTime) {
+						oldestKey = k
+						oldestTime = existing.last
+					}
+				}
+				if oldestKey != "" {
+					delete(l.buckets, oldestKey)
+				}
+			}
+		}
 		b = &bucket{tokens: l.capacity, last: now}
 		l.buckets[key] = b
 	}

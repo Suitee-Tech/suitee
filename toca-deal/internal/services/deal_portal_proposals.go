@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"strings"
 	"time"
 
@@ -14,23 +15,19 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
-// Portal proposal decisions are isolated from the core lifecycle because they
-// coordinate participant authorization, counters and client notifications.
+var (
+	// ErrInvalidProposalState indicates a proposal is not in an actionable status (e.g. already ACCEPTED, REJECTED, or still DRAFT).
+	ErrInvalidProposalState = errors.New("proposal cannot be modified in its current status")
+	// ErrInvalidCounterValue indicates a non-positive or non-finite counter-offer value.
+	ErrInvalidCounterValue = errors.New("counter_value must be finite and greater than zero")
+	// ErrPortalProposalForbidden indicates the caller party/role is not authorized to respond to proposals.
+	ErrPortalProposalForbidden = errors.New("party cannot respond to proposals")
+)
 
-func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email, dealID, proposalID string) (*deal.Deal, error) {
-	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
-	if err != nil {
-		return nil, err
-	}
-
-	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
-	if err != nil {
-		return nil, err
-	}
-
+func resolvePortalProposalActor(d *deal.Deal, accountID, email, verb string) (*deal.Party, error) {
 	d.EnsurePartiesFromLegacy()
 
-	myParty := (*deal.Party)(nil)
+	var myParty *deal.Party
 	if accountID != "" {
 		for i := range d.Parties {
 			if d.Parties[i].AccountID == accountID {
@@ -48,20 +45,15 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		}
 	}
 	if myParty == nil {
-		return nil, errors.New("party not found")
+		return nil, fmt.Errorf("%w: party not found", ErrPortalProposalForbidden)
 	}
-	acceptingParty := myParty
+
+	actingParty := myParty
 	if myParty.Role == deal.PartyRoleAttorney || myParty.Role == deal.PartyRoleLegalRep || myParty.Role == deal.PartyRoleGuardian || myParty.Role == deal.PartyRoleCurator {
-		principal := (*deal.Party)(nil)
+		var principal *deal.Party
 		for i := range d.Parties {
 			p := &d.Parties[i]
-			if p.Representation == nil {
-				continue
-			}
-			if p.Representation.RepresentativePartyID != myParty.ID {
-				continue
-			}
-			if !p.Representation.AllowRepresentativeProposal {
+			if p.Representation == nil || p.Representation.RepresentativePartyID != myParty.ID || !p.Representation.AllowRepresentativeProposal {
 				continue
 			}
 			if p.Role != deal.PartyRoleTenant && p.Role != deal.PartyRoleBuyer && p.Role != deal.PartyRoleOwner {
@@ -74,22 +66,48 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 			break
 		}
 		if principal == nil {
-			return nil, errors.New("party role cannot accept proposals")
+			return nil, fmt.Errorf("%w: party role cannot %s proposals", ErrPortalProposalForbidden, verb)
 		}
-		acceptingParty = principal
+		actingParty = principal
 	}
 
-	if acceptingParty.Role != deal.PartyRoleTenant && acceptingParty.Role != deal.PartyRoleBuyer && acceptingParty.Role != deal.PartyRoleOwner {
-		return nil, errors.New("party role cannot accept proposals")
+	if actingParty.Role != deal.PartyRoleTenant && actingParty.Role != deal.PartyRoleBuyer && actingParty.Role != deal.PartyRoleOwner {
+		return nil, fmt.Errorf("%w: party role cannot %s proposals", ErrPortalProposalForbidden, verb)
 	}
-	if !acceptingParty.IsSignatureRequired() {
-		return nil, errors.New("only required parties can accept proposals")
+	if !actingParty.IsSignatureRequired() {
+		return nil, fmt.Errorf("%w: only required parties can %s proposals", ErrPortalProposalForbidden, verb)
+	}
+	return actingParty, nil
+}
+
+func isPortalProposalActionable(status deal.ProposalStatus) bool {
+	return status == deal.ProposalStatusSent || status == deal.ProposalStatusCounter
+}
+
+func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email, dealID, proposalID string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+	expectedUpdatedAt := d.UpdatedAt
+
+	acceptingParty, err := resolvePortalProposalActor(d, accountID, email, "accept")
+	if err != nil {
+		return nil, err
 	}
 
 	found := false
 	var acceptedProposal *deal.Proposal
 	for i := range d.Proposals {
 		if d.Proposals[i].ID == proposalID {
+			if !isPortalProposalActionable(d.Proposals[i].Status) {
+				return nil, fmt.Errorf("%w: proposal_id=%s status=%s", ErrInvalidProposalState, proposalID, d.Proposals[i].Status)
+			}
 			already := false
 			for _, a := range d.Proposals[i].AcceptedBy {
 				if a.PartyID == acceptingParty.ID {
@@ -206,7 +224,7 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 
 	d.AddHistory(d.Status, email, "Proposal accepted by client")
 
-	if err := s.portal().Update(ctx, d); err != nil {
+	if err := s.portal().UpdateIfUnchanged(ctx, d, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -288,6 +306,10 @@ func (s *DealService) DeleteProposal(ctx context.Context, tenantID, dealID, prop
 }
 
 func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email, dealID, proposalID, reason string, counterValue *float64) (*deal.Deal, error) {
+	if counterValue != nil && (math.IsNaN(*counterValue) || math.IsInf(*counterValue, 0) || *counterValue <= 0) {
+		return nil, ErrInvalidCounterValue
+	}
+
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
@@ -295,6 +317,11 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 
 	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
+		return nil, err
+	}
+	expectedUpdatedAt := d.UpdatedAt
+
+	if _, err := resolvePortalProposalActor(d, accountID, email, "reject"); err != nil {
 		return nil, err
 	}
 
@@ -313,6 +340,9 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	action := "rejected"
 	for i := range d.Proposals {
 		if d.Proposals[i].ID == proposalID {
+			if !isPortalProposalActionable(d.Proposals[i].Status) {
+				return nil, fmt.Errorf("%w: proposal_id=%s status=%s", ErrInvalidProposalState, proposalID, d.Proposals[i].Status)
+			}
 			if counterValue != nil {
 				d.Proposals[i].Status = deal.ProposalStatusCounter
 				d.Proposals[i].CounterValue = counterValue
@@ -334,7 +364,7 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 
 	d.AddHistory(d.Status, email, "Proposal rejected by client")
 
-	if err := s.portal().Update(ctx, d); err != nil {
+	if err := s.portal().UpdateIfUnchanged(ctx, d, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -421,6 +451,7 @@ func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, 
 	if d == nil {
 		return nil, errors.New("deal not found")
 	}
+	expectedUpdatedAt := d.UpdatedAt
 
 	// Snapshot antes da mutação para audit diff (#471 pattern).
 	var beforeProposalStatus deal.ProposalStatus
@@ -458,7 +489,7 @@ func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, 
 	d.AddHistory(d.Status, actorID, fmt.Sprintf("Counter-offer accepted (proposal=%s, new value=%s)",
 		proposalID, money.BRL(d.Value)))
 
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.repo.UpdateIfUnchanged(ctx, d, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 

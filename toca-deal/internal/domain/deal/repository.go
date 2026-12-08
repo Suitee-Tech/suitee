@@ -47,6 +47,10 @@ type Repository interface {
 	// tx that's about to call UpdateInTx.
 	GetByIDInTx(ctx context.Context, tx *sqlx.Tx, tenantID, id string) (*Deal, error)
 	Update(ctx context.Context, deal *Deal) error
+	// UpdateIfUnchanged persists the deal only when its stored updated_at
+	// revision still matches expectedUpdatedAt, preventing lost updates on
+	// concurrent proposal or portal transitions.
+	UpdateIfUnchanged(ctx context.Context, deal *Deal, expectedUpdatedAt time.Time) error
 	// UpdateInTx mirrors Update but joins the caller's transaction so the
 	// deal Update can be batched with another write in the same tx
 	// (typically an EnqueueOutboxInTx call). Audit P0.1 follow-up.
@@ -95,6 +99,10 @@ type PortalAccountRepairRepository interface {
 // ErrIdempotencyConflict sinaliza que a inserção colidiu com a chave de
 // idempotência (ou com a PK) e o vencedor deve ser relido pela chave.
 var ErrIdempotencyConflict = errors.New("deal idempotency conflict: an active deal with this key already exists")
+
+// ErrConcurrentModification sinaliza que o agregado foi atualizado por outra
+// requisição entre a leitura e a escrita.
+var ErrConcurrentModification = errors.New("o negócio foi alterado concorrentemente. Atualize a página antes de tentar novamente")
 
 // ErrChecklistItemNotFound evita que o DELETE de um item inexistente devolva
 // 200 com o item ainda no payload — o frontend acabava reinserindo o item e o

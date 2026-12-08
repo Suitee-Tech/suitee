@@ -83,13 +83,46 @@ func (r *withdrawalPostgresRepository) GetByExternalID(ctx context.Context, tena
 	return &w, nil
 }
 
+func (r *withdrawalPostgresRepository) GetByIDForUpdate(ctx context.Context, tenantID, id string) (*withdrawal.Withdrawal, error) {
+	var metadata []byte
+	err := r.db.QueryRow(ctx,
+		"SELECT metadata FROM financial.withdrawals WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE",
+		id, tenantID).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("withdrawal lock failed: %w", err)
+	}
+	var w withdrawal.Withdrawal
+	if err := json.Unmarshal(metadata, &w); err != nil {
+		return nil, err
+	}
+	return &w, nil
+}
+
 func (r *withdrawalPostgresRepository) Update(ctx context.Context, w *withdrawal.Withdrawal) error {
 	w.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(w)
 	_, err := r.db.Exec(ctx,
-		"UPDATE financial.withdrawals SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3",
+		"UPDATE financial.withdrawals SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL",
 		string(metadata), w.ID, w.TenantID)
 	return err
+}
+
+func (r *withdrawalPostgresRepository) UpdateIfStatus(ctx context.Context, w *withdrawal.Withdrawal, expectedStatus withdrawal.Status) error {
+	w.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(w)
+	res, err := r.db.Exec(ctx,
+		"UPDATE financial.withdrawals SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL AND metadata->>'status' = $4",
+		string(metadata), w.ID, w.TenantID, string(expectedStatus))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return withdrawal.ErrConcurrentTransition
+	}
+	return nil
 }
 
 func (r *withdrawalPostgresRepository) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*withdrawal.Withdrawal, int64, error) {

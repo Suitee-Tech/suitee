@@ -46,7 +46,7 @@ func (r *brokerPostgresRepository) GetByID(ctx context.Context, tenantID, id str
 		return nil, fmt.Errorf("broker not found: tenant is required")
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("broker not found: %w", err)
 	}
@@ -65,7 +65,7 @@ func (r *brokerPostgresRepository) GetByIDService(ctx context.Context, tenantID,
 		return nil, fmt.Errorf("broker not found: tenant is required")
 	}
 	var metadata []byte
-	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("broker not found: %w", err)
 	}
@@ -78,7 +78,7 @@ func (r *brokerPostgresRepository) Update(ctx context.Context, b *broker.Broker)
 	b.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(b)
 	// P2/item 36: a escrita é escopada pelo tenant do próprio agregado.
-	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), b.ID, b.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), b.ID, b.TenantID)
 	return err
 }
 
@@ -128,7 +128,7 @@ func (r *brokerPostgresRepository) SetPausedUntil(ctx context.Context, brokerID,
 }
 
 func (r *brokerPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM crm.brokers WHERE id = $1 AND tenant_id = $2", id, tenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }
 

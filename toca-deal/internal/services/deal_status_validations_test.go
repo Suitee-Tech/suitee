@@ -44,8 +44,24 @@ func (r *inMemoryDealRepo) GetByIDInTx(ctx context.Context, tx *sqlx.Tx, tenantI
 	return r.GetByID(ctx, tenantID, id)
 }
 func (r *inMemoryDealRepo) Update(ctx context.Context, d *deal.Deal) error {
-	r.deals[d.ID] = d
+	next := time.Now().UTC()
+	if !d.UpdatedAt.IsZero() && !next.After(d.UpdatedAt) {
+		next = d.UpdatedAt.Add(time.Microsecond)
+	}
+	d.UpdatedAt = next
+	copied := *d
+	r.deals[d.ID] = &copied
 	return nil
+}
+func (r *inMemoryDealRepo) UpdateIfUnchanged(ctx context.Context, d *deal.Deal, expectedUpdatedAt time.Time) error {
+	existing, ok := r.deals[d.ID]
+	if !ok || existing.TenantID != d.TenantID {
+		return deal.ErrConcurrentModification
+	}
+	if !existing.UpdatedAt.Equal(expectedUpdatedAt) {
+		return deal.ErrConcurrentModification
+	}
+	return r.Update(ctx, d)
 }
 func (r *inMemoryDealRepo) UpdateInTx(ctx context.Context, tx *sqlx.Tx, d *deal.Deal) error {
 	return r.Update(ctx, d)

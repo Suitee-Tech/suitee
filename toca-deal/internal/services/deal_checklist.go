@@ -17,15 +17,46 @@ import (
 
 // AddBrokerParticipation adds a broker with a role to a deal (idempotent by broker+role).
 func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, dealID, scopeBrokerID, brokerID string, role deal.BrokerParticipationRole, commission, percentage float64) (*deal.Deal, error) {
+	if commission < 0 {
+		return nil, fmt.Errorf("%w: commission must be non-negative (got %.2f)", ErrInvalidCommissionPercentage, commission)
+	}
 	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
 	if err != nil {
 		return nil, err
 	}
+
+	candidate := buildCandidateParticipations(d.BrokerParticipations, deal.BrokerParticipation{
+		BrokerID:   brokerID,
+		Role:       role,
+		Commission: commission,
+		Percentage: percentage,
+	})
+	if _, _, err := s.validateAndPrepareBrokerParticipations(ctx, tenantID, "", d, nil, candidate, true); err != nil {
+		return nil, err
+	}
+
 	d.AddBrokerParticipation(brokerID, role, commission, percentage)
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
 	return d, nil
+}
+
+func buildCandidateParticipations(existing []deal.BrokerParticipation, incoming deal.BrokerParticipation) []deal.BrokerParticipation {
+	candidate := make([]deal.BrokerParticipation, 0, len(existing)+1)
+	replaced := false
+	for _, bp := range existing {
+		if bp.BrokerID == incoming.BrokerID && bp.Role == incoming.Role {
+			candidate = append(candidate, incoming)
+			replaced = true
+			continue
+		}
+		candidate = append(candidate, bp)
+	}
+	if !replaced {
+		candidate = append(candidate, incoming)
+	}
+	return candidate
 }
 
 // ErrInvalidSplitSum indica que a soma dos percentuais informados não fecha

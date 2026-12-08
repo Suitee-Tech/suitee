@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -226,4 +228,85 @@ func TestTaxObligation_BlocksDeductionChangeAfterSettlement(t *testing.T) {
 	// Outro tributo/competência segue livre.
 	require.NoError(t, svc.EnsureDeductionChangeAllowed(ctx, "tenant-1", commission.DeductionISS, "2026-09"))
 	require.NoError(t, svc.EnsureDeductionChangeAllowed(ctx, "tenant-1", commission.DeductionIRRF, "2026-10"))
+}
+
+type pagedTaxCommissionLookup struct {
+	items []*commission.Commission
+}
+
+func (f *pagedTaxCommissionLookup) GetByID(_ context.Context, _, id string) (*commission.Commission, error) {
+	for _, c := range f.items {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *pagedTaxCommissionLookup) List(_ context.Context, _ string, limit, offset int64) ([]*commission.Commission, int64, error) {
+	if offset >= int64(len(f.items)) {
+		return nil, int64(len(f.items)), nil
+	}
+	end := offset + limit
+	if end > int64(len(f.items)) {
+		end = int64(len(f.items))
+	}
+	return f.items[offset:end], int64(len(f.items)), nil
+}
+
+type racingPaidObligationRepo struct {
+	*taxObligationFakeRepo
+	paidOnFirstUpdate bool
+}
+
+func (r *racingPaidObligationRepo) Update(ctx context.Context, obligation *tax_obligation.Obligation, expectedUpdatedAt time.Time) error {
+	r.mu.Lock()
+	if !r.paidOnFirstUpdate {
+		r.paidOnFirstUpdate = true
+		k := key(obligation.Kind, obligation.Competence)
+		cur := r.byKey[k]
+		if cur != nil {
+			if err := cur.Pay("operator-race", "https://storage/race.pdf", "race.pdf", "", time.Now()); err != nil {
+				r.mu.Unlock()
+				return err
+			}
+			r.mu.Unlock()
+			return errors.New("concurrent modification")
+		}
+	}
+	r.mu.Unlock()
+	return r.taxObligationFakeRepo.Update(ctx, obligation, expectedUpdatedAt)
+}
+
+func TestTaxObligation_RecomputePaginatesBeyond200AndPreservesPaid(t *testing.T) {
+	repo := newTaxObligationFakeRepo()
+	at := time.Date(2026, 9, 12, 15, 0, 0, 0, time.UTC)
+	items := make([]*commission.Commission, 205)
+	for i := range items {
+		items[i] = &commission.Commission{
+			ID: fmt.Sprintf("comm-%d", i), TenantID: "tenant-1", Status: commission.StatusPending,
+			Deductions: []commission.Deduction{{ID: fmt.Sprintf("d-%d", i), Kind: commission.DeductionISS, Amount: 10, CreatedAt: at}},
+		}
+	}
+	svc := NewTaxObligationService(repo, &pagedTaxCommissionLookup{items: items})
+	processed, err := svc.Recompute(context.Background(), "tenant-1", "")
+	require.NoError(t, err)
+	assert.Equal(t, 205, processed)
+
+	// Concurrent Pay winning race during persist must not be overwritten back to OPEN
+	raceRepo := &racingPaidObligationRepo{taxObligationFakeRepo: newTaxObligationFakeRepo()}
+	initial, err := tax_obligation.New("tenant-1", tax_obligation.KindIRRF, "2026-09", at)
+	require.NoError(t, err)
+	_, err = initial.ApplyItem(tax_obligation.Item{CommissionID: "comm-existing", DeductionID: "d-existing", AmountCents: 1000, Competence: "2026-09"}, at)
+	require.NoError(t, err)
+	require.NoError(t, raceRepo.Create(context.Background(), initial))
+	raceSvc := NewTaxObligationService(raceRepo, &pagedTaxCommissionLookup{items: []*commission.Commission{{
+		ID: "comm-race", TenantID: "tenant-1",
+		Deductions: []commission.Deduction{{ID: "d-race", Kind: commission.DeductionIRRF, Amount: 50, CreatedAt: at}},
+	}}})
+	err = raceSvc.ApplyDeduction(context.Background(), &commission.Commission{ID: "comm-race", TenantID: "tenant-1"}, commission.Deduction{
+		ID: "d-race", Kind: commission.DeductionIRRF, Amount: 50, CreatedAt: at,
+	})
+	require.ErrorIs(t, err, tax_obligation.ErrAlreadySettled)
+	assert.Equal(t, tax_obligation.StatusPaid, raceRepo.byKey[key(tax_obligation.KindIRRF, "2026-09")].Status)
 }

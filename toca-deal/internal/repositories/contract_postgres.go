@@ -33,7 +33,7 @@ func (r *contractPostgresRepository) Create(ctx context.Context, c *contract.Con
 
 func (r *contractPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM deal.contracts WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM deal.contracts WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("contract not found: %w", err)
 	}
@@ -77,7 +77,7 @@ func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Con
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
 	// B12: predicado de tenant como defesa em profundidade.
-	res, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
+	res, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (r *contractPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx
 	}
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	res, err := tx.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
+	res, err := tx.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
 	if err != nil {
 		return err
 	}

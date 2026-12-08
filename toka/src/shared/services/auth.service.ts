@@ -1,6 +1,5 @@
-import api, { setAccessToken } from './api';
+import api, { refreshAdminAccessToken, setAccessToken } from './api';
 import type { RetryableAxiosRequestConfig } from './httpClient';
-import { runSessionRefresh } from './sessionRefresh';
 import { clearAgentsCache } from '../lib/agentsCache';
 
 export interface Company {
@@ -380,13 +379,10 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
  * duas trocas concorrentes do mesmo refresh token fariam o provedor tratar
  * reuso como vazamento e derrubar a sessão.
  */
-export const refreshTokenRequest = async (): Promise<LoginResponse> =>
-  runSessionRefresh(async () => {
-    const response = await api.post<any>('/auth/refresh', {});
-    const data = extractData<LoginResponse>(response);
-    setAccessToken(data.access_token);
-    return data;
-  });
+export const refreshTokenRequest = async (): Promise<LoginResponse> => {
+  const access_token = await refreshAdminAccessToken();
+  return { access_token };
+};
 
 export const requestOtp = async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
   await api.post('/auth/otp/request', { contact, method });

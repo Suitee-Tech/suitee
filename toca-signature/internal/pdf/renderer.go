@@ -12,10 +12,16 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/oginoino/toca/pkg/clients"
+)
+
+const (
+	maxRenderDownloadBytes = 50 << 20 // 50 MiB
+	maxRenderBase64Chars   = ((maxRenderDownloadBytes + 2) / 3) * 4
 )
 
 // Renderer turns the Contract.Content string into PDF bytes.
@@ -27,14 +33,18 @@ type Renderer interface {
 // know how to render HTML/DOCX — wrap it with a ChainedRenderer that delegates
 // those inputs to a real engine (Gotenberg in production).
 type DefaultRenderer struct {
-	httpClient *http.Client
+	httpClient   *http.Client
+	customClient bool
 }
 
 func NewDefaultRenderer(hc *http.Client) *DefaultRenderer {
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		return &DefaultRenderer{
+			httpClient:   clients.NewSafeHTTPClient(30 * time.Second),
+			customClient: false,
+		}
 	}
-	return &DefaultRenderer{httpClient: hc}
+	return &DefaultRenderer{httpClient: hc, customClient: true}
 }
 
 func (r *DefaultRenderer) Render(ctx context.Context, contractID, content string) ([]byte, error) {
@@ -44,10 +54,25 @@ func (r *DefaultRenderer) Render(ctx context.Context, contractID, content string
 	switch {
 	case strings.HasPrefix(content, "data:application/pdf;base64,"):
 		raw := strings.TrimPrefix(content, "data:application/pdf;base64,")
-		return base64.StdEncoding.DecodeString(raw)
+		if len(raw) > maxRenderBase64Chars {
+			return nil, fmt.Errorf("%w: inline base64 PDF exceeds %d bytes", clients.ErrResponseTooLarge, maxRenderDownloadBytes)
+		}
+		decoded, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(decoded)) > maxRenderDownloadBytes {
+			return nil, fmt.Errorf("%w: decoded PDF exceeds %d bytes", clients.ErrResponseTooLarge, maxRenderDownloadBytes)
+		}
+		return decoded, nil
 	case strings.HasPrefix(content, "%PDF"):
 		return []byte(content), nil
 	case strings.HasPrefix(content, "https://"), strings.HasPrefix(content, "http://"):
+		if !r.customClient {
+			if _, err := clients.ValidateExternalURL(content); err != nil {
+				return nil, fmt.Errorf("download pdf: %w", err)
+			}
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, content, nil)
 		if err != nil {
 			return nil, err
@@ -60,7 +85,7 @@ func (r *DefaultRenderer) Render(ctx context.Context, contractID, content string
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("download pdf: status %d", resp.StatusCode)
 		}
-		return io.ReadAll(resp.Body)
+		return clients.ReadBodyLimited(resp.Body, maxRenderDownloadBytes)
 	}
 	return nil, ErrHTMLNotSupported
 }

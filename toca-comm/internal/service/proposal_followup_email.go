@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"html"
 	"strconv"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -54,7 +55,7 @@ func proposalFollowUpClientSubject(daysPending int) string {
 }
 
 func proposalFollowUpClientBody(where string) string {
-	return fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Enviamos uma proposta %s e ainda não recebemos sua resposta. Se já respondeu, ignore este lembrete.</p>", where)
+	return fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Enviamos uma proposta %s e ainda não recebemos sua resposta. Se já respondeu, ignore este lembrete.</p>", html.EscapeString(where))
 }
 
 func proposalFollowUpClientInApp(daysPending int) string {
@@ -66,7 +67,7 @@ func proposalFollowUpBrokerSubject(daysPending int) string {
 }
 
 func proposalFollowUpBrokerBody(where string) string {
-	return fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>O cliente enviou uma contraproposta %s e ela ainda não foi respondida.</p>", where)
+	return fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>O cliente enviou uma contraproposta %s e ela ainda não foi respondida.</p>", html.EscapeString(where))
 }
 
 func proposalFollowUpBrokerInApp(daysPending int) string {
@@ -81,5 +82,5 @@ func proposalFollowUpCopySubject() string {
 }
 
 func proposalFollowUpCopyBody(stage, maxStages int, where string) string {
-	return fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Enviamos ao cliente o lembrete %d/%d sobre a proposta %s. Ele ainda não respondeu.</p>", stage, maxStages, where)
+	return fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Enviamos ao cliente o lembrete %d/%d sobre a proposta %s. Ele ainda não respondeu.</p>", stage, maxStages, html.EscapeString(where))
 }

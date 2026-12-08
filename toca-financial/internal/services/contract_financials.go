@@ -40,6 +40,8 @@ type CrossCompanySettlement struct {
 	OwnerPercentage    float64
 	ClosingPercentage  float64
 	OwnerAmountCents   int64
+	ClosingAmountCents int64
+	HasClosingAmount   bool
 	RoyaltyPercentage  float64
 	RoyaltyBaseMode    string
 	RoyaltyAmountCents int64

@@ -339,6 +339,10 @@ export function Finance() {
     }
   }, [notifyCharge]);
 
+  const draftStorageKey = activeTenantID
+    ? `${LANCAMENTO_STORAGE_KEY}:${activeTenantID}`
+    : LANCAMENTO_STORAGE_KEY;
+
   // localStorage persistence for lançamento form — envelope versionado
   // valida o payload com Zod no restore. Drafts incompatíveis (mudou
   // shape de campo, ex.: commission_percent → commissionPct) são
@@ -350,8 +354,8 @@ export function Finance() {
       _savedAt: Date.now(),
       payload: draft,
     };
-    try { localStorage.setItem(LANCAMENTO_STORAGE_KEY, JSON.stringify(envelope)); } catch { }
-  }, [draft]);
+    try { localStorage.setItem(draftStorageKey, JSON.stringify(envelope)); } catch { }
+  }, [draft, draftStorageKey]);
 
   // Save draft on changes (debounced)
   useEffect(() => {
@@ -362,26 +366,26 @@ export function Finance() {
     }
   }, [saveDraft, selectedContractId, baseValue, participants, selectedBeneficiaryId]);
 
-  // Restore draft on mount
+  // Restore draft on mount / company switch
   useEffect(() => {
-    const raw = localStorage.getItem(LANCAMENTO_STORAGE_KEY);
+    const raw = localStorage.getItem(draftStorageKey);
     if (!raw) return;
     let parsed: unknown;
     try { parsed = JSON.parse(raw); } catch {
-      localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
+      localStorage.removeItem(draftStorageKey);
       return;
     }
     const envelope = LancamentoDraftEnvelopeSchema.safeParse(parsed);
     if (!envelope.success) {
       // Faltou _version ou shape do payload mudou. Descarta sem aplicar
       // valores quebrados, mas avisa o operador.
-      localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
+      localStorage.removeItem(draftStorageKey);
       toast.info('Rascunho antigo foi descartado');
       return;
     }
     const { _savedAt, payload } = envelope.data;
     if (Date.now() - _savedAt > DRAFT_TTL_MS) {
-      localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
+      localStorage.removeItem(draftStorageKey);
       return;
     }
     const hasData =
@@ -397,7 +401,7 @@ export function Finance() {
       action: {
         label: 'Descartar',
         onClick: () => {
-          localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
+          localStorage.removeItem(draftStorageKey);
           draftDispatch({ type: 'CLEAR', commissionPercent: tenantDefaults.sale });
           setFormTouched({});
         },
@@ -405,10 +409,10 @@ export function Finance() {
     });
     setTimeout(() => { isRestoringRef.current = false; }, 100);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [draftStorageKey]);
 
   const clearDraft = () => {
-    try { localStorage.removeItem(LANCAMENTO_STORAGE_KEY); } catch { }
+    try { localStorage.removeItem(draftStorageKey); } catch { }
   };
 
   const markTouched = (field: string) => setFormTouched(prev => ({ ...prev, [field]: true }));

@@ -12,11 +12,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/oginoino/toca/pkg/clients"
 )
 
 // CertInfo holds all data needed to generate the certification page and footer stamp.
@@ -36,6 +37,7 @@ type SignerInfo struct {
 	Name      string
 	Email     string
 	Role      string
+	Status    string
 	SignedAt  time.Time
 	IPAddress string
 }
@@ -125,7 +127,7 @@ func (c *Certifier) AppendCertPage(ctx context.Context, mainPDF, certPDF []byte)
 	}
 	defer resp.Body.Close()
 
-	gMerged, err2 := io.ReadAll(resp.Body)
+	gMerged, err2 := clients.ReadBodyLimited(resp.Body, 100<<20)
 	if err2 != nil {
 		return nil, fmt.Errorf("certifier: read gotenberg merge response: %w", err2)
 	}

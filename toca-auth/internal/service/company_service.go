@@ -14,7 +14,6 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/group"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
-	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 )
@@ -142,20 +141,17 @@ func normalizeTaxID(value string) string {
 // endereço, owner_id e a lista de membros (com e-mails) de QUALQUER empresa
 // para qualquer principal autenticado, bastando o UUID. Agora exige vínculo.
 //
-// Mesma regra de ListCompanyMembers: o tenant do token bate com a empresa, OU
-// o chamador é membro registrado.
-func (s *CompanyService) callerIsCompanyMember(ctx context.Context, requestorID string, compAcc *account.Account) bool {
-	if compAcc == nil || compAcc.Company == nil {
+// Mesma regra de ListCompanyMembers: apenas owner ou membro ATIVO registrado.
+// Não confia isoladamente em `tenant_id == compAcc.ID` nem em membros suspensos.
+func (s *CompanyService) callerIsCompanyMember(_ context.Context, requestorID string, compAcc *account.Account) bool {
+	if compAcc == nil || compAcc.Company == nil || requestorID == "" {
 		return false
 	}
-	if requestorID != "" && compAcc.Company.OwnerID == requestorID {
-		return true
-	}
-	if tenantID, _ := pkgcontext.GetTenantID(ctx); tenantID != "" && tenantID == compAcc.ID {
+	if compAcc.Company.OwnerID == requestorID {
 		return true
 	}
 	for _, m := range compAcc.Company.Members {
-		if requestorID != "" && m.AccountID == requestorID {
+		if m.AccountID == requestorID && m.Active() {
 			return true
 		}
 	}
@@ -166,7 +162,7 @@ func (s *CompanyService) callerIsCompanyMember(ctx context.Context, requestorID 
 //
 // SECURITY (achado C1): antes não havia checagem alguma — qualquer token
 // reescrevia os dados cadastrais (CNPJ, e-mail de cobrança, endereço) de
-// qualquer empresa. Exige proprietário ou perfil admin na própria empresa.
+// qualquer empresa. Exige proprietário ou admin ATIVO na própria empresa.
 func (s *CompanyService) callerIsCompanyAdmin(requestorID string, compAcc *account.Account) bool {
 	if compAcc == nil || compAcc.Company == nil || requestorID == "" {
 		return false
@@ -175,7 +171,7 @@ func (s *CompanyService) callerIsCompanyAdmin(requestorID string, compAcc *accou
 		return true
 	}
 	for _, m := range compAcc.Company.Members {
-		if m.AccountID == requestorID && (m.Profile == "admin" || m.Profile == "owner") {
+		if m.AccountID == requestorID && m.Active() && (m.Profile == "admin" || m.Profile == "owner") {
 			return true
 		}
 	}
@@ -389,19 +385,7 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 		return nil, errors.New("company not found")
 	}
 
-	isMember := false
-	tenantID, _ := pkgcontext.GetTenantID(ctx)
-	if tenantID == companyID {
-		isMember = true
-	} else {
-		for _, m := range compAcc.Company.Members {
-			if m.AccountID == requestorID {
-				isMember = true
-				break
-			}
-		}
-	}
-	if !isMember {
+	if !s.callerIsCompanyMember(ctx, requestorID, compAcc) {
 		return nil, errors.New("unauthorized")
 	}
 
@@ -470,11 +454,13 @@ func (s *CompanyService) hydrateCompanyMembers(ctx context.Context, members []co
 }
 
 func (s *CompanyService) ListCompanyMembersInternal(ctx context.Context, companyID string) ([]CompanyMemberDetail, error) {
-	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
+	// Rota interna chega sem JWT de usuário; usar pool de serviço (BYPASSRLS)
+	// para que RLS de toca_auth.accounts não devolva "company not found".
+	compAcc, err := s.memberAccount(ctx, companyID)
 	if err != nil {
 		return nil, err
 	}
-	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
 		return nil, errors.New("company not found")
 	}
 
@@ -491,18 +477,7 @@ func (s *CompanyService) RemoveMemberFromCompany(ctx context.Context, requestorI
 			return errors.New("company not found")
 		}
 
-		isAdmin := false
-		if compAcc.Company.OwnerID == requestorID {
-			isAdmin = true
-		} else {
-			for _, m := range compAcc.Company.Members {
-				if m.AccountID == requestorID && m.Profile == "admin" {
-					isAdmin = true
-					break
-				}
-			}
-		}
-		if !isAdmin {
+		if !s.callerIsCompanyAdmin(requestorID, compAcc) {
 			return errors.New("unauthorized")
 		}
 
@@ -824,18 +799,7 @@ func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string,
 			return errors.New("company not found")
 		}
 
-		isAdmin := false
-		if compAcc.Company.OwnerID == userID {
-			isAdmin = true
-		} else {
-			for _, m := range compAcc.Company.Members {
-				if m.AccountID == userID && (m.Profile == "admin" || m.Profile == "owner") {
-					isAdmin = true
-					break
-				}
-			}
-		}
-		if !isAdmin {
+		if !s.callerIsCompanyAdmin(userID, compAcc) {
 			return errors.New("unauthorized")
 		}
 

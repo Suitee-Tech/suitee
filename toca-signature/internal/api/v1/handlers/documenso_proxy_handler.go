@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/toca-signature/internal/documenso"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 	"github.com/oginoino/toca/toca-signature/internal/pdf"
@@ -58,7 +59,8 @@ func (h *DocumensoProxyHandler) WithEnvelopeRepo(repo envelope.Repository) *Docu
 
 // ServeSignedPDF handles GET /api/v1/signature/internal/documenso/signed-pdf/:envelopeId.
 // Returns raw PDF bytes with Content-Type application/pdf.
-// Authentication is handled by the router's InternalOrUserMiddleware.
+// Authentication is restricted to internal service credentials (RequireInternalKey)
+// and envelope ownership is verified against signature.envelopes + X-Tenant-Id.
 func (h *DocumensoProxyHandler) ServeSignedPDF(c *gin.Context) {
 	if h.db == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
@@ -66,10 +68,47 @@ func (h *DocumensoProxyHandler) ServeSignedPDF(c *gin.Context) {
 		})
 		return
 	}
+	if h.repo == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "envelope repository not configured",
+		})
+		return
+	}
 
-	envelopeID := c.Param("envelopeId")
+	envelopeID := strings.TrimSpace(c.Param("envelopeId"))
 	if envelopeID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "envelopeId is required"})
+		return
+	}
+
+	requestedTenant := strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
+	if requestedTenant == "" {
+		requestedTenant = strings.TrimSpace(c.Query("tenant_id"))
+	}
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, requestedTenant)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	env, err := h.repo.GetByExternalID(c.Request.Context(), envelopeID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to verify envelope ownership"})
+		return
+	}
+	if env == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "envelope not found", "envelopeId": envelopeID})
+		return
+	}
+	if env.TenantID == "" || env.TenantID != tenantID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "envelope does not belong to tenant"})
 		return
 	}
 
@@ -121,7 +160,7 @@ func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pd
 
 	// Resolve contractID upfront via ?contract_id= or local envelope lookup so
 	// descriptive titles ("Contrato - Apartamento ...") never leak into VerifyURL.
-	contractID := ResolveDocumensoContractID(ctx, c.Query("contract_id"), envelopeID, "", h.repo)
+	contractID := ResolveDocumensoContractID(ctx, "", envelopeID, "", h.repo)
 
 	info, err := h.auditReader.GetCertInfo(ctx, envelopeID, contractID, verifyBaseURL)
 	if err != nil {
@@ -150,13 +189,10 @@ func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pd
 
 var embeddedUUIDPattern = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
 
-// ResolveDocumensoContractID resolves a canonical contract UUID from (in order):
-// explicit ?contract_id= query param, signature.envelopes lookup by external
-// envelope ID, or a strict UUID match inside the envelope title.
-func ResolveDocumensoContractID(ctx context.Context, queryContractID, envelopeID, title string, repo envelope.Repository) string {
-	if id, ok := parseCanonicalUUID(queryContractID); ok {
-		return id
-	}
+// ResolveDocumensoContractID resolves a canonical contract UUID from trusted sources:
+// signature.envelopes lookup by external envelope ID, or a strict UUID match inside
+// the envelope title. Query-provided ?contract_id= is ignored to prevent spoofing.
+func ResolveDocumensoContractID(ctx context.Context, _ string, envelopeID, title string, repo envelope.Repository) string {
 	if repo != nil && strings.TrimSpace(envelopeID) != "" {
 		if env, err := repo.GetByExternalID(ctx, strings.TrimSpace(envelopeID)); err == nil && env != nil {
 			if id, ok := parseCanonicalUUID(env.ContractID); ok {

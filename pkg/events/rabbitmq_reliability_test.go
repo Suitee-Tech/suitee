@@ -182,3 +182,20 @@ func TestDLQConsumerClaimIsOncePerGeneration(t *testing.T) {
 		t.Fatalf("new generation claim = (%d, %v, %v), want generation 8 claimed", generation, claimed, err)
 	}
 }
+
+func TestWaitReconnectBackoffStopsOnClose(t *testing.T) {
+	bus := &RabbitMQEventBus{closeCh: make(chan struct{})}
+	done := make(chan bool, 1)
+	go func() {
+		done <- bus.waitReconnectBackoff(10 * time.Second)
+	}()
+	bus.Close()
+	select {
+	case cont := <-done:
+		if cont {
+			t.Fatal("waitReconnectBackoff continued after Close()")
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("waitReconnectBackoff blocked on closed bus")
+	}
+}

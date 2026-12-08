@@ -617,31 +617,33 @@ func (s *SiteService) ListingURL(ctx context.Context, tenantID, propertyID strin
 	siteRec, err := s.sites.GetByTenant(ctx, tenantID)
 	if err != nil {
 		if errors.Is(err, site.ErrNotFound) {
-			return &ListingURL{Published: false, Status: string(site.ListingUnpublished)}, nil
+			return &ListingURL{Published: false}, nil
 		}
 		return nil, err
 	}
 	listing, err := s.listings.GetByProperty(ctx, tenantID, propertyID)
 	if err != nil {
 		if errors.Is(err, site.ErrNotFound) {
-			return &ListingURL{Published: false, Status: string(site.ListingUnpublished)}, nil
+			return &ListingURL{Published: false}, nil
 		}
 		return nil, err
 	}
 	published := siteRec.Enabled && listing.Status == site.ListingPublished
+	if !published {
+		// Não expõe seo_slug nem status de rascunhos/imóveis inativos: quem
+		// consulta URL pública só vê se o anúncio está publicado e o link.
+		return &ListingURL{Published: false}, nil
+	}
 	base := s.canonicalPublicURL(siteRec)
 	if base == "" {
 		base = siteRec.PublicBaseURL
 	}
-	out := &ListingURL{
-		Published: published,
+	return &ListingURL{
+		Published: true,
+		PublicURL: listing.PublicURL(base),
 		SeoSlug:   listing.SeoSlug,
 		Status:    string(listing.Status),
-	}
-	if published {
-		out.PublicURL = listing.PublicURL(base)
-	}
-	return out, nil
+	}, nil
 }
 
 // ListingStats alimenta o card "Performance Web" do detalhe do imóvel.

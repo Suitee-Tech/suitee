@@ -70,6 +70,7 @@ var (
 	ErrNotCancelable           = errors.New("withdrawal can no longer be cancelled")
 	ErrWithdrawalAlreadyExists = errors.New("withdrawal already exists")
 	ErrInsufficientBalance     = errors.New("insufficient balance available to withdraw")
+	ErrConcurrentTransition    = errors.New("withdrawal status changed concurrently")
 )
 
 // New builds a PENDING withdrawal. Amount is in cents and must meet the

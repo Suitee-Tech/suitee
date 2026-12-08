@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
@@ -143,6 +144,11 @@ func (s *MessageService) RemoveParticipant(ctx context.Context, channelID, parti
 
 // UpdateChannelStatus updates the status of a channel
 func (s *MessageService) UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error {
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	if strings.EqualFold(strings.TrimSpace(role), "cliente") {
+		return message.ErrForbidden
+	}
+
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
 		return errors.New("tenant ID is required")

@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /home/app/.cache/docling /home/app/.cache/easyocr /home/app/.cache/huggingface \
     && chown -R app:app /home/app/.cache /app
 
-COPY requirements.txt .
+COPY requirements.txt requirements-api.txt ./
 RUN pip install --timeout 300 --retries 10 -r requirements.txt
 
 # Pré-baixa os modelos do docling no build, evitando cold-start/rede em runtime.

@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
@@ -63,9 +65,15 @@ func (r *p0LeadRepo) FindDuplicate(_ context.Context, _, _, _, _, _ string) (*le
 
 func p0WebhookService(t *testing.T, integ *integration.PortalIntegration, loadErr error) (*WebhookService, *p0LeadRepo, *p0IntegRepo) {
 	t.Helper()
+	crmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"data":{"id":"crm-lead-p0"}}`))
+	}))
+	t.Cleanup(crmSrv.Close)
 	ir := &p0IntegRepo{integ: integ, loadErr: loadErr}
 	lr := &p0LeadRepo{}
-	return NewWebhookService(lr, ir, nil, "", "test-internal-key"), lr, ir
+	return NewWebhookService(lr, ir, nil, crmSrv.URL, "test-internal-key"), lr, ir
 }
 
 func p0Body() []byte {
@@ -194,5 +202,73 @@ func TestValidateHMACP0_EmptyInputsNeverValidate(t *testing.T) {
 	}
 	if !ValidateHMAC(body, "sha256="+p0HMAC(body, "segredo"), "segredo") {
 		t.Fatal("assinatura correta deveria validar")
+	}
+}
+
+type retryingOriginRepo struct {
+	p0LeadRepo
+	stored map[string]*lead.PortalLead
+}
+
+func (r *retryingOriginRepo) Create(_ context.Context, pl *lead.PortalLead) error {
+	if r.stored == nil {
+		r.stored = map[string]*lead.PortalLead{}
+	}
+	r.stored[pl.OriginLeadID] = pl
+	r.created = append(r.created, pl)
+	return nil
+}
+
+func (r *retryingOriginRepo) Update(_ context.Context, pl *lead.PortalLead) error {
+	if r.stored != nil {
+		r.stored[pl.OriginLeadID] = pl
+	}
+	return nil
+}
+
+func (r *retryingOriginRepo) FindByOriginLeadID(_ context.Context, _, _, originID string) (*lead.PortalLead, error) {
+	if r.stored == nil {
+		return nil, nil
+	}
+	return r.stored[originID], nil
+}
+
+func TestProcessWebhook_PropagatesCRMErrorAndAllowsFailedRetry(t *testing.T) {
+	var failCRM bool
+	failCRM = true
+	crmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if failCRM {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"down"}`))
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"data":{"id":"crm-recovered"}}`))
+	}))
+	defer crmSrv.Close()
+
+	integ := &integration.PortalIntegration{
+		ID:            "integ-retry",
+		TenantID:      "tenant-1",
+		Status:        integration.IntegrationActive,
+		WebhookSecret: "segredo",
+	}
+	lr := &retryingOriginRepo{}
+	svc := NewWebhookService(lr, &p0IntegRepo{integ: integ}, nil, crmSrv.URL, "k")
+	body := []byte(`{"originLeadId":"orig-1","name":"Maria","email":"m@example.com","phone":"11999998888"}`)
+	sig := "sha256=" + p0HMAC(body, "segredo")
+
+	if _, err := svc.ProcessWebhook(context.Background(), integ.ID, body, sig); !errors.Is(err, ErrCRMUpstreamFailed) {
+		t.Fatalf("first failed attempt should propagate ErrCRMUpstreamFailed, got %v", err)
+	}
+
+	failCRM = false
+	got, err := svc.ProcessWebhook(context.Background(), integ.ID, body, sig)
+	if err != nil {
+		t.Fatalf("retry after FAILED should succeed, got %v", err)
+	}
+	if got.CRMLeadID != "crm-recovered" || got.Status != lead.PortalLeadProcessed {
+		t.Fatalf("expected recovered CRMLeadID & processed status, got %+v", got)
 	}
 }

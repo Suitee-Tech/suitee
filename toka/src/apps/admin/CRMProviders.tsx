@@ -44,8 +44,8 @@ function CRMProvidersInner({ children }: { children: ReactNode }) {
       companyId={companyId || ""}
       permissionsLoading={permissionsLoading}
       canReadBrokers={can("brokers:read")}
+      canWriteBrokers={can("brokers:write")}
       listCompanyMembers={settingsService.listCompanyMembers}
-      getPermissions={settingsService.getPermissions}
       me={me}
     >
       <SharedContractsProvider

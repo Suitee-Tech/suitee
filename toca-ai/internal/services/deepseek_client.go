@@ -24,8 +24,8 @@ func IsAIContentLoggingEnabled() bool {
 
 func formatSafeUpstreamError(prefix string, statusCode int, body []byte, maxLen int) error {
 	msg := strings.TrimSpace(string(body))
-	if maxLen > 0 && len(msg) > maxLen {
-		msg = msg[:maxLen]
+	if maxLen > 0 {
+		msg = pii.TruncateSafe(msg, maxLen)
 	}
 	msg = pii.MaskText(msg)
 	return fmt.Errorf("%s status=%d body=%s", prefix, statusCode, msg)

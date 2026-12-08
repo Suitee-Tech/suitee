@@ -13,40 +13,94 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// DBReader wraps a pgx connection string and fetches signed PDF bytes for a
-// completed Documenso envelope.
-type DBReader struct {
-	dsn string
+// NewPool abre um pool limitado de conexões para o Postgres do Documenso,
+// evitando abrir e fechar conexões TCP/TLS a cada requisição de download/certificação.
+func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.MaxConns = 6
+	cfg.MinConns = 0
+	cfg.MaxConnLifetime = 30 * time.Minute
+	cfg.MaxConnIdleTime = 5 * time.Minute
+	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
-// NewDBReader creates a DBReader. dsn is a libpq-compatible connection string
-// (e.g. "postgresql://user:pass@host:5432/dbname?sslmode=disable").
+func getOrInitPool(ctx context.Context, dsn string, mu *sync.Mutex, pool **pgxpool.Pool, ownsPool *bool) (*pgxpool.Pool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if *pool != nil {
+		return *pool, nil
+	}
+	if strings.TrimSpace(dsn) == "" {
+		return nil, nil
+	}
+	p, err := NewPool(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	*pool = p
+	*ownsPool = true
+	return p, nil
+}
+
+// DBReader wraps a bounded pgxpool.Pool and fetches signed PDF bytes for a
+// completed Documenso envelope.
+type DBReader struct {
+	dsn      string
+	mu       sync.Mutex
+	pool     *pgxpool.Pool
+	ownsPool bool
+}
+
+// NewDBReader creates a DBReader backed by a lazily initialized pgxpool.Pool.
 func NewDBReader(dsn string) *DBReader {
 	return &DBReader{dsn: dsn}
+}
+
+// NewDBReaderWithPool creates a DBReader reusing an existing bounded pgxpool.Pool.
+func NewDBReaderWithPool(pool *pgxpool.Pool) *DBReader {
+	return &DBReader{pool: pool}
+}
+
+// Close releases the underlying pool only when owned by this DBReader.
+func (r *DBReader) Close() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ownsPool && r.pool != nil {
+		r.pool.Close()
+		r.pool = nil
+	}
 }
 
 // DownloadSignedPDF queries Documenso's Postgres for the signed PDF bytes of
 // the given envelope. Returns ErrNoSignedPDF when the envelope is not yet
 // complete or the DocumentData row cannot be found.
 func (r *DBReader) DownloadSignedPDF(ctx context.Context, envelopeID string) ([]byte, error) {
-	if r.dsn == "" {
-		return nil, ErrNoSignedPDF
-	}
-	conn, err := pgx.Connect(ctx, r.dsn)
+	pool, err := getOrInitPool(ctx, r.dsn, &r.mu, &r.pool, &r.ownsPool)
 	if err != nil {
 		return nil, fmt.Errorf("documenso db: connect: %w", err)
 	}
-	defer conn.Close(ctx)
+	if pool == nil {
+		return nil, ErrNoSignedPDF
+	}
 
 	// EnvelopeItem.documentDataId links to the latest (sealed) PDF.
 	// When status=COMPLETED the signed copy is in the item with the
 	// highest order value.
 	var dataType, data string
-	err = conn.QueryRow(ctx, `
+	err = pool.QueryRow(ctx, `
 		SELECT dd.type, dd.data
 		FROM   "EnvelopeItem" ei
 		JOIN   "DocumentData" dd ON dd.id = ei."documentDataId"

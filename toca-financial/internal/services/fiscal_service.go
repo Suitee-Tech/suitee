@@ -620,11 +620,11 @@ func (s *FiscalService) BuildDimobFile(ctx context.Context, tenantID string, yea
 			return "", "", nil, err
 		}
 		for _, tr := range monthTransfers {
-			// Repasse cancelado não representa aluguel efetivamente
-			// recebido — fora da declaração. Repasses de venda (settlement
-			// de intermediação) entram em outra ficha (R04), ainda não
-			// emitida — ver docs/domain/dimob.md.
-			if tr.Status == transfer.StatusCancelled {
+			// Apenas repasses liquidados representam aluguel efetivamente
+			// recebido — pendentes, aprovados e cancelados ficam fora da
+			// declaração. Repasses de venda (settlement de intermediação)
+			// entram em outra ficha (R04), ainda não emitida — ver docs/domain/dimob.md.
+			if tr.Status != transfer.StatusProcessed {
 				continue
 			}
 			if tr.SettlementType != "" && tr.SettlementType != "rent" {

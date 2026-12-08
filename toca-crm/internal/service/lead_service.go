@@ -379,6 +379,40 @@ func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event
 	return nil
 }
 
+// ErrDuplicateLead signals that an active lead with the same phone or email already exists in the tenant.
+var ErrDuplicateLead = errors.New("lead already exists for this phone or email")
+
+// DuplicateLeadError carries the conflicting field and the existing lead so HTTP handlers can return 409 with the canonical record.
+type DuplicateLeadError struct {
+	Field    string
+	Existing *lead.Lead
+}
+
+func (e *DuplicateLeadError) Error() string {
+	return fmt.Sprintf("lead already exists for %s", e.Field)
+}
+
+func (e *DuplicateLeadError) Unwrap() error {
+	return ErrDuplicateLead
+}
+
+func (s *LeadService) findDuplicateLead(ctx context.Context, tenantID, currentID, phone, email string) (*lead.Lead, string) {
+	if s.repo == nil || strings.TrimSpace(tenantID) == "" {
+		return nil, ""
+	}
+	if strings.TrimSpace(phone) != "" {
+		if existing, err := s.repo.GetByPhone(ctx, tenantID, phone); err == nil && existing != nil && existing.ID != currentID {
+			return existing, "phone"
+		}
+	}
+	if trimmedEmail := strings.TrimSpace(email); trimmedEmail != "" {
+		if existing, err := s.repo.GetByEmail(ctx, tenantID, trimmedEmail); err == nil && existing != nil && existing.ID != currentID {
+			return existing, "email"
+		}
+	}
+	return nil, ""
+}
+
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 	if l.Phone != "" {
 		normalized, err := pkgvalidation.NormalizeBRPhone(l.Phone)
@@ -386,6 +420,9 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			return fmt.Errorf("invalid phone: %w", err)
 		}
 		l.Phone = normalized
+	}
+	if existing, field := s.findDuplicateLead(ctx, l.TenantID, l.ID, l.Phone, l.Email); existing != nil {
+		return &DuplicateLeadError{Field: field, Existing: existing}
 	}
 	assignedChannels := []string{}
 	if l.AssignedBrokerID != "" && s.rouletteRepo != nil && l.TenantID != "" {
