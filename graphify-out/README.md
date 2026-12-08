@@ -6,10 +6,10 @@ O benchmark atual estima **30,7× menos tokens por consulta** do que carregar o 
 
 ## Artefatos principais
 
-- [`graph.json`](./graph.json): fonte consultável por IA, com nós, relações, origem e confiança.
-- [`GRAPH_TREE.html`](./GRAPH_TREE.html): esquema navegável da hierarquia de arquivos e símbolos.
-- [`GRAPH_REPORT.md`](./GRAPH_REPORT.md): visão ampla, hubs, comunidades e conexões relevantes.
-- [`manifest.json`](./manifest.json): inventário usado para atualização incremental.
+- [`GRAPH_REPORT.md`](./GRAPH_REPORT.md): visão ampla, hubs, comunidades e conexões relevantes (versionado).
+- `graphify-out/graph.json`: fonte consultável por IA, com nós, relações, origem e confiança (gerado localmente; ignorado no Git).
+- `graphify-out/GRAPH_TREE.html`: esquema navegável da hierarquia de arquivos e símbolos (gerado localmente; ignorado no Git).
+- `graphify-out/manifest.json`: inventário usado para atualização incremental (gerado localmente; ignorado no Git).
 
 O grafo foi gerado em **novembro/2026** e contém o mapa atualizado do monorepo após os sprints de auditoria. Consulte `manifest.json` para a data exata e contagem corrente de nós e relações.
 

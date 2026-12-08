@@ -77,7 +77,7 @@ O projeto inclui uma integração local com o [Graphify](https://github.com/Grap
 
 - [Guia e consultas principais](./graphify-out/README.md)
 - [Relatório do grafo](./graphify-out/GRAPH_REPORT.md)
-- [Esquema navegável por arquivos e símbolos](./graphify-out/GRAPH_TREE.html)
+- Artefatos pesados (`graphify-out/graph.json`, `GRAPH_TREE.html`, `manifest.json`) são gerados localmente e ignorados no Git; rode os comandos abaixo após clonar para consultá-los.
 
 Para instalar ou atualizar localmente:
 

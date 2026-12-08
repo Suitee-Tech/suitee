@@ -50,7 +50,8 @@
     "overrides": {
       "happy-dom": ">=21.0.4",
       "dompurify": ">=3.5.0",
-      "esbuild": ">=0.25.0"
+      "esbuild": ">=0.25.0",
+      "ws": ">=8.23.0"
     }
   }
 }
