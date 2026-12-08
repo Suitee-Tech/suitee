@@ -301,3 +301,20 @@ func TestInspectionHandler_RecordDeductions_CrossTenant_IsNotFound(t *testing.T)
 		assert.Empty(t, stored.Deductions)
 	}
 }
+
+func TestInspectionHandler_RecordDeductions_RejectsInvalidPayload(t *testing.T) {
+	insp := seedInspection("tenant-A")
+	repo := newTenantScopedInspectionRepo(insp)
+	router := newInspectionRouter(repo, "tenant-A")
+
+	for _, body := range []string{
+		`{"deductions":[]}`,
+		`{"deductions":[{"room":"Sala","description":"Pintura","amount":-10}]}`,
+		`{"deductions":[{"room":"Sala","description":"Pintura","amount":0}]}`,
+		`{"deductions":[{"room":"","description":"Pintura","amount":100}]}`,
+	} {
+		w := doRequest(router, http.MethodPost, "/api/v1/inspections/"+insp.ID+"/deductions", body)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "body=%s", body)
+	}
+	assert.Zero(t, repo.updateCount())
+}

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
@@ -64,6 +65,10 @@ func (r *projDealRepo) FindByPropertyID(_ context.Context, propertyID string) ([
 func (r *projDealRepo) Update(_ context.Context, d *deal.Deal) error {
 	r.updated = append(r.updated, d)
 	return nil
+}
+
+func (r *projDealRepo) UpdateIfUnchanged(ctx context.Context, d *deal.Deal, _ time.Time) error {
+	return r.Update(ctx, d)
 }
 
 type fakePropEvent struct {

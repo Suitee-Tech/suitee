@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
@@ -105,7 +106,7 @@ func (h *ChainedContractHandler) handleSteps(ctx context.Context, in ContractFin
 		return err
 	}
 	if h.crossCompany != nil {
-		if err := h.runStep(ctx, in, "cross_company", h.crossCompany.Handle); err != nil {
+		if err := h.runStep(ctx, in, "cross_company_split", h.crossCompany.HandleSplit); err != nil {
 			logger.Error("Commission pipeline aborted at cross_company", append(logArgs, "error", err.Error())...)
 			return err
 		}
@@ -113,6 +114,18 @@ func (h *ChainedContractHandler) handleSteps(ctx context.Context, in ContractFin
 	if err := h.runStep(ctx, in, "broker_commission", h.brokerCommission.Handle); err != nil {
 		logger.Error("Commission pipeline aborted at broker_commission", append(logArgs, "error", err.Error())...)
 		return err
+	}
+	if h.crossCompany != nil {
+		if err := h.runStep(ctx, in, "cross_company_royalty", h.crossCompany.HandleRoyalty); err != nil {
+			logger.Error("Commission pipeline aborted at cross_company_royalty", append(logArgs, "error", err.Error())...)
+			return err
+		}
+		if in.CrossCompany != nil && strings.EqualFold(in.CrossCompany.RoyaltyBaseMode, "net_commission") && in.CommissionPlan != nil && !in.CommissionPlan.IsZero() {
+			if err := h.brokerCommission.FreezePlanSaleComposition(ctx, in); err != nil {
+				logger.Error("Commission pipeline aborted at sale_composition", append(logArgs, "error", err.Error())...)
+				return err
+			}
+		}
 	}
 	if h.payoutProvisioning != nil {
 		if err := h.runStep(ctx, in, "payout_provisioning", h.payoutProvisioning.Handle); err != nil {

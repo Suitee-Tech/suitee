@@ -54,7 +54,7 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 
 	d, err := h.service.AddBrokerParticipation(c.Request.Context(), tenantID, id, scopeBrokerID, req.BrokerID, req.Role, req.Commission, req.Percentage)
 	if err != nil {
-		response.InternalError(c, err)
+		respondBrokerParticipationError(c, err)
 		return
 	}
 
@@ -136,29 +136,30 @@ func (h *DealHandler) SetBrokerParticipations(c *gin.Context) {
 
 	d, err := h.service.SetBrokerParticipations(c.Request.Context(), tenantID, id, scopeBrokerID, actorID, actorEmail, req.Commission, domainBPs)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrInvalidSplitSum), errors.Is(err, service.ErrInvalidCommissionPercentage):
-			// 422 Unprocessable — caller's payload was syntactically valid
-			// but business-invalid (sum ≠ 100, percentage out of range).
-			response.UnprocessableEntity(c, err.Error())
-			return
-		case errors.Is(err, service.ErrBrokerNotInTenant):
-			// N14: id de corretor que não existe nesta imobiliária. 422 pelo
-			// mesmo critério acima — payload bem formado, conteúdo inválido.
-			response.UnprocessableEntity(c, err.Error())
-			return
-		case errors.Is(err, service.ErrSplitLockedAfterSigned):
-			// 409 Conflict — request collides with the deal lifecycle.
-			// Frontend already shows the lock badge but it's race-safe
-			// to enforce server-side: two admins on two tabs could try
-			// to edit while a contract just landed in SIGNED.
-			response.Conflict(c, err.Error())
-			return
-		default:
-			response.InternalError(c, err)
-			return
-		}
+		respondBrokerParticipationError(c, err)
+		return
 	}
 
 	response.Success(c, "Broker participations updated successfully", d)
+}
+
+func respondBrokerParticipationError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidSplitSum), errors.Is(err, service.ErrInvalidCommissionPercentage):
+		// 422 Unprocessable — caller's payload was syntactically valid
+		// but business-invalid (sum ≠ 100, percentage out of range).
+		response.UnprocessableEntity(c, err.Error())
+	case errors.Is(err, service.ErrBrokerNotInTenant):
+		// N14: id de corretor que não existe nesta imobiliária. 422 pelo
+		// mesmo critério acima — payload bem formado, conteúdo inválido.
+		response.UnprocessableEntity(c, err.Error())
+	case errors.Is(err, service.ErrSplitLockedAfterSigned):
+		// 409 Conflict — request collides with the deal lifecycle.
+		// Frontend already shows the lock badge but it's race-safe
+		// to enforce server-side: two admins on two tabs could try
+		// to edit while a contract just landed in SIGNED.
+		response.Conflict(c, err.Error())
+	default:
+		response.InternalError(c, err)
+	}
 }

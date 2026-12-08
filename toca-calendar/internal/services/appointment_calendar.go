@@ -75,6 +75,14 @@ func (s *AppointmentService) CalendarURL(ctx context.Context, appt *appointment.
 	return s.links.URL(appt.ID, appt.TenantID, projection.End.Add(CalendarLinkTTL))
 }
 
+// RenderCalendar valida elegibilidade e renderiza o arquivo .ics de um compromisso já carregado.
+func (s *AppointmentService) RenderCalendar(ctx context.Context, appt *appointment.Appointment) ([]byte, string, error) {
+	if appt == nil {
+		return nil, "", ErrNotFound
+	}
+	return s.renderCalendar(ctx, appt)
+}
+
 func (s *AppointmentService) renderCalendar(ctx context.Context, appt *appointment.Appointment) ([]byte, string, error) {
 	projection, ok := s.calendarCopy(ctx, appt)
 	if !ok {

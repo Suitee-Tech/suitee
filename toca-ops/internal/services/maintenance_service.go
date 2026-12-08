@@ -82,14 +82,15 @@ func (s *MaintenanceService) Update(ctx context.Context, ticket *maintenance.Mai
 	}
 	ticket.TenantID = existing.TenantID
 	ticket.CreatedAt = existing.CreatedAt
+	justCompleted := existing.Status != maintenance.StatusConcluido && ticket.Status == maintenance.StatusConcluido
+	if justCompleted && ticket.CompletedAt == nil {
+		now := time.Now()
+		ticket.CompletedAt = &now
+	}
 	if err := s.repo.Update(ctx, ticket); err != nil {
 		return err
 	}
-	if existing.Status != maintenance.StatusConcluido && ticket.Status == maintenance.StatusConcluido {
-		if ticket.CompletedAt == nil {
-			now := time.Now()
-			ticket.CompletedAt = &now
-		}
+	if justCompleted {
 		s.publishCompleted(ctx, ticket)
 	}
 	return nil

@@ -320,6 +320,23 @@ func royaltyBaseAmount(base string, dealValue, commissionAmount, totalDeductions
 	}
 }
 
+func royaltyBaseAmountCents(base string, dealValueCents, commissionCents, totalDeductionsCents int64) int64 {
+	switch base {
+	case "revenue":
+		return dealValueCents
+	case "net_commission":
+		net := commissionCents - totalDeductionsCents
+		if net < 0 {
+			return 0
+		}
+		return net
+	case "gross_commission":
+		return commissionCents
+	default:
+		return commissionCents
+	}
+}
+
 // isSaleDealType accepts both English ("SALE") and Portuguese ("venda")
 // variants emitted by upstream services.
 func isSaleDealType(t string) bool {

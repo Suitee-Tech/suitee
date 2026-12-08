@@ -377,6 +377,35 @@ func TestSiteHandler_PortalListingURL_Sucesso(t *testing.T) {
 	}
 }
 
+func TestSiteHandler_PortalListingURL_OmitSlugAndStatusOnDraft(t *testing.T) {
+	s := newSiteSetup()
+	propertyID := "22222222-2222-2222-2222-222222222222"
+	s.listRepo.byKey[lKey(s.tenantID, propertyID)].Status = site.ListingUnpublished
+
+	c, w := newGinContext(http.MethodGet, "/sites/portal/listing-url", nil)
+	c.Request.URL.RawQuery = "tenant_id=" + s.tenantID + "&property_id=" + propertyID
+	s.handler.PortalListingURL(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, veio %d", w.Code)
+	}
+	var env struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if env.Data["published"] != false {
+		t.Fatalf("expected published=false, got %+v", env.Data)
+	}
+	if _, hasSlug := env.Data["seo_slug"]; hasSlug {
+		t.Fatalf("draft seo_slug leaked: %+v", env.Data)
+	}
+	if _, hasStatus := env.Data["status"]; hasStatus {
+		t.Fatalf("draft status leaked: %+v", env.Data)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // ReconcileMe
 // ---------------------------------------------------------------------------

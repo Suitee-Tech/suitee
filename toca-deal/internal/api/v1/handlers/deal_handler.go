@@ -759,6 +759,9 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 		case errors.Is(err, service.ErrApprovalRequired):
 			response.Forbidden(c, err.Error())
 			return
+		case errors.Is(err, service.ErrDealLocked):
+			response.Conflict(c, err.Error())
+			return
 		case errors.Is(err, service.ErrProposalNotApproved),
 			errors.Is(err, service.ErrPartiesPending),
 			errors.Is(err, service.ErrSpouseMissing),

@@ -161,3 +161,157 @@ def test_sanitize_url_credentials_strips_presigned_query():
     assert "deadbeef" not in sanitized
     assert "secret123" not in sanitized
     assert "https://storage.local/doc.pdf?[redacted]" in sanitized
+
+
+def test_ocr_timeout_page_limit_and_clamav_fail_closed(client, monkeypatch):
+    headers = {"X-Internal-Key": "test-internal-secret"}
+
+    # 1. PDF page-limit rejection returns 422.
+    def _raise_page_limit(_content, _filename):
+        raise ocr_main.PDFPageLimitError(55, 30)
+
+    monkeypatch.setattr(ocr_main, "_convert_bytes", _raise_page_limit)
+    resp_limit = client.post(
+        "/ocr/parse",
+        headers=headers,
+        files={"file": ("huge.pdf", b"%PDF-1.4\nfake", "application/pdf")},
+    )
+    assert resp_limit.status_code == 422
+
+    # 2. Timeout in conversion returns 504.
+    async def _slow_to_thread(_fn, *_args, **_kwargs):
+        await ocr_main.asyncio.sleep(0.2)
+        return {}
+
+    monkeypatch.setattr(ocr_main.asyncio, "to_thread", _slow_to_thread)
+    monkeypatch.setattr(ocr_main, "OCR_CONVERSION_TIMEOUT_SECONDS", 0.02)
+    resp_timeout = client.post(
+        "/ocr/parse",
+        headers=headers,
+        files={"file": ("slow.pdf", b"%PDF-1.4\nfake", "application/pdf")},
+    )
+    assert resp_timeout.status_code == 504
+
+    # 3. ClamAV required / configured fails closed on unavailable (503) or infected (422).
+    monkeypatch.setenv("OCR_REQUIRE_CLAMAV", "true")
+    monkeypatch.delenv("CLAMAV_URL", raising=False)
+    resp_missing_av = client.post(
+        "/ocr/parse",
+        headers=headers,
+        files={"file": ("doc.pdf", b"%PDF-1.4\nfake", "application/pdf")},
+    )
+    assert resp_missing_av.status_code == 503
+
+    monkeypatch.delenv("OCR_REQUIRE_CLAMAV", raising=False)
+    monkeypatch.setenv("CLAMAV_URL", "127.0.0.1:3310")
+
+    async def _direct_to_thread(fn, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    monkeypatch.setattr(ocr_main.asyncio, "to_thread", _direct_to_thread)
+
+    class _InfectedSock:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def settimeout(self, _t):
+            pass
+
+        def sendall(self, _data):
+            pass
+
+        def recv(self, _n):
+            return b"stream: Eicar-Signature FOUND\x00"
+
+    monkeypatch.setattr(ocr_main.socket, "create_connection", lambda *_a, **_k: _InfectedSock())
+    resp_infected = client.post(
+        "/ocr/parse",
+        headers=headers,
+        files={"file": ("eicar.pdf", b"%PDF-1.4\nfake", "application/pdf")},
+    )
+    assert resp_infected.status_code == 422
+
+
+def test_source_url_rejects_ipv4_mapped_and_pins_resolved_ip(client, monkeypatch):
+    import socket
+
+    headers = {"X-Internal-Key": "test-internal-secret"}
+
+    # 1. IPv4-mapped IPv6 loopback returned by DNS must be rejected
+    async def _resolve_mapped(*_a, **_k):
+        return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::ffff:127.0.0.1", 443, 0, 0))]
+
+    monkeypatch.setattr(ocr_main, "_resolve_host", _resolve_mapped)
+    resp_mapped = client.post(
+        "/ocr/parse",
+        headers=headers,
+        json={"source_url": "https://rebind.example.com/doc.pdf"},
+    )
+    assert resp_mapped.status_code == 400
+
+    # 2. Public IP resolution pins request URL to literal IP with original Host & SNI (single DNS lookup)
+    dns_calls = 0
+
+    async def _resolve_public(host, port):
+        nonlocal dns_calls
+        dns_calls += 1
+        if dns_calls > 1:
+            raise AssertionError("secondary DNS resolution must not occur")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+
+    captured = {}
+
+    class _FakeStreamResp:
+        status_code = 200
+        headers = {"content-length": "9"}
+
+        def raise_for_status(self):
+            return None
+
+        async def aiter_bytes(self):
+            yield b"%PDF-1.4\n"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+    class _FakeAsyncClient:
+        def __init__(self, **_k):
+            pass
+
+        def stream(self, method, url, *, headers=None, extensions=None):
+            captured["method"] = method
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["extensions"] = extensions
+            return _FakeStreamResp()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+    monkeypatch.setattr(ocr_main, "_resolve_host", _resolve_public)
+    monkeypatch.setattr(ocr_main.httpx, "AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr(
+        ocr_main,
+        "_convert_bytes",
+        lambda *_a, **_k: {"markdown": "ok", "text": "ok", "pages": [], "ocr_confidence": 0.9, "provider": "docling"},
+    )
+
+    resp_ok = client.post(
+        "/ocr/parse",
+        headers=headers,
+        json={"source_url": "https://docs.example.com/contrato.pdf"},
+    )
+    assert resp_ok.status_code == 200
+    assert dns_calls == 1
+    assert captured["url"] == "https://93.184.216.34/contrato.pdf"
+    assert captured["headers"] == {"Host": "docs.example.com"}
+    assert captured["extensions"] == {"sni_hostname": "docs.example.com"}

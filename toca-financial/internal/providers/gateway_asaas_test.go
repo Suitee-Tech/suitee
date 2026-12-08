@@ -185,10 +185,21 @@ func TestAsaasGateway_VerifyWebhookSignature_invalid(t *testing.T) {
 	}
 }
 
-func TestAsaasGateway_VerifyWebhookSignature_no_secret_allows_all(t *testing.T) {
+func TestAsaasGateway_VerifyWebhookSignature_empty_secret_rejects_fail_closed(t *testing.T) {
 	gw := NewAsaasGateway(GatewayConfig{Provider: "asaas", APIKey: "k"})
-	// When WebhookSecret is empty, any (or missing) token is accepted.
-	if err := gw.VerifyWebhookSignature(http.Header{}, []byte(`{}`)); err != nil {
-		t.Fatalf("empty webhook secret should allow all, got: %v", err)
+	err := gw.VerifyWebhookSignature(http.Header{}, []byte(`{}`))
+	if !errors.Is(err, ErrGatewaySignatureInvalid) {
+		t.Fatalf("empty webhook secret must fail closed with ErrGatewaySignatureInvalid, got: %v", err)
+	}
+}
+
+func TestAsaasGateway_ParseWebhookEvent_RoundsCentsWithoutFloatTruncation(t *testing.T) {
+	gw := NewAsaasGateway(GatewayConfig{Provider: "asaas", APIKey: "k", WebhookSecret: "s"})
+	evt, err := gw.ParseWebhookEvent([]byte(`{"event":"PAYMENT_RECEIVED","payment":{"id":"pay_1","externalReference":"chg_1","value":19.99,"confirmedDate":"2026-12-08"}}`))
+	if err != nil {
+		t.Fatalf("ParseWebhookEvent: %v", err)
+	}
+	if evt.AmountCents != 1999 {
+		t.Fatalf("expected AmountCents=1999 (not truncated 1998), got %d", evt.AmountCents)
 	}
 }

@@ -207,7 +207,7 @@ func TestPersistSignedContractPDF_DownloadsAndStores(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -276,7 +276,7 @@ func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{existsResult: true} // file already in storage → idempotency guard fires
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -311,7 +311,7 @@ func TestPersistSignedContractPDF_ReplacesStalePDFFromPreviousAttempt(t *testing
 		}},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -362,7 +362,7 @@ func TestPersistSignedContractPDF_ReplacesDocxDraftWithSignedPDF(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -399,7 +399,7 @@ func TestPersistSignedContractPDF_AutoCreatesPlaceholder(t *testing.T) {
 
 	repo := &fakeDocumentRepo{}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -438,7 +438,7 @@ func TestPersistSignedContractPDF_RejectsNonPDFPayload(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL)
 	if err == nil {
@@ -472,7 +472,7 @@ func TestPersistSignedContractPDF_HTTPErrorPropagates(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL)
 	if err == nil {
@@ -510,7 +510,7 @@ func TestPersistSignedContractPDF_StorageUploadErrorPropagates(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{uploadErr: errors.New("minio down")}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err == nil {
 		t.Fatalf("expected error when storage upload fails")
@@ -702,7 +702,7 @@ func TestNewSignedPDFPersistHandler_CallsPersist(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{}
-	docs := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	docs := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 
 	handler := service.NewSignedPDFPersistHandler(docs, nil)
 	evt := stubEvent{
@@ -907,7 +907,7 @@ func TestEnsureSignedPDFURL_RefreshesLegacyDocumentWithoutSourceHash(t *testing.
 	lookup := &fakeContractLookupSigned{
 		refreshedSignedURLByContract: map[string]string{"contract-legacy": srv.URL},
 	}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 	svc.SetContractLookup(lookup)
 
 	url, err := svc.EnsureSignedPDFURL(context.Background(), "tenant-1", "contract-legacy")
@@ -949,7 +949,7 @@ func TestEnsureSignedPDFURL_RecoversMissingStorageObject(t *testing.T) {
 	lookup := &fakeContractLookupSigned{
 		refreshedSignedURLByContract: map[string]string{"contract-missing-s3": srv.URL},
 	}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 	svc.SetContractLookup(lookup)
 
 	url, err := svc.EnsureSignedPDFURL(context.Background(), "tenant-1", "contract-missing-s3")
@@ -1027,7 +1027,7 @@ func TestBackfillUnstoredSignedPDFs_PicksUpFailedRows(t *testing.T) {
 		},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 	svc.SetContractLookup(&fakeContractLookupSigned{
 		// Backfill always re-queries Clicksign for a fresh URL.
 		refreshedSignedURLByContract: map[string]string{"contract-stuck": srv.URL},
@@ -1081,7 +1081,7 @@ func TestBackfillUnstoredSignedPDFs_ReprocessesDocxRows(t *testing.T) {
 		}},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 	svc.SetContractLookup(&fakeContractLookupSigned{
 		// Backfill always re-queries Clicksign for a fresh URL.
 		refreshedSignedURLByContract: map[string]string{"contract-docx-stuck": srv.URL},
@@ -1151,7 +1151,7 @@ func TestBackfillUnstoredSignedPDFs_RecoversViaRefreshWhenCacheEmpty(t *testing.
 			PersistenceStatus: document.PersistencePending,
 		}},
 	}
-	svc := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 	lookup := &fakeContractLookupSigned{
 		// Cache miss — original webhook didn't carry the URL.
 		signedURLByContract: map[string]string{},
@@ -1207,7 +1207,7 @@ func TestBackfillUnstoredSignedPDFs_IgnoresStaleCachedURL(t *testing.T) {
 			PersistenceStatus: document.PersistencePending,
 		}},
 	}
-	svc := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(fresh.Client())
 	svc.SetContractLookup(&fakeContractLookupSigned{
 		signedURLByContract:          map[string]string{"contract-stale": stale.URL}, // stale cache (would 403)
 		refreshedSignedURLByContract: map[string]string{"contract-stale": fresh.URL}, // fresh, valid now
@@ -1298,7 +1298,7 @@ func TestManualContractDocumentsAreNotOverwrittenBySystemPipeline(t *testing.T) 
 	lookup := &fakeContractLookupSigned{
 		refreshedSignedURLByContract: map[string]string{"contract-manual-safe": srv.URL},
 	}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 	svc.SetContractLookup(lookup)
 
 	// 1) SyncFromContractStatus must keep manual attachment status untouched.

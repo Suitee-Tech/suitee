@@ -402,27 +402,37 @@ func TestManagerCannotOpenAnotherBrokersPrivateAppointment(t *testing.T) {
 func TestCalendarFileRouteServesOnlyEligibleAppointmentsOfTheTenant(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{
-		"marked":  {ID: "marked", TenantID: "agency", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
-		"pending": {ID: "pending", TenantID: "agency", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusPendente},
-		"other":   {ID: "other", TenantID: "outra", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
+		"marked":  {ID: "marked", TenantID: "agency", AgentID: "acc-1", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
+		"pending": {ID: "pending", TenantID: "agency", AgentID: "acc-1", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusPendente},
+		"private": {ID: "private", TenantID: "agency", AgentID: "acc-2", Visibility: appointment.VisibilityPrivate, Title: "Consulta", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.Type("Outro"), Status: appointment.StatusConfirmado},
+		"legacy":  {ID: "legacy", TenantID: "agency", AgentID: "acc-2", Title: "Legado Privado", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
+		"team2":   {ID: "team2", TenantID: "agency", AgentID: "acc-2", Visibility: appointment.VisibilityTeam, Title: "Equipe", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
+		"other":   {ID: "other", TenantID: "outra", AgentID: "acc-9", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
 	}}
 	link := services.NewCalendarLink("segredo-de-teste", "https://api.example")
 	h := NewAppointmentHandler(services.NewAppointmentService(repo, nil).WithCalendarLinks(link))
-	r := gin.New()
-	r.Use(func(c *gin.Context) {
-		c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
-		c.Next()
-	})
-	r.GET("/appointments/:id/calendar.ics", h.CalendarFile)
-	r.GET("/public/appointments/:id/calendar.ics", h.PublicCalendarFile)
+	newRouter := func(accountID, profile, role string) *gin.Engine {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			ctx := pkgcontext.WithTenantID(c.Request.Context(), "agency")
+			c.Request = c.Request.WithContext(pkgcontext.WithAccountID(ctx, accountID))
+			c.Set("permission", profile)
+			c.Set("functional_role", role)
+			c.Next()
+		})
+		r.GET("/appointments/:id/calendar.ics", h.CalendarFile)
+		r.GET("/public/appointments/:id/calendar.ics", h.PublicCalendarFile)
+		return r
+	}
+	r := newRouter("acc-1", "member", "corretor")
 
-	get := func(path string) *httptest.ResponseRecorder {
+	get := func(engine *gin.Engine, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w
 	}
 
-	ok := get("/appointments/marked/calendar.ics")
+	ok := get(r, "/appointments/marked/calendar.ics")
 	if ok.Code != http.StatusOK {
 		t.Fatalf("esperado 200, veio %d: %s", ok.Code, ok.Body.String())
 	}
@@ -438,24 +448,70 @@ func TestCalendarFileRouteServesOnlyEligibleAppointmentsOfTheTenant(t *testing.T
 
 	// Pendente não gera arquivo, e compromisso de outra imobiliária não existe
 	// para quem está autenticado aqui.
-	if got := get("/appointments/pending/calendar.ics").Code; got != http.StatusConflict {
+	if got := get(r, "/appointments/pending/calendar.ics").Code; got != http.StatusConflict {
 		t.Errorf("pendente: esperado 409, veio %d", got)
 	}
-	if got := get("/appointments/other/calendar.ics").Code; got != http.StatusNotFound {
+	if got := get(r, "/appointments/other/calendar.ics").Code; got != http.StatusNotFound {
 		t.Errorf("outro tenant: esperado 404, veio %d", got)
+	}
+	// Corretor não baixa .ics de compromisso de outro corretor (privado, legado ou de equipe sem team scope).
+	if got := get(r, "/appointments/private/calendar.ics").Code; got != http.StatusForbidden {
+		t.Errorf("privado outro corretor: esperado 403, veio %d", got)
+	}
+	if got := get(r, "/appointments/legacy/calendar.ics").Code; got != http.StatusForbidden {
+		t.Errorf("legado privado outro corretor: esperado 403, veio %d", got)
+	}
+	if got := get(r, "/appointments/team2/calendar.ics").Code; got != http.StatusForbidden {
+		t.Errorf("outro corretor sem team scope: esperado 403, veio %d", got)
+	}
+	// Gestor com team scope baixa compromisso de equipe, mas continua bloqueado em privado e legado privado.
+	mgr := newRouter("manager", "manager", "gestor")
+	if got := get(mgr, "/appointments/team2/calendar.ics").Code; got != http.StatusOK {
+		t.Errorf("gestor em compromisso de equipe: esperado 200, veio %d", got)
+	}
+	if got := get(mgr, "/appointments/private/calendar.ics").Code; got != http.StatusForbidden {
+		t.Errorf("gestor em privado alheio: esperado 403, veio %d", got)
+	}
+	if got := get(mgr, "/appointments/legacy/calendar.ics").Code; got != http.StatusForbidden {
+		t.Errorf("gestor em legado privado alheio: esperado 403, veio %d", got)
 	}
 
 	// Link assinado: token válido do próprio compromisso funciona; token
 	// adulterado e token de outro compromisso não.
 	url := link.URL("marked", "agency", time.Now().Add(time.Hour))
 	token := url[strings.Index(url, "token=")+len("token="):]
-	if got := get("/public/appointments/marked/calendar.ics?token=" + token).Code; got != http.StatusOK {
+	if got := get(r, "/public/appointments/marked/calendar.ics?token=" + token).Code; got != http.StatusOK {
 		t.Errorf("token válido: esperado 200, veio %d", got)
 	}
-	if got := get("/public/appointments/marked/calendar.ics?token=adulterado").Code; got != http.StatusNotFound {
+	if got := get(r, "/public/appointments/marked/calendar.ics?token=adulterado").Code; got != http.StatusNotFound {
 		t.Errorf("token inválido: esperado 404, veio %d", got)
 	}
-	if got := get("/public/appointments/pending/calendar.ics?token=" + token).Code; got != http.StatusConflict {
+	if got := get(r, "/public/appointments/pending/calendar.ics?token=" + token).Code; got != http.StatusConflict {
 		t.Errorf("pendente por link: esperado 409, veio %d", got)
+	}
+}
+
+func TestListAppointmentsSupportsBatchLeadIDsAndSortAsc(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &portalAppointmentListRepo{}
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "agency")
+		c.Request = c.Request.WithContext(pkgcontext.WithAccountID(ctx, "acc-1"))
+		c.Next()
+	})
+	r.GET("/appointments", NewAppointmentHandler(services.NewAppointmentService(repo, nil)).List)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/appointments?lead_id=l1&lead_id=l2&lead_id=l1&sort=asc&limit=50", nil))
+	if w.Code != http.StatusOK || len(repo.calls) != 1 {
+		t.Fatalf("batch list failed: %d %s", w.Code, w.Body.String())
+	}
+	got := repo.calls[0]
+	if got.LeadID != "" || len(got.LeadIDs) != 2 || got.LeadIDs[0] != "l1" || got.LeadIDs[1] != "l2" {
+		t.Fatalf("expected deduplicated LeadIDs=[l1 l2], got LeadID=%q LeadIDs=%v", got.LeadID, got.LeadIDs)
+	}
+	if got.SortOrder != "asc" {
+		t.Fatalf("expected SortOrder=asc, got %q", got.SortOrder)
 	}
 }

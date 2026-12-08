@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
 // ── AddBrokerParticipation ────────────────────────────────────────────────────
@@ -292,4 +293,75 @@ func TestDealHandler_UpdatePartyRole_ComTenantSemContaRetorna401(t *testing.T) {
 	if w.Code != http.StatusUnauthorized && w.Code != http.StatusForbidden {
 		t.Fatalf("esperado 401 ou 403, obtido %d: %s", w.Code, w.Body.String())
 	}
+}
+
+func TestDealHandler_AddBrokerParticipation_MapsSplitAndLockErrors(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	t.Run("CONVERTED deal returns 409 Conflict", func(t *testing.T) {
+		body := []byte(`{"broker_id":"b1","role":"fechamento","percentage":100}`)
+		c, w := dealCtx(http.MethodPost, "/deals/deal-1/broker-participations", "tenant-1", "actor-1", body)
+		c.Params = gin.Params{{Key: "id", Value: "deal-1"}}
+
+		repo := &fakeDealRepo{d: &deal.Deal{ID: "deal-1", TenantID: "tenant-1", Status: deal.StatusConverted}}
+		h := NewDealHandler(newTestDealService(repo))
+		h.AddBrokerParticipation(c)
+
+		if w.Code != http.StatusConflict {
+			t.Fatalf("esperado 409 Conflict, obtido %d: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("split sum != 100 returns 422 Unprocessable", func(t *testing.T) {
+		body := []byte(`{"broker_id":"b1","role":"fechamento","percentage":50}`)
+		c, w := dealCtx(http.MethodPost, "/deals/deal-1/broker-participations", "tenant-1", "actor-1", body)
+		c.Params = gin.Params{{Key: "id", Value: "deal-1"}}
+
+		repo := &fakeDealRepo{d: &deal.Deal{ID: "deal-1", TenantID: "tenant-1", Status: deal.StatusNegotiation}}
+		h := NewDealHandler(newTestDealService(repo))
+		h.AddBrokerParticipation(c)
+
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("esperado 422 UnprocessableEntity, obtido %d: %s", w.Code, w.Body.String())
+		}
+	})
+}
+
+func TestDealHandler_UpdateStatus_MapsInvalidTransitionAndDealLocked(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	t.Run("direct NEGOTIATION -> CONVERTED returns 400", func(t *testing.T) {
+		body := []byte(`{"status":"CONVERTED"}`)
+		c, w := dealCtx(http.MethodPatch, "/deals/deal-1/status", "tenant-1", "actor-1", body)
+		c.Params = gin.Params{{Key: "id", Value: "deal-1"}}
+
+		repo := &fakeDealRepo{d: &deal.Deal{ID: "deal-1", TenantID: "tenant-1", Status: deal.StatusNegotiation}}
+		h := NewDealHandler(newTestDealService(repo))
+		h.UpdateStatus(c)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("esperado 400 BadRequest, obtido %d: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("regression out of CONTRACT with signed signer returns 409 Conflict", func(t *testing.T) {
+		body := []byte(`{"status":"ANALYSIS"}`)
+		c, w := dealCtx(http.MethodPatch, "/deals/deal-1/status", "tenant-1", "actor-1", body)
+		c.Params = gin.Params{{Key: "id", Value: "deal-1"}}
+
+		repo := &fakeDealRepo{d: &deal.Deal{
+			ID:       "deal-1",
+			TenantID: "tenant-1",
+			Status:   deal.StatusContract,
+			Signers:  []deal.Signer{{ID: "s1", Status: deal.SignerStatusSigned}},
+		}}
+		h := NewDealHandler(newTestDealService(repo))
+		h.UpdateStatus(c)
+
+		if w.Code != http.StatusConflict {
+			t.Fatalf("esperado 409 Conflict, obtido %d: %s", w.Code, w.Body.String())
+		}
+	})
 }

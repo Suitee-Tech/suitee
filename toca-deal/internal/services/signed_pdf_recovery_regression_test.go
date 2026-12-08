@@ -51,7 +51,7 @@ func TestPersistSignedContractPDF_AttachesInternalAuthForSelfURLAndProtectsExter
 		}},
 	}
 	stor := &fakeStorage{}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(extSrv.Client())
 
 	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-self-url", selfSrv.URL+"/api/v1/signature/internal/documenso/signed-pdf/env-1"); err != nil {
 		t.Fatalf("PersistSignedContractPDF() error = %v", err)
@@ -90,7 +90,7 @@ func TestGetDownloadURLAndFileContent_RecoverSignedPDFOverDocxDraft(t *testing.T
 		}},
 	}
 	stor := &fakeStorage{existsResult: true}
-	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
 	svc.SetContractLookup(&fakeContractLookupSigned{
 		refreshedSignedURLByContract: map[string]string{
 			"contract-signed-docx": srv.URL,

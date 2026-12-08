@@ -152,3 +152,29 @@ func TestResolveCommissionPlanUsesRulesAndRequiresClosedDistribution(t *testing.
 		t.Fatalf("retained amount = %d, want 9000", plan.RetainedAmountCents)
 	}
 }
+
+func TestResolveCommissionPlanConservesOddCentTotals(t *testing.T) {
+	// 101 cents split 50%/50%: without reconciliation 51+51=102 > 101.
+	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:      "SALE",
+		DealValue:     101,
+		CommissionPct: 1, // 101 cents
+		BrokerParticipations: []contracts.BrokerParticipation{
+			{BrokerID: "broker-1", Role: "captador", Percentage: 50},
+			{BrokerID: "broker-2", Role: "fechamento", Percentage: 50},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ResolveCommissionPlan() error = %v", err)
+	}
+	var sum int64
+	for _, s := range plan.Shares {
+		sum += s.AmountCents
+	}
+	if sum+plan.RetainedAmountCents != plan.TotalAmountCents {
+		t.Fatalf("sum(shares)=%d + retained=%d != total=%d", sum, plan.RetainedAmountCents, plan.TotalAmountCents)
+	}
+	if plan.TotalAmountCents != 101 {
+		t.Fatalf("total=%d, want 101", plan.TotalAmountCents)
+	}
+}

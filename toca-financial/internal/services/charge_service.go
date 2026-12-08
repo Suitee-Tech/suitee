@@ -562,29 +562,49 @@ func (s *ChargeService) CreateWithCompositionFromRequest(ctx context.Context, so
 }
 
 func (s *ChargeService) CreateBatch(ctx context.Context, charges []*charge.Charge) error {
-	for _, c := range charges {
+	valid := make([]*charge.Charge, 0, len(charges))
+	for i, c := range charges {
 		if c == nil {
 			continue
 		}
-
-		if err := s.repo.Create(ctx, c); err != nil {
-			return err
+		if c.Amount.Cents() <= 0 || c.TotalAmount.Cents() <= 0 || c.Discount.Cents() < 0 || c.Discount.Cents() > c.Amount.Cents() {
+			return fmt.Errorf("charge %d has invalid non-positive amount or excessive discount", i)
 		}
-		audit.Record(ctx, audit.Entry{
-			Action:     "charge.created",
-			EntityType: "Charge",
-			EntityID:   c.ID,
-			After: map[string]any{
-				"status":          string(c.Status),
-				"charge_type":     string(c.Type),
-				"amount":          c.TotalAmount.Float(),
-				"contract_id":     c.ContractID,
-				"reference_month": c.ReferenceMonth,
-			},
-			Metadata: map[string]any{"path": "CreateBatch"},
+		valid = append(valid, c)
+	}
+	if len(valid) == 0 {
+		return nil
+	}
+	run := func(txCtx context.Context) error {
+		for _, c := range valid {
+			if err := s.repo.Create(txCtx, c); err != nil {
+				return err
+			}
+			entry := audit.Entry{
+				Action:     "charge.created",
+				EntityType: "Charge",
+				EntityID:   c.ID,
+				After: map[string]any{
+					"status":          string(c.Status),
+					"charge_type":     string(c.Type),
+					"amount":          c.TotalAmount.Float(),
+					"contract_id":     c.ContractID,
+					"reference_month": c.ReferenceMonth,
+				},
+				Metadata: map[string]any{"path": "CreateBatch"},
+			}
+			if !database.DeferUntilCommit(txCtx, func() { audit.Record(context.Background(), entry) }) {
+				audit.Record(txCtx, entry)
+			}
+		}
+		return nil
+	}
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			return run(database.WithTx(ctx, tx))
 		})
 	}
-	return nil
+	return run(ctx)
 }
 
 func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {

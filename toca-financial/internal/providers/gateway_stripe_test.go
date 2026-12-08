@@ -306,9 +306,47 @@ func TestStripeGateway_VerifyWebhookSignature_missing_header(t *testing.T) {
 	}
 }
 
-func TestStripeGateway_VerifyWebhookSignature_no_secret_allows_all(t *testing.T) {
+func TestStripeGateway_VerifyWebhookSignature_empty_secret_rejects_fail_closed(t *testing.T) {
 	gw := NewStripeGateway(GatewayConfig{Provider: "stripe", APIKey: "k"})
-	if err := gw.VerifyWebhookSignature(http.Header{}, []byte(`{}`)); err != nil {
-		t.Fatalf("empty secret should allow all, got: %v", err)
+	err := gw.VerifyWebhookSignature(http.Header{}, []byte(`{}`))
+	if !errors.Is(err, ErrGatewaySignatureInvalid) {
+		t.Fatalf("empty secret must fail closed with ErrGatewaySignatureInvalid, got: %v", err)
+	}
+}
+
+func TestStripeGateway_VerifyWebhookSignature_rejects_expired_and_future_timestamps(t *testing.T) {
+	secret := "whsec_replaytest"
+	gw := NewStripeGateway(GatewayConfig{
+		Provider:      "stripe",
+		APIKey:        "k",
+		WebhookSecret: secret,
+	})
+	body := []byte(`{"type":"payment_intent.succeeded"}`)
+
+	for _, offset := range []time.Duration{-10 * time.Minute, 10 * time.Minute} {
+		ts := fmt.Sprintf("%d", time.Now().Add(offset).Unix())
+		v1 := hmacSHA256HexTest([]byte(secret), append([]byte(ts+"."), body...))
+		hdr := http.Header{}
+		hdr.Set("Stripe-Signature", fmt.Sprintf("t=%s,v1=%s", ts, v1))
+		if err := gw.VerifyWebhookSignature(hdr, body); !errors.Is(err, ErrGatewaySignatureInvalid) {
+			t.Fatalf("offset %s: expected ErrGatewaySignatureInvalid, got %v", offset, err)
+		}
+	}
+}
+
+func TestStripeGateway_VerifyWebhookSignature_supports_rotated_v1_signatures(t *testing.T) {
+	secret := "whsec_current"
+	gw := NewStripeGateway(GatewayConfig{
+		Provider:      "stripe",
+		APIKey:        "k",
+		WebhookSecret: secret,
+	})
+	body := []byte(`{"type":"payment_intent.succeeded"}`)
+	ts := fmt.Sprintf("%d", time.Now().Unix())
+	validV1 := hmacSHA256HexTest([]byte(secret), append([]byte(ts+"."), body...))
+	hdr := http.Header{}
+	hdr.Set("Stripe-Signature", fmt.Sprintf("t=%s,v1=%s,v1=deadbeef", ts, validV1))
+	if err := gw.VerifyWebhookSignature(hdr, body); err != nil {
+		t.Fatalf("expected valid signature alongside rotated v1 to succeed, got %v", err)
 	}
 }

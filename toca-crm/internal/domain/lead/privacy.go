@@ -50,6 +50,7 @@ func ProjectLeadForPartner(l *Lead, shareContact bool) *Lead {
 	cp.CaptacaoPropertyID = ""
 	cp.OwnerLeadID = ""
 	cp.PropertyIDs = nil
+	cp.Document = ""
 
 	if !shareContact {
 		// Direct identifiers — PII. Cleared when the agreement does not
@@ -58,6 +59,8 @@ func ProjectLeadForPartner(l *Lead, shareContact bool) *Lead {
 		cp.Email = ""
 		cp.Phone = ""
 		cp.Avatar = ""
+		cp.Address = ""
+		cp.CompanyName = ""
 	}
 
 	// Status, Role and PropertyInterest are intentionally kept — they are the

@@ -41,7 +41,7 @@ func (l *CalendarLink) URL(appointmentID, tenantID string, expires time.Time) st
 	payload := tenantID + "|" + strconv.FormatInt(expires.UTC().Unix(), 10)
 	token := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." +
 		base64.RawURLEncoding.EncodeToString(l.sign(payload))
-	return fmt.Sprintf("%s/api/v1/appointments/public/%s/calendar.ics?token=%s",
+	return fmt.Sprintf("%s/api/v1/calendar/public/appointments/%s/calendar.ics?token=%s",
 		l.baseURL, url.PathEscape(appointmentID), url.QueryEscape(token))
 }
 

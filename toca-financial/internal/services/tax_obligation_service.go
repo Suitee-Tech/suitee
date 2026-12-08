@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tax_obligation"
@@ -31,6 +33,7 @@ type TaxObligationService struct {
 	// commissions é a fonte da verdade dos descontos (a obrigação é derivada).
 	commissions commissionLookup
 	journal     *JournalService
+	db          *database.PostgresDB
 	now         func() time.Time
 }
 
@@ -40,11 +43,36 @@ func NewTaxObligationService(repo tax_obligation.Repository, commissions commiss
 	return &TaxObligationService{repo: repo, commissions: commissions, now: time.Now}
 }
 
+// WithDB injeta o pool para tornar Pay e recomputações atômicos no razão e
+// serializados por obrigação via advisory lock.
+func (s *TaxObligationService) WithDB(db *database.PostgresDB) *TaxObligationService {
+	s.db = db
+	return s
+}
+
+func (s *TaxObligationService) runTx(ctx context.Context, fn func(context.Context) error) error {
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			return fn(database.WithTx(ctx, tx))
+		})
+	}
+	return fn(ctx)
+}
+
 // WithJournal liga o lançamento contábil da baixa (débito em tributos retidos /
 // crédito em caixa). Sem ele a baixa é registrada, mas o razão não é fechado.
 func (s *TaxObligationService) WithJournal(journalService *JournalService) *TaxObligationService {
 	s.journal = journalService
 	return s
+}
+
+func (s *TaxObligationService) lockTenantObligations(ctx context.Context, tenantID string) error {
+	if s.db != nil && database.TxFromCtx(ctx) != nil && strings.TrimSpace(tenantID) != "" {
+		if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", tenantID+":tax_obligation:tenant"); err != nil {
+			return fmt.Errorf("lock tax obligation: %w", err)
+		}
+	}
+	return nil
 }
 
 // ApplyDeduction registra o desconto de uma comissão na obrigação da competência.
@@ -57,7 +85,12 @@ func (s *TaxObligationService) ApplyDeduction(ctx context.Context, c *commission
 	if !ok {
 		return fmt.Errorf("tax obligation: tipo de desconto desconhecido %q", d.Kind)
 	}
-	return s.applyItems(ctx, c, []commission.Deduction{d}, kind)
+	return s.runTx(ctx, func(ctx context.Context) error {
+		if err := s.lockTenantObligations(ctx, c.TenantID); err != nil {
+			return err
+		}
+		return s.applyItems(ctx, c, []commission.Deduction{d}, kind)
+	})
 }
 
 // SyncCommission recalcula as obrigações desta comissão a partir dos descontos
@@ -70,11 +103,16 @@ func (s *TaxObligationService) SyncCommission(ctx context.Context, tenantID, com
 	if s.commissions == nil {
 		return errors.New("tax obligation service requires a commission lookup")
 	}
-	c, err := s.commissions.GetByID(ctx, tenantID, commissionID)
-	if err != nil || c == nil {
-		return err
-	}
-	return s.syncCommissionObligations(ctx, c)
+	return s.runTx(ctx, func(ctx context.Context) error {
+		if err := s.lockTenantObligations(ctx, tenantID); err != nil {
+			return err
+		}
+		c, err := s.commissions.GetByID(ctx, tenantID, commissionID)
+		if err != nil || c == nil {
+			return err
+		}
+		return s.syncCommissionObligations(ctx, c)
+	})
 }
 
 // commissionLookup é o mínimo que o serviço precisa da comissão.
@@ -101,21 +139,36 @@ func (s *TaxObligationService) Recompute(ctx context.Context, tenantID, commissi
 		}
 		return 1, nil
 	}
-	commissions, _, err := lookup.List(ctx, tenantID, 200, 0)
-	if err != nil {
-		return 0, err
-	}
 	processed := 0
-	for _, c := range commissions {
-		if c == nil {
-			continue
+	err := s.runTx(ctx, func(ctx context.Context) error {
+		if err := s.lockTenantObligations(ctx, tenantID); err != nil {
+			return err
 		}
-		if err := s.syncCommissionObligations(ctx, c); err != nil {
-			return processed, fmt.Errorf("comissão %s: %w", c.ID, err)
+		const pageSize int64 = 200
+		for offset := int64(0); ; offset += pageSize {
+			commissions, _, err := lookup.List(ctx, tenantID, pageSize, offset)
+			if err != nil {
+				return err
+			}
+			if len(commissions) == 0 {
+				break
+			}
+			for _, c := range commissions {
+				if c == nil {
+					continue
+				}
+				if err := s.syncCommissionObligations(ctx, c); err != nil {
+					return fmt.Errorf("comissão %s: %w", c.ID, err)
+				}
+				processed++
+			}
+			if int64(len(commissions)) < pageSize {
+				break
+			}
 		}
-		processed++
-	}
-	return processed, nil
+		return nil
+	})
+	return processed, err
 }
 
 // RemoveCommission registra que a comissão saiu (cancelamento/estorno) — os itens
@@ -124,26 +177,31 @@ func (s *TaxObligationService) RemoveCommission(ctx context.Context, c *commissi
 	if s == nil || s.repo == nil || c == nil {
 		return nil
 	}
-	for _, kind := range taxKindsForDeductions(c.Deductions) {
-		competences := competencesForKind(c.Deductions, kind)
-		for _, competence := range competences {
-			obligation, err := s.repo.GetByKindCompetence(ctx, c.TenantID, kind, competence)
-			if err != nil || obligation == nil {
-				if err != nil {
+	_ = reason
+	return s.runTx(ctx, func(ctx context.Context) error {
+		if err := s.lockTenantObligations(ctx, c.TenantID); err != nil {
+			return err
+		}
+		for _, kind := range taxKindsForDeductions(c.Deductions) {
+			competences := competencesForKind(c.Deductions, kind)
+			for _, competence := range competences {
+				obligation, err := s.repo.GetByKindCompetence(ctx, c.TenantID, kind, competence)
+				if err != nil || obligation == nil {
+					if err != nil {
+						return err
+					}
+					continue
+				}
+				if _, err := obligation.RemoveCommissionItems(c.ID, s.now()); err != nil {
 					return err
 				}
-				continue
-			}
-			if _, err := obligation.RemoveCommissionItems(c.ID, s.now()); err != nil {
-				return err
-			}
-			if err := s.persist(ctx, obligation); err != nil {
-				return err
+				if err := s.persist(ctx, obligation); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	_ = reason
-	return nil
+		return nil
+	})
 }
 
 // EnsureDeductionChangeAllowed barra mudança em desconto cujo tributo já foi
@@ -156,6 +214,9 @@ func (s *TaxObligationService) RemoveCommission(ctx context.Context, c *commissi
 func (s *TaxObligationService) EnsureDeductionChangeAllowed(ctx context.Context, tenantID string, kind commission.DeductionKind, competence string) error {
 	if s == nil || s.repo == nil {
 		return nil
+	}
+	if err := s.lockTenantObligations(ctx, tenantID); err != nil {
+		return err
 	}
 	taxKind, ok := taxKindForDeduction(kind)
 	if !ok || strings.TrimSpace(competence) == "" {
@@ -176,35 +237,48 @@ func (s *TaxObligationService) EnsureDeductionChangeAllowed(ctx context.Context,
 // razão (débito em tributos retidos / crédito em caixa). Idempotente pelo
 // source_event_id do lançamento, então um retry não recolhe duas vezes.
 func (s *TaxObligationService) Pay(ctx context.Context, tenantID, id, actor, proofURL, proofFilename, note string) (*tax_obligation.Obligation, error) {
-	obligation, err := s.repo.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return nil, err
-	}
-	if obligation == nil {
-		return nil, tax_obligation.ErrNotFound
-	}
-	expected := obligation.UpdatedAt
-	if err := obligation.Pay(actor, proofURL, proofFilename, note, s.now()); err != nil {
-		return nil, err
-	}
-	if s.journal != nil && obligation.JournalEntryID == "" {
-		entry, err := s.buildSettlementEntry(obligation, actor)
+	var result *tax_obligation.Obligation
+	err := s.runTx(ctx, func(ctx context.Context) error {
+		if err := s.lockTenantObligations(ctx, tenantID); err != nil {
+			return err
+		}
+		if s.db != nil {
+			if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", tenantID+":tax_obligation:"+id); err != nil {
+				return fmt.Errorf("lock tax obligation pay: %w", err)
+			}
+		}
+		obligation, err := s.repo.GetByID(ctx, tenantID, id)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		sourceEventID := "tax_obligation.settled:" + obligation.ID
-		created, err := s.journal.CreateCanonicalWithSourceEventID(ctx, sourceEventID, entry)
-		if err != nil {
-			return nil, fmt.Errorf("registrar recolhimento no razão: %w", err)
+		if obligation == nil {
+			return tax_obligation.ErrNotFound
 		}
-		if created != nil {
-			obligation.JournalEntryID = created.ID
+		expected := obligation.UpdatedAt
+		if err := obligation.Pay(actor, proofURL, proofFilename, note, s.now()); err != nil {
+			return err
 		}
-	}
-	if err := s.repo.Update(ctx, obligation, expected); err != nil {
-		return nil, err
-	}
-	return obligation, nil
+		if s.journal != nil && obligation.JournalEntryID == "" {
+			entry, err := s.buildSettlementEntry(obligation, actor)
+			if err != nil {
+				return err
+			}
+			sourceEventID := "tax_obligation.settled:" + obligation.ID
+			created, err := s.journal.CreateCanonicalWithSourceEventID(ctx, sourceEventID, entry)
+			if err != nil {
+				return fmt.Errorf("registrar recolhimento no razão: %w", err)
+			}
+			if created != nil {
+				obligation.JournalEntryID = created.ID
+			}
+		}
+		if err := s.repo.Update(ctx, obligation, expected); err != nil {
+			return err
+		}
+		result = obligation
+		return nil
+	})
+	return result, err
 }
 
 // buildSettlementEntry monta o lançamento do recolhimento: a obrigação
@@ -282,20 +356,29 @@ func (s *TaxObligationService) syncCommissionObligations(ctx context.Context, c 
 	// Primeiro tira a comissão de todas as obrigações abertas do tenant, para o
 	// caso de o desconto ter mudado de tipo (IRRF → ISS) ou de competência.
 	open := []tax_obligation.Status{tax_obligation.StatusOpen}
-	obligations, err := s.repo.List(ctx, c.TenantID, tax_obligation.ListFilter{Status: open, Limit: 200})
-	if err != nil {
-		return err
-	}
-	for _, obligation := range obligations {
-		removed, err := obligation.RemoveCommissionItems(c.ID, s.now())
+	const pageSize = 200
+	for offset := 0; ; offset += pageSize {
+		obligations, err := s.repo.List(ctx, c.TenantID, tax_obligation.ListFilter{Status: open, Limit: pageSize, Offset: offset})
 		if err != nil {
 			return err
 		}
-		if removed == 0 {
-			continue
+		if len(obligations) == 0 {
+			break
 		}
-		if err := s.persist(ctx, obligation); err != nil {
-			return err
+		for _, obligation := range obligations {
+			removed, err := obligation.RemoveCommissionItems(c.ID, s.now())
+			if err != nil {
+				return err
+			}
+			if removed == 0 {
+				continue
+			}
+			if err := s.persist(ctx, obligation); err != nil {
+				return err
+			}
+		}
+		if len(obligations) < pageSize {
+			break
 		}
 	}
 	for _, kind := range taxKindsForDeductions(c.Deductions) {
@@ -309,11 +392,14 @@ func (s *TaxObligationService) syncCommissionObligations(ctx context.Context, c 
 func (s *TaxObligationService) persist(ctx context.Context, obligation *tax_obligation.Obligation) error {
 	expected := obligation.UpdatedAt
 	if err := s.repo.Update(ctx, obligation, expected); err != nil {
-		// A revisão pode ter mudado (baixa concorrente): relê e tenta de novo uma
-		// vez, para uma baixa legítima não derrubar a recomputação.
+		// A revisão pode ter mudado: relê uma vez, mas NEVER sobrescreve uma
+		// obrigação que já transitou para PAID/CANCELLED concorrentemente.
 		current, getErr := s.repo.GetByID(ctx, obligation.TenantID, obligation.ID)
 		if getErr != nil || current == nil {
 			return err
+		}
+		if current.Status == tax_obligation.StatusPaid || current.Status != obligation.Status {
+			return fmt.Errorf("%w: obrigação %s alterada concorrentemente para %s", tax_obligation.ErrAlreadySettled, obligation.ID, current.Status)
 		}
 		if current.UpdatedAt.Equal(expected) {
 			return err

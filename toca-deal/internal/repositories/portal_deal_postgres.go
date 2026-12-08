@@ -51,7 +51,7 @@ func (r *portalDealRepository) GetByID(ctx context.Context, tenantID, id string)
 	}
 	var metadata []byte
 	if err := r.db.QueryServiceRow(ctx,
-		"SELECT metadata FROM deal.deals WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata); err != nil {
+		"SELECT metadata FROM deal.deals WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata); err != nil {
 		return nil, fmt.Errorf("deal not found: %w", err)
 	}
 	var d deal.Deal
@@ -67,12 +67,34 @@ func (r *portalDealRepository) Update(ctx context.Context, d *deal.Deal) error {
 	if d == nil {
 		return fmt.Errorf("deal is nil")
 	}
-	d.UpdatedAt = time.Now()
+	d.UpdatedAt = nextMonotonicDealUpdatedAt(d.UpdatedAt)
 	metadata, err := marshalStoredDeal(d)
 	if err != nil {
 		return err
 	}
 	return r.db.ExecService(ctx,
-		"UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3",
+		"UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL",
 		string(metadata), d.ID, d.TenantID)
+}
+
+func (r *portalDealRepository) UpdateIfUnchanged(ctx context.Context, d *deal.Deal, expectedUpdatedAt time.Time) error {
+	if d == nil {
+		return fmt.Errorf("deal is nil")
+	}
+	d.UpdatedAt = nextMonotonicDealUpdatedAt(d.UpdatedAt)
+	metadata, err := marshalStoredDeal(d)
+	if err != nil {
+		return err
+	}
+	tag, err := r.db.ExecServiceRows(ctx, `UPDATE deal.deals SET metadata = $1
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+		AND COALESCE(NULLIF(metadata->>'updated_at', ''), '0001-01-01T00:00:00Z') = $4`,
+		string(metadata), d.ID, d.TenantID, expectedUpdatedAt.Format(time.RFC3339Nano))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return deal.ErrConcurrentModification
+	}
+	return nil
 }

@@ -427,7 +427,7 @@ func (r *transactionPostgresRepository) PartnershipShare(ctx context.Context, te
 	rows, err := r.db.Query(ctx, `SELECT t.metadata FROM financial.transactions t
  WHERE t.tenant_id=$1 AND t.deleted_at IS NULL AND t.metadata->>'category'='Comissão Parceria'
  AND (t.metadata->>'deal_id'=$2 OR t.metadata->>'contract_id'=$3 OR t.metadata->>'contract_id' IN
- (SELECT c.id::text FROM deal.contracts c WHERE c.metadata->>'deal_id'=$2)) LIMIT 2`, tenantID, dealID, contractID)
+ (SELECT c.id::text FROM deal.contracts c WHERE c.metadata->>'deal_id'=$2 AND c.deleted_at IS NULL)) LIMIT 2`, tenantID, dealID, contractID)
 	if err != nil {
 		return nil, err
 	}

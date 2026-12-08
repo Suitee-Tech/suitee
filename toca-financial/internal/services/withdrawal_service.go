@@ -27,6 +27,11 @@ import (
 // approved withdrawal releases the reserve back to equity. The immutable
 // idempotency key is ExternalID and never changes — the operator's settlement
 // reference lives in SettlementRef.
+type withdrawalTransitionRepository interface {
+	GetByIDForUpdate(ctx context.Context, tenantID, id string) (*withdrawal.Withdrawal, error)
+	UpdateIfStatus(ctx context.Context, w *withdrawal.Withdrawal, expectedStatus withdrawal.Status) error
+}
+
 type WithdrawalService struct {
 	repo           withdrawal.Repository
 	journalService *JournalService
@@ -133,7 +138,15 @@ func (s *WithdrawalService) List(ctx context.Context, tenantID, status string, l
 func (s *WithdrawalService) Approve(ctx context.Context, tenantID, id, actor string) (*withdrawal.Withdrawal, error) {
 	var result *withdrawal.Withdrawal
 	err := s.runTx(ctx, func(ctx context.Context) error {
-		w, err := s.repo.GetByID(ctx, tenantID, id)
+		// Serializa o check-and-reserve por tenant antes do lock na linha para
+		// manter ordem consistente e fechar corrida entre dois approves concorrentes.
+		if s.db != nil {
+			if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", tenantID+":withdrawal:approve"); err != nil {
+				return fmt.Errorf("lock withdrawal approve: %w", err)
+			}
+		}
+
+		w, err := s.lockAndLoadWithdrawal(ctx, tenantID, id)
 		if err != nil {
 			return err
 		}
@@ -143,17 +156,10 @@ func (s *WithdrawalService) Approve(ctx context.Context, tenantID, id, actor str
 		if w.Status != withdrawal.StatusPending {
 			return withdrawal.ErrNotPending
 		}
+		expectedStatus := w.Status
 		// P1/A13 — criador ≠ aprovador.
 		if err := requireDistinctRequesterAndApprover(ctx, w.RequestedBy, actor); err != nil {
 			return err
-		}
-
-		// Serializa o check-and-reserve por tenant para fechar a corrida entre
-		// dois approves concorrentes observando o mesmo saldo disponível.
-		if s.db != nil {
-			if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", tenantID+":withdrawal:approve"); err != nil {
-				return fmt.Errorf("lock withdrawal approve: %w", err)
-			}
 		}
 
 		if s.journalService != nil {
@@ -176,7 +182,7 @@ func (s *WithdrawalService) Approve(ctx context.Context, tenantID, id, actor str
 		if err := w.Approve(actor); err != nil {
 			return err
 		}
-		if err := s.repo.Update(ctx, w); err != nil {
+		if err := s.persistTransition(ctx, w, expectedStatus); err != nil {
 			return err
 		}
 		result = w
@@ -204,10 +210,29 @@ func (s *WithdrawalService) ApproveIdempotent(ctx context.Context, tenantID, id,
 // reference (PIX/TED end-to-end id) and proof URL (comprovante). The
 // withdrawal transitions to its terminal COMPLETE state. With a journal
 // wired, settlement posts the debit withdrawal_payable ↔ credit cash entry.
+func (s *WithdrawalService) lockAndLoadWithdrawal(ctx context.Context, tenantID, id string) (*withdrawal.Withdrawal, error) {
+	if s.db != nil {
+		if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", tenantID+":withdrawal:"+id); err != nil {
+			return nil, fmt.Errorf("lock withdrawal: %w", err)
+		}
+	}
+	if txRepo, ok := s.repo.(withdrawalTransitionRepository); ok && s.db != nil && database.TxFromCtx(ctx) != nil {
+		return txRepo.GetByIDForUpdate(ctx, tenantID, id)
+	}
+	return s.repo.GetByID(ctx, tenantID, id)
+}
+
+func (s *WithdrawalService) persistTransition(ctx context.Context, w *withdrawal.Withdrawal, expectedStatus withdrawal.Status) error {
+	if txRepo, ok := s.repo.(withdrawalTransitionRepository); ok {
+		return txRepo.UpdateIfStatus(ctx, w, expectedStatus)
+	}
+	return s.repo.Update(ctx, w)
+}
+
 func (s *WithdrawalService) Settle(ctx context.Context, tenantID, id, actor, externalRef, proofURL string) (*withdrawal.Withdrawal, error) {
 	var result *withdrawal.Withdrawal
 	err := s.runTx(ctx, func(ctx context.Context) error {
-		w, err := s.repo.GetByID(ctx, tenantID, id)
+		w, err := s.lockAndLoadWithdrawal(ctx, tenantID, id)
 		if err != nil {
 			return err
 		}
@@ -217,6 +242,7 @@ func (s *WithdrawalService) Settle(ctx context.Context, tenantID, id, actor, ext
 		if w.Status != withdrawal.StatusApproved {
 			return withdrawal.ErrNotApproved
 		}
+		expectedStatus := w.Status
 		// P1/A13 — pagador ≠ aprovador.
 		if err := requireDistinctApproverAndPayer(ctx, w.ApprovedBy, actor); err != nil {
 			return err
@@ -235,7 +261,7 @@ func (s *WithdrawalService) Settle(ctx context.Context, tenantID, id, actor, ext
 		if err := w.MarkSettledManually(actor, externalRef, proofURL); err != nil {
 			return err
 		}
-		if err := s.repo.Update(ctx, w); err != nil {
+		if err := s.persistTransition(ctx, w, expectedStatus); err != nil {
 			return err
 		}
 		result = w
@@ -263,7 +289,7 @@ func (s *WithdrawalService) SettleIdempotent(ctx context.Context, tenantID, id, 
 func (s *WithdrawalService) Cancel(ctx context.Context, tenantID, id, actor string) (*withdrawal.Withdrawal, error) {
 	var result *withdrawal.Withdrawal
 	err := s.runTx(ctx, func(ctx context.Context) error {
-		w, err := s.repo.GetByID(ctx, tenantID, id)
+		w, err := s.lockAndLoadWithdrawal(ctx, tenantID, id)
 		if err != nil {
 			return err
 		}
@@ -271,6 +297,7 @@ func (s *WithdrawalService) Cancel(ctx context.Context, tenantID, id, actor stri
 			return fmt.Errorf("withdrawal not found")
 		}
 
+		expectedStatus := w.Status
 		wasApproved := w.Status == withdrawal.StatusApproved
 		if s.journalService != nil && wasApproved {
 			entry, err := s.releaseEntry(w)
@@ -285,7 +312,7 @@ func (s *WithdrawalService) Cancel(ctx context.Context, tenantID, id, actor stri
 		if err := w.Cancel(actor); err != nil {
 			return err
 		}
-		if err := s.repo.Update(ctx, w); err != nil {
+		if err := s.persistTransition(ctx, w, expectedStatus); err != nil {
 			return err
 		}
 		result = w
@@ -308,15 +335,64 @@ func (s *WithdrawalService) CancelIdempotent(ctx context.Context, tenantID, id, 
 	return s.Cancel(ctx, tenantID, id, actor)
 }
 
-// availableEquity devolve o saldo disponível para saque: o crédito líquido da
-// conta de patrimônio. AccountBalance devolve débito positivo/crédito
-// negativo, então o disponível é o valor negado.
+// availableEquity devolve o saldo líquido disponível para saque em centavos.
+// Combina duas restrições contábeis do razão:
+//  1. Patrimônio/resultado retido: (-equity) + (-revenue) - expense - commission_expense
+//  2. Caixa livre de compromissos com terceiros: cash - somatório de passivos em aberto
+//
+// O menor dos dois garante que a imobiliária possa sacar receitas retidas já
+// realizadas no razão (sem exigir crédito direto em equity) e nunca avance sobre
+// valores de proprietários, corretores, parceiros, royalties, tributos retidos ou
+// caixa ainda não recebido.
 func (s *WithdrawalService) availableEquity(ctx context.Context, tenantID string) (int64, error) {
-	balance, err := s.journalService.AccountBalance(ctx, tenantID, journal.AccountEquity)
-	if err != nil {
-		return 0, err
+	accounts := []journal.Account{
+		journal.AccountEquity,
+		journal.AccountRevenue,
+		journal.AccountExpense,
+		journal.AccountCommissionExpense,
+		journal.AccountCash,
+		journal.AccountOwnerPayable,
+		journal.AccountCommissionPayable,
+		journal.AccountPartnerPayable,
+		journal.AccountRoyaltyPayable,
+		journal.AccountTaxWithheld,
+		journal.AccountOtherPayable,
+		journal.AccountWithdrawalPayable,
 	}
-	return -balance, nil
+	balances := make(map[journal.Account]int64, len(accounts))
+	for _, acc := range accounts {
+		bal, err := s.journalService.AccountBalance(ctx, tenantID, acc)
+		if err != nil {
+			return 0, err
+		}
+		balances[acc] = bal
+	}
+
+	retainedEquity := -balances[journal.AccountEquity] +
+		(-balances[journal.AccountRevenue]) -
+		balances[journal.AccountExpense] -
+		balances[journal.AccountCommissionExpense]
+
+	var committedPayables int64
+	for _, acc := range []journal.Account{
+		journal.AccountOwnerPayable,
+		journal.AccountCommissionPayable,
+		journal.AccountPartnerPayable,
+		journal.AccountRoyaltyPayable,
+		journal.AccountTaxWithheld,
+		journal.AccountOtherPayable,
+		journal.AccountWithdrawalPayable,
+	} {
+		if b := -balances[acc]; b > 0 {
+			committedPayables += b
+		}
+	}
+
+	freeCash := balances[journal.AccountCash] - committedPayables
+	if retainedEquity < freeCash {
+		return retainedEquity, nil
+	}
+	return freeCash, nil
 }
 
 func (s *WithdrawalService) reserveEntry(w *withdrawal.Withdrawal) (*journal.Entry, error) {

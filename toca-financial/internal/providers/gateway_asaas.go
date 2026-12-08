@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -97,8 +98,8 @@ func (g *AsaasGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInpu
 // VerifyWebhookSignature verifica o token de autenticidade do Asaas.
 // O Asaas envia o access_token configurado no painel no header "asaas-access-token".
 func (g *AsaasGateway) VerifyWebhookSignature(header http.Header, _ []byte) error {
-	if g.cfg.WebhookSecret == "" {
-		return nil
+	if strings.TrimSpace(g.cfg.WebhookSecret) == "" {
+		return ErrGatewaySignatureInvalid
 	}
 	got := header.Get("asaas-access-token")
 	if got == "" {
@@ -162,7 +163,7 @@ func (g *AsaasGateway) ParseWebhookEvent(body []byte) (*GatewayWebhookEvent, err
 		EventType:   eventType,
 		ChargeID:    chargeID,
 		ExternalID:  payload.Payment.ID,
-		AmountCents: int64(payload.Payment.Value * 100),
+		AmountCents: int64(math.Round(payload.Payment.Value * 100)),
 		PaidAt:      paidAt,
 		Provider:    "asaas",
 		RawPayload:  body,

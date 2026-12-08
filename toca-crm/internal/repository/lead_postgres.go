@@ -105,7 +105,7 @@ func (r *leadPostgresRepository) GetByEmail(ctx context.Context, tenantID, email
 		FROM crm.leads
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
-		  AND (metadata->>'Email') = $2
+		  AND LOWER(COALESCE(metadata->>'Email', '')) = LOWER($2)
 		ORDER BY created_at DESC
 		LIMIT 1
 	`, tenantID, email).Scan(&metadata)
@@ -551,26 +551,44 @@ func buildPatchExpr(updates map[string]interface{}, now time.Time) (string, []an
 }
 
 func (r *leadPostgresRepository) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {
-	res, err := r.db.ExecContext(ctx, `
-		UPDATE crm.leads
-		SET metadata = jsonb_set(
-			jsonb_set(metadata, '{AssignedBrokerID}', to_jsonb($1::text), true),
-			'{UpdatedAt}', to_jsonb(NOW()::timestamptz), true
-		),
-		    updated_at = NOW()
-		WHERE id = $2
-		  AND tenant_id = $3
-		  AND COALESCE(metadata->>'AssignedBrokerID','') = ''
-		  AND deleted_at IS NULL
-	`, brokerID, leadID, tenantID)
-	if err != nil {
-		return false, err
+	run := func(withSeq bool) (bool, error) {
+		seqClause := ""
+		if withSeq {
+			seqClause = ", updated_seq = updated_seq + 1"
+		}
+		res, err := r.db.ExecContext(ctx, `
+			UPDATE crm.leads
+			SET metadata = jsonb_set(
+				jsonb_set(metadata, '{AssignedBrokerID}', to_jsonb($1::text), true),
+				'{UpdatedAt}', to_jsonb(NOW()::timestamptz), true
+			),
+			    updated_at = NOW()`+seqClause+`
+			WHERE id = $2
+			  AND tenant_id = $3
+			  AND COALESCE(metadata->>'AssignedBrokerID','') = ''
+			  AND deleted_at IS NULL
+		`, brokerID, leadID, tenantID)
+		if err != nil {
+			return false, err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		return affected > 0, nil
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return false, err
+
+	if !r.updateSeqMissing.Load() {
+		ok, err := run(true)
+		if err == nil {
+			return ok, nil
+		}
+		if !isMissingUpdatedSeq(err) {
+			return false, err
+		}
+		r.updateSeqMissing.Store(true)
 	}
-	return affected > 0, nil
+	return run(false)
 }
 
 // Delete faz o soft delete do lead dentro do tenant informado.
@@ -991,6 +1009,61 @@ func (r *leadPostgresRepository) GetActiveLeadCountsByBroker(ctx context.Context
 	return out, nil
 }
 
+func (r *leadPostgresRepository) queryServiceVersionedLeads(ctx context.Context, whereAndOrder string, args ...any) ([]*lead.Lead, error) {
+	if !r.updateSeqMissing.Load() {
+		rows, err := r.db.QueryServiceRows(ctx, "SELECT metadata, updated_at, updated_seq "+whereAndOrder, args...)
+		if err == nil {
+			result, scanErr := scanServiceLeadVersionedRows(rows, true)
+			if !isMissingUpdatedSeq(scanErr) {
+				return result, scanErr
+			}
+			r.updateSeqMissing.Store(true)
+		} else if !isMissingUpdatedSeq(err) {
+			return nil, err
+		} else {
+			r.updateSeqMissing.Store(true)
+		}
+	}
+
+	rows, err := r.db.QueryServiceRows(ctx, "SELECT metadata, updated_at "+whereAndOrder, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanServiceLeadVersionedRows(rows, false)
+}
+
+func scanServiceLeadVersionedRows(rows pgx.Rows, withSeq bool) ([]*lead.Lead, error) {
+	defer rows.Close()
+	out := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var (
+			metadata   []byte
+			updatedAt  time.Time
+			updatedSeq int64
+			scanErr    error
+		)
+		if withSeq {
+			scanErr = rows.Scan(&metadata, &updatedAt, &updatedSeq)
+		} else {
+			scanErr = rows.Scan(&metadata, &updatedAt)
+		}
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		// Authoritative SQL version columns so LeadSLAService CAS matches updated_seq/updated_at.
+		l.UpdatedAt = updatedAt
+		if withSeq {
+			l.UpdatedSeq = updatedSeq
+		}
+		out = append(out, &l)
+	}
+	return out, rows.Err()
+}
+
 func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 50
@@ -999,8 +1072,7 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 		statuses = []string{string(lead.LeadStatusPendingAcceptance)}
 	}
 
-	rows, err := r.db.QueryServiceRows(ctx, `
-		SELECT metadata
+	return r.queryServiceVersionedLeads(ctx, `
 		FROM crm.leads
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
@@ -1010,27 +1082,6 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 		ORDER BY (metadata->>'AssignedAt')::timestamptz ASC
 		LIMIT $5
 	`, tenantID, statuses, maxRetries, cutoff, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := make([]*lead.Lead, 0)
-	for rows.Next() {
-		var metadata []byte
-		if err := rows.Scan(&metadata); err != nil {
-			return nil, err
-		}
-		var l lead.Lead
-		if err := json.Unmarshal(metadata, &l); err != nil {
-			return nil, err
-		}
-		out = append(out, &l)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // ListFirstContactSLABreaches — Issue #427. Filtra leads que cruzaram
@@ -1049,8 +1100,7 @@ func (r *leadPostgresRepository) ListFirstContactSLABreaches(ctx context.Context
 		limit = 50
 	}
 
-	rows, err := r.db.QueryServiceRows(ctx, `
-		SELECT metadata
+	return r.queryServiceVersionedLeads(ctx, `
 		FROM crm.leads
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
@@ -1064,24 +1114,6 @@ func (r *leadPostgresRepository) ListFirstContactSLABreaches(ctx context.Context
 		ORDER BY (metadata->>'AssignedAt')::timestamptz ASC
 		LIMIT $3
 	`, tenantID, cutoff, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := make([]*lead.Lead, 0)
-	for rows.Next() {
-		var metadata []byte
-		if err := rows.Scan(&metadata); err != nil {
-			return nil, err
-		}
-		var l lead.Lead
-		if err := json.Unmarshal(metadata, &l); err != nil {
-			return nil, err
-		}
-		out = append(out, &l)
-	}
-	return out, rows.Err()
 }
 
 // ListSharedForPartner returns every non-deleted lead owned by ownerTenantID

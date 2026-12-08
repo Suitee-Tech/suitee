@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/partner_royalty"
 )
 
@@ -67,7 +67,7 @@ func (s *PartnerRoyaltyService) CreateFromEvent(ctx context.Context, sourceEvent
 				return nil, gerr
 			}
 			if existing != nil {
-				if pr.Kind != "" && (existing.Kind != pr.Kind || existing.PayerTenant != pr.PayerTenant || existing.PayeeTenant != pr.PayeeTenant || existing.DealID != pr.DealID || existing.PartnershipID != pr.PartnershipID || math.Round(existing.Amount*100) != math.Round(pr.Amount*100)) {
+				if pr.Kind != "" && (existing.Kind != pr.Kind || existing.PayerTenant != pr.PayerTenant || existing.PayeeTenant != pr.PayeeTenant || existing.DealID != pr.DealID || existing.PartnershipID != pr.PartnershipID || valueobjects.NewMoneyFromFloat(existing.Amount).Cents() != valueobjects.NewMoneyFromFloat(pr.Amount).Cents()) {
 					return nil, fmt.Errorf("partnership fee conflicts with existing obligation")
 				}
 				return existing, nil
@@ -100,7 +100,7 @@ func (s *PartnerRoyaltyService) transitionFromPayout(ctx context.Context, link R
 		return nil, fmt.Errorf("partner royalty %s not found", link.RoyaltyID)
 	}
 	if pr.ID != link.RoyaltyID || pr.TenantID != link.PayeeTenant || pr.PayerTenant != link.PayerTenant || pr.PayeeTenant != link.PayeeTenant ||
-		pr.ContractID != link.ContractID || int64(math.Round(pr.Amount*100)) != link.AmountCents {
+		pr.ContractID != link.ContractID || valueobjects.NewMoneyFromFloat(pr.Amount).Cents() != link.AmountCents {
 		return nil, partner_royalty.ErrPayoutSourceMismatch
 	}
 	if pr.PayoutOrderID != "" && pr.PayoutOrderID != link.PayoutOrderID {

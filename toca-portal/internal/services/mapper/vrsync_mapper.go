@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // VRSync XML structures following the Grupo ZAP/VivaReal specification
@@ -240,11 +241,8 @@ func mapPropertyToListing(prop PropertyData, contactName, contactEmail, contactP
 		return nil, fmt.Errorf("missing required fields for property %s", prop.ID)
 	}
 
-	title := prop.Title
-	if len(title) > 100 {
-		title = title[:100]
-	}
-	if len(title) < 10 {
+	title := truncateRunes(prop.Title, 100)
+	if utf8.RuneCountInString(title) < 10 {
 		title = title + " - Imovel"
 	}
 
@@ -327,12 +325,9 @@ func mapDetails(prop PropertyData) Details {
 	}
 
 	// Description (CDATA, 50-3000 chars)
-	desc := prop.Description
-	if len(desc) > 3000 {
-		desc = desc[:3000]
-	}
-	if len(desc) < 50 && desc != "" {
-		desc = desc + strings.Repeat(" ", 50-len(desc))
+	desc := truncateRunes(prop.Description, 3000)
+	if runeCount := utf8.RuneCountInString(desc); runeCount < 50 && desc != "" {
+		desc = desc + strings.Repeat(" ", 50-runeCount)
 	}
 	details.Description = desc
 
@@ -417,9 +412,11 @@ func mapMedia(media MediaData) Media {
 
 	for i, img := range media.Images {
 		// Validate image URL
-		if img.URL == "" || len(img.URL) > 255 {
+		cleanURL := sanitizeUTF8(img.URL)
+		if cleanURL == "" || utf8.RuneCountInString(cleanURL) > 255 {
 			continue
 		}
+		img.URL = cleanURL
 		// Check extension (JPG/JPEG)
 		lowerURL := strings.ToLower(img.URL)
 		if !strings.HasSuffix(lowerURL, ".jpg") && !strings.HasSuffix(lowerURL, ".jpeg") &&
@@ -456,4 +453,23 @@ func mapMedia(media MediaData) Media {
 	}
 
 	return m
+}
+
+func sanitizeUTF8(s string) string {
+	return strings.ToValidUTF8(s, "")
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	s = sanitizeUTF8(s)
+	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i]
+		}
+		count++
+	}
+	return s
 }

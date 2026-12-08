@@ -103,20 +103,20 @@ func (g *LeadCSVGenerator) Generate(ctx context.Context, job *exports.Job) ([]by
 
 	for _, l := range leads {
 		row := []string{
-			l.ID,
-			l.DisplayID,
-			l.Name,
-			l.Email,
-			l.Phone,
-			string(l.Status),
-			string(l.Source),
-			string(l.Role),
-			l.AssignedBrokerID,
-			boolStr(l.IsClient),
-			l.CreatedAt.Format(time.RFC3339),
-			timeOrEmpty(l.AssignedAt),
-			firstPropertyID(l),
-			l.ContractID,
+			sanitizeCSVCell(l.ID),
+			sanitizeCSVCell(l.DisplayID),
+			sanitizeCSVCell(l.Name),
+			sanitizeCSVCell(l.Email),
+			sanitizeCSVCell(l.Phone),
+			sanitizeCSVCell(string(l.Status)),
+			sanitizeCSVCell(string(l.Source)),
+			sanitizeCSVCell(string(l.Role)),
+			sanitizeCSVCell(l.AssignedBrokerID),
+			sanitizeCSVCell(boolStr(l.IsClient)),
+			sanitizeCSVCell(l.CreatedAt.Format(time.RFC3339)),
+			sanitizeCSVCell(timeOrEmpty(l.AssignedAt)),
+			sanitizeCSVCell(firstPropertyID(l)),
+			sanitizeCSVCell(l.ContractID),
 		}
 		if err := w.Write(row); err != nil {
 			return nil, "", 0, err
@@ -142,6 +142,23 @@ func boolStr(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// sanitizeCSVCell prefixes spreadsheet formula-trigger characters (=, +, -, @,
+// tab, carriage return) with an apostrophe so Excel/LibreOffice/Sheets treat
+// exported lead fields as literal text.
+func sanitizeCSVCell(v string) string {
+	trimmed := strings.TrimLeft(v, " \t\r\n")
+	if trimmed != "" {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + v
+		}
+	}
+	if len(v) > 0 && (v[0] == '\t' || v[0] == '\r') {
+		return "'" + v
+	}
+	return v
 }
 
 func timeOrEmpty(t time.Time) string {

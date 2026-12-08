@@ -8,9 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
+
+const stripeWebhookMaxSkew = 5 * time.Minute
 
 // StripeGateway adapta o Stripe à interface PaymentGateway.
 //
@@ -103,34 +106,47 @@ func (g *StripeGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInp
 // VerifyWebhookSignature verifica a assinatura Stripe-Signature (HMAC-SHA256 com timestamp).
 // Referência: https://stripe.com/docs/webhooks/signatures
 func (g *StripeGateway) VerifyWebhookSignature(header http.Header, body []byte) error {
-	if g.cfg.WebhookSecret == "" {
-		return nil
+	if strings.TrimSpace(g.cfg.WebhookSecret) == "" {
+		return ErrGatewaySignatureInvalid
 	}
 	sig := header.Get("Stripe-Signature")
 	if sig == "" {
 		return ErrGatewaySignatureInvalid
 	}
-	// Stripe usa: "t=<ts>,v1=<hmac>"
+	// Stripe usa: "t=<ts>,v1=<hmac>[,v1=<rotated-hmac>...]"
 	parts := strings.Split(sig, ",")
-	var ts, v1 string
+	var ts string
+	var v1Sigs []string
 	for _, p := range parts {
+		p = strings.TrimSpace(p)
 		if strings.HasPrefix(p, "t=") {
 			ts = strings.TrimPrefix(p, "t=")
-		}
-		if strings.HasPrefix(p, "v1=") {
-			v1 = strings.TrimPrefix(p, "v1=")
+		} else if strings.HasPrefix(p, "v1=") {
+			if candidate := strings.TrimPrefix(p, "v1="); candidate != "" {
+				v1Sigs = append(v1Sigs, strings.ToLower(candidate))
+			}
 		}
 	}
-	if ts == "" || v1 == "" {
+	if ts == "" || len(v1Sigs) == 0 {
+		return ErrGatewaySignatureInvalid
+	}
+	tsUnix, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return ErrGatewaySignatureInvalid
+	}
+	skew := time.Since(time.Unix(tsUnix, 0))
+	if skew > stripeWebhookMaxSkew || skew < -stripeWebhookMaxSkew {
 		return ErrGatewaySignatureInvalid
 	}
 	// payload = timestamp + "." + body
 	payload := append([]byte(ts+"."), body...)
 	expected := hmacSHA256Hex([]byte(g.cfg.WebhookSecret), payload)
-	if !hmac.Equal([]byte(v1), []byte(expected)) {
-		return ErrGatewaySignatureInvalid
+	for _, candidate := range v1Sigs {
+		if hmac.Equal([]byte(candidate), []byte(expected)) {
+			return nil
+		}
 	}
-	return nil
+	return ErrGatewaySignatureInvalid
 }
 
 // ParseWebhookEvent mapeia eventos do Stripe para GatewayWebhookEvent.
