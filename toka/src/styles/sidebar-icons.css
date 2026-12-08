@@ -1,0 +1,223 @@
+/* Hover & focus micro-animations for admin sidebar Lucide icons.
+ * Preserves --icon-stroke/--icon-linecap/--icon-linejoin tokens from theme.css
+ * and respects prefers-reduced-motion. */
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-icon,
+  .sidebar-icon > * {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition:
+      transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity 180ms ease;
+  }
+
+  /* ── Base transform responses on hover / keyboard focus ── */
+  .group:hover .sidebar-icon[data-icon-motion="lift"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="lift"] {
+    transform: translateY(-1.5px) scale(1.08);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="tilt"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="tilt"] {
+    transform: translateY(-1.5px) rotate(-7deg) scale(1.08);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="spin"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="spin"] {
+    transform: rotate(45deg) scale(1.06);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="orbit"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="orbit"] {
+    transform: rotate(18deg) scale(1.08);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="rewind"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="rewind"] {
+    transform: rotate(-38deg) scale(1.06);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="turn"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="turn"] {
+    transform: rotate(-22deg) scale(1.08);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="exit"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="exit"] {
+    transform: translateX(2.5px) scale(1.04);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="nudge-left"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="nudge-left"] {
+    transform: translateX(-2px);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="nudge-right"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="nudge-right"] {
+    transform: translateX(2px);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="trend"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="trend"] {
+    transform: translate(1.5px, -1.5px) scale(1.08);
+  }
+
+  /* ── Keyframe micro-interactions for compound SVG icons ── */
+  .group:hover .sidebar-icon[data-icon-motion="dashboard"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="dashboard"] {
+    transform: scale(1.06);
+  }
+  .group:hover .sidebar-icon[data-icon-motion="dashboard"] > *:nth-child(odd),
+  .group:focus-visible .sidebar-icon[data-icon-motion="dashboard"] > *:nth-child(odd) {
+    animation: sidebar-icon-tile-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .group:hover .sidebar-icon[data-icon-motion="dashboard"] > *:nth-child(even),
+  .group:focus-visible .sidebar-icon[data-icon-motion="dashboard"] > *:nth-child(even) {
+    animation: sidebar-icon-tile-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) 60ms;
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="swap"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="swap"] {
+    animation: sidebar-icon-swap 380ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="stamp"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="stamp"] {
+    animation: sidebar-icon-stamp 360ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="ring"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="ring"] {
+    animation: sidebar-icon-ring 440ms ease-in-out forwards;
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="check"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="check"] {
+    transform: translateY(-1px) scale(1.08);
+  }
+  .group:hover .sidebar-icon[data-icon-motion="check"] > *:last-child,
+  .group:focus-visible .sidebar-icon[data-icon-motion="check"] > *:last-child {
+    animation: sidebar-icon-tile-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="chart"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="chart"] {
+    transform: translateY(-1px) scale(1.06);
+  }
+  .group:hover .sidebar-icon[data-icon-motion="chart"] > *:nth-child(n + 3),
+  .group:focus-visible .sidebar-icon[data-icon-motion="chart"] > *:nth-child(n + 3) {
+    animation: sidebar-icon-bar-rise 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="crown"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="crown"] {
+    animation: sidebar-icon-crown 420ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="plus-turn"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="plus-turn"] {
+    transform: rotate(90deg) scale(1.08);
+  }
+
+  .group:hover .sidebar-icon[data-icon-motion="focus"],
+  .group:focus-visible .sidebar-icon[data-icon-motion="focus"] {
+    transform: scale(1.08);
+  }
+  .group:hover .sidebar-icon[data-icon-motion="focus"] > circle,
+  .group:focus-visible .sidebar-icon[data-icon-motion="focus"] > circle {
+    animation: sidebar-icon-tile-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-icon,
+  .sidebar-icon > * {
+    transition: none;
+    animation: none;
+  }
+}
+
+@keyframes sidebar-icon-tile-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes sidebar-icon-swap {
+  0% {
+    transform: translateX(0) scale(1);
+  }
+  35% {
+    transform: translateX(2.5px) scale(1.06);
+  }
+  70% {
+    transform: translateX(-2px) scale(1.06);
+  }
+  100% {
+    transform: translateX(0) scale(1.05);
+  }
+}
+
+@keyframes sidebar-icon-stamp {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-2.5px) scale(1.06);
+  }
+  70% {
+    transform: translateY(1.5px) scale(0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1.05);
+  }
+}
+
+@keyframes sidebar-icon-ring {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(-11deg) scale(1.08);
+  }
+  55% {
+    transform: rotate(9deg) scale(1.08);
+  }
+  80% {
+    transform: rotate(-5deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(0deg) scale(1.05);
+  }
+}
+
+@keyframes sidebar-icon-bar-rise {
+  0% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(1.22);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes sidebar-icon-crown {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) rotate(-7deg) scale(1.12);
+  }
+  100% {
+    transform: translateY(-1px) rotate(-3deg) scale(1.08);
+  }
+}

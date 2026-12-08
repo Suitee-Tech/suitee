@@ -25,4 +25,14 @@ describe("admin nav — rótulos e agrupamento", () => {
     const visibleFinance = visible.find((group) => group.id === "finance");
     expect(visibleFinance?.items.every((item) => item.permission === "finance:read")).toBe(true);
   });
+
+  it("define animação de hover semântica para todos os ícones do menu lateral", () => {
+    for (const group of adminNavGroups) {
+      for (const item of group.items) {
+        expect(item.iconMotion, `Faltou iconMotion em ${item.to}`).toBeTruthy();
+      }
+    }
+    expect(adminNavGroups.flatMap((g) => g.items).find((i) => i.to === "/configuracoes")?.iconMotion).toBe("spin");
+    expect(adminNavGroups.flatMap((g) => g.items).find((i) => i.to === "/locacao")?.iconMotion).toBe("turn");
+  });
 });

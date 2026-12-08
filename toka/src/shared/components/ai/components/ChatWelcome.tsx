@@ -63,12 +63,16 @@ export function ChatWelcome({
           {isPage ? "/ comandos" : "Ctrl/⌘ J abrir · / comandos · Esc fechar"}
         </div>
         {(isLoadingSuggestions || suggestions.length > 0) && (
-          <div className="flex flex-wrap gap-2 pt-1.5">
+          <div
+            className="flex flex-wrap gap-2 pt-1.5"
+            aria-busy={isLoadingSuggestions ? "true" : undefined}
+            aria-label={isLoadingSuggestions ? "Carregando sugestões" : undefined}
+          >
             {isLoadingSuggestions ? (
               <>
-                <Skeleton className="h-8 w-28 rounded-full" />
-                <Skeleton className="h-8 w-32 rounded-full" />
-                <Skeleton className="h-8 w-24 rounded-full" />
+                <Skeleton className="h-8 w-28 rounded-full bg-muted/80" />
+                <Skeleton className="h-8 w-32 rounded-full bg-muted/80" />
+                <Skeleton className="h-8 w-24 rounded-full bg-muted/80" />
               </>
             ) : (
               suggestions.map((s) => {

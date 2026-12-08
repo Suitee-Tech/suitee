@@ -103,13 +103,13 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
        key: "contato",
        header: "Contato",
        cell: (lead) => (
-         <div role="presentation" className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-           <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer whitespace-nowrap">
-             <Mail className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
-             {lead.email}
+         <div role="presentation" className="flex flex-col gap-1 max-w-[230px]" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+           <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer" title={lead.email}>
+             <Mail className="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
+             <span className="truncate">{lead.email}</span>
            </div>
            <div className="flex items-center text-sm text-muted-foreground hover:text-primary-600 cursor-pointer whitespace-nowrap">
-             <Phone className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
+             <Phone className="w-3.5 h-3.5 mr-2 shrink-0 text-muted-foreground" />
              {formatPhoneBR(lead.phone)}
            </div>
          </div>
@@ -121,10 +121,10 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
        cell: (lead) => {
          const interest = formatLeadInterest(resolvePropertyDisplay(lead.property, properties), lead.leadType, lead.budget);
          return (
-           <div className={`flex items-center text-sm whitespace-nowrap ${interest.isPlaceholder ? "text-muted-foreground font-normal" : "text-foreground font-medium"}`}>
-             {interest.text}
+           <div className={`flex items-center max-w-[220px] text-sm ${interest.isPlaceholder ? "text-muted-foreground font-normal" : "text-foreground font-medium"}`} title={interest.text}>
+             <span className="truncate">{interest.text}</span>
              {!interest.isPlaceholder && (
-               <ExternalLink className="w-3.5 h-3.5 ml-2 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+               <ExternalLink className="w-3.5 h-3.5 ml-2 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
              )}
            </div>
          );
@@ -218,14 +218,10 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
    ]}
  />
 
- <div className="mt-auto px-6 py-4 border-t border-border bg-muted flex items-center justify-between">
+ <div className="mt-auto px-6 py-3.5 border-t border-border bg-muted flex items-center justify-between">
  <span className="text-sm text-muted-foreground">
- Mostrando <span className="font-medium text-foreground">1</span> até <span className="font-medium text-foreground">{leads.length}</span> de <span className="font-medium text-foreground">{leads.length}</span> leads
+ Exibindo <span className="font-medium text-foreground">{leads.length}</span> {leads.length === 1 ? "lead" : "leads"}
  </span>
- <div className="flex gap-2">
- <Button variant="outline" size="sm" disabled>Anterior</Button>
- <Button variant="outline" size="sm">Próxima</Button>
- </div>
  </div>
  </div>
  );

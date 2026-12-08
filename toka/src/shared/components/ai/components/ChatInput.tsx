@@ -66,94 +66,96 @@ export function ChatInput({
             activeIndex={slashActiveIndex}
             onSelect={onSlashSelect}
           />
-          <Textarea
-            ref={inputRef}
-            rows={1}
-            value={input}
-            role="combobox"
-            aria-label="Pergunte à Suitee Intelligence"
-            aria-autocomplete="list"
-            aria-expanded={slashOpen}
-            aria-controls={slashOpen ? SLASH_MENU_ID : undefined}
-            aria-activedescendant={activeDescendant}
-            onChange={(e) => {
-              const v = e.target.value;
-              onInputChange(v);
-              const openNow = v.startsWith("/");
-              onSlashOpenChange(openNow);
-              if (openNow) onSlashIndexChange(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Enter" && !e.shiftKey && !slashOpen) {
-                e.preventDefault();
-                if (!input.trim()) {
-                  onInputChange("");
+          <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-muted/30 p-1.5 pl-4 transition-colors focus-within:border-primary/50 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15">
+            <Textarea
+              ref={inputRef}
+              rows={1}
+              value={input}
+              role="combobox"
+              aria-label="Pergunte à Suitee Intelligence"
+              aria-autocomplete="list"
+              aria-expanded={slashOpen}
+              aria-controls={slashOpen ? SLASH_MENU_ID : undefined}
+              aria-activedescendant={activeDescendant}
+              onChange={(e) => {
+                const v = e.target.value;
+                onInputChange(v);
+                const openNow = v.startsWith("/");
+                onSlashOpenChange(openNow);
+                if (openNow) onSlashIndexChange(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter" && !e.shiftKey && !slashOpen) {
+                  e.preventDefault();
+                  if (!input.trim()) {
+                    onInputChange("");
+                    return;
+                  }
+                  onSend();
                   return;
                 }
-                onSend();
-                return;
-              }
-              if (!slashOpen) return;
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                onSlashOpenChange(false);
-                return;
-              }
-              if (slashCommands.length === 0) {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (!slashOpen) return;
+                if (e.key === "Escape") {
                   e.preventDefault();
+                  e.stopPropagation();
                   onSlashOpenChange(false);
+                  return;
                 }
-                return;
-              }
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                onSlashIndexChange((i) => (i + 1) % slashCommands.length);
-                return;
-              }
-              if (e.key === "ArrowUp") {
-                e.preventDefault();
-                onSlashIndexChange((i) => (i - 1 + slashCommands.length) % slashCommands.length);
-                return;
-              }
-              if (e.key === "Enter") {
-                e.preventDefault();
-                const cmd = slashCommands[slashActiveIndex] ?? slashCommands[0];
-                if (cmd) onSlashSelect(cmd);
-              }
-            }}
-            placeholder="Pergunte à Suitee Intelligence..."
-            className="w-full min-h-[48px] rounded-2xl border border-border bg-muted/30 pl-4 pr-12 py-3 text-sm outline-none transition-colors focus:border-primary/50 focus:bg-card focus:ring-2 focus:ring-primary/15 shadow-none placeholder:text-muted-foreground/70 max-h-[160px] overflow-y-auto"
-          />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type={isTyping ? "button" : "submit"}
-                size="icon"
-                className={`absolute right-1.5 bottom-1.5 h-9 w-9 rounded-full shrink-0 transition-all ${
-                  isTyping
-                    ? "bg-destructive text-destructive-foreground shadow-sm hover:scale-105"
-                    : input.trim() && !slashOpen
-                      ? "bg-primary text-primary-foreground shadow-sm hover:scale-105"
-                      : "bg-muted text-muted-foreground"
-                }`}
-                disabled={isTyping ? false : !input.trim() || slashOpen}
-                onClick={() => {
-                  if (!isTyping) return;
-                  onAbort();
-                }}
-                title={isTyping ? "Parar geração" : "Enviar"}
-                aria-label={isTyping ? "Parar geração" : "Enviar"}
-              >
-                {isTyping ? <Square className="h-4 w-4" /> : <Send className="h-4 w-4 ml-0.5" />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top" sideOffset={6}>
-              {isTyping ? "Parar geração" : "Enviar"}
-            </TooltipContent>
-          </Tooltip>
+                if (slashCommands.length === 0) {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    onSlashOpenChange(false);
+                  }
+                  return;
+                }
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  onSlashIndexChange((i) => (i + 1) % slashCommands.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  onSlashIndexChange((i) => (i - 1 + slashCommands.length) % slashCommands.length);
+                  return;
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const cmd = slashCommands[slashActiveIndex] ?? slashCommands[0];
+                  if (cmd) onSlashSelect(cmd);
+                }
+              }}
+              placeholder="Pergunte à Suitee Intelligence..."
+              className="min-h-[36px] max-h-[160px] flex-1 resize-none border-0 bg-transparent px-0 py-1.5 text-sm shadow-none outline-none focus-visible:ring-0 placeholder:text-muted-foreground/70 overflow-y-auto"
+            />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type={isTyping ? "button" : "submit"}
+                  size="icon"
+                  className={`h-9 w-9 rounded-full shrink-0 transition-all ${
+                    isTyping
+                      ? "bg-destructive text-destructive-foreground shadow-sm hover:scale-105"
+                      : input.trim() && !slashOpen
+                        ? "bg-primary text-primary-foreground shadow-sm hover:scale-105"
+                        : "bg-muted text-muted-foreground"
+                  }`}
+                  disabled={isTyping ? false : !input.trim() || slashOpen}
+                  onClick={() => {
+                    if (!isTyping) return;
+                    onAbort();
+                  }}
+                  title={isTyping ? "Parar geração" : "Enviar"}
+                  aria-label={isTyping ? "Parar geração" : "Enviar"}
+                >
+                  {isTyping ? <Square className="h-4 w-4" /> : <Send className="h-4 w-4 ml-0.5" />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6}>
+                {isTyping ? "Parar geração" : "Enviar"}
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </div>
       </form>
       <div className="mt-2 hidden text-center text-caption text-muted-foreground/70 md:block">
