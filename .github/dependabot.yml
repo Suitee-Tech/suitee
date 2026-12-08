@@ -44,11 +44,11 @@ updates:
           - "minor"
           - "patch"
 
+  # Omit target-branch so GitHub's update-pip-graph job refreshes the default branch (main) SBOM & Dependabot alerts.
   - package-ecosystem: "pip"
     directories:
       - "/toca-ocr"
       - "/scripts"
-    target-branch: "develop"
     schedule:
       interval: "weekly"
       day: "monday"
