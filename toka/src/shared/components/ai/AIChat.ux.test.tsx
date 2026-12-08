@@ -5,6 +5,11 @@ import { MemoryRouter } from "react-router";
 import * as aiService from "../../services/ai.service";
 import { TooltipProvider } from "../../ui/tooltip";
 import { ActionCard } from "./ActionCard";
+import { AIChat } from "./AIChat";
+import { JsonTable } from "./JsonTable";
+import { ToolCallBadge } from "./ToolCallBadge";
+import { A2UISurface } from "./a2ui/A2UISurface";
+import { SUITE_CATALOG_ID } from "./a2ui/protocol";
 import { ChatHeader } from "./components/ChatHeader";
 import { ChatHistorySheet } from "./components/ChatHistorySheet";
 import { ChatInput } from "./components/ChatInput";
@@ -293,5 +298,543 @@ describe("Suitee Intelligence UI/UX & Accessibility Contracts", () => {
     await waitFor(() => {
       expect(spy).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("hides technical dry_run switch in ActionCard, translates status/tool badges to pt-BR, and resolves A2UI Button route contextPath", () => {
+    render(
+      <TooltipProvider>
+        <ToolCallBadge toolName="get_financial_dashboard" status="done" resultPreview='{"message":"Contracts retrieved successfully"}' />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText("Resumo financeiro")).toBeInTheDocument();
+
+    render(
+      <ActionCard
+        action={{
+          id: "act-status",
+          tool_name: "update_deal_status",
+          title: "Executar update_deal_status",
+          inputs_schema: {
+            type: "object",
+            properties: {
+              deal_id: { type: "string" },
+              status: { type: "string", enum: ["NEGOTIATION", "CONVERTED"] },
+              dry_run: { type: "boolean" },
+            },
+          },
+          inputs_default: { deal_id: "d1", status: "CONVERTED", dry_run: false },
+        }}
+        onPrimary={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Mover etapa do negócio")).toBeInTheDocument();
+    expect(screen.getByText("Negócio")).toBeInTheDocument();
+    expect(screen.queryByText(/dry_run|dry run/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Convertido").length).toBeGreaterThan(0);
+
+    const onAction = vi.fn();
+    render(
+      <MemoryRouter>
+        <A2UISurface
+          surface={{
+            surfaceId: "fin-mes",
+            catalogId: SUITE_CATALOG_ID,
+            title: "Resumo",
+            rootId: "root",
+            dataModel: {},
+            components: {
+              root: { id: "root", component: "Row", children: ["b1"] },
+              b1: {
+                id: "b1",
+                component: "Button",
+                label: "Ver repasses",
+                action: { name: "open_path", contextPath: "/financeiro/repasses" },
+              },
+            },
+          }}
+          onUpdateData={vi.fn()}
+          onAction={onAction}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ver repasses" }));
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionName: "open_path",
+        context: expect.objectContaining({
+          openPath: "/financeiro/repasses",
+          contextPath: "/financeiro/repasses",
+        }),
+      }),
+    );
+  });
+
+  it("renders non-overlapping ChatInput composer, ChatHistorySheet filter and Atual badge, multiline ActionCard notes, and calm history avatars", () => {
+    const srcSpy = vi.fn();
+    Element.prototype.scrollIntoView = srcSpy;
+
+    const { container: composerContainer } = render(
+      <TooltipProvider>
+        <ChatInput
+          input="Olá"
+          isTyping={false}
+          isPage={false}
+          open={true}
+          slashOpen={false}
+          slashQuery=""
+          slashCommands={[]}
+          slashActiveIndex={0}
+          inputRef={createRef<HTMLTextAreaElement>()}
+          onInputChange={vi.fn()}
+          onSend={vi.fn()}
+          onAbort={vi.fn()}
+          onSlashSelect={vi.fn()}
+          onSlashIndexChange={vi.fn()}
+          onSlashOpenChange={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    const sendBtn = composerContainer.querySelector('button[aria-label="Enviar"]');
+    expect(sendBtn).not.toBeNull();
+    expect(sendBtn?.className).not.toContain("absolute");
+
+    render(
+      <ChatHistorySheet
+        open={true}
+        onOpenChange={vi.fn()}
+        historyLoading={false}
+        conversations={[1, 2, 3, 4].map((n) => ({
+          id: `conv-${n}`,
+          tenant_id: "t1",
+          account_id: "a1",
+          title: n === 2 ? "Dashboard Financeiro" : `Conversa ${n}`,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }))}
+        conversationPreviews={{ "conv-2": "Fluxo de caixa consolidado" }}
+        currentConversationId="conv-1"
+        onNewConversation={vi.fn()}
+        onClearHistory={vi.fn()}
+        onRefresh={vi.fn()}
+        onLoadConversation={vi.fn()}
+        onDeleteConversation={vi.fn()}
+        formatConversationTime={() => "07/12 16:00"}
+      />,
+    );
+    expect(screen.getByText("Atual")).toBeInTheDocument();
+    const filterBox = screen.getByLabelText("Filtrar conversas no histórico");
+    fireEvent.change(filterBox, { target: { value: "Financeiro" } });
+    expect(screen.getByText("Dashboard Financeiro")).toBeInTheDocument();
+    expect(screen.queryByText("Conversa 4")).not.toBeInTheDocument();
+
+    const { container: msgContainer } = render(
+      <MemoryRouter>
+        <ChatMessageItem
+          msg={{
+            id: "hist-msg-1",
+            role: "assistant",
+            content: "Resumo pronto.",
+            timestamp: new Date(),
+            status: "ok",
+          }}
+          userName="Bruno"
+          executingActionId={null}
+          onSendMessage={vi.fn()}
+          onExecuteAction={vi.fn()}
+          onSetInput={vi.fn()}
+          onFocusInput={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    const avatarMark = msgContainer.querySelector('[data-testid="suitee-intelligence-mark"]');
+    expect(avatarMark?.className).toContain("isolate");
+    const avatarPulseRing = avatarMark?.querySelector('.animate-ai-pulse, [class*="group-hover:animate-ai-pulse"]');
+    expect(avatarPulseRing).toBeNull();
+
+    const historyRegion = screen.getByRole("region", { name: "Histórico de conversas" });
+    expect(historyRegion.className).toContain("z-40");
+
+    render(
+      <ActionCard
+        action={{
+          id: "act-notes",
+          tool_name: "update_deal_status",
+          title: "Atualizar status",
+          inputs_schema: {
+            type: "object",
+            properties: {
+              observacoes: { type: "string", title: "Observações" },
+            },
+          },
+          inputs_default: { observacoes: "Contrato de venda assinado por comprador e vendedor em dezembro" },
+        }}
+        onPrimary={vi.fn()}
+      />,
+    );
+    const notesEl = screen.getByLabelText(/Observações/i);
+    expect(notesEl.tagName.toLowerCase()).toBe("textarea");
+    expect(srcSpy).not.toHaveBeenCalled();
+  });
+
+  it("translates JSON sub-fields in ActionCard and JsonTable without exposing raw English keys", async () => {
+    const onPrimary = vi.fn();
+    render(
+      <ActionCard
+        action={{
+          id: "qual-1",
+          tool_name: "update_lead",
+          title: "Registrar faixa de interesse",
+          inputs_schema: {
+            type: "object",
+            properties: {
+              lead_id: { type: "string", title: "Lead" },
+              qualification_json: { type: "string", title: "Qualificação detalhada (JSON)" },
+            },
+            required: ["lead_id", "qualification_json"],
+          },
+          inputs_default: {
+            lead_id: "e1fb2cd8-152b-4f65-b348-3979c8e4e611",
+            qualification_json: JSON.stringify({ interest_max_price: 4500000 }),
+          },
+        }}
+        onPrimary={onPrimary}
+      />,
+    );
+
+    expect(screen.getByText("Qualificação detalhada")).toBeInTheDocument();
+    expect(screen.queryByText(/\(JSON\)/)).not.toBeInTheDocument();
+    expect(screen.getByText("Vinculado")).toBeInTheDocument();
+    expect(screen.getByText("#e1fb2cd8")).toBeInTheDocument();
+    expect(screen.getByText("Valor máximo de interesse (R$)")).toBeInTheDocument();
+    expect(screen.queryByText(/interest_max_price/)).not.toBeInTheDocument();
+
+    const maxPriceInput = screen.getByLabelText("Valor máximo de interesse (R$)") as HTMLInputElement;
+    expect(maxPriceInput.value).toMatch(/4\.500\.000/);
+
+    // Clearing the only field in a required JSON object must block submit instead of allowing "{}"
+    fireEvent.change(maxPriceInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+    await waitFor(() => {
+      expect(screen.getByText("Qualificação detalhada é obrigatório.")).toBeInTheDocument();
+    });
+    expect(onPrimary).not.toHaveBeenCalled();
+
+    fireEvent.change(maxPriceInput, { target: { value: "5000000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+
+    await waitFor(() => {
+      expect(onPrimary).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "qual-1" }),
+        {
+          lead_id: "e1fb2cd8-152b-4f65-b348-3979c8e4e611",
+          qualification_json: JSON.stringify({ interest_max_price: 5000000 }),
+        },
+      );
+    });
+
+    render(
+      <MemoryRouter>
+        <JsonTable
+          content={JSON.stringify([
+            {
+              name: "J*** A***",
+              status: "CONTACTED",
+              role: "owner",
+              bedrooms: 3,
+              qualification: { interest_max_price: 4500000 },
+              history: [{ action: "STATUS_CHANGED", previous_status: "NEW", new_status: "CONTACTED" }],
+            },
+          ])}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText("Em atendimento").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Quartos").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Qualificação").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Valor máximo de interesse \(R\$\):/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/status alterado/i).length).toBeGreaterThan(0);
+  });
+
+  it("validates email and phone masks, renders calendar date selector, and provides semantic lead selectors in ActionCard", async () => {
+    const onPrimary = vi.fn();
+    render(
+      <ActionCard
+        action={{
+          id: "lead-edit-1",
+          tool_name: "update_lead",
+          title: "Atualizar lead",
+          inputs_schema: {
+            type: "object",
+            properties: {
+              lead_id: { type: "string" },
+              email: { type: "string" },
+              phone: { type: "string" },
+              status: { type: "string" },
+              role: { type: "string" },
+              due_date: { type: "string" },
+            },
+            required: ["lead_id", "email", "phone"],
+          },
+          inputs_default: {
+            lead_id: "e1fb2cd8-152b-4f65-b348-3979c8e4e611",
+            email: "j***a@gmail.com",
+            phone: "119999",
+            status: "CONTACTED",
+            role: "buyer",
+            due_date: "2026-12-20",
+          },
+        }}
+        onPrimary={onPrimary}
+      />,
+    );
+
+    expect(screen.getAllByText("Em atendimento").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Comprador").length).toBeGreaterThan(0);
+    expect(screen.getByText("20/12/2026")).toBeInTheDocument();
+
+    const phoneInput = screen.getByLabelText(/Telefone/i) as HTMLInputElement;
+    expect(phoneInput.value).toBe("(11) 9999");
+
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Substitua o e-mail mascarado/i)).toBeInTheDocument();
+      expect(screen.getByText(/Telefone deve ter DDD/i)).toBeInTheDocument();
+    });
+    expect(onPrimary).not.toHaveBeenCalled();
+
+    const emailInput = screen.getByLabelText(/E-mail/i) as HTMLInputElement;
+    fireEvent.change(emailInput, { target: { value: "invalido" } });
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Informe um e-mail válido/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(emailInput, { target: { value: "jose@exemplo.com" } });
+    fireEvent.change(phoneInput, { target: { value: "11999998888" } });
+    expect(phoneInput.value).toBe("(11) 99999-8888");
+
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+    await waitFor(() => {
+      expect(onPrimary).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "lead-edit-1" }),
+        expect.objectContaining({
+          email: "jose@exemplo.com",
+          phone: "+5511999998888",
+          status: "CONTACTED",
+          role: "buyer",
+          due_date: "2026-12-20",
+        }),
+      );
+    });
+  });
+
+  it("permits executing vault-protected masked email and phone when backed by revealablePii, and unlocks PhoneInput on Alterar", async () => {
+    const onPrimary = vi.fn();
+    render(
+      <ActionCard
+        action={{
+          id: "create-lead-vault",
+          tool_name: "create_lead",
+          title: "Criar lead Eli Matias",
+          inputs_schema: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              email: { type: "string" },
+              phone: { type: "string" },
+              source: { type: "string" },
+            },
+            required: ["name", "email", "phone", "source"],
+          },
+          inputs_default: {
+            name: "Eli Matias",
+            email: "e***s@gmail.com",
+            phone: "***7539",
+            source: "MANUAL",
+          },
+        }}
+        revealablePii={[
+          { token: "«PII:EMAIL:1»", kind: "email", masked: "e***s@gmail.com" },
+          { token: "«PII:FONE:1»", kind: "phone", masked: "***7539" },
+        ]}
+        onPrimary={onPrimary}
+      />,
+    );
+
+    expect(screen.getAllByText(/Protegido pela privacidade/i).length).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+    await waitFor(() => {
+      expect(onPrimary).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "create-lead-vault" }),
+        expect.objectContaining({
+          name: "Eli Matias",
+          email: "e***s@gmail.com",
+          phone: "***7539",
+          source: "MANUAL",
+        }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Alterar telefone/i }));
+    const editedPhoneInput = screen.getByLabelText(/Telefone/i) as HTMLInputElement;
+    expect(editedPhoneInput.value).toBe("");
+    fireEvent.change(editedPhoneInput, { target: { value: "11988887777" } });
+    expect(editedPhoneInput.value).toBe("(11) 98888-7777");
+  });
+
+  it("marks executed ActionCards as Enviada and translates nested property_interest price_range cleanly", () => {
+    const onPrimary = vi.fn();
+    render(
+      <ActionCard
+        wasExecuted
+        action={{
+          id: "act-prop-range",
+          tool_name: "update_lead",
+          title: "Atualizar faixa de interesse",
+          inputs_schema: {
+            type: "object",
+            properties: {
+              lead_id: { type: "string" },
+              property_interest_json: { type: "string" },
+            },
+            required: ["lead_id", "property_interest_json"],
+          },
+          inputs_default: {
+            lead_id: "e1fb2cd8-152b-4f65-b348-3979c8e4e611",
+            property_interest_json: JSON.stringify({ price_range: { min: 1000000, max: 4500000 } }),
+          },
+        }}
+        onPrimary={onPrimary}
+      />,
+    );
+
+    expect(screen.getByText("Enviada")).toBeInTheDocument();
+    expect(screen.getByText(/Ação já enviada/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Executar" })).toBeDisabled();
+    expect(screen.getByText("Perfil de interesse do imóvel")).toBeInTheDocument();
+    expect(screen.getByText("Faixa de preço")).toBeInTheDocument();
+    expect(screen.getByLabelText("Valor mínimo (R$)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Valor máximo (R$)")).toBeInTheDocument();
+
+    const maxInput = screen.getByLabelText("Valor máximo (R$)") as HTMLInputElement;
+    fireEvent.change(maxInput, { target: { value: "4800000" } });
+    expect(screen.getByRole("button", { name: "Executar" })).not.toBeDisabled();
+  });
+
+  it("blocks required nested JSON object when all leaf fields are cleared to null/empty and prunes empty containers on submit", async () => {
+    const onPrimary = vi.fn();
+    render(
+      <ActionCard
+        action={{
+          id: "act-prop-range-empty",
+          title: "Atualizar faixa de interesse",
+          inputs_schema: {
+            type: "object",
+            required: ["property_interest_json"],
+            properties: {
+              property_interest_json: {
+                type: "string",
+                title: "Perfil de interesse do imóvel",
+              },
+            },
+          },
+          inputs_default: {
+            property_interest_json: JSON.stringify({ price_range: { min: 1000000, max: 4500000 } }),
+          },
+        }}
+        onPrimary={onPrimary}
+      />,
+    );
+
+    const minInput = screen.getByLabelText("Valor mínimo (R$)") as HTMLInputElement;
+    const maxInput = screen.getByLabelText("Valor máximo (R$)") as HTMLInputElement;
+    fireEvent.change(minInput, { target: { value: "" } });
+    fireEvent.change(maxInput, { target: { value: "" } });
+    fireEvent.blur(maxInput);
+
+    expect(screen.getByText(/Perfil de interesse do imóvel é obrigatório/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+    expect(onPrimary).not.toHaveBeenCalled();
+
+    fireEvent.change(maxInput, { target: { value: "4500000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Executar" }));
+    await waitFor(() => {
+      expect(onPrimary).toHaveBeenCalledTimes(1);
+    });
+    const submitted = JSON.parse(String(onPrimary.mock.calls[0]?.[1]?.property_interest_json));
+    expect(submitted).toEqual({ price_range: { max: 4500000 } });
+  });
+
+  it("renders AIChat as non-blocking animated floating popover on desktop and modal bottom-sheet on mobile", async () => {
+    const originalMatchMedia = window.matchMedia;
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    if (typeof HTMLElement.prototype.scrollIntoView !== "function") {
+      HTMLElement.prototype.scrollIntoView = () => {};
+    }
+    const listConvSpy = vi.spyOn(aiService, "listConversations").mockResolvedValue([]);
+    const suggestionsSpy = vi.spyOn(aiService, "getSuggestions").mockResolvedValue([]);
+    const listToolsSpy = vi.spyOn(aiService, "listTools").mockResolvedValue({ mcp_connected: false, tools: [] });
+
+    const setViewport = (matchesMd: boolean) => {
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        configurable: true,
+        value: vi.fn().mockImplementation((query: string) => ({
+          matches: matchesMd && query.includes("768"),
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        })),
+      });
+    };
+
+    try {
+      setViewport(true);
+      const { unmount } = render(
+        <TooltipProvider>
+          <MemoryRouter>
+            <AIChat isOpen={true} onClose={vi.fn()} user={{ email: "bruno@cariri.com.br", fullname: "Bruno Cariri" }} />
+          </MemoryRouter>
+        </TooltipProvider>,
+      );
+
+      await waitFor(() => {
+        expect(listToolsSpy).toHaveBeenCalled();
+      });
+      const desktopDialog = screen.getByRole("dialog", { name: "Suitee Intelligence" });
+      expect(desktopDialog).toHaveAttribute("aria-modal", "false");
+      expect(desktopDialog.className).toContain("origin-bottom-right");
+      expect(desktopDialog.className).toContain("md:rounded-2xl");
+      expect(desktopDialog.className).toContain("460px");
+
+      fireEvent.click(screen.getByRole("button", { name: "Expandir painel" }));
+      expect(desktopDialog.className).toContain("740px");
+      unmount();
+
+      setViewport(false);
+      render(
+        <TooltipProvider>
+          <MemoryRouter>
+            <AIChat isOpen={true} onClose={vi.fn()} user={{ email: "bruno@cariri.com.br", fullname: "Bruno Cariri" }} />
+          </MemoryRouter>
+        </TooltipProvider>,
+      );
+      await waitFor(() => {
+        expect(screen.getByRole("dialog", { name: "Suitee Intelligence" })).toHaveAttribute("aria-modal", "true");
+      });
+      const mobileDialog = screen.getByRole("dialog", { name: "Suitee Intelligence" });
+      expect(mobileDialog.className).toContain("h-[88dvh]");
+      expect(mobileDialog.className).toContain("rounded-t-2xl");
+    } finally {
+      listConvSpy.mockRestore();
+      suggestionsSpy.mockRestore();
+      listToolsSpy.mockRestore();
+      window.matchMedia = originalMatchMedia;
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 });

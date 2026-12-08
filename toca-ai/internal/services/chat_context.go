@@ -38,11 +38,113 @@ const maxHistoryChars = 2_000_000
 //  2. o total do histórico respeita maxHistoryChars — quando estoura, os
 //     registros mais antigos (nunca system) são descartados e a lista é
 //     re-sanitizada para não cortar blocos tool no meio (senão 400).
+const (
+	historicalToolKeepItems = 2
+	currentTurnHistoryLimit = 5
+	historicalToolMaxChars  = 6_000
+	compactionTriggerChars  = 3_000
+)
+
+func lastUserMessageIndex(messages []DeepseekMessage) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" {
+			return i
+		}
+	}
+	return -1
+}
+
+func isVerboseHistoryArrayKey(k string) bool {
+	switch strings.ToLower(strings.TrimSpace(k)) {
+	case "history", "timeline", "logs", "audit_log", "audit_logs", "activities":
+		return true
+	default:
+		return false
+	}
+}
+
+func compactJSONValue(node any, historical bool) any {
+	switch v := node.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, child := range v {
+			if arr, ok := child.([]any); ok {
+				limit := 0
+				if isVerboseHistoryArrayKey(k) {
+					if historical {
+						limit = historicalToolKeepItems
+					} else {
+						limit = currentTurnHistoryLimit
+					}
+				} else if historical && len(arr) > historicalToolKeepItems {
+					limit = historicalToolKeepItems
+				}
+				if limit > 0 && len(arr) > limit {
+					kept := make([]any, 0, limit)
+					start := len(arr) - limit
+					for _, item := range arr[start:] {
+						kept = append(kept, compactJSONValue(item, historical))
+					}
+					out[k] = kept
+					out["_omitted_"+k+"_count"] = len(arr) - limit
+					continue
+				}
+			}
+			out[k] = compactJSONValue(child, historical)
+		}
+		return out
+	case []any:
+		limit := len(v)
+		if historical && len(v) > historicalToolKeepItems {
+			limit = historicalToolKeepItems
+		}
+		out := make([]any, 0, limit)
+		start := len(v) - limit
+		for _, item := range v[start:] {
+			out = append(out, compactJSONValue(item, historical))
+		}
+		return out
+	default:
+		return node
+	}
+}
+
+func compactJSONToolContent(raw string, historical bool) string {
+	trimmed := strings.TrimSpace(raw)
+	minTrigger := 6_000
+	if historical {
+		minTrigger = compactionTriggerChars
+	}
+	if len(trimmed) <= minTrigger || (!strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[")) {
+		return raw
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return raw
+	}
+	compacted := compactJSONValue(parsed, historical)
+	encoded, err := json.Marshal(compacted)
+	if err != nil || len(encoded) >= len(trimmed) {
+		return raw
+	}
+	out := string(encoded)
+	if historical && len(out) > historicalToolMaxChars {
+		return out[:historicalToolMaxChars] +
+			fmt.Sprintf("\n… (histórico de tool compactado: %d caracteres omitidos)", len(out)-historicalToolMaxChars)
+	}
+	return out
+}
+
 func budgetHistoryForDeepseek(messages []DeepseekMessage) []DeepseekMessage {
 	if len(messages) == 0 {
 		return messages
 	}
+	lastUserIdx := lastUserMessageIndex(messages)
 	for i := range messages {
+		if messages[i].Role == "tool" {
+			historical := lastUserIdx >= 0 && i < lastUserIdx
+			messages[i].Content = compactJSONToolContent(messages[i].Content, historical)
+		}
 		messages[i].Content = truncateToolResult(messages[i].Content)
 	}
 	total := 0
@@ -437,6 +539,37 @@ func findLastToolInMessages(messages []DeepseekMessage) (string, string) {
 	return "", ""
 }
 
+// collectCurrentTurnToolOutputs aggregates all tool outputs produced after the
+// latest user message so multi-tool fallback synthesis never drops earlier tools.
+func collectCurrentTurnToolOutputs(messages []DeepseekMessage) string {
+	start := lastUserMessageIndex(messages) + 1
+	if start < 0 || start >= len(messages) {
+		return ""
+	}
+	var sections []string
+	total := 0
+	for i := start; i < len(messages); i++ {
+		if messages[i].Role != "tool" || strings.TrimSpace(messages[i].Content) == "" {
+			continue
+		}
+		name := strings.TrimSpace(messages[i].Name)
+		if name == "" {
+			name = "tool"
+		}
+		chunk := fmt.Sprintf("[%s]\n%s", name, strings.TrimSpace(messages[i].Content))
+		if total+len(chunk) > maxToolResultChars {
+			rem := maxToolResultChars - total
+			if rem > 200 {
+				sections = append(sections, chunk[:rem]+"\n… (truncado)")
+			}
+			break
+		}
+		sections = append(sections, chunk)
+		total += len(chunk) + 2
+	}
+	return strings.Join(sections, "\n\n")
+}
+
 func buildRecentToolContextFromMessages(messages []DeepseekMessage, limit int) string {
 	if limit <= 0 {
 		limit = 3
@@ -487,6 +620,9 @@ func shouldAppendToolSummary(content string) bool {
 	c := strings.TrimSpace(content)
 	if c == "" {
 		return true
+	}
+	if strings.Contains(c, "```suitee_a2ui") || strings.Contains(c, "```suitee_cards") {
+		return false
 	}
 	low := strings.ToLower(c)
 	if strings.Contains(low, "o que você gostaria de fazer") ||

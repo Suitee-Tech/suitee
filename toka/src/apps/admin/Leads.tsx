@@ -286,12 +286,13 @@ export function Leads() {
               <Can permission="leads:import_export">
                 <Button
                   variant="outline"
-                  size="icon"
+                  size="sm"
                   onClick={handleExportCSV}
-                  className="hidden sm:flex"
-                  title="Exportar CSV (página atual)"
+                  className="hidden text-xs sm:flex"
+                  title="Exportar lista filtrada em CSV"
                 >
                   <Download className="w-4 h-4" />
+                  Exportar CSV
                 </Button>
                 <Button
                   variant="outline"
@@ -300,10 +301,10 @@ export function Leads() {
                   loading={asyncExporting}
                   loadingText="Gerando..."
                   className="hidden text-xs sm:flex"
-                  title="Exportar tudo (servidor)"
+                  title="Exportar base completa (assíncrono)"
                 >
                   <Download className="w-4 h-4" />
-                  Tudo
+                  Base completa
                 </Button>
               </Can>
               <Can permission="leads:write">

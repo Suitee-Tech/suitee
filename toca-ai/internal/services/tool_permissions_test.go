@@ -82,7 +82,8 @@ func TestAuthorizeToolCall_AllowsWriteToolWithPermission(t *testing.T) {
 // permissão genérica): é isso que dá granularidade ao tenant.
 func TestAuthorizeToolCall_UsesDomainPermission(t *testing.T) {
 	for _, tc := range []struct{ tool, permission string }{
-		{"create_property", "properties:write"},
+		{"create_property", "properties:capture"},
+		{"add_property_owner", "properties:capture"},
 		{"set_property_active_deal", "properties:write"},
 		{"create_deal", "deals:write"},
 		{"update_deal_status", "deals:write"},
@@ -179,6 +180,61 @@ func TestEveryWriteToolHasAPermission(t *testing.T) {
 	}
 	if writes < 15 {
 		t.Fatalf("só %d tools de escrita encontradas — esperado ~22", writes)
+	}
+}
+
+func TestEveryMCPToolHasCoveredPermission(t *testing.T) {
+	root := aiRepoRoot(t)
+	src, err := os.ReadFile(filepath.Join(root, "toca-mcp", "cmd", "toca-mcp", "main.go"))
+	if err != nil {
+		t.Fatalf("ler toca-mcp/main.go: %v", err)
+	}
+
+	toolRe := regexp.MustCompile(`(?s)toolWithMeta\(mcp\.NewTool\("([a-z_]+)",.*?\),\s*"([a-z]+)",\s*"([a-z_]+)",\s*(true|false),\s*(true|false)\)`)
+	matches := toolRe.FindAllStringSubmatch(string(src), -1)
+	if len(matches) < 50 {
+		t.Fatalf("esperado >=50 tools no toca-mcp, obtido %d", len(matches))
+	}
+
+	for _, m := range matches {
+		name, readOnly := m[1], m[4]
+		if readOnly == "true" {
+			if _, ok := ToolReadPermissions(name); !ok {
+				t.Errorf("tool de leitura %q sem cobertura explícita em toolReadPermissions", name)
+			}
+		} else {
+			if _, ok := ToolWritePermission(name); !ok {
+				t.Errorf("tool de escrita %q sem cobertura explícita em toolWritePermissions", name)
+			}
+		}
+	}
+}
+
+func TestFilterAuthorizedTools_HidesUnauthorizedReadAndWriteTools(t *testing.T) {
+	provider := &fakePermissionProvider{allowed: map[string]map[string]bool{
+		"leads:read":  {"corretor": true},
+		"leads:write": {"corretor": true},
+	}}
+	svc := NewChatService(nil, nil, nil, nil, nil, 1, 1).WithPermissionProvider(provider)
+	ctx := ctxWithActor("tenant-1", "corretor")
+
+	input := []DeepseekTool{
+		{Function: DeepseekToolFunction{Name: "search_leads"}},
+		{Function: DeepseekToolFunction{Name: "create_lead"}},
+		{Function: DeepseekToolFunction{Name: "create_property"}},
+		{Function: DeepseekToolFunction{Name: "get_financial_dashboard"}},
+		{Function: DeepseekToolFunction{Name: "search_help"}},
+	}
+	got := svc.FilterAuthorizedTools(ctx, input)
+	names := map[string]bool{}
+	for _, g := range got {
+		names[g.Function.Name] = true
+	}
+	if !names["search_leads"] || !names["create_lead"] || !names["search_help"] {
+		t.Fatalf("ferramentas autorizadas deveriam permanecer: %#v", names)
+	}
+	if names["create_property"] || names["get_financial_dashboard"] {
+		t.Fatalf("ferramentas sem permissão não deveriam ser expostas: %#v", names)
 	}
 }
 
