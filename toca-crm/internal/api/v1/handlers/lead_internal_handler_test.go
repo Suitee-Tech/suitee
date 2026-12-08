@@ -20,6 +20,7 @@ import (
 type internalLeadRepo struct {
 	lead.Repository
 	getByPhoneFunc           func(ctx context.Context, tenantID, phone string) (*lead.Lead, error)
+	getByEmailFunc           func(ctx context.Context, tenantID, email string) (*lead.Lead, error)
 	getByIDFunc              func(ctx context.Context, tenantID, id string) (*lead.Lead, error)
 	getByIDForTenantSvcFunc  func(ctx context.Context, tenantID, id string) (*lead.Lead, error)
 	createFunc               func(ctx context.Context, l *lead.Lead) error
@@ -29,6 +30,13 @@ type internalLeadRepo struct {
 func (r *internalLeadRepo) GetByPhone(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
 	if r.getByPhoneFunc != nil {
 		return r.getByPhoneFunc(ctx, tenantID, phone)
+	}
+	return nil, nil
+}
+
+func (r *internalLeadRepo) GetByEmail(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
+	if r.getByEmailFunc != nil {
+		return r.getByEmailFunc(ctx, tenantID, email)
 	}
 	return nil, nil
 }
@@ -262,6 +270,34 @@ func TestCreateInternal_ErroRepo_500(t *testing.T) {
 	}, "tenant-1")
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("esperado 500, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateInternal_DuplicadoTelefone_409(t *testing.T) {
+	existing := &lead.Lead{
+		ID:       "lead-dup",
+		TenantID: "tenant-1",
+		Name:     "Fulano",
+		Phone:    "+5511988887777",
+	}
+	repo := &internalLeadRepo{
+		getByPhoneFunc: func(_ context.Context, tenantID, phone string) (*lead.Lead, error) {
+			if tenantID == "tenant-1" && phone == "+5511988887777" {
+				return existing, nil
+			}
+			return nil, nil
+		},
+	}
+	r := newInternalRouter(repo)
+	w := doInternalPost(r, "/internal/leads?tenant_id=tenant-1", map[string]interface{}{
+		"name":  "Fulano Silva",
+		"phone": "11 98888-7777",
+	}, "tenant-1")
+	if w.Code != http.StatusConflict {
+		t.Fatalf("esperado 409, got %d: %s", w.Code, w.Body.String())
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte("lead-dup")) {
+		t.Fatalf("esperado payload do lead existente, got: %s", w.Body.String())
 	}
 }
 

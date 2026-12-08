@@ -28,6 +28,10 @@ func syncError(c *gin.Context, op string, err error) {
 		response.NotFound(c, "Integration not found")
 		return
 	}
+	if errors.Is(err, service.ErrSyncInProgress) {
+		response.Conflict(c, "Sync already in progress for this integration")
+		return
+	}
 	log.Printf("[SyncHandler] %s failed: %v", op, err)
 	response.InternalServerError(c, "failed to process sync request")
 }

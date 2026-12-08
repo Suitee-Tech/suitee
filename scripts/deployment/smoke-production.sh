@@ -8,6 +8,7 @@ SMOKE_FRONTEND_URL="${SMOKE_FRONTEND_URL:-https://app.suitee.com.br}"
 SMOKE_ATTEMPTS="${SMOKE_ATTEMPTS:-12}"
 SMOKE_DELAY_SECONDS="${SMOKE_DELAY_SECONDS:-10}"
 SMOKE_REQUEST_TIMEOUT_SECONDS="${SMOKE_REQUEST_TIMEOUT_SECONDS:-20}"
+CURL_BIN="${CURL_BIN:-curl}"
 
 tmp_dir="$(mktemp -d)"
 cleanup() {
@@ -27,7 +28,7 @@ probe() {
 
   body_file="$tmp_dir/${name//[^A-Za-z0-9_-]/_}.body"
   for ((attempt = 1; attempt <= SMOKE_ATTEMPTS; attempt++)); do
-    status="$(curl --silent --show-error --location \
+    status="$("$CURL_BIN" --silent --show-error --location --max-redirs 5 \
       --connect-timeout 5 \
       --max-time "$SMOKE_REQUEST_TIMEOUT_SECONDS" \
       --output "$body_file" \
@@ -64,7 +65,7 @@ probe_webhook() {
   local url="$1"
   local attempt status
   for ((attempt = 1; attempt <= SMOKE_ATTEMPTS; attempt++)); do
-    status="$(curl --silent --show-error \
+    status="$("$CURL_BIN" --silent --show-error \
       --connect-timeout 5 \
       --max-time "$SMOKE_REQUEST_TIMEOUT_SECONDS" \
       --request POST \
@@ -94,6 +95,7 @@ probe_webhook() {
 
 printf '[smoke] validando endpoints publicos de %s\n' "$DEPLOY_ENV"
 probe 'gateway' "${SMOKE_API_URL%/}/health" '"status"[[:space:]]*:[[:space:]]*"ok"'
+probe 'gateway-ready' "${SMOKE_API_URL%/}/ready" '"status"[[:space:]]*:[[:space:]]*"ok"'
 probe 'core-via-gateway' "${SMOKE_API_URL%/}/api/v1/health" '"success"[[:space:]]*:[[:space:]]*true'
 probe 'frontend' "${SMOKE_FRONTEND_URL%/}/" '<!doctype|<html'
 probe_webhook "${SMOKE_FRONTEND_URL%/}/webhooks/clicksign"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { downloadCsv } from "../utils/csvExport";
+import { formatDateISOBRT } from "../utils/format";
 import { escapeCsvCell } from "../utils/sanitizeHtmlUrl";
 import {
   AlertTriangle,
@@ -277,7 +278,7 @@ export function AuditTrail() {
       }
     });
     const content = lines.join("\r\n");
-    downloadCsv(`audit-trail-global-${new Date().toISOString().split("T")[0]}.csv`, content);
+    downloadCsv(`audit-trail-global-${formatDateISOBRT()}.csv`, content);
   };
 
   return (

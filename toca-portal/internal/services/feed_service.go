@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +16,9 @@ import (
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	"github.com/oginoino/toca/toca-portal/internal/services/mapper"
 )
+
+// ErrFeedNotReady indicates the feed XML cache has not been populated yet.
+var ErrFeedNotReady = errors.New("feed cache not populated yet")
 
 type FeedService struct {
 	cacheRepo      integration.FeedCacheRepository
@@ -43,8 +47,8 @@ func (s *FeedService) GetCachedFeed(ctx context.Context, integ *integration.Port
 	if err != nil {
 		return "", err
 	}
-	if cache == nil {
-		return "", nil
+	if cache == nil || strings.TrimSpace(string(cache.Content)) == "" {
+		return "", ErrFeedNotReady
 	}
 	if cache.IntegrationID != "" && cache.IntegrationID != integ.ID {
 		return "", fmt.Errorf("feed cache integration mismatch")

@@ -82,6 +82,8 @@ func (h *WebhookHandler) ReceiveLead(c *gin.Context) {
 			response.Error(c, http.StatusTooManyRequests, "rate limit exceeded for this integration")
 		case errors.Is(err, service.ErrInvalidPayload):
 			response.ValidationError(c, "invalid lead payload")
+		case errors.Is(err, service.ErrCRMUpstreamFailed):
+			response.Error(c, http.StatusBadGateway, "upstream crm service unavailable")
 		default:
 			response.InternalServerError(c, "failed to process webhook")
 		}

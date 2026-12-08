@@ -271,4 +271,58 @@ describe("SessionRecoveryProvider com ciclo customizado (T-03, portal)", () => {
     expect(ok).toBe(false);
     expect(portalRefresh).not.toHaveBeenCalled();
   });
+
+  it("mantém isRecovering true entre tentativas mesmo quando subscribeRefresh emite false no backoff", async () => {
+    mocks.getAccessToken.mockReturnValue(expiringToken(-60_000));
+    const { SessionRecoveryProvider: Provider } = await import("./SessionRecoveryContext");
+    let listener: ((active: boolean) => void) | null = null;
+    let attempt = 0;
+
+    const observedStates: boolean[] = [];
+    function Capture() {
+      const { isRecovering, recover } = useSessionRecovery();
+      observedStates.push(isRecovering);
+      return <button onClick={() => void recover()}>go</button>;
+    }
+
+    render(
+      <Provider
+        refreshAccessToken={async () => {
+          attempt += 1;
+          listener?.(true);
+          try {
+            if (attempt === 1) {
+              throw { response: { status: 503 } };
+            }
+            return { access_token: "ok" };
+          } finally {
+            listener?.(false);
+          }
+        }}
+        hasSessionHint={() => true}
+        getAccessToken={() => expiringToken(-60_000)}
+        isRefreshActive={() => false}
+        subscribeRefresh={(cb) => {
+          listener = cb;
+          return () => {
+            listener = null;
+          };
+        }}
+      >
+        <Capture />
+      </Provider>,
+    );
+
+    await act(async () => {
+      await screen.getByRole("button", { name: "go" }).click();
+    });
+
+    await waitFor(() => expect(attempt).toBe(2));
+    // During recovery attempt 1 -> sleep -> attempt 2, isRecovering entered true and never dropped to false before finishing.
+    const firstTrue = observedStates.indexOf(true);
+    const lastTrue = observedStates.lastIndexOf(true);
+    expect(firstTrue).toBeGreaterThanOrEqual(0);
+    expect(observedStates.slice(firstTrue, lastTrue + 1)).not.toContain(false);
+    expect(observedStates[observedStates.length - 1]).toBe(false);
+  });
 });

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/pii"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 )
 
@@ -19,13 +21,16 @@ import (
 const maxToolResultChars = 40_000
 
 // truncateToolResult encurta qualquer conteúdo acima do teto, preservando o
-// início (que carrega a estrutura da resposta) e sinalizando o corte.
+// início (que carrega a estrutura da resposta) sem partir UTF-8 nem marcadores «PII:...».
 func truncateToolResult(s string) string {
-	if len(s) <= maxToolResultChars {
+	totalRunes := utf8.RuneCountInString(s)
+	if totalRunes <= maxToolResultChars {
 		return s
 	}
-	return s[:maxToolResultChars] +
-		fmt.Sprintf("\n… (resultado truncado: %d caracteres omitidos)", len(s)-maxToolResultChars)
+	prefix := pii.TruncateSafe(s, maxToolResultChars)
+	omitted := totalRunes - utf8.RuneCountInString(prefix)
+	return prefix +
+		fmt.Sprintf("\n… (resultado truncado: %d caracteres omitidos)", omitted)
 }
 
 // maxHistoryChars é o teto do volume total de histórico enviado ao modelo.
@@ -128,9 +133,11 @@ func compactJSONToolContent(raw string, historical bool) string {
 		return raw
 	}
 	out := string(encoded)
-	if historical && len(out) > historicalToolMaxChars {
-		return out[:historicalToolMaxChars] +
-			fmt.Sprintf("\n… (histórico de tool compactado: %d caracteres omitidos)", len(out)-historicalToolMaxChars)
+	if historical && utf8.RuneCountInString(out) > historicalToolMaxChars {
+		totalRunes := utf8.RuneCountInString(out)
+		prefix := pii.TruncateSafe(out, historicalToolMaxChars)
+		return prefix +
+			fmt.Sprintf("\n… (histórico de tool compactado: %d caracteres omitidos)", totalRunes-utf8.RuneCountInString(prefix))
 	}
 	return out
 }
@@ -587,15 +594,15 @@ func collectCurrentTurnToolOutputs(messages []DeepseekMessage) string {
 			name = "tool"
 		}
 		chunk := fmt.Sprintf("[%s]\n%s", name, strings.TrimSpace(messages[i].Content))
-		if total+len(chunk) > maxToolResultChars {
+		if total+utf8.RuneCountInString(chunk) > maxToolResultChars {
 			rem := maxToolResultChars - total
 			if rem > 200 {
-				sections = append(sections, chunk[:rem]+"\n… (truncado)")
+				sections = append(sections, pii.TruncateSafe(chunk, rem)+"\n… (truncado)")
 			}
 			break
 		}
 		sections = append(sections, chunk)
-		total += len(chunk) + 2
+		total += utf8.RuneCountInString(chunk) + 2
 	}
 	return strings.Join(sections, "\n\n")
 }
@@ -622,10 +629,7 @@ func buildRecentToolContextFromMessages(messages []DeepseekMessage, limit int) s
 			continue
 		}
 		seen[name] = struct{}{}
-		p := strings.TrimSpace(messages[i].Content)
-		if len(p) > 240 {
-			p = p[:240]
-		}
+		p := pii.TruncateSafe(strings.TrimSpace(messages[i].Content), 240)
 		items = append(items, it{name: name, preview: p})
 	}
 	if len(items) == 0 {

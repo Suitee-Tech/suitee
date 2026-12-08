@@ -139,20 +139,31 @@ func NewCrossPostgresRepository(db *database.PostgresDB) CrossTenantRepository {
 	return &crossPostgresRepository{db: db}
 }
 
+const activePartnershipsQuery = `
+	SELECT metadata || jsonb_build_object(
+		'company_names',
+		jsonb_build_object(
+			requester_id::text,
+			(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id = requester_id),
+			target_id::text,
+			(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id = target_id)
+		)
+	)
+	FROM core.partnerships
+	WHERE status = 'active'
+	  AND deleted_at IS NULL
+	  AND (requester_id::text = $1 OR target_id::text = $1)
+	ORDER BY created_at DESC
+`
+
 func (r *crossPostgresRepository) ActivePartnershipsForCompany(ctx context.Context, companyID string) ([]*PartnershipSharing, error) {
 	if companyID == "" {
 		return nil, nil
 	}
 	// POOL DE SERVIÇO (BYPASSRLS): leitura cross-tenant por definição — a
 	// parceria liga DUAS empresas e o chamador pode ser qualquer uma delas.
-	rows, err := r.db.QueryServiceRows(ctx, `
-		SELECT metadata || jsonb_build_object('company_names',jsonb_build_object(requester_id::text,(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id=requester_id),target_id::text,(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id=target_id)))
-		FROM core.partnerships
-		WHERE status = 'active'
-		  AND deleted_at IS NULL
-		  AND (requester_id::text = $1 OR target_id::text = $1)
-		ORDER BY created_at DESC
-	`, companyID)
+	// toca_auth.accounts não possui coluna deleted_at (exclusão é hard-delete).
+	rows, err := r.db.QueryServiceRows(ctx, activePartnershipsQuery, companyID)
 	if err != nil {
 		return nil, err
 	}
@@ -226,24 +237,45 @@ func (r *crossPostgresRepository) AvailableProperties(ctx context.Context, tenan
 	}
 	listingType = strings.ToLower(strings.TrimSpace(listingType))
 
+	query := buildAvailablePropertiesQuery(listingType)
+	args := []any{tenantIDs, listingType, limit}
+
+	// POOL DE SERVIÇO (BYPASSRLS): a vitrine do portal do cliente lê imóveis
+	// dos tenants das IMOBILIÁRIAS com quem ele se relaciona, enquanto o tenant
+	// do token dele é a própria conta local. Sob RLS o pool de aplicação
+	// devolveria lista vazia.
+	rows, err := r.db.QueryServiceRows(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*AvailableProperty, 0, limit)
+	for rows.Next() {
+		item, err := scanAvailableProperty(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func buildAvailablePropertiesQuery(listingType string) string {
 	// `sale_price`/`rent_price` SEM fallback cruzado: valor só da finalidade
 	// pedida (o portal diz "Preço sob consulta" quando é 0).
 	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)"
 	if listingType == "rent" {
 		priceExpr = "COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
 	}
-
-	args := []any{tenantIDs}
 	where := []string{
 		"tenant_id = ANY($1::uuid[])",
 		"deleted_at IS NULL",
 		"((metadata->>'listing_type') = $2 OR COALESCE(metadata->'available_for','[]'::jsonb) ? $2)",
 		propertyAvailabilitySQL,
 	}
-	args = append(args, listingType, limit)
-
-	query := fmt.Sprintf(`
-		SELECT id::text, tenant_id::text,
+	return fmt.Sprintf(`
+		SELECT id::text,
 			COALESCE(metadata->>'title',''),
 			COALESCE(metadata#>>'{address,neighborhood}',''),
 			COALESCE(metadata#>>'{address,city}',''),
@@ -262,33 +294,21 @@ func (r *crossPostgresRepository) AvailableProperties(ctx context.Context, tenan
 		ORDER BY created_at DESC
 		LIMIT $3
 	`, priceExpr, strings.Join(where, " AND "))
+}
 
-	// POOL DE SERVIÇO (BYPASSRLS): a vitrine do portal do cliente lê imóveis
-	// dos tenants das IMOBILIÁRIAS com quem ele se relaciona, enquanto o tenant
-	// do token dele é a própria conta local. Sob RLS o pool de aplicação
-	// devolveria lista vazia.
-	rows, err := r.db.QueryServiceRows(ctx, query, args...)
-	if err != nil {
+func scanAvailableProperty(scanFn func(dest ...any) error) (*AvailableProperty, error) {
+	var item AvailableProperty
+	var mediaRaw []byte
+	if err := scanFn(
+		&item.ID, &item.Title, &item.Neighborhood, &item.City, &item.State,
+		&item.ImageURL, &item.Price, &item.ListingType,
+		&item.Bedrooms, &item.Bathrooms, &item.Parking, &item.TotalAreaM2,
+		&item.PropertyType, &mediaRaw,
+	); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	out := make([]*AvailableProperty, 0, limit)
-	for rows.Next() {
-		var item AvailableProperty
-		var mediaRaw []byte
-		if err := rows.Scan(
-			&item.ID, &item.Title, &item.Neighborhood, &item.City, &item.State,
-			&item.ImageURL, &item.Price, &item.ListingType,
-			&item.Bedrooms, &item.Bathrooms, &item.Parking, &item.TotalAreaM2,
-			&item.PropertyType, &mediaRaw,
-		); err != nil {
-			return nil, err
-		}
-		item.MediaImages = mediaURLs(mediaRaw)
-		out = append(out, &item)
-	}
-	return out, rows.Err()
+	item.MediaImages = mediaURLs(mediaRaw)
+	return &item, nil
 }
 
 // mediaURLs extrai as URLs de `media.images` (array de objetos com `url`).

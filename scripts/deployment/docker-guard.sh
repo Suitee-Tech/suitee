@@ -25,11 +25,14 @@ GUARD_ENV="${GUARD_ENV:-$GUARD_DIR/.env.prod}"
 GUARD_STATE="${GUARD_STATE:-$GUARD_DIR/.deploy/prod/state}"
 GUARD_TAG_SUFFIX="${GUARD_TAG_SUFFIX:--prod}"
 GUARD_SENTINEL="${GUARD_SENTINEL:-toca-gateway}"
+GUARD_SENTINELS="${GUARD_SENTINELS:-$GUARD_SENTINEL}"
 GUARD_LOCK_PREFIX="${GUARD_LOCK_PREFIX:-$GUARD_DIR/.deploy/prod}"
+DOCKER_BIN="${DOCKER_BIN:-docker}"
+RC_SERVICE_BIN="${RC_SERVICE_BIN:-rc-service}"
 
 # Evita execuções concorrentes (cron + boot). Se um lock antigo ficou para trás
 # (processo morto), remove após 5 minutos.
-LOCK="/run/docker-guard.lock"
+LOCK="${DOCKER_GUARD_LOCK:-/run/docker-guard.lock}"
 if ! mkdir "$LOCK" 2>/dev/null; then
     if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
         rmdir "$LOCK" 2>/dev/null || true
@@ -69,7 +72,7 @@ wait_docker() {
     while [ "$i" -lt 12 ]; do
         i=$((i + 1))
         sleep 5
-        if docker info >/dev/null 2>&1; then
+        if "$DOCKER_BIN" info >/dev/null 2>&1; then
             return 0
         fi
     done
@@ -77,15 +80,15 @@ wait_docker() {
 }
 
 ensure_daemon() {
-    if docker info >/dev/null 2>&1; then
+    if "$DOCKER_BIN" info >/dev/null 2>&1; then
         return 0
     fi
 
     log "docker indisponível; tentando recuperar (modo=${1:-cron})"
-    if rc-service docker status >/dev/null 2>&1; then
-        rc-service docker restart >>"$LOG" 2>&1
+    if "$RC_SERVICE_BIN" docker status >/dev/null 2>&1; then
+        "$RC_SERVICE_BIN" docker restart >>"$LOG" 2>&1
     else
-        rc-service docker start >>"$LOG" 2>&1
+        "$RC_SERVICE_BIN" docker start >>"$LOG" 2>&1
     fi
 
     if wait_docker; then
@@ -96,16 +99,20 @@ ensure_daemon() {
     return 1
 }
 
-container_running() {
-    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$GUARD_SENTINEL"
+containers_running() {
+    running_names="$("$DOCKER_BIN" ps --filter status=running --format '{{.Names}}' 2>/dev/null || true)"
+    for sentinel in $GUARD_SENTINELS; do
+        printf '%s\n' "$running_names" | grep -qx "$sentinel" || return 1
+    done
+    return 0
 }
 
 ensure_containers() {
-    if container_running; then
+    if containers_running; then
         return 0
     fi
 
-    log "containers ausentes ($GUARD_SENTINEL); subindo compose"
+    log "containers ausentes ($GUARD_SENTINELS); subindo compose"
 
     tag="$(tr -d '\r\n' <"$GUARD_STATE/current-sha" 2>/dev/null || true)"
     if [ -z "$tag" ]; then
@@ -119,27 +126,30 @@ ensure_containers() {
         return 1
     fi
 
-    (
+    if ! (
         cd "$GUARD_DIR" || exit 1
         if [ -n "$GUARD_PROJECT" ]; then
             export COMPOSE_PROJECT_NAME="$GUARD_PROJECT"
         fi
         export IMAGE_TAG="$tag"
-        docker compose --env-file "$GUARD_ENV" --project-directory "$GUARD_DIR" \
+        "$DOCKER_BIN" compose --env-file "$GUARD_ENV" --project-directory "$GUARD_DIR" \
             -f "$GUARD_COMPOSE" up -d --no-build
-    ) >>"$LOG" 2>&1
+    ) >>"$LOG" 2>&1; then
+        log "ERRO: docker compose up falhou"
+        return 1
+    fi
 
     i=0
     while [ "$i" -lt 30 ]; do
         i=$((i + 1))
         sleep 2
-        if container_running; then
+        if containers_running; then
             log "containers de volta"
             return 0
         fi
     done
 
-    log "ERRO: $GUARD_SENTINEL não subiu após 60s"
+    log "ERRO: $GUARD_SENTINELS não subiu após 60s"
     return 1
 }
 

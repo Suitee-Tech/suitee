@@ -404,6 +404,7 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 	log.Printf("refreshContractFromEnvelope: contract=%s envelope=%s status=%s signers=%d — comparing against %d local signatories",
 		c.ID, env.ID, env.Status, len(env.Signers), len(c.Signatories))
 
+	expected := c.UpdatedAt
 	changed := false
 	for _, envSig := range env.Signers {
 		mapped := mapEnvelopeStatusToContract(envSig.Status)
@@ -460,8 +461,7 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 		log.Printf("refreshContractFromEnvelope: nothing to apply for contract=%s envelope=%s (already aligned)", c.ID, env.ID)
 		return nil
 	}
-	c.UpdatedAt = time.Now()
-	if err := s.contractRepo.Update(ctx, c); err != nil {
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expected); err != nil {
 		return fmt.Errorf("persist contract refresh contract=%s: %w", c.ID, err)
 	}
 	log.Printf("refreshContractFromEnvelope: persisted refreshed contract=%s", c.ID)
@@ -769,9 +769,9 @@ func (s *ContractService) RefreshSignedDocumentURLFromRemote(ctx context.Context
 	// shouldn't prevent the backfill from using the URL we already
 	// have in hand.
 	if c, err := s.contractRepo.GetByID(ctx, tenantID, contractID); err == nil && c != nil && c.SignedDocumentURL != url {
+		expected := c.UpdatedAt
 		c.SignedDocumentURL = url
-		c.UpdatedAt = time.Now()
-		_ = s.contractRepo.Update(ctx, c)
+		_ = s.contractRepo.UpdateIfUnchanged(ctx, c, expected)
 	}
 	return url, nil
 }
@@ -834,6 +834,9 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		return nil, errors.New("contract not found")
 	}
 
+	// Capture optimistic concurrency token BEFORE any signatory/status mutation.
+	expectedUpdatedAt := c.UpdatedAt
+
 	// A assinatura interna pode ser reenviada pelo navegador depois de timeout
 	// ou retry. Quando este mesmo signatário já fechou um contrato SIGNED, não
 	// atualize o agregado nem publique outro contract.signed: os consumidores
@@ -853,6 +856,13 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 				return c, nil
 			}
 		}
+		return nil, fmt.Errorf("%w: contract already signed", ErrContractLockedForSignature)
+	}
+	if c.SignatureLockedAt != nil {
+		return nil, ErrContractLockedForSignature
+	}
+	if c.Status != contract.StatusDraft && c.Status != contract.StatusPending && c.Status != contract.StatusPartiallySigned {
+		return nil, fmt.Errorf("%w: contract cannot be signed in status %s", ErrContractLockedForSignature, c.Status)
 	}
 
 	// Snapshot do estado pré-assinatura para o audit (#471). Captura
@@ -918,7 +928,7 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		evts = append(evts, evt)
 	}
 
-	if err := s.saveContractWithEvents(ctx, c, true, evts...); err != nil {
+	if err := s.saveContractRevisionWithEvents(ctx, c, true, &expectedUpdatedAt, evts...); err != nil {
 		return nil, err
 	}
 
@@ -1078,14 +1088,22 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 		return nil, errors.New("contract not found")
 	}
 
-	// Block edits while a signature envelope is in flight. Once the contract
-	// has been refused (envelope_refused webhook clears the lock) or canceled,
-	// it becomes editable again. SIGNED contracts stay locked permanently.
-	if c.SignatureLockedAt != nil && c.Status != contract.StatusDraft {
+	expectedUpdatedAt := c.UpdatedAt
+
+	// Block edits while a signature envelope is in flight OR once the contract
+	// has reached any signed/operational/terminal state. Only unlocked DRAFT,
+	// PENDING_SIGNATURE, or PARTIALLY_SIGNED drafts can be updated.
+	if c.SignatureLockedAt != nil {
+		return nil, ErrContractLockedForSignature
+	}
+	if c.Status != contract.StatusDraft && c.Status != contract.StatusPending && c.Status != contract.StatusPartiallySigned {
 		return nil, ErrContractLockedForSignature
 	}
 
-	if req.Status != "" {
+	if req.Status != "" && req.Status != c.Status {
+		if req.Status != contract.StatusDraft && req.Status != contract.StatusPending {
+			return nil, fmt.Errorf("%w: invalid status transition from %s to %s via update", ErrContractLockedForSignature, c.Status, req.Status)
+		}
 		c.Status = req.Status
 	}
 	if req.Type != "" {
@@ -1143,7 +1161,7 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 		c.EndDate = req.EndDate
 	}
 
-	if err := s.contractRepo.Update(ctx, c); err != nil {
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -1624,6 +1642,7 @@ func (s *ContractService) MarkSignerViewedExternally(ctx context.Context, tenant
 	if c.Status == contract.StatusSigned {
 		return nil
 	}
+	expected := c.UpdatedAt
 	for i := range c.Signatories {
 		if c.Signatories[i].ID != signerID {
 			continue
@@ -1635,8 +1654,7 @@ func (s *ContractService) MarkSignerViewedExternally(ctx context.Context, tenant
 		ts := viewedAt
 		c.Signatories[i].Status = contract.SignatoryStatusViewed
 		c.Signatories[i].ViewedAt = &ts
-		c.UpdatedAt = time.Now()
-		if err := s.contractRepo.Update(ctx, c); err != nil {
+		if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expected); err != nil {
 			return err
 		}
 		// Deal-side has no granular VIEWED state — keep it on PENDING but
@@ -1691,8 +1709,7 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 			copy := *c
 			copy.Signatories = append([]contract.Signatory(nil), c.Signatories...)
 			copy.ExternalEnvelopeID = externalEnvelopeID
-			copy.UpdatedAt = time.Now()
-			if err := s.contractRepo.Update(ctx, &copy); err != nil {
+			if err := s.contractRepo.UpdateIfUnchanged(ctx, &copy, expected); err != nil {
 				return nil, err
 			}
 			c = &copy

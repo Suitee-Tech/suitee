@@ -181,4 +181,12 @@ func TestResolveDocumensoContractID(t *testing.T) {
 	if got := handlers.ResolveDocumensoContractID(t.Context(), "", "missing-ext", "Distrato "+contractUUID, repo); got != contractUUID {
 		t.Fatalf("title UUID extraction got %q, want %s", got, contractUUID)
 	}
+	// Spoofed query parameter must be ignored in favor of envelope repository.
+	const spoofedUUID = "11111111-1111-4111-8111-111111111111"
+	if got := handlers.ResolveDocumensoContractID(t.Context(), spoofedUUID, "envelope_zbiuabdmyvxuavvi", "Contrato - Apartamento", repo); got != contractUUID {
+		t.Fatalf("spoofed queryContractID must be ignored; got %q, want %s", got, contractUUID)
+	}
+	if got := handlers.ResolveDocumensoContractID(t.Context(), spoofedUUID, "missing-ext", "Contrato sem UUID", repo); got != "" {
+		t.Fatalf("spoofed queryContractID without matching envelope must return empty, got %q", got)
+	}
 }

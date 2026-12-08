@@ -8,7 +8,7 @@ import { utilityChargeService } from "../services/utilityCharge.service";
 import { contractsKeys } from "../contracts/queries";
 import { useOptionalAuth } from "../context/AuthContext";
 import { utilityAccountsKey } from "../hooks/useContracts";
-import { formatMoneyBR, parseMoneyBR, formatCompetencia } from "../utils/format";
+import { formatDateISOBRT, formatMonthISOBRT, formatMoneyBR, parseMoneyBR, formatCompetencia } from "../utils/format";
 import { Button } from "../ui/button";
 import { MoneyInput } from "../ui/money-input";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -21,11 +21,11 @@ interface UtilityChargeModalProps {
 }
 
 function defaultDueDate(dueDay?: number): string {
-  const now = new Date();
   const safeDay = Math.min(Math.max(dueDay || 10, 1), 28);
-  const date = new Date(now.getFullYear(), now.getMonth(), safeDay);
-  if (date < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
-    date.setMonth(date.getMonth() + 1);
+  const [y, m, d] = formatDateISOBRT().split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, safeDay));
+  if (safeDay < d) {
+    date.setUTCMonth(date.getUTCMonth() + 1);
   }
   return date.toISOString().slice(0, 10);
 }
@@ -34,14 +34,14 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
   const queryClient = useQueryClient();
   const tenantId = useOptionalAuth()?.user?.current_company_id;
   const fieldId = useId();
-  const [referenceMonth, setReferenceMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [referenceMonth, setReferenceMonth] = useState(() => formatMonthISOBRT());
   const [dueDate, setDueDate] = useState(() => defaultDueDate(account.due_day));
   const [amount, setAmount] = useState(() => String((account.estimated_amount_cents || 0) / 100));
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setReferenceMonth(new Date().toISOString().slice(0, 7));
+    setReferenceMonth(formatMonthISOBRT());
     setDueDate(defaultDueDate(account.due_day));
     setAmount(String((account.estimated_amount_cents || 0) / 100));
     setDescription("");

@@ -94,3 +94,49 @@ func TestSuggestions_FallsBackBeforeGatewayTimeout(t *testing.T) {
 		t.Fatalf("unexpected fallback suggestions: %#v", resp)
 	}
 }
+
+func TestSuggestions_SeparatesCacheByFunctionalRoleAndBoundsSize(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	calls := 0
+	dsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"{\"suggestions\":[{\"label\":\"Sugestao\",\"prompt\":\"Prompt valido\"}]}"}}]}`))
+	}))
+	defer dsSrv.Close()
+
+	ds := services.NewDeepseekClient("test-key", dsSrv.URL, "deepseek-chat", 2*time.Second)
+	h := NewSuggestionsHandler(ds, nil)
+
+	callForRole := func(funcRole string) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/ai/suggestions?screen_label=Leads&screen_path=%2Fleads", nil)
+		ctx := appCtx.WithTenantID(req.Context(), "tenant-1")
+		ctx = appCtx.WithUserRole(ctx, "authenticated")
+		ctx = appCtx.WithUserPermission(ctx, "member")
+		ctx = appCtx.WithFunctionalRole(ctx, funcRole)
+		c.Request = req.WithContext(ctx)
+		h.Suggestions(c)
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200 for %s, got %d", funcRole, w.Code)
+		}
+	}
+
+	callForRole("corretor")
+	callForRole("financeiro")
+	if calls != 2 {
+		t.Fatalf("expected separate cache entries per functional role (2 calls), got %d", calls)
+	}
+
+	// Cache size stays bounded even after inserting more than maxSuggestionsCacheEntries keys.
+	for i := 0; i < maxSuggestionsCacheEntries+25; i++ {
+		h.cacheSet("k-"+time.Now().String()+"-"+string(rune('a'+(i%26)))+string(rune(i)), []Suggestion{{Label: "x", Prompt: "y"}}, time.Minute)
+	}
+	h.cache.mu.Lock()
+	cacheLen := len(h.cache.m)
+	h.cache.mu.Unlock()
+	if cacheLen > maxSuggestionsCacheEntries {
+		t.Fatalf("expected cache len <= %d, got %d", maxSuggestionsCacheEntries, cacheLen)
+	}
+}

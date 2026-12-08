@@ -173,6 +173,14 @@ func (r *taxObligationPostgresRepository) Update(ctx context.Context, o *tax_obl
 		return err
 	}
 	if rows, _ := result.RowsAffected(); rows == 0 {
+		var exists bool
+		_ = r.db.QueryRowContext(ctx,
+			"SELECT EXISTS(SELECT 1 FROM financial.tax_obligations WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL)",
+			o.ID, o.TenantID,
+		).Scan(&exists)
+		if exists {
+			return fmt.Errorf("%w: tax obligation %s", tax_obligation.ErrConcurrentModification, o.ID)
+		}
 		return fmt.Errorf("%w: tax obligation %s", tax_obligation.ErrNotFound, o.ID)
 	}
 	return nil

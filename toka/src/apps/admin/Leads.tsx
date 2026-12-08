@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef, useDeferredValue, useId } from "react";
 import { downloadCsv } from "../../shared/utils/csvExport";
 import { escapeCsvCell, openSafeExternalUrl } from "../../shared/utils/sanitizeHtmlUrl";
+import { formatDateISOBRT } from "../../shared/utils/format";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -173,7 +174,7 @@ export function Leads() {
 
     // downloadCsv troca a data-URI (que não carrega o BOM e passava por
     // encodeURI) por um Blob com BOM UTF-8 — acentos corretos no Excel.
-    downloadCsv(`leads_export_${new Date().toISOString().split("T")[0]}.csv`, csvRows.join("\n"));
+    downloadCsv(`leads_export_${formatDateISOBRT()}.csv`, csvRows.join("\n"));
   };
 
   const [asyncExporting, setAsyncExporting] = useState(false);

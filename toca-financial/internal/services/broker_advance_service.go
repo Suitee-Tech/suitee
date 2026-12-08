@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-financial/internal/domain/broker_advance"
@@ -79,7 +80,7 @@ func (s *BrokerAdvanceService) SettleFromDeduction(ctx context.Context, c *commi
 	if commission.DeductionKind(d.Kind) != commission.DeductionAdvance {
 		return nil
 	}
-	remaining := int64(d.Amount * 100)
+	remaining := valueobjects.NewMoneyFromFloat(d.Amount).Cents()
 	if remaining <= 0 {
 		return nil
 	}
@@ -121,7 +122,7 @@ func (s *BrokerAdvanceService) SettleFromDeduction(ctx context.Context, c *commi
 	}
 	if settledAny {
 		logger.FromContext(ctx).Info("broker_advance.settled",
-			"event", "broker_advance.settled", "commission_id", c.ID, "broker_id", c.BrokerID, "amount_cents", int64(d.Amount*100))
+			"event", "broker_advance.settled", "commission_id", c.ID, "broker_id", c.BrokerID, "amount_cents", valueobjects.NewMoneyFromFloat(d.Amount).Cents())
 	}
 	return nil
 }

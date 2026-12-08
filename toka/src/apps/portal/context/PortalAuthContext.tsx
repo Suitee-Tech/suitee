@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { portalService, type PortalUser } from "../services/portal.service";
 import { getPortalAccessToken, hasPortalSessionHint, refreshPortalAccessToken, setPortalAccessToken } from "../services/portal-api";
+import { isTransientRefreshError } from "../../../shared/services/sessionRefresh";
 import { notifyApiError } from "../../../shared/services/errorToast";
 
 export type { PortalUser };
@@ -73,7 +74,7 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         await fetchUserData({ silent: true });
       } catch (e) {
         notifyApiError(e, { context: "Carregar usuário do portal", silent: true });
-        setPortalAccessToken(null);
+        setPortalAccessToken(null, { preserveHint: isTransientRefreshError(e) });
         setUser(null);
         setIsAuthenticated(false);
       } finally {

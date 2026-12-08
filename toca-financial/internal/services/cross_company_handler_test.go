@@ -174,6 +174,46 @@ func TestCrossCompanyHandler_SplitConservesOwnerAndBrokerCommission(t *testing.T
 	assert.InDelta(t, 200.0, ownerAmount+brokerAmount, 0.001, "split must conserve the original commission base")
 }
 
+func TestCrossCompanyHandler_ConservesOddCentSplitBetweenOwnerAndClosingBrokers(t *testing.T) {
+	txRepo := &crossCompanyTxRepo{}
+	txService := service.NewTransactionService(txRepo)
+	cross := &fakeCrossRepo{
+		ownerTenant: "tenant-owner",
+		partnership: &repository.PartnershipFinancials{
+			ID: "pf-odd-cent", Type: "partner", OwnerCompanyPct: 50, ClosingCompanyPct: 50,
+		},
+	}
+	chain := service.NewChainedContractHandler(
+		service.NewChargeIssuanceHandler(nil, nil, nil, nil),
+		service.NewOwnerTransferHandler(nil, nil),
+		service.NewBrokerCommissionHandler(txService, nil, nil),
+		service.NewCrossCompanyHandler(cross, txService, nil, nil),
+	)
+	in := newCrossCompanySaleInput()
+	in.Payload.Value = 100.10 // 10% = 1001 cents
+	in.Payload.CommissionPct = 10.0
+	in.Payload.BrokerParticipations = []contracts.BrokerParticipation{{
+		BrokerID: "broker-closing", Role: "fechamento", Percentage: 100,
+	}}
+
+	require.NoError(t, chain.Handle(context.Background(), in))
+	require.Len(t, txRepo.created, 2)
+
+	var ownerCents, brokerCents int64
+	for _, tx := range txRepo.created {
+		cents := int64(tx.Value*100 + 0.5)
+		switch tx.TenantID {
+		case "tenant-owner":
+			ownerCents += cents
+		case "tenant-closer":
+			brokerCents += cents
+		}
+	}
+	assert.Equal(t, int64(501), ownerCents)
+	assert.Equal(t, int64(500), brokerCents)
+	assert.Equal(t, int64(1001), ownerCents+brokerCents, "owner + broker must conserve odd cents exactly")
+}
+
 // Single-company deal: owner tenant equals deal tenant — no writes.
 func TestCrossCompanyHandler_SingleCompanyIsNoOp(t *testing.T) {
 	txRepo := &crossCompanyTxRepo{}

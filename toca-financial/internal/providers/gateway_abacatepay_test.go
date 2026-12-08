@@ -261,9 +261,10 @@ func TestAbacatePayGateway_VerifyWebhookSignature_invalid(t *testing.T) {
 	}
 }
 
-func TestAbacatePayGateway_VerifyWebhookSignature_no_secret_allows_all(t *testing.T) {
+func TestAbacatePayGateway_VerifyWebhookSignature_empty_secret_rejects_fail_closed(t *testing.T) {
 	gw := NewAbacatePayGateway(GatewayConfig{Provider: "abacatepay", APIKey: "k"})
-	if err := gw.VerifyWebhookSignature(http.Header{}, []byte(`{}`)); err != nil {
-		t.Fatalf("empty secret should allow all, got: %v", err)
+	err := gw.VerifyWebhookSignature(http.Header{}, []byte(`{}`))
+	if !errors.Is(err, ErrGatewaySignatureInvalid) {
+		t.Fatalf("empty secret must fail closed with ErrGatewaySignatureInvalid, got: %v", err)
 	}
 }

@@ -63,7 +63,7 @@ GOLANGCI_LINT_STAMP := $(GOLANGCI_LINT_DIR)/.go-version
 	help tools ensure-golangci-lint doctor config build up down status ps logs restart deploy reset clean \
 	check check-compose check-shell check-rls check-function-search-path ci \
 	test test-go test-backend lint-go lint-backend test-stack test-e2e test-e2e-isolated \
-	test-release test-migration-gate test-deployment-pipeline test-deploy-wrapper test-deployment \
+	test-release test-release-rolling test-migration-gate test-deployment-pipeline test-deploy-wrapper test-smoke-production test-docker-guard test-deployment \
 	frontend frontend-install frontend-lint frontend-test frontend-build frontend-check \
 	frontend-playwright-install frontend-e2e-ci \
 	build-beta build-prod deploy-beta deploy-prod hostinger-build hostinger-deploy \
@@ -211,7 +211,7 @@ check-function-search-path:
 # a borda não publica /internal (P0/C10), as superfícies de operador rejeitam o
 # papel `cliente` e os grupos do portal continuam exigindo-o (P0/A11).
 check-route-guards:
-	cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+	cd scripts/check-route-guards && GOWORK=off go test ./... && GOWORK=off go run . -root ../..
 
 # O catálogo TS de permissões é GERADO de pkg/auth/permission_catalog.go (achado
 # A6): drift entre backend e frontend escalava privilégios ao salvar a tela.
@@ -222,14 +222,14 @@ check-permission-catalog:
 # o predicado de tenant na própria sentença (`AND tenant_id = $n`), e não só um
 # GetByID escopado antes da escrita.
 check-tenant-writes:
-	cd scripts/check-tenant-scoped-writes && GOWORK=off go run . -root ../..
+	cd scripts/check-tenant-scoped-writes && GOWORK=off go test ./... && GOWORK=off go run . -root ../..
 
 # Toda chamada cliente a uma rota `/internal/` precisa carregar o tenant: desde o
 # achado A3 a rota interna resolve o tenant pela credencial e recusa (400) sem
 # ele. O defeito já aconteceu — a tela Financeiro do portal do cliente virava 403
 # porque a chamada de cobranças saía sem `tenant_id`.
 check-internal-tenant:
-	cd scripts/check-internal-tenant-param && GOWORK=off go run . -root ../..
+	cd scripts/check-internal-tenant-param && GOWORK=off go test ./... && GOWORK=off go run . -root ../..
 
 # Serviço que inicializa JWKS precisa da configuração do Supabase no stack local.
 # O `toca-mcp` não tinha e o painel de IA anunciava "servidor desconectado"
@@ -251,7 +251,7 @@ check-jwks-env:
 # 2026-09-19, remedido no N3 da reauditoria de 2026-09-20). A allowlist de
 # permissões de UI/navegação vive no próprio verificador, com o motivo.
 check-permission-enforcement:
-	cd scripts/check-permission-enforcement && GOWORK=off go run . -root ../..
+	cd scripts/check-permission-enforcement && GOWORK=off go test ./... && GOWORK=off go run . -root ../..
 
 # Serviço que checa permissão sem o endereço do core nega TUDO para quem não é
 # owner/admin (o middleware nega quando o provider falha). Foi o que aconteceu
@@ -363,7 +363,13 @@ test-deployment-pipeline:
 test-deploy-wrapper:
 	bash scripts/deployment/deploy-hostinger_test.sh
 
-test-deployment: test-release test-release-rolling test-migration-gate test-deployment-pipeline test-deploy-wrapper
+test-smoke-production:
+	bash scripts/deployment/smoke-production_test.sh
+
+test-docker-guard:
+	bash scripts/deployment/docker-guard_test.sh
+
+test-deployment: test-release test-release-rolling test-migration-gate test-deployment-pipeline test-deploy-wrapper test-smoke-production test-docker-guard
 
 test-stack:
 	bash scripts/test-stack.sh

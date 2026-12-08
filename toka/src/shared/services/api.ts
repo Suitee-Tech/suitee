@@ -1,3 +1,4 @@
+import type { AxiosInstance } from 'axios';
 import { reportClientError } from '../lib/errorDiagnostics';
 import { getEnv } from '../../lib/runtime-env';
 import { publishApiMutation } from '../lib/dataSync';
@@ -40,19 +41,42 @@ function hasQueryAccessToken(url: string): boolean {
 // `credentials: "same-origin"` a perna cross-origin (a URL assinada) sai SEM
 // credenciais — o wildcard é aceito e o token da própria URL assinada autoriza —
 // e a perna da API continua autenticada pelo token/tenant enviados por header.
+function buildPrivateRequestHeaders(tokenizedUrl: boolean): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (tokenizedUrl) return headers;
+
+  const token = getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  try {
+    const tenantId = localStorage.getItem("current_company_id");
+    if (tenantId) headers["X-Tenant-Id"] = tenantId;
+  } catch {
+  }
+  return headers;
+}
+
 export async function fetchPrivateContent(
   url: string,
 ): Promise<{ blob: Blob; contentType: string | null }> {
-  // URL já tokenizada (o padrão das telas: comGatewayToken) → requisição simples,
-  // sem header nenhum. Sem token na URL, o Authorization autentica — e ele é
-  // removido pelo navegador no redirecionamento cross-origin, mantendo a perna
-  // assinada simples (sem preflight contra o Storage).
   const tokenizedUrl = hasQueryAccessToken(url);
-  const headers: Record<string, string> = {};
-  const token = getAccessToken();
-  if (!tokenizedUrl && token) headers.Authorization = `Bearer ${token}`;
+  let response = await fetch(url, {
+    credentials: "same-origin",
+    headers: buildPrivateRequestHeaders(tokenizedUrl),
+  });
 
-  const response = await fetch(url, { credentials: "same-origin", headers });
+  if (response.status === 401 && !tokenizedUrl && hasSessionHint()) {
+    try {
+      await refreshAdminAccessToken();
+      response = await fetch(url, {
+        credentials: "same-origin",
+        headers: buildPrivateRequestHeaders(false),
+      });
+    } catch {
+      // Fall through so caller receives the failing 401 response error below.
+    }
+  }
+
   if (!response.ok) {
     throw new Error(`private content request failed with status ${response.status}`);
   }
@@ -192,12 +216,15 @@ export const clearAuthRestoreFailure = () => {
   }
 };
 
-export const setAccessToken = (token: string | null) => {
+export const setAccessToken = (
+  token: string | null,
+  options?: { preserveHint?: boolean },
+) => {
  cachedAccessToken = token
  try {
    if (token) {
      localStorage.setItem(SESSION_HINT_KEY, '1');
-   } else {
+   } else if (!options?.preserveHint) {
      localStorage.removeItem(SESSION_HINT_KEY);
    }
  } catch {
@@ -222,16 +249,19 @@ export const hasSessionHint = (): boolean => {
  }
 };
 
-export const refreshAdminAccessToken = (): Promise<string> =>
+export const refreshAdminAccessToken = (
+  clientArg?: AxiosInstance,
+): Promise<string> =>
   runSessionRefresh(async () => {
-    const refreshResponse = await api.post<any>("/auth/refresh", {});
+    const poster = clientArg ?? api;
+    const refreshResponse = await poster.post<any>("/auth/refresh", {});
     const refreshData = refreshResponse.data?.data || refreshResponse.data;
     const newToken = refreshData?.access_token;
-    if (!newToken) {
+    if (typeof newToken !== "string" || !newToken) {
       throw new Error("No access token");
     }
-    setAccessToken(newToken as string);
-    return newToken as string;
+    setAccessToken(newToken);
+    return newToken;
   });
 
 const isAuthEndpoint = (url: string | undefined): boolean => {
@@ -282,16 +312,7 @@ const api = createHttpClient({
   // A renovação é single-flight no módulo sessionRefresh: o interceptor, o boot
   // do AuthProvider e o SessionRecoveryProvider compartilham a MESMA troca de
   // refresh token (o Supabase invalida a sessão ao ver reuso de refresh token).
-  refreshAccessToken: ({ client }) =>
-    runSessionRefresh(async () => {
-      const refreshResponse = await client.post<any>("/auth/refresh", {});
-      const refreshData = refreshResponse.data?.data || refreshResponse.data;
-      const newToken = refreshData?.access_token;
-      if (!newToken) {
-        throw new Error("No access token");
-      }
-      return newToken as string;
-    }),
+  refreshAccessToken: ({ client }) => refreshAdminAccessToken(client),
   onRefreshFailure: ({ error }) => {
     if (isTransientRefreshError(error)) {
       return;

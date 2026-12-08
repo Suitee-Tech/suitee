@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Download, Loader2, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { settingsService } from "../../../shared/services/settings.service";
+import { formatDateISOBRT } from "../../../shared/utils/format";
 
 export function LGPDDataExportCard() {
   const [loading, setLoading] = useState(false);
@@ -16,7 +17,7 @@ export function LGPDDataExportCard() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `meus-dados-lgpd-${new Date().toISOString().split("T")[0]}.json`;
+      a.download = `meus-dados-lgpd-${formatDateISOBRT()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

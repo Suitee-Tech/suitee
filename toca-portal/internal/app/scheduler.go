@@ -15,8 +15,10 @@ import (
 type Scheduler struct {
 	integRepo   integration.Repository
 	syncService *service.SyncService
+	locker      service.AdvisoryLocker
 	stopCh      chan struct{}
 	interval    time.Duration
+	sem         chan struct{}
 	mu          sync.Mutex
 	inFlight    map[string]struct{}
 }
@@ -27,8 +29,24 @@ func NewScheduler(integRepo integration.Repository, syncService *service.SyncSer
 		syncService: syncService,
 		stopCh:      make(chan struct{}),
 		interval:    5 * time.Minute,
+		sem:         make(chan struct{}, 4),
 		inFlight:    make(map[string]struct{}),
 	}
+}
+
+// WithLocker configures a Postgres advisory locker to coordinate ticks and
+// integration syncs across replicas.
+func (s *Scheduler) WithLocker(locker service.AdvisoryLocker) *Scheduler {
+	s.locker = locker
+	return s
+}
+
+// WithInterval overrides the polling interval (primarily for tests).
+func (s *Scheduler) WithInterval(interval time.Duration) *Scheduler {
+	if interval > 0 {
+		s.interval = interval
+	}
+	return s
 }
 
 // Start begins the scheduler loop
@@ -61,6 +79,18 @@ func (s *Scheduler) checkAndSync() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
+	if s.locker != nil {
+		res, releaser, err := s.locker.TryAdvisoryLock(ctx, "toca-portal:scheduler:tick")
+		if err != nil {
+			log.Printf("[Scheduler] Failed to acquire tick advisory lock: %v", err)
+			return
+		}
+		defer func() { _ = releaser.Release(context.Background()) }()
+		if !res.Acquired {
+			return
+		}
+	}
+
 	// Get all active integrations
 	integrations, err := s.integRepo.ListActive(ctx)
 	if err != nil {
@@ -69,28 +99,36 @@ func (s *Scheduler) checkAndSync() {
 	}
 
 	for _, integ := range integrations {
-		if s.isDueForSync(integ) {
-			if !s.tryBegin(integ.ID) {
-				log.Printf("[Scheduler] Sync already in flight for integration %s; skipping", integ.ID)
-				continue
-			}
-			log.Printf("[Scheduler] Triggering sync for integration %s (portal: %s, tenant: %s)",
-				integ.ID, integ.Portal, integ.TenantID)
-
-			// Execute sync in a goroutine to not block other syncs. The local
-			// lease prevents duplicate work when the ticker overlaps; deployments
-			// with multiple replicas should add a DB lease around this guard.
-			go func(tenantID, id string) {
-				defer s.finish(id)
-				syncCtx, syncCancel := context.WithTimeout(appCtx.WithTenantID(context.Background(), tenantID), 5*time.Minute)
-				defer syncCancel()
-
-				_, err := s.syncService.TriggerSync(syncCtx, tenantID, id)
-				if err != nil {
-					log.Printf("[Scheduler] Sync failed for integration %s: %v", id, err)
-				}
-			}(integ.TenantID, integ.ID)
+		if integ == nil || !s.isDueForSync(integ) {
+			continue
 		}
+		if !s.tryBegin(integ.ID) {
+			log.Printf("[Scheduler] Sync already in flight for integration %s; skipping", integ.ID)
+			continue
+		}
+		log.Printf("[Scheduler] Triggering sync for integration %s (portal: %s, tenant: %s)",
+			integ.ID, integ.Portal, integ.TenantID)
+
+		// Bounded concurrency keeps spikes from spawning unbounded full-tenant
+		// fetches while TriggerSync enforces the distributed advisory lock.
+		if s.sem == nil {
+			s.sem = make(chan struct{}, 4)
+		}
+		go func(tenantID, id string) {
+			defer s.finish(id)
+			select {
+			case s.sem <- struct{}{}:
+				defer func() { <-s.sem }()
+			case <-s.stopCh:
+				return
+			}
+			syncCtx, syncCancel := context.WithTimeout(appCtx.WithTenantID(context.Background(), tenantID), 5*time.Minute)
+			defer syncCancel()
+
+			if _, err := s.syncService.TriggerSync(syncCtx, tenantID, id); err != nil {
+				log.Printf("[Scheduler] Sync failed for integration %s: %v", id, err)
+			}
+		}(integ.TenantID, integ.ID)
 	}
 }
 

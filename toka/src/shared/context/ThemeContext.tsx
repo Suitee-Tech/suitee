@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from "react";
 import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
 import { DEFAULT_LOGIN_BANNER_ID } from "../loginBanners";
@@ -259,17 +259,25 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return DEFAULT_THEME;
   });
 
+  const prevCompanyIdRef = useRef<string | undefined>(undefined);
+
   useEffect(() => {
     if (!isAuthenticatedUser) {
       // Pré-autenticação (/login) ou restauração de sessão ainda em curso:
       // preserva o white-label (incluindo logoUrl em showLogoLogin) gravado em
       // localStorage pela última sessão autenticada deste navegador.
+      prevCompanyIdRef.current = undefined;
       return;
     }
     if (!companyId) {
+      prevCompanyIdRef.current = undefined;
       setSettings((prev) => (prev.logoUrl ? { ...prev, logoUrl: undefined } : prev));
       return;
     }
+    if (prevCompanyIdRef.current && prevCompanyIdRef.current !== companyId) {
+      setSettings(DEFAULT_THEME);
+    }
+    prevCompanyIdRef.current = companyId;
 
     let cancelled = false;
     Promise.all([
@@ -298,11 +306,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             logoUrl: companySettings ? serverLogo : prev.logoUrl,
           };
         });
-      } else if (companySettings) {
-        setSettings((prev) => ({
-          ...prev,
+      } else {
+        setSettings({
+          ...DEFAULT_THEME,
           logoUrl: serverLogo,
-        }));
+        });
       }
     }).catch(console.error);
 

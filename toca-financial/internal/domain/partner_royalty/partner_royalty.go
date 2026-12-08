@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 )
 
 type Status string
@@ -101,6 +102,8 @@ func (pr *PartnerRoyalty) Cancel() error {
 // TenantID so the row is listed under, and scoped to, the franchisor.
 func New(partnershipID, dealID, contractID, payerTenant, payeeTenant string, baseAmount, percentage float64) *PartnerRoyalty {
 	now := time.Now()
+	baseCents := valueobjects.NewMoneyFromFloat(baseAmount).Cents()
+	amountCents := valueobjects.NewMoney(baseCents).Percentage(percentage).Cents()
 	return &PartnerRoyalty{
 		ID:            uuid.New().String(),
 		TenantID:      payeeTenant,
@@ -109,9 +112,9 @@ func New(partnershipID, dealID, contractID, payerTenant, payeeTenant string, bas
 		ContractID:    contractID,
 		PayerTenant:   payerTenant,
 		PayeeTenant:   payeeTenant,
-		BaseAmount:    baseAmount,
+		BaseAmount:    float64(baseCents) / 100.0,
 		Percentage:    percentage,
-		Amount:        baseAmount * (percentage / 100),
+		Amount:        float64(amountCents) / 100.0,
 		Currency:      "BRL",
 		Status:        StatusPending,
 		CreatedAt:     now,

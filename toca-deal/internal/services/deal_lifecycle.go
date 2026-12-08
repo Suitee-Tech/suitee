@@ -88,6 +88,16 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 	if !isValidTransition(d.Status, status) {
 		return nil, errors.New("invalid status transition")
 	}
+	if err := s.ensureDealNotContractLockedForTransition(ctx, tenantID, d, status); err != nil {
+		return nil, err
+	}
+	if status == deal.StatusConverted && !actorCanApprove {
+		policy := s.resolveApprovalPolicy(ctx, tenantID)
+		if requiresApprovalWithPolicy(d, deal.StatusContract, policy) {
+			return nil, fmt.Errorf("%w: deal_value=%.2f threshold=%.2f target=%s policy_revision=%d policy_source=%s",
+				ErrApprovalRequired, d.Value, policy.ThresholdBRL, status, policy.Revision, policy.Source)
+		}
+	}
 
 	// Resolve the tenant's versioned toca-auth policy only for the v1 target
 	// stages. AuthClient supplies fresh/stale cache; a bounded fetch failure
@@ -468,9 +478,87 @@ func isCompanyParty(p *deal.Party) bool {
 	return digits == 14
 }
 
+var allowedStatusTransitions = map[deal.Status]map[deal.Status]bool{
+	deal.StatusNegotiation: {
+		deal.StatusProposal:  true,
+		deal.StatusAnalysis:  true,
+		deal.StatusContract:  true,
+		deal.StatusCancelled: true,
+	},
+	deal.StatusProposal: {
+		deal.StatusNegotiation: true,
+		deal.StatusAnalysis:    true,
+		deal.StatusContract:    true,
+		deal.StatusCancelled:   true,
+	},
+	deal.StatusAnalysis: {
+		deal.StatusNegotiation: true,
+		deal.StatusProposal:    true,
+		deal.StatusContract:    true,
+		deal.StatusCancelled:   true,
+	},
+	deal.StatusContract: {
+		deal.StatusNegotiation: true,
+		deal.StatusProposal:    true,
+		deal.StatusAnalysis:    true,
+		deal.StatusConverted:   true,
+		deal.StatusCancelled:   true,
+	},
+	deal.StatusConverted: {},
+	deal.StatusCancelled: {
+		deal.StatusNegotiation: true,
+	},
+}
+
 func isValidTransition(current, next deal.Status) bool {
-	_ = current
-	_ = next
-	// Allow any transition for now to support flexible drag and drop in the CRM
-	return true
+	if current == next {
+		return false
+	}
+	targets, ok := allowedStatusTransitions[current]
+	if !ok {
+		return false
+	}
+	return targets[next]
+}
+
+func (s *DealService) ensureDealNotContractLockedForTransition(ctx context.Context, tenantID string, d *deal.Deal, target deal.Status) error {
+	isContractStageRegression := d.Status == deal.StatusContract && target != deal.StatusConverted
+	isReactivatingCancelled := d.Status == deal.StatusCancelled && target != deal.StatusCancelled
+	if !isContractStageRegression && !isReactivatingCancelled {
+		return nil
+	}
+	if isContractStageRegression && hasAnySignedSigner(d) {
+		return fmt.Errorf("%w: deal already has signed signers", ErrDealLocked)
+	}
+	if s.contractRepo == nil {
+		return nil
+	}
+	contractsList, err := s.contractRepo.GetByDealID(ctx, tenantID, d.ID)
+	if err != nil {
+		return fmt.Errorf("check deal contracts: %w", err)
+	}
+	for _, c := range contractsList {
+		if c == nil {
+			continue
+		}
+		if c.IsActive() || c.Status == contract.StatusPartiallySigned || c.SignatureLockedAt != nil {
+			return fmt.Errorf("%w: contract=%s status=%s", ErrDealLocked, c.ID, c.Status)
+		}
+		if target != deal.StatusCancelled && c.Status != contract.StatusDraft && c.Status != contract.StatusExpired && c.Status != contract.StatusTerminated {
+			return fmt.Errorf("%w: contract=%s status=%s", ErrDealLocked, c.ID, c.Status)
+		}
+	}
+	return nil
+}
+
+func hasAnySignedSigner(d *deal.Deal) bool {
+	if d == nil {
+		return false
+	}
+	for _, signer := range d.Signers {
+		if signer.Status == deal.SignerStatusSigned {
+			return true
+		}
+	}
+	return false
 }

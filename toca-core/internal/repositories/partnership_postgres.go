@@ -51,10 +51,12 @@ func (r *partnershipPostgresRepository) countActiveCompanyAccounts(ctx context.C
 	const q = `SELECT count(*) FROM toca_auth.accounts WHERE id::text IN ($1,$2) AND metadata->>'Type'='company' AND metadata#>>'{Company,IsActive}'='true'`
 	var count int
 	var err error
-	if r.db.ServicePool != nil || r.db.GetPool() != nil {
+	if r.db != nil && r.db.ServicePool != nil {
 		err = r.db.QueryServiceRow(ctx, q, requesterID, targetID).Scan(&count)
-	} else {
+	} else if tx != nil {
 		err = tx.QueryRowContext(ctx, q, requesterID, targetID).Scan(&count)
+	} else {
+		err = r.db.QueryServiceRow(ctx, q, requesterID, targetID).Scan(&count)
 	}
 	return count, err
 }

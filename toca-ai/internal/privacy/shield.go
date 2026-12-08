@@ -735,9 +735,9 @@ func (s *Session) ActiveRevealableTokens() []RevealableToken {
 	return out
 }
 
-// Reveal resolves a single TierRevealable token for an authorized user after enforcing
-// policy tier and per-account rate limiting.
-func (s *Session) Reveal(ctx context.Context, token string) (VaultEntry, error) {
+// PeekRevealable validates that a token exists in the vault and is classified
+// as TierRevealable without consuming rate-limit quota.
+func (s *Session) PeekRevealable(token string) (VaultEntry, error) {
 	token = strings.TrimSpace(token)
 	s.mu.Lock()
 	entry, ok := s.state.ByToken[token]
@@ -748,14 +748,34 @@ func (s *Session) Reveal(ctx context.Context, token string) (VaultEntry, error) 
 	if entry.Tier != TierRevealable {
 		return VaultEntry{}, fmt.Errorf("%w: %s", ErrRevealForbidden, entry.Kind)
 	}
-	if s.store != nil {
-		allowed, err := s.store.AllowReveal(ctx, s.scope.TenantID, s.scope.AccountID, RevealLimit, RevealWindow)
-		if err != nil {
-			return VaultEntry{}, err
-		}
-		if !allowed {
-			return VaultEntry{}, ErrRevealRateLimited
-		}
+	return entry, nil
+}
+
+// ConsumeRevealQuota consumes one per-account reveal slot after authorization
+// has succeeded.
+func (s *Session) ConsumeRevealQuota(ctx context.Context) error {
+	if s.store == nil {
+		return nil
+	}
+	allowed, err := s.store.AllowReveal(ctx, s.scope.TenantID, s.scope.AccountID, RevealLimit, RevealWindow)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrRevealRateLimited
+	}
+	return nil
+}
+
+// Reveal resolves a single TierRevealable token for an authorized user after enforcing
+// policy tier and per-account rate limiting.
+func (s *Session) Reveal(ctx context.Context, token string) (VaultEntry, error) {
+	entry, err := s.PeekRevealable(token)
+	if err != nil {
+		return VaultEntry{}, err
+	}
+	if err := s.ConsumeRevealQuota(ctx); err != nil {
+		return VaultEntry{}, err
 	}
 	return entry, nil
 }

@@ -18,23 +18,21 @@ import {
   type KPIs,
 } from '../services/financialReport.service';
 import { NativeSelect } from "../ui/native-select";
+import { formatDateISOBRT, monthStartISOBRT, yearStartISOBRT } from '../utils/format';
 
 type PeriodPreset = 'month' | 'last3' | 'year' | 'custom';
 
 function presetRange(preset: PeriodPreset): { from: string; to: string } {
   const now = new Date();
-  const to = now.toISOString().slice(0, 10);
+  const to = formatDateISOBRT(now);
   if (preset === 'month') {
-    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
-    return { from, to };
+    return { from: monthStartISOBRT(0, now), to };
   }
   if (preset === 'last3') {
-    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1)).toISOString().slice(0, 10);
-    return { from, to };
+    return { from: monthStartISOBRT(2, now), to };
   }
   if (preset === 'year') {
-    const from = new Date(Date.UTC(now.getUTCFullYear(), 0, 1)).toISOString().slice(0, 10);
-    return { from, to };
+    return { from: yearStartISOBRT(now), to };
   }
   return { from: '', to };
 }
@@ -52,7 +50,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
 
   const range = useMemo(() => {
     if (preset === 'custom') {
-      return { from: customFrom, to: customTo || new Date().toISOString().slice(0, 10) };
+      return { from: customFrom, to: customTo || formatDateISOBRT() };
     }
     return presetRange(preset);
   }, [preset, customFrom, customTo]);

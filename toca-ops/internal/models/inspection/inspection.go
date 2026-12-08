@@ -88,9 +88,9 @@ func FindFindingIndex(findings []Finding, id string) int {
 }
 
 type Deduction struct {
-	Room           string   `json:"room" bson:"room"`
-	Description    string   `json:"description" bson:"description"`
-	Amount         float64  `json:"amount" bson:"amount"`
+	Room           string   `json:"room" bson:"room" binding:"required"`
+	Description    string   `json:"description" bson:"description" binding:"required"`
+	Amount         float64  `json:"amount" bson:"amount" binding:"required,gt=0"`
 	EvidencePhotos []string `json:"evidence_photos,omitempty" bson:"evidence_photos,omitempty"`
 }
 

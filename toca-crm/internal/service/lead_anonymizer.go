@@ -51,12 +51,15 @@ func (a *LeadAnonymizer) Anonymize(ctx context.Context, accountID string) (int, 
 	// cross-table correlation built on the anonymized identifier.
 	const selectQuery = `
 		SELECT id::text, tenant_id::text,
-		       COALESCE(metadata->>'Name','')  AS name,
-		       COALESCE(metadata->>'Email','') AS email,
-		       COALESCE(metadata->>'Phone','') AS phone
+		       COALESCE(metadata->>'Name','')        AS name,
+		       COALESCE(metadata->>'Email','')       AS email,
+		       COALESCE(metadata->>'Phone','')       AS phone,
+		       COALESCE(metadata->>'Document','')    AS document,
+		       COALESCE(metadata->>'Address','')     AS address,
+		       COALESCE(metadata->>'CompanyName','') AS company_name,
+		       COALESCE(metadata->>'Avatar','')      AS avatar
 		  FROM crm.leads
-		 WHERE metadata->>'AccountID' = $1
-		   AND deleted_at IS NULL
+		 WHERE COALESCE(NULLIF(metadata->>'AccountID',''), metadata->>'account_id', '') = $1
 	`
 	rows, err := a.db.ServicePool.Query(ctx, selectQuery, accountID)
 	if err != nil {
@@ -65,12 +68,12 @@ func (a *LeadAnonymizer) Anonymize(ctx context.Context, accountID string) (int, 
 	defer rows.Close()
 
 	type target struct {
-		id, tenantID, name, email, phone string
+		id, tenantID, name, email, phone, document, address, companyName, avatar string
 	}
 	var pending []target
 	for rows.Next() {
 		var t target
-		if err := rows.Scan(&t.id, &t.tenantID, &t.name, &t.email, &t.phone); err != nil {
+		if err := rows.Scan(&t.id, &t.tenantID, &t.name, &t.email, &t.phone, &t.document, &t.address, &t.companyName, &t.avatar); err != nil {
 			return 0, fmt.Errorf("scan row: %w", err)
 		}
 		pending = append(pending, t)
@@ -82,7 +85,15 @@ func (a *LeadAnonymizer) Anonymize(ctx context.Context, accountID string) (int, 
 	const updateQuery = `
 		UPDATE crm.leads
 		   SET metadata = metadata
-		                  || jsonb_build_object('Name', $2::text, 'Email', $3::text, 'Phone', $4::text),
+		                  || jsonb_build_object(
+		                      'Name', $2::text,
+		                      'Email', $3::text,
+		                      'Phone', $4::text,
+		                      'Document', $5::text,
+		                      'Address', '',
+		                      'CompanyName', '',
+		                      'Avatar', ''
+		                  ),
 		       updated_at = NOW()
 		 WHERE id = $1::uuid
 	`
@@ -91,12 +102,13 @@ func (a *LeadAnonymizer) Anonymize(ctx context.Context, accountID string) (int, 
 		newName := maybeHash(t.name)
 		newEmail := maybeHash(t.email)
 		newPhone := maybeHash(t.phone)
+		newDoc := maybeHash(t.document)
 
 		// Skip when everything's already anonymized (idempotent re-run).
-		if newName == t.name && newEmail == t.email && newPhone == t.phone {
+		if newName == t.name && newEmail == t.email && newPhone == t.phone && newDoc == t.document && t.address == "" && t.companyName == "" && t.avatar == "" {
 			continue
 		}
-		if _, err := a.db.ServicePool.Exec(ctx, updateQuery, t.id, newName, newEmail, newPhone); err != nil {
+		if _, err := a.db.ServicePool.Exec(ctx, updateQuery, t.id, newName, newEmail, newPhone, newDoc); err != nil {
 			return touched, fmt.Errorf("update crm.leads %s: %w", t.id, err)
 		}
 		touched++

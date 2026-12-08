@@ -293,19 +293,42 @@ func TestListarWebhooks_ComPermissaoNaoVazaSecret(t *testing.T) {
 }
 
 // TestCompanySettingsBranding_AcessivelPorMembro garante que os dois GETs de
-// branding NÃO regridem para quem não tem `settings:manage_*`: o tema
-// white-label é aplicado a todos os usuários da empresa.
+// branding NÃO regridem para usuários autenticados sem `settings:manage_*`: o tema
+// white-label é aplicado a todos os usuários da empresa, enquanto X-Internal-Key
+// continua bloqueada nessas rotas de usuário.
 func TestCompanySettingsBranding_AcessivelPorMembro(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("INTERNAL_API_KEY", internalKeyTest)
 
-	r := newRouterForTest(t, permissionMatrix())
+	r := newRouterForTest(t, permissionMatrixForRole("corretor"))
 
 	for _, path := range []string{"/api/v1/company-settings", "/api/v1/company-settings/appearance"} {
-		rec := doInternalGet(t, r, path)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("REGRESSÃO DE WHITE-LABEL: GET %s sem permissão de settings devolveu %d: %s",
-				path, rec.Code, rec.Body.String())
+		recUser := doUserGet(t, r, path, "corretor")
+		if recUser.Code != http.StatusOK {
+			t.Fatalf("REGRESSÃO DE WHITE-LABEL: GET %s com usuário corretor devolveu %d: %s",
+				path, recUser.Code, recUser.Body.String())
 		}
+		recInternal := doInternalGet(t, r, path)
+		if recInternal.Code != http.StatusForbidden {
+			t.Fatalf("GET %s com X-Internal-Key deveria ser 403 em rota de usuário, veio %d: %s",
+				path, recInternal.Code, recInternal.Body.String())
+		}
+	}
+}
+
+// TestCoreInternalRoutes_AcceptInternalKeyWithQueryTenantOnly garante que `/core/internal/*`
+// não fica preso no InternalOrMiddleware global exigindo header X-Tenant-Id quando `?tenant_id=` é enviado.
+func TestCoreInternalRoutes_AcceptInternalKeyWithQueryTenantOnly(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("INTERNAL_API_KEY", internalKeyTest)
+
+	r := newRouterForTest(t, permissionMatrix())
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/core/internal/tenant-settings?tenant_id="+tenantTeste, nil)
+	req.Header.Set("X-Internal-Key", internalKeyTest)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code == http.StatusUnauthorized {
+		t.Fatalf("/api/v1/core/internal/tenant-settings com X-Internal-Key + ?tenant_id= foi barrado por falta de X-Tenant-Id: %d %s", rec.Code, rec.Body.String())
 	}
 }

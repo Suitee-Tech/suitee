@@ -59,6 +59,10 @@ func (r *fakeDealRepo) Update(_ context.Context, d *deal.Deal) error {
 	r.d = d
 	return r.err
 }
+func (r *fakeDealRepo) UpdateIfUnchanged(_ context.Context, d *deal.Deal, _ time.Time) error {
+	r.d = d
+	return r.err
+}
 func (r *fakeDealRepo) UpdateInTx(_ context.Context, _ *sqlx.Tx, d *deal.Deal) error {
 	r.d = d
 	return r.err

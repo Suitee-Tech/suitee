@@ -154,11 +154,16 @@ func normalizeStageLastIndex(in map[string]int) map[string]int {
 	return out
 }
 
+type rouletteConfigCASRepo interface {
+	UpdateConfigCAS(ctx context.Context, cfg *lead.RouletteConfig, expectedUpdatedAt time.Time) error
+}
+
 func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string, req lead.UpdateRouletteConfigDTO, actor RouletteActor) (*lead.RouletteConfig, error) {
 	cfg, err := s.rouletteRepo.GetConfig(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
+	expectedUpdatedAt := cfg.UpdatedAt
 
 	var before lead.RouletteConfig
 	{
@@ -239,7 +244,11 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 		cfg.UpdatedBy = actor.ID
 	}
 
-	if err := s.rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
+	if casRepo, ok := s.rouletteRepo.(rouletteConfigCASRepo); ok {
+		if err := casRepo.UpdateConfigCAS(ctx, cfg, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+	} else if err := s.rouletteRepo.UpdateConfig(ctx, cfg); err != nil {
 		return nil, err
 	}
 
@@ -809,14 +818,35 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	sla := matchSLATier(l, cfg.SLATiers)
 	historyReason := "assigned"
 	if sla != nil && sla.TimeLimitMin > 0 {
-		now := time.Now()
-		l.ExpiresAt = now.Add(time.Duration(sla.TimeLimitMin) * time.Minute)
-		l.Status = lead.LeadStatusPendingAcceptance
-		l.AssignedAt = now
-		historyReason = "pending_acceptance"
-		if uerr := s.leadRepo.Update(ctx, l); uerr != nil {
-			logger.Warn("AssignByRoulette failed to persist PENDING_ACCEPTANCE SLA fields",
-				"lead_id", l.ID, "tenant_id", l.TenantID, "error", uerr.Error())
+		fresh, getErr := s.leadRepo.GetByID(ctx, l.TenantID, l.ID)
+		if getErr != nil {
+			fresh = l
+		}
+		if fresh != nil && fresh.AssignedBrokerID == brokerID && (fresh.Status == lead.LeadStatusNew || fresh.Status == "") {
+			now := time.Now()
+			expiresAt := now.Add(time.Duration(sla.TimeLimitMin) * time.Minute)
+			expected := &lead.LeadExpectedVersion{
+				UpdatedSeq: &fresh.UpdatedSeq,
+				UpdatedAt:  &fresh.UpdatedAt,
+			}
+			patched, patchOK, uerr := s.leadRepo.Patch(ctx, fresh.ID, fresh.TenantID, expected, map[string]interface{}{
+				"Status":     lead.LeadStatusPendingAcceptance,
+				"AssignedAt": now,
+				"ExpiresAt":  expiresAt,
+			})
+			if uerr != nil {
+				logger.Warn("AssignByRoulette failed to persist PENDING_ACCEPTANCE SLA fields",
+					"lead_id", l.ID, "tenant_id", l.TenantID, "error", uerr.Error())
+			} else if patchOK {
+				l.ExpiresAt = expiresAt
+				l.Status = lead.LeadStatusPendingAcceptance
+				l.AssignedAt = now
+				if patched != nil {
+					l.UpdatedSeq = patched.UpdatedSeq
+					l.UpdatedAt = patched.UpdatedAt
+				}
+				historyReason = "pending_acceptance"
+			}
 		}
 	}
 

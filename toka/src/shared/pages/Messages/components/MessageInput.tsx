@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   Send,
   Paperclip,
@@ -16,6 +17,21 @@ import { motion, AnimatePresence } from "motion/react";
 import type { Channel, Message, MessageTemplate } from "../../../services/message.service";
 import { Button } from "../../../ui/button";
 import { EMOJI_CATEGORIES, formatFileSize } from "../presentation";
+
+function AttachmentImagePreview({ file }: { file: File }) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setObjectUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [file]);
+
+  if (!objectUrl) return null;
+  return <img src={objectUrl} alt="preview" className="w-full h-full object-cover" />;
+}
 
 interface MessageInputProps {
   activeChannel: Channel;
@@ -146,10 +162,10 @@ export function MessageInput({
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden mb-2">
             <div className="flex flex-wrap gap-2 px-1">
               {attachments.map((file, idx) => (
-                <div key={idx} className="relative group flex items-center gap-2 px-3 py-2 bg-muted rounded-lg border border-border max-w-xs">
+                <div key={`${file.name}-${file.size}-${file.lastModified}-${idx}`} className="relative group flex items-center gap-2 px-3 py-2 bg-muted rounded-lg border border-border max-w-xs">
                   {file.type.startsWith("image/") ? (
                     <div className="w-8 h-8 rounded bg-muted overflow-hidden flex-shrink-0">
-                      <img src={URL.createObjectURL(file)} alt="preview" className="w-full h-full object-cover" />
+                      <AttachmentImagePreview file={file} />
                     </div>
                   ) : (
                     <FileIcon className="w-5 h-5 text-primary-500 flex-shrink-0" />

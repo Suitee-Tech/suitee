@@ -227,25 +227,19 @@ func (s *GroupService) checkCompanyAdmin(ctx context.Context, requestorID, compa
 	if err != nil {
 		return err
 	}
-	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
 		return errors.New("company not found")
 	}
 
-	isAdmin := false
-	if compAcc.Company.OwnerID == requestorID {
-		isAdmin = true
-	} else {
-		for _, m := range compAcc.Company.Members {
-			if m.AccountID == requestorID && m.Profile == "admin" {
-				isAdmin = true
-				break
-			}
+	if requestorID != "" && compAcc.Company.OwnerID == requestorID {
+		return nil
+	}
+	for _, m := range compAcc.Company.Members {
+		if requestorID != "" && m.AccountID == requestorID && m.Active() && (m.Profile == "admin" || m.Profile == "owner") {
+			return nil
 		}
 	}
-	if !isAdmin {
-		return errors.New("unauthorized")
-	}
-	return nil
+	return errors.New("unauthorized")
 }
 
 func (s *GroupService) checkCompanyMember(ctx context.Context, requestorID, companyID string) error {
@@ -253,21 +247,19 @@ func (s *GroupService) checkCompanyMember(ctx context.Context, requestorID, comp
 	if err != nil {
 		return err
 	}
-	if compAcc == nil || compAcc.Type != account.AccountTypeCompany {
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
 		return errors.New("company not found")
 	}
 
-	isMember := false
+	if requestorID != "" && compAcc.Company.OwnerID == requestorID {
+		return nil
+	}
 	for _, m := range compAcc.Company.Members {
-		if m.AccountID == requestorID {
-			isMember = true
-			break
+		if requestorID != "" && m.AccountID == requestorID && m.Active() {
+			return nil
 		}
 	}
-	if !isMember {
-		return errors.New("unauthorized")
-	}
-	return nil
+	return errors.New("unauthorized")
 }
 
 func (s *GroupService) CreateGroup(ctx context.Context, requestorID, companyID string, req *group.CreateGroupRequest) (*group.Group, error) {

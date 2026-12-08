@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -196,15 +197,16 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 		return
 	}
 
-	// All splits are validated by binding (dive) before any write. The loop
-	// is not transactional; a mid-loop repo failure leaves earlier splits
-	// persisted — acceptable for an operator action that can be re-run, and
-	// each commission is independently editable/cancellable afterwards.
-
-	// Valida que a soma dos percentages não excede 100% para evitar
-	// lançamentos inconsistentes (ex: 3 splits de 50% cada = 150%).
 	var sumPct float64
-	for _, sp := range req.Splits {
+	for i, sp := range req.Splits {
+		if math.IsNaN(sp.Percentage) || math.IsInf(sp.Percentage, 0) || sp.Percentage < 0 || sp.Percentage > 100 {
+			response.ValidationError(c, fmt.Sprintf("split %d percentage inválido", i))
+			return
+		}
+		if math.IsNaN(sp.Amount) || math.IsInf(sp.Amount, 0) || sp.Amount <= 0 {
+			response.ValidationError(c, fmt.Sprintf("split %d amount inválido", i))
+			return
+		}
 		sumPct += sp.Percentage
 	}
 	if sumPct > 100.01 { // tolerância de arredondamento float
@@ -212,15 +214,14 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 		return
 	}
 
-	out := make([]*commission.Commission, 0, len(req.Splits))
 	idempotencyKey := getIdempotencyKey(c)
 	// A13: mesmo registro de solicitante do Create — criador ≠ aprovador.
 	actor, _ := context.GetAccountID(c.Request.Context())
+	batchItems := make([]service.CommissionBatchInput, 0, len(req.Splits))
 	for _, sp := range req.Splits {
-		var comm *commission.Commission
-		var err error
+		var sourceEventID string
 		if idempotencyKey != "" {
-			sourceEventID := events.DeriveNotificationID(
+			sourceEventID = events.DeriveNotificationID(
 				idempotencyKey,
 				"commission.batch",
 				req.DealID,
@@ -230,15 +231,23 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 				strconv.FormatFloat(sp.Percentage, 'f', 4, 64),
 				strconv.FormatFloat(sp.Amount, 'f', 2, 64),
 			)
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "", "", actor)
-		} else {
-			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, actor)
 		}
-		if err != nil {
-			respondInternalError(c, err)
-			return
-		}
-		out = append(out, comm)
+		batchItems = append(batchItems, service.CommissionBatchInput{
+			SourceEventID: sourceEventID,
+			DealID:        req.DealID,
+			BrokerID:      sp.BrokerID,
+			ContractID:    req.ContractID,
+			Role:          sp.Role,
+			Percentage:    sp.Percentage,
+			Amount:        sp.Amount,
+			TenantID:      tenantID,
+			RequestedBy:   actor,
+		})
+	}
+	out, err := h.service.CreateBatch(c.Request.Context(), batchItems)
+	if err != nil {
+		respondInternalError(c, err)
+		return
 	}
 
 	response.Created(c, "Commissions created successfully", out)

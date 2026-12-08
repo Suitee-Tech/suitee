@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"html"
 	"strings"
 	"time"
 )
@@ -105,7 +106,7 @@ func appointmentClientBodyCreated(title, apptType, when, status string) string {
 	}
 	whenLine := ""
 	if when != "" {
-		whenLine = fmt.Sprintf(" para <strong>%s</strong>", when)
+		whenLine = fmt.Sprintf(" para <strong>%s</strong>", html.EscapeString(when))
 	}
 	if appointmentPendingStatus(status) {
 		return paragraph(fmt.Sprintf("Recebemos a sua solicitação de horário%s.", whenLine)) +
@@ -114,9 +115,9 @@ func appointmentClientBodyCreated(title, apptType, when, status string) string {
 	noun := appointmentTypeNoun(apptType)
 	what := "Um novo compromisso foi agendado"
 	if noun != "" {
-		what = fmt.Sprintf("Uma nova <strong>%s</strong> foi agendada", noun)
+		what = fmt.Sprintf("Uma nova <strong>%s</strong> foi agendada", html.EscapeString(noun))
 	}
-	return paragraph(what+whenLine+".") + paragraph(appointmentDisplayName(title, apptType))
+	return paragraph(what+whenLine+".") + paragraph(html.EscapeString(appointmentDisplayName(title, apptType)))
 }
 
 // appointmentPendingStatus cobre o pedido do portal aguardando confirmação.
@@ -148,10 +149,10 @@ func appointmentClientSubjectChanged(status, title string) string {
 }
 
 func appointmentClientBodyChanged(status, title, when string) string {
-	name := appointmentDisplayName(title, "")
+	name := html.EscapeString(appointmentDisplayName(title, ""))
 	whenLine := ""
 	if when != "" {
-		whenLine = fmt.Sprintf(" (<strong>%s</strong>)", when)
+		whenLine = fmt.Sprintf(" (<strong>%s</strong>)", html.EscapeString(when))
 	}
 	var line string
 	switch status {
@@ -182,10 +183,10 @@ func appointmentOperatorSubjectChanged(status, title string) string {
 }
 
 func appointmentOperatorBodyChanged(status, title, when string) string {
-	name := appointmentDisplayName(title, "")
+	name := html.EscapeString(appointmentDisplayName(title, ""))
 	whenLine := ""
 	if when != "" {
-		whenLine = fmt.Sprintf(" para <strong>%s</strong>", when)
+		whenLine = fmt.Sprintf(" para <strong>%s</strong>", html.EscapeString(when))
 	}
 	var line string
 	switch status {

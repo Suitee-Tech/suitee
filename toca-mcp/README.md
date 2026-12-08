@@ -72,7 +72,7 @@ Legenda: 📖 leitura · ✏️ escrita · 💥 escrita/destrutiva
 | `search_brokers` | 📖 | user | Lista/busca corretores ativos |
 | `get_broker_by_id` | 📖 | user | Busca corretor por UUID |
 | `get_brokers` | 📖 | user | Lista todos os corretores |
-| `get_broker_performance` | 📖 | user | Métricas de performance do corretor (requer papel gestor+) |
+| `get_broker_performance` | 📖 | broker | Métricas de performance do corretor (papéis `operacoes`, `gestor` ou `admin`) |
 
 ### Inventário (`inventory`)
 
@@ -83,7 +83,7 @@ Legenda: 📖 leitura · ✏️ escrita · 💥 escrita/destrutiva
 | `create_property` | 💥 | broker | Cadastra novo imóvel |
 | `add_property_owner` | 💥 | broker | Vincula proprietário ao imóvel |
 | `link_lead_to_property` | 💥 | broker | Vincula lead a imóvel de interesse |
-| `unlink_lead_from_property` | 💥 | broker | Remove vínculo lead-imóvel |
+| `unlink_lead_from_property` | 💥 | owner | Remove vínculo lead-imóvel (requer rank gestor+) |
 | `set_property_active_deal` | 💥 | broker | Define o negócio ativo de um imóvel |
 
 ### Negócios/Deals (`deals`)
@@ -93,13 +93,13 @@ Legenda: 📖 leitura · ✏️ escrita · 💥 escrita/destrutiva
 | `search_deals` | 📖 | user | Busca negócios por filtros |
 | `get_deal_by_id` | 📖 | user | Busca negócio por UUID |
 | `get_deals_pipeline` | 📖 | user | Visão do pipeline de negócios |
-| `create_deal` | 💥 | broker | Cria novo negócio (requer rank gestor+) |
-| `create_deal_from_lead_and_property` | 💥 | broker | Cria negócio a partir de lead e imóvel (requer rank gestor+) |
+| `create_deal` | 💥 | owner | Cria novo negócio (requer rank gestor+) |
+| `create_deal_from_lead_and_property` | 💥 | owner | Cria negócio a partir de lead e imóvel (requer rank gestor+) |
 | `update_deal_status` | 💥 | broker | Atualiza status do negócio |
 | `add_deal_checklist_item` | 💥 | broker | Adiciona item ao checklist do negócio |
 | `init_deal_checklist` | 💥 | broker | Inicializa checklist padrão do negócio |
 | `update_deal_checklist_item_status` | 💥 | broker | Atualiza status de item do checklist |
-| `remove_deal_checklist_item` | 💥 | broker | Remove item do checklist (requer rank gestor+) |
+| `remove_deal_checklist_item` | 💥 | owner | Remove item do checklist (requer rank gestor+) |
 | `solicit_deal_checklist_item` | 💥 | broker | Solicita assinatura/envio de item do checklist |
 
 ### Contratos (`contracts`)
@@ -110,7 +110,7 @@ Legenda: 📖 leitura · ✏️ escrita · 💥 escrita/destrutiva
 | `get_contract_by_id` | 📖 | user | Busca contrato por UUID |
 | `list_contract_templates` | 📖 | user | Lista templates de contrato |
 | `get_contract_template_by_id` | 📖 | user | Busca template por UUID |
-| `create_contract` | 💥 | broker | Gera contrato (requer rank gestor+) |
+| `create_contract` | 💥 | owner | Gera contrato (requer rank gestor+) |
 
 ### Calendário (`calendar`)
 
@@ -124,7 +124,7 @@ Legenda: 📖 leitura · ✏️ escrita · 💥 escrita/destrutiva
 
 ### Financeiro (`finance`)
 
-> ⚠️ Todas as ferramentas financeiras exigem papel funcional `financeiro`, `gestor` ou `admin`.
+> ⚠️ Todas as ferramentas financeiras exigem papel funcional `financeiro`, `auditor`, `gestor` ou `admin`.
 
 | Ferramenta | Tipo | Rank mín. | Descrição |
 |-----------|------|----------|-----------|
@@ -162,7 +162,7 @@ Legenda: 📖 leitura · ✏️ escrita · 💥 escrita/destrutiva
 
 | Ferramenta | Tipo | Rank mín. | Descrição |
 |-----------|------|----------|-----------|
-| `get_company_settings` | 📖 | user | Configurações da empresa (requer papel gestor+) |
+| `get_company_settings` | 📖 | owner | Configurações da empresa (requer rank gestor+) |
 
 ### Help Center (`help`)
 

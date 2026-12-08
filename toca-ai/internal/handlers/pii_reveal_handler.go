@@ -57,16 +57,14 @@ func (h *ConversationHandler) RevealPII(c *gin.Context) {
 		return
 	}
 
-	// Verify permission before revealing & check tier/rate limit.
-	entry, err := shield.Reveal(ctx, req.Token)
+	// Verify existence and domain read permission BEFORE consuming rate-limit quota.
+	entry, err := shield.PeekRevealable(req.Token)
 	if err != nil {
 		switch {
 		case errors.Is(err, privacy.ErrTokenNotFound):
 			c.JSON(http.StatusNotFound, gin.H{"error": "dado protegido não encontrado ou expirado para esta conversa"})
 		case errors.Is(err, privacy.ErrRevealForbidden):
 			c.JSON(http.StatusForbidden, gin.H{"error": "este tipo de dado permanece sempre mascarado no chat; consulte a ficha completa do registro"})
-		case errors.Is(err, privacy.ErrRevealRateLimited):
-			c.JSON(http.StatusTooManyRequests, gin.H{"error": "limite de revelações por minuto atingido; aguarde antes de tentar novamente"})
 		default:
 			response.InternalServerError(c, "failed to reveal protected data")
 		}
@@ -75,6 +73,15 @@ func (h *ConversationHandler) RevealPII(c *gin.Context) {
 
 	if !h.hasDomainReadPermission(ctx, tenantID, entry.TargetEntity) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "permissão insuficiente para revelar contato deste domínio"})
+		return
+	}
+
+	if err := shield.ConsumeRevealQuota(ctx); err != nil {
+		if errors.Is(err, privacy.ErrRevealRateLimited) {
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "limite de revelações por minuto atingido; aguarde antes de tentar novamente"})
+			return
+		}
+		response.InternalServerError(c, "failed to reveal protected data")
 		return
 	}
 
@@ -111,7 +118,7 @@ func (h *ConversationHandler) RevealPII(c *gin.Context) {
 func (h *ConversationHandler) hasDomainReadPermission(ctx context.Context, tenantID, targetEntity string) bool {
 	perm, mapped := domainReadPermission(targetEntity)
 	if !mapped || h.permissionProvider == nil {
-		return true
+		return false
 	}
 	roles, err := h.permissionProvider.GetRolesMap(ctx, tenantID, perm)
 	if err != nil {

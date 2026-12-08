@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/oginoino/toca-auth/internal/domain/account"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/logger"
 )
@@ -113,13 +114,21 @@ type membershipState struct {
 }
 
 // resolveMembership descreve o vínculo de `accountID` com o tenant do token.
+// Usa o pool de serviço (BYPASSRLS) quando configurado, porque o endpoint de
+// refresh roda antes de haver JWT e sob RLS o pool de aplicação devolveria vazio.
 func (s *AuthService) resolveMembership(ctx context.Context, tenantID, accountID string) (membershipState, error) {
-	acc, err := s.accountRepo.GetByID(ctx, tenantID)
+	acc, err := s.getAccountForRefresh(ctx, tenantID)
 	if err != nil {
 		return membershipState{}, err
 	}
-	if acc == nil || acc.Company == nil {
+	if acc == nil {
 		// Conta inexistente ou sem empresa: token de escopo pessoal.
+		return membershipState{}, nil
+	}
+	if acc.Individual != nil && !acc.Individual.IsActive {
+		return membershipState{applicable: true, active: false}, nil
+	}
+	if acc.Company == nil {
 		return membershipState{}, nil
 	}
 
@@ -207,6 +216,45 @@ func (s *AuthService) assertMembershipOnRefresh(ctx context.Context, session *su
 			"token_profile", tok.Permission, "member_profile", state.profile,
 			"token_role", tok.FunctionalRole, "member_role", state.role)
 		return ErrMembershipContextStale
+	}
+	return nil
+}
+
+func (s *AuthService) getAccountForRefresh(ctx context.Context, accountID string) (*account.Account, error) {
+	if s.accountServiceRepo != nil {
+		return s.accountServiceRepo.GetByIDService(ctx, accountID)
+	}
+	if s.accountRepo != nil {
+		return s.accountRepo.GetByID(ctx, accountID)
+	}
+	return nil, nil
+}
+
+// assertAccountActiveOnRefresh verifies portal accounts (which do not hold a
+// CompanyMember relationship) have not been deactivated before renewing session.
+func (s *AuthService) assertAccountActiveOnRefresh(ctx context.Context, session *supabaseauth.Session) error {
+	if session == nil {
+		return nil
+	}
+	accountID := strings.TrimSpace(session.UserID)
+	if tok, ok := accessTokenContext(session.AccessToken); ok && tok.AccountID != "" {
+		accountID = tok.AccountID
+	}
+	if accountID == "" {
+		return nil
+	}
+	acc, err := s.getAccountForRefresh(ctx, accountID)
+	if err != nil {
+		logger.Warn("auth.refresh_portal_account_check_failed",
+			"event", "auth.refresh_portal_account_check_failed",
+			"account_id", accountID, "error", err)
+		return nil
+	}
+	if acc != nil && acc.Individual != nil && !acc.Individual.IsActive {
+		logger.Warn("auth.refresh_portal_account_inactive",
+			"event", "auth.refresh_portal_account_inactive",
+			"account_id", accountID)
+		return ErrAccountInactive
 	}
 	return nil
 }

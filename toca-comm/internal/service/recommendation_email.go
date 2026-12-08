@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"html"
 
 	"github.com/oginoino/toca/pkg/money"
 )
@@ -67,9 +68,9 @@ func recommendationClientBody(title, neighborhood, city, state string, salePrice
 	if displayTitle == "" {
 		displayTitle = "um imóvel"
 	}
-	lines := fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu corretor indicou <strong>%s</strong> para você.</p>", displayTitle)
+	lines := fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu corretor indicou <strong>%s</strong> para você.</p>", html.EscapeString(displayTitle))
 	if loc := recommendationLocationLine(neighborhood, city, state); loc != "" {
-		lines += fmt.Sprintf("<p style='margin: 0 0 8px 0; font-size: 14px; color: #6b7280;'>%s</p>", loc)
+		lines += fmt.Sprintf("<p style='margin: 0 0 8px 0; font-size: 14px; color: #6b7280;'>%s</p>", html.EscapeString(loc))
 	}
 	lines += fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 14px; color: #6b7280;'>%s</p>", recommendationPriceLine(salePrice, rentPrice))
 	return lines

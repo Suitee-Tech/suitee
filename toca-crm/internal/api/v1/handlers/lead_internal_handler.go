@@ -20,6 +20,7 @@ import (
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
+	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/service"
@@ -123,18 +124,20 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 	// O formato `whatsapp+<phone>@noreply.toca.internal` é inválido externamente
 	// (domínio .internal não envia nem recebe email), mas passa na tag "email"
 	// do validator (formato syntático válido). O operador pode editar depois.
+	rawPhone := strings.TrimSpace(req.Phone)
+	rawPhone = strings.TrimSuffix(rawPhone, "@s.whatsapp.net")
+	if normPhone, normErr := pkgvalidation.NormalizeBRPhone(rawPhone); normErr == nil {
+		rawPhone = normPhone
+	}
 	email := strings.TrimSpace(req.Email)
-	if email == "" && req.Phone != "" {
-		phone := strings.TrimSpace(req.Phone)
-		// Remove qualquer sufixo JID do WhatsApp
-		phone = strings.TrimSuffix(phone, "@s.whatsapp.net")
-		email = "whatsapp+" + phone + "@noreply.toca.internal"
+	if email == "" && rawPhone != "" {
+		email = "whatsapp+" + rawPhone + "@noreply.toca.internal"
 	}
 
 	l, err := lead.NewLeadWithOptionalTenant(
 		req.Name,
 		email,
-		req.Phone,
+		rawPhone,
 		"",   // avatar — não disponível em criação interna
 		src,
 		"",   // status — NewLead define padrão

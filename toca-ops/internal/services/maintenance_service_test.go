@@ -276,6 +276,12 @@ func TestMaintenanceService_Update_ImplicitTransitionPublishesCompleted(t *testi
 	ticket.ActualCost = 800.0
 	assert.NoError(t, svc.Update(context.Background(), ticket))
 
+	stored, err := repo.GetByID(context.Background(), "tenant-1", ticket.ID)
+	assert.NoError(t, err)
+	if assert.NotNil(t, stored) {
+		assert.NotNil(t, stored.CompletedAt, "CompletedAt deve ser persistida em repo.Update")
+	}
+
 	completed := bus.byName("maintenance.completed")
 	assert.Len(t, completed, 1)
 }

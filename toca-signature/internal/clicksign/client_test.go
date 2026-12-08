@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -334,5 +335,54 @@ func TestClient_CancelEnvelope_SkipsTerminalEnvelope(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&patches); got != 0 {
 		t.Errorf("PATCHes = %d, want 0", got)
+	}
+}
+
+type rotatingCredsProvider struct {
+	mu      sync.Mutex
+	baseURL string
+	token   string
+}
+
+func (p *rotatingCredsProvider) Get(_ context.Context, _ string) (*credential.Credentials, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return &credential.Credentials{
+		BaseURL:     p.baseURL,
+		AccessToken: p.token,
+		Environment: "sandbox",
+		AuthScheme:  credential.AuthSchemeRaw,
+	}, nil
+}
+
+func TestClient_InvalidateTenantReloadsCredentials(t *testing.T) {
+	var authSeen atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authSeen.Store(r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/vnd.api+json")
+		_, _ = w.Write([]byte(`{"data":{"id":"env-1","type":"envelopes","attributes":{"status":"running"}}}`))
+	}))
+	defer srv.Close()
+
+	provider := &rotatingCredsProvider{baseURL: srv.URL, token: "OLD-TOKEN"}
+	c := clicksign.NewClient(provider)
+
+	if _, err := c.GetEnvelope(context.Background(), "tenant-rot", "env-1"); err != nil {
+		t.Fatalf("first GetEnvelope: %v", err)
+	}
+	if got, _ := authSeen.Load().(string); got != "OLD-TOKEN" {
+		t.Fatalf("first auth = %q, want OLD-TOKEN", got)
+	}
+
+	provider.mu.Lock()
+	provider.token = "NEW-TOKEN"
+	provider.mu.Unlock()
+
+	c.InvalidateTenant("tenant-rot")
+	if _, err := c.GetEnvelope(context.Background(), "tenant-rot", "env-1"); err != nil {
+		t.Fatalf("second GetEnvelope: %v", err)
+	}
+	if got, _ := authSeen.Load().(string); got != "NEW-TOKEN" {
+		t.Fatalf("after InvalidateTenant auth = %q, want NEW-TOKEN", got)
 	}
 }

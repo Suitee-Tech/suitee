@@ -2,8 +2,12 @@ package lead
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrRouletteConfigConflict indica alteração concorrente da configuração da roleta.
+var ErrRouletteConfigConflict = errors.New("roulette configuration modified concurrently")
 
 // LeadExpectedVersion is the optional optimistic-locking token sent by clients
 // via the If-Match header. UpdatedSeq is preferred when present (Wave 1.6

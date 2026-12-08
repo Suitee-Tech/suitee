@@ -211,8 +211,8 @@ func hmacSHA256Hex(secret, payload []byte) string {
 // verifyHMACHeader extrai e verifica o valor do header de assinatura.
 // Aceita tanto "sha256=<hex>" quanto "<hex>" puro.
 func verifyHMACHeader(header http.Header, body []byte, secret, headerName string) error {
-	if secret == "" {
-		return nil // sem secret configurado — confia na rede (allowlist de IP)
+	if strings.TrimSpace(secret) == "" {
+		return ErrGatewaySignatureInvalid
 	}
 	raw := header.Get(headerName)
 	if raw == "" {

@@ -963,6 +963,12 @@ func (h *DocumentHandler) BackfillSignedPDFs(c *gin.Context) {
 // scanner indisponível → 503 (falha de infraestrutura, operador tenta de novo).
 func respondUploadError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, service.ErrPortalAccessDenied):
+		response.Forbidden(c, "access denied")
+	case errors.Is(err, deal.ErrConcurrentModification):
+		response.Conflict(c, err.Error())
+	case err.Error() == "checklist item not found":
+		response.NotFound(c, err.Error())
 	case errors.Is(err, virusscan.ErrVirusFound):
 		response.Error(c, http.StatusUnprocessableEntity, "Arquivo rejeitado pela verificação de segurança.")
 	case errors.Is(err, virusscan.ErrFileTooLarge):

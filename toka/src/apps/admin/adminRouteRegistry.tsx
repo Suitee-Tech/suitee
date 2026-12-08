@@ -73,11 +73,11 @@ type AdminRouteDef = {
   index?: boolean;
   path?: string;
   Component: ComponentType<any>;
-  permissions?: string[];
+  permissions?: Array<string | string[]>;
   planFeature?: string;
 };
 
-function withPermissions(node: React.ReactNode, permissions: string[]) {
+function withPermissions(node: React.ReactNode, permissions: Array<string | string[]>) {
   return permissions.reduceRight((acc, perm) => <RequirePermission permission={perm}>{acc}</RequirePermission>, node);
 }
 
@@ -118,10 +118,10 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // BUG 1 (P0-E2E-1): `/financeiro/inadimplencia` caia no wildcard abaixo e
   // causava ReferenceError porque `FinancePage` não reconhece o módulo. A rota
   // canônica é `/inadimplencia`; este redirect intercepta o deep-link antigo.
-  { path: "financeiro/inadimplencia", Component: () => <Navigate to="/inadimplencia" replace />, permissions: ["module:finance", "charges:read"] },
+  { path: "financeiro/inadimplencia", Component: () => <Navigate to="/inadimplencia" replace />, permissions: ["module:finance", ["collections:read", "charges:read"]] },
   { path: "financeiro/:module", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
   { path: "configuracoes/financeiro", Component: FinancialSettingsPage, permissions: ["module:finance", "finance:write"] },
-  { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", "charges:read"] },
+  { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", ["collections:read", "charges:read"]] },
   { path: "fiscal", Component: FiscalReportsPage, permissions: ["module:finance", "fiscal:read"] },
   { path: "relatorios", Component: ReportsPage, permissions: ["module:intelligence", "reports:read"], planFeature: "reports" },
   // P2/M20 — a rota declarava só `module:intelligence` (o módulo do menu),

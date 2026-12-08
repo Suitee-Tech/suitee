@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/clients"
@@ -521,7 +522,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 					c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
 						CategoryDealUpdates,
 						"Atualização do seu negócio",
-						fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu negócio avançou para a etapa <strong>%s</strong>.</p>", dealStatusLabel(payload.NewStatus)),
+						fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu negócio avançou para a etapa <strong>%s</strong>.</p>", html.EscapeString(dealStatusLabel(payload.NewStatus))),
 						"Acompanhar no portal",
 						fmt.Sprintf("/portal/deals/%s", payload.DealID),
 						false)
@@ -538,7 +539,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, email,
 					CategoryDealUpdates,
 					"Atualização do seu negócio",
-					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu negócio avançou para a etapa <strong>%s</strong>.</p>", dealStatusLabel(payload.NewStatus)),
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu negócio avançou para a etapa <strong>%s</strong>.</p>", html.EscapeString(dealStatusLabel(payload.NewStatus))),
 					"Acompanhar no portal",
 					fmt.Sprintf("/portal/deals/%s", payload.DealID),
 					false)
@@ -683,7 +684,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, userID,
 					CategoryProposals,
 					"Resposta de proposta",
-					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>%s.</p>", notifBody),
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>%s.</p>", html.EscapeString(notifBody)),
 					"Ver negociação",
 					fmt.Sprintf("/esteira/deals/%s", payload.DealID))
 			}
@@ -1255,7 +1256,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, payload.BrokerID,
 			CategoryAppointments,
 			"Visita solicitada pelo cliente",
-			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'><strong>%s</strong> solicitou uma visita para <strong>%s</strong>.</p>", clientName, appointmentWhen(payload.Date, payload.Time)),
+			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'><strong>%s</strong> solicitou uma visita para <strong>%s</strong>.</p>", html.EscapeString(clientName), html.EscapeString(appointmentWhen(payload.Date, payload.Time))),
 			"Ver agenda",
 			link)
 		return nil
@@ -1535,7 +1536,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				} else {
 					// Fallback legado: dispatcher externo (noop por padrão).
 					c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", payload.BrokerID, payload.TenantID, func() error {
-						return c.externalDispatcher.DispatchEmail(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("<p>Novo lead: %s</p>", payload.LeadID))
+						return c.externalDispatcher.DispatchEmail(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("<p>Novo lead: %s</p>", html.EscapeString(payload.LeadID)))
 					})
 				}
 			}
@@ -1691,7 +1692,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
 				CategoryDealUpdates,
 				"Documento solicitado",
-				fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Foi solicitado o envio do documento <strong>%s</strong> no seu negócio.</p>", payload.ItemName),
+				fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Foi solicitado o envio do documento <strong>%s</strong> no seu negócio.</p>", html.EscapeString(payload.ItemName)),
 				"Enviar documento",
 				fmt.Sprintf("/portal/deals/%s", payload.DealID),
 				false)

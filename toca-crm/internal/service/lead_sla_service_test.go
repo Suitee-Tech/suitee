@@ -204,7 +204,7 @@ func TestTriggerEscalation_NoOpWithoutSteps(t *testing.T) {
 	if l.EscalationLevel != 0 {
 		t.Fatalf("expected no change without steps, got %d", l.EscalationLevel)
 	}
-	if len(bus.reliable) != 0 || len(repo.updated) != 0 {
+	if len(bus.reliable) != 0 || len(repo.updated) != 0 || len(repo.patchCalls) != 0 {
 		t.Fatalf("expected no side effects without steps")
 	}
 }
@@ -247,12 +247,12 @@ func TestCheckFirstContactSLAViolations_MarksAndPublishes(t *testing.T) {
 		t.Fatalf("CheckFirstContactSLAViolations: %v", err)
 	}
 
-	// 1 update marcando FirstContactSLAViolatedAt
-	if len(repo.updated) != 1 {
-		t.Fatalf("expected 1 Update call, got %d", len(repo.updated))
+	// 1 CAS patch marcando FirstContactSLAViolatedAt
+	if len(repo.patchCalls) != 1 {
+		t.Fatalf("expected 1 Patch call, got %d", len(repo.patchCalls))
 	}
-	if repo.updated[0].FirstContactSLAViolatedAt == nil {
-		t.Error("FirstContactSLAViolatedAt not set on lead")
+	if repo.patchCalls[0]["FirstContactSLAViolatedAt"] == nil {
+		t.Error("FirstContactSLAViolatedAt not set in CAS patch")
 	}
 
 	// 1 evento publicado
@@ -330,8 +330,8 @@ func TestCheckFirstContactSLAViolations_GuardSkipsMarkedAndZeroAssigned(t *testi
 		t.Fatalf("CheckFirstContactSLAViolations: %v", err)
 	}
 
-	if len(repo.updated) != 0 {
-		t.Errorf("expected no Update calls (both leads guarded), got %d", len(repo.updated))
+	if len(repo.updated) != 0 || len(repo.patchCalls) != 0 {
+		t.Errorf("expected no Update/Patch calls (both leads guarded), got updated=%d patch=%d", len(repo.updated), len(repo.patchCalls))
 	}
 	if len(bus.reliable) != 0 {
 		t.Errorf("expected no events (#427 flood guard), got %d", len(bus.reliable))
@@ -399,8 +399,8 @@ func TestCheckSLAViolations_DoesNotPrematurelyExpireStandardLeadByShortVIPTier(t
 		t.Fatalf("CheckSLAViolations: %v", err)
 	}
 
-	if len(repo.updated) != 0 {
-		t.Fatalf("standard 5m lead was prematurely expired/updated at 2m by VIP 1m tier: updated=%d", len(repo.updated))
+	if len(repo.updated) != 0 || len(repo.patchCalls) != 0 {
+		t.Fatalf("standard 5m lead was prematurely expired/updated at 2m by VIP 1m tier: updated=%d patch=%d", len(repo.updated), len(repo.patchCalls))
 	}
 	if len(bus.reliable) != 0 {
 		t.Fatalf("expected no escalation/reassignment events before 5m SLA expires, got %d", len(bus.reliable))

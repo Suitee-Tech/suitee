@@ -10,6 +10,7 @@ import {
   primaryListingImage,
   PROPERTY_TYPE_LABELS,
   LISTING_TYPE_LABELS,
+  resolveSiteAssetUrl,
 } from '@/lib/format'
 import { AreaIcon, BathIcon, BedIcon, CarIcon, PinIcon } from './icons'
 import { FavoriteButton } from './FavoriteButton'
@@ -29,7 +30,8 @@ function FeatureIcon({ label }: { label: string }) {
 }
 
 export function ListingCard({ listing, tenant, preferredListingType }: ListingCardProps) {
-  const image = primaryListingImage(listing)
+  const rawImage = primaryListingImage(listing)
+  const image = resolveSiteAssetUrl(rawImage, '')
   const location = listingLocation(listing)
   const facts = listingFeatureItems(listing).slice(0, 3)
   const condo = formatCurrency(listing.condoFee)
@@ -53,7 +55,7 @@ export function ListingCard({ listing, tenant, preferredListingType }: ListingCa
         {image ? (
           <img
             src={image}
-            alt={listing.images?.find((item) => item.url === image)?.alt || listing.title}
+            alt={listing.images?.find((item) => item.url === rawImage)?.alt || listing.title}
             loading="lazy"
             className="listing-card__image"
           />

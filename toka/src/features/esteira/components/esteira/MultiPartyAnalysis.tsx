@@ -10,7 +10,7 @@ import type { DocumentChecklistItem } from "../../../../shared/data";
 import { partyRoleLabel } from "../../../../shared/deals/partyLabels";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
-import { getAccessToken, toGatewayUrl, unwrapApiData, withGatewayToken } from "../../../../shared/services/api";
+import { toGatewayUrl, unwrapApiData } from "../../../../shared/services/api";
 import {
   dealService,
   type ChecklistItemDTO,
@@ -442,7 +442,7 @@ export function MultiPartyAnalysis({
       toast.error("Arquivo ainda não disponível.");
       return;
     }
-    setViewer({ url: withGatewayToken(toGatewayUrl(fileUrl), getAccessToken()), title: item.name });
+    setViewer({ url: toGatewayUrl(fileUrl), title: item.name });
   };
 
   const mergedUsersById = useMemo(

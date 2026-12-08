@@ -2,10 +2,15 @@ package envelope
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 )
+
+// ErrDuplicateWebhookDelivery signals that a webhook event with the same
+// non-empty delivery_id was already recorded.
+var ErrDuplicateWebhookDelivery = errors.New("duplicate webhook delivery")
 
 // WebhookEventRow é a projeção pública de signature.webhook_events. raw_body
 // é OMITIDO intencionalmente — contém PII (email, nome do signatário) e não

@@ -294,13 +294,13 @@ func (r *reconciliationPostgresRepository) findPayoutWithoutCommission(ctx conte
 	query := `
 		SELECT p.id
 		FROM financial.payout_orders p
-		WHERE p.tenant_id::text = $1::text
+		WHERE p.tenant_id = $1::uuid
 		  AND p.deleted_at IS NULL
 		  AND (p.metadata->>'recipient_type') = 'broker'
 		  AND (p.metadata->>'source_type') IS DISTINCT FROM 'royalty_settlement'
 		  AND NOT EXISTS (
 			SELECT 1 FROM financial.commissions c
-			WHERE c.tenant_id::text = p.tenant_id::text
+			WHERE c.tenant_id = p.tenant_id
 			  AND c.deleted_at IS NULL
 			  AND (c.metadata->>'payout_order_id') = p.id::text
 		  )
@@ -726,25 +726,25 @@ func (r *reconciliationPostgresRepository) findMonetarySignIssues(ctx context.Co
 			SELECT 'Transfer' AS entity_type, t.id::text AS id,
 			       ROUND(COALESCE(NULLIF(t.metadata->>'net_amount', '')::numeric, 0) * 100)::bigint AS cents
 			FROM financial.transfers t
-			WHERE t.tenant_id::text = $1::text AND t.deleted_at IS NULL
+			WHERE t.tenant_id = $1::uuid AND t.deleted_at IS NULL
 			  AND COALESCE(NULLIF(t.metadata->>'net_amount', '')::numeric, 0) < 0
 			UNION ALL
 			SELECT 'Withdrawal', w.id::text,
 			       COALESCE(NULLIF(w.metadata->>'amount_cents', '')::bigint, 0)
 			FROM financial.withdrawals w
-			WHERE w.tenant_id::text = $1::text AND w.deleted_at IS NULL
+			WHERE w.tenant_id = $1::uuid AND w.deleted_at IS NULL
 			  AND COALESCE(NULLIF(w.metadata->>'amount_cents', '')::bigint, 0) < 0
 			UNION ALL
 			SELECT 'PayoutOrder', p.id::text,
 			       COALESCE(NULLIF(p.metadata->>'amount_cents', '')::bigint, 0)
 			FROM financial.payout_orders p
-			WHERE p.tenant_id::text = $1::text AND p.deleted_at IS NULL
+			WHERE p.tenant_id = $1::uuid AND p.deleted_at IS NULL
 			  AND COALESCE(NULLIF(p.metadata->>'amount_cents', '')::bigint, 0) < 0
 			UNION ALL
 			SELECT 'Commission', c.id::text,
 			       ROUND(COALESCE(NULLIF(c.metadata->>'amount', '')::numeric, 0) * 100)::bigint
 			FROM financial.commissions c
-			WHERE c.tenant_id::text = $1::text AND c.deleted_at IS NULL
+			WHERE c.tenant_id = $1::uuid AND c.deleted_at IS NULL
 			  AND COALESCE(NULLIF(c.metadata->>'amount', '')::numeric, 0) < 0
 		) invalid_signs
 		ORDER BY entity_type, id
@@ -789,10 +789,10 @@ func (r *reconciliationPostgresRepository) findConsistencyIssues(ctx context.Con
 		SELECT c.id::text, ` + canonicalFinancialStatusSQL("c") + `, ` + canonicalFinancialStatusSQL("p") + `
 		FROM financial.commissions c
 		JOIN financial.payout_orders p
-		  ON p.tenant_id::text = c.tenant_id::text
+		  ON p.tenant_id = c.tenant_id
 		 AND p.deleted_at IS NULL
 		 AND (c.metadata->>'payout_order_id') = p.id::text
-		WHERE c.tenant_id::text = $1::text
+		WHERE c.tenant_id = $1::uuid
 		  AND c.deleted_at IS NULL
 		  AND ` + canonicalFinancialStatusSQL("p") + ` IN ('PAID', 'CANCELLED')
 		  AND ` + canonicalFinancialStatusSQL("c") + ` <> ` + canonicalFinancialStatusSQL("p") + `

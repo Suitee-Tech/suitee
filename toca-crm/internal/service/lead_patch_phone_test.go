@@ -132,3 +132,11 @@ func TestCreate_NormalizesValidPhone(t *testing.T) {
 		t.Fatalf("repositório recebeu %+v", repo.created)
 	}
 }
+
+func (r *captureRepo) GetByPhone(_ context.Context, _, _ string) (*lead.Lead, error) {
+	return nil, nil
+}
+
+func (r *captureRepo) GetByEmail(_ context.Context, _, _ string) (*lead.Lead, error) {
+	return nil, nil
+}

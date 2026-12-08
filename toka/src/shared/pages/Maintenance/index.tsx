@@ -19,7 +19,7 @@ import { transferService, type OwnerTransfer } from "../../services/transfer.ser
 import { contractLabel } from "../../contracts/contractLabel";
 import type { Supplier } from "../../services/supplier.service";
 import { useQuery } from "@tanstack/react-query";
-import { formatCompetencia, formatISODateBR, formatMoneyBR } from "../../utils/format";
+import { formatCompetencia, formatDateISOBRT, formatISODateBR, formatMoneyBR, formatMonthISOBRT } from "../../utils/format";
 import { AuditTrailPanel } from "../../components/AuditTrailPanel";
 import { useOptionalAuth } from "../../context/AuthContext";
 import { useFocusMode } from "../../context/FocusModeContext";
@@ -268,7 +268,7 @@ export function Maintenance() {
       (a.due_date ?? "").localeCompare(b.due_date ?? ""),
     );
     if (pending.length === 0) return undefined;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = formatDateISOBRT();
     return pending.find((charge) => (charge.due_date ?? "") >= today) ?? pending[0];
   }, [billingDestinationQuery.data]);
 
@@ -277,7 +277,7 @@ export function Maintenance() {
       (a.reference_month ?? "").localeCompare(b.reference_month ?? ""),
     );
     if (pending.length === 0) return undefined;
-    const currentMonth = new Date().toISOString().slice(0, 7);
+    const currentMonth = formatMonthISOBRT();
     return pending.find((transfer) => (transfer.reference_month ?? "") >= currentMonth) ?? pending[0];
   }, [billingDestinationQuery.data]);
 

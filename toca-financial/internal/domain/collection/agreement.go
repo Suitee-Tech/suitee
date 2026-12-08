@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 )
 
 // AgreementStatus — ciclo de vida do acordo.
@@ -192,29 +194,31 @@ func (a *Agreement) Parcelas() []ParcelaAcordo {
 		return nil
 	}
 	parcelas := make([]ParcelaAcordo, 0, a.Installments+1)
-	restante := round2(a.TotalAmount - a.DownPayment)
-	base := round2(restante / float64(a.Installments))
+	totalCents := valueobjects.NewMoneyFromFloat(a.TotalAmount).Cents()
+	downCents := valueobjects.NewMoneyFromFloat(a.DownPayment).Cents()
+	restanteCents := totalCents - downCents
+	baseCents := restanteCents / int64(a.Installments)
 
 	numero := 1
-	if a.DownPayment > 0 {
+	if downCents > 0 {
 		parcelas = append(parcelas, ParcelaAcordo{
 			Numero:     0,
 			Vencimento: a.FirstDueDate,
-			Valor:      round2(a.DownPayment),
+			Valor:      float64(downCents) / 100.0,
 			EhEntrada:  true,
 		})
 	}
 	for i := 0; i < a.Installments; i++ {
-		valor := base
+		valorCents := baseCents
 		if i == 0 {
-			// Ajuste do arredondamento na primeira parcela.
-			valor = round2(restante - base*float64(a.Installments-1))
+			// Ajuste do arredondamento na primeira parcela em centavos exatos.
+			valorCents = restanteCents - baseCents*int64(a.Installments-1)
 		}
 		vencimento := a.FirstDueDate.AddDate(0, 0, a.IntervalDays*i)
 		parcelas = append(parcelas, ParcelaAcordo{
 			Numero:     numero,
 			Vencimento: vencimento,
-			Valor:      valor,
+			Valor:      float64(valorCents) / 100.0,
 		})
 		numero++
 	}
@@ -265,7 +269,7 @@ func (a *Agreement) Fulfill(now time.Time) {
 }
 
 func round2(v float64) float64 {
-	return float64(int64(v*100+0.5)) / 100
+	return math.Round(v*100) / 100
 }
 
 // AgreementRepository é a porta de persistência do acordo. Fica no domínio,

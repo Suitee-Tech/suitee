@@ -17,8 +17,30 @@
  *    do cliente no negócio.
  */
 
+import { getPortalAccessToken, refreshPortalAccessToken } from "./portal-api";
+
 const OPS_CHECKLIST_DOWNLOAD = /^\/api\/v1\/deals\/([^/]+)\/checklist\/([^/]+)\/download/;
 const PORTAL_CHECKLIST_DOWNLOAD = "/api/v1/client-portal/deals/$1/checklist/$2/download";
+
+function hasQueryAccessToken(url: string): boolean {
+  try {
+    const base = typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    return new URL(url, base).searchParams.has("token");
+  } catch {
+    return false;
+  }
+}
+
+function buildPortalFetchInit(tokenizedUrl: boolean): RequestInit {
+  const headers: Record<string, string> = {};
+  if (!tokenizedUrl) {
+    const token = getPortalAccessToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return Object.keys(headers).length > 0
+    ? { credentials: "same-origin", headers }
+    : { credentials: "same-origin" };
+}
 
 /** Reescreve caminhos de arquivo do negócio para a rota do portal. */
 export function toPortalOwnedFileUrl(fileUrl: string | null | undefined): string {
@@ -28,17 +50,22 @@ export function toPortalOwnedFileUrl(fileUrl: string | null | undefined): string
 }
 
 /**
- * Busca autenticada do conteúdo pelo cliente do portal. A URL resolvida pelos
- * chamadores já traz o token na query, então um fetch simples do mesmo host
- * autentica — exatamente como a prévia do chat faz.
+ * Busca autenticada do conteúdo pelo cliente do portal usando Authorization
+ * Bearer (sem expor JWT na query string) e retry único após refresh em 401.
  */
 export async function fetchPortalContent(
   url: string,
 ): Promise<{ blob: Blob; contentType: string | null }> {
-  // `same-origin` (e não `include`): a rota da API pode redirecionar para uma
-  // URL assinada do Storage, e credenciais no redirecionamento cross-origin são
-  // bloqueadas pelo CORS do Storage (wildcard `*`).
-  const response = await fetch(url, { credentials: "same-origin" });
+  const tokenizedUrl = hasQueryAccessToken(url);
+  let response = await fetch(url, buildPortalFetchInit(tokenizedUrl));
+  if (response.status === 401 && !tokenizedUrl) {
+    try {
+      await refreshPortalAccessToken();
+      response = await fetch(url, buildPortalFetchInit(false));
+    } catch {
+      // Let caller handle the original failing status below.
+    }
+  }
   if (!response.ok) {
     throw new Error(`portal content request failed with status ${response.status}`);
   }
