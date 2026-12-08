@@ -155,14 +155,19 @@ func (r *propertyHistoryPostgresRepository) ListPriceHistory(ctx context.Context
 	return out, rows.Err()
 }
 
-func (r *propertyHistoryPostgresRepository) resolveLeadName(ctx context.Context, tenantID, leadID string) string {
+func (r *propertyHistoryPostgresRepository) resolveLeadName(ctx context.Context, tx *sqlx.Tx, tenantID, leadID string) string {
 	var name sql.NullString
-	_ = r.db.QueryRowContext(ctx, `
+	const q = `
 		SELECT COALESCE(metadata->>'name', '')
 		FROM crm.leads
 		WHERE id = $1::uuid AND tenant_id = $2::uuid
 		LIMIT 1
-	`, leadID, tenantID).Scan(&name)
+	`
+	if tx != nil {
+		_ = tx.QueryRowContext(ctx, q, leadID, tenantID).Scan(&name)
+	} else {
+		_ = r.db.QueryRowContext(ctx, q, leadID, tenantID).Scan(&name)
+	}
 	return strings.TrimSpace(name.String)
 }
 
@@ -286,7 +291,7 @@ func (r *propertyHistoryPostgresRepository) SyncOwners(
 			if startedAt.IsZero() || startedAt.Year() < 1900 {
 				startedAt = at
 			}
-			ownerName := r.resolveLeadName(ctx, tenantID, leadID)
+			ownerName := r.resolveLeadName(ctx, tx, tenantID, leadID)
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO core.property_owner_history (
 					id, tenant_id, property_id, lead_id, owner_name, owner_type, percentage,

@@ -20,6 +20,7 @@ const (
 	defaultFallbackCacheTTL           = 30 * time.Second
 	maxSuggestionToolsInPrompt        = 20
 	maxSuggestionToolDescRunes        = 100
+	maxSuggestionsCacheEntries        = 512
 )
 
 type Suggestion struct {
@@ -85,6 +86,7 @@ func (h *SuggestionsHandler) Suggestions(c *gin.Context) {
 		return
 	}
 	role, _ := appCtx.GetUserRole(ctx)
+	functionalRole, _ := appCtx.GetFunctionalRole(ctx)
 	permission, _ := appCtx.GetUserPermission(ctx)
 	authToken, _ := appCtx.GetAuthToken(ctx)
 
@@ -95,7 +97,7 @@ func (h *SuggestionsHandler) Suggestions(c *gin.Context) {
 	screenPath := strings.TrimSpace(c.Query("screen_path"))
 	entity := strings.TrimSpace(c.Query("entity"))
 	entityID := strings.TrimSpace(c.Query("entity_id"))
-	cacheKey := tenantID + ":" + strings.ToLower(strings.TrimSpace(role)) + ":" + strings.ToLower(strings.TrimSpace(permission)) + ":" + strings.ToLower(label) + ":" + strings.ToLower(screenPath) + ":" + strings.ToLower(entity) + ":" + strings.TrimSpace(entityID)
+	cacheKey := tenantID + ":" + strings.ToLower(strings.TrimSpace(functionalRole)) + ":" + strings.ToLower(strings.TrimSpace(role)) + ":" + strings.ToLower(strings.TrimSpace(permission)) + ":" + strings.ToLower(label) + ":" + strings.ToLower(screenPath) + ":" + strings.ToLower(entity) + ":" + strings.TrimSpace(entityID)
 
 	if suggestions, ok := h.cacheGet(cacheKey); ok {
 		response.Success(c, "ok", gin.H{"suggestions": suggestions})
@@ -224,9 +226,30 @@ func (h *SuggestionsHandler) cacheGet(key string) ([]Suggestion, bool) {
 }
 
 func (h *SuggestionsHandler) cacheSet(key string, suggestions []Suggestion, ttl time.Duration) {
+	now := time.Now()
 	h.cache.mu.Lock()
 	defer h.cache.mu.Unlock()
-	h.cache.m[key] = suggestionsCacheEntry{expiresAt: time.Now().Add(ttl), suggestions: suggestions}
+	if len(h.cache.m) >= maxSuggestionsCacheEntries {
+		for k, entry := range h.cache.m {
+			if now.After(entry.expiresAt) {
+				delete(h.cache.m, k)
+			}
+		}
+		if len(h.cache.m) >= maxSuggestionsCacheEntries {
+			var oldestKey string
+			var oldestExp time.Time
+			for k, entry := range h.cache.m {
+				if oldestKey == "" || entry.expiresAt.Before(oldestExp) {
+					oldestKey = k
+					oldestExp = entry.expiresAt
+				}
+			}
+			if oldestKey != "" {
+				delete(h.cache.m, oldestKey)
+			}
+		}
+	}
+	h.cache.m[key] = suggestionsCacheEntry{expiresAt: now.Add(ttl), suggestions: suggestions}
 }
 
 func (h *SuggestionsHandler) generateSuggestions(

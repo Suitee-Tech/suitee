@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,12 +15,22 @@ import (
 
 // Client represents an active WebSocket connection
 type Client struct {
-	Hub      *Hub
-	Conn     *websocket.Conn
-	Send     chan []byte
-	TenantID string
-	UserID   string
-	Role     string
+	Hub       *Hub
+	Conn      *websocket.Conn
+	Send      chan []byte
+	TenantID  string
+	UserID    string
+	Role      string
+	closeOnce sync.Once
+}
+
+func (c *Client) closeSend() {
+	if c == nil || c.Send == nil {
+		return
+	}
+	c.closeOnce.Do(func() {
+		close(c.Send)
+	})
 }
 
 // Hub maintains the set of active clients and broadcasts messages
@@ -33,7 +45,7 @@ type Hub struct {
 	// Unregister requests from clients
 	Unregister chan *Client
 
-	// Webhook endpoint to call on new message (simplified for Phase 4)
+	// Webhook endpoint optionally configured via COMM_PUSH_WEBHOOK_URL.
 	WebhookURL string
 
 	mu sync.RWMutex
@@ -44,7 +56,7 @@ func NewHub() *Hub {
 		clients:    make(map[string]map[string]map[*Client]bool),
 		Register:   make(chan *Client),
 		Unregister: make(chan *Client),
-		WebhookURL: "https://mock-push-service.toca.com/webhook", // Mock URL for mobile push
+		WebhookURL: strings.TrimSpace(os.Getenv("COMM_PUSH_WEBHOOK_URL")),
 	}
 }
 
@@ -64,18 +76,39 @@ func (h *Hub) Run() {
 
 		case client := <-h.Unregister:
 			h.mu.Lock()
-			if _, ok := h.clients[client.TenantID][client.UserID][client]; ok {
-				delete(h.clients[client.TenantID][client.UserID], client)
-				close(client.Send)
-				if len(h.clients[client.TenantID][client.UserID]) == 0 {
-					delete(h.clients[client.TenantID], client.UserID)
-				}
-				if len(h.clients[client.TenantID]) == 0 {
-					delete(h.clients, client.TenantID)
-				}
-			}
+			h.removeClientLocked(client)
 			h.mu.Unlock()
 		}
+	}
+}
+
+// removeClientLocked deletes client from the hub map and closes Send at most once.
+// Caller must hold h.mu.Lock().
+func (h *Hub) removeClientLocked(client *Client) {
+	if client == nil {
+		return
+	}
+	userClients := h.clients[client.TenantID][client.UserID]
+	if _, ok := userClients[client]; ok {
+		delete(userClients, client)
+		client.closeSend()
+		if len(userClients) == 0 {
+			delete(h.clients[client.TenantID], client.UserID)
+		}
+		if len(h.clients[client.TenantID]) == 0 {
+			delete(h.clients, client.TenantID)
+		}
+	}
+}
+
+func (h *Hub) evictClients(clients []*Client) {
+	if len(clients) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, client := range clients {
+		h.removeClientLocked(client)
 	}
 }
 
@@ -114,94 +147,31 @@ func (h *Hub) triggerWebhook(tenantID string, userID string, msg *message.Messag
 	}()
 }
 
-// BroadcastMessage sends a message to specific users within a tenant
+// BroadcastMessage sends a message to specific users within a tenant.
 func (h *Hub) BroadcastMessage(tenantID string, userIDs []string, msg *message.Message) {
-	event := WSEvent{
-		Type:    "new_message",
-		Payload: msg,
-	}
-
-	data, err := json.Marshal(event)
+	data, err := json.Marshal(WSEvent{Type: "new_message", Payload: msg})
 	if err != nil {
 		return
 	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	send := func(client *Client) bool {
-		select {
-		case client.Send <- data:
-			return true
-		default:
-			close(client.Send)
-			return false
-		}
-	}
-
-	seen := make(map[*Client]bool)
-	deliver := func(userClients map[*Client]bool) {
-		for client := range userClients {
-			if seen[client] {
-				continue
-			}
-			seen[client] = true
-			if !send(client) {
-				delete(userClients, client)
-			}
-		}
-	}
-
-	// 1) Entrega pelo tenant do canal (caminho padrão).
-	if tenantClients, ok := h.clients[tenantID]; ok {
-		for _, userID := range userIDs {
-			if userClients, ok := tenantClients[userID]; ok {
-				deliver(userClients)
-			}
-		}
-	}
-
-	// 2) Fallback: entrega por userID em QUALQUER tenant (cliente OTP com
-	// tenant do token divergente do canal — sem isso o tempo real não chega).
-	for _, userID := range userIDs {
-		for _, tenantClients := range h.clients {
-			if userClients, ok := tenantClients[userID]; ok {
-				deliver(userClients)
-			}
-		}
-	}
-
-	// Push notification para participantes sem conexão (mantém o webhook).
+	h.broadcastToUserIDs(tenantID, userIDs, data)
 	for _, userID := range userIDs {
 		h.triggerWebhook(tenantID, userID, msg)
 	}
 }
 
-// BroadcastEvent sends a generic event to specific users within a tenant
+// BroadcastEvent sends a generic event to specific users within a tenant.
 func (h *Hub) BroadcastEvent(tenantID string, userIDs []string, eventType string, payload interface{}) {
-	event := WSEvent{
-		Type:    eventType,
-		Payload: payload,
-	}
-
-	data, err := json.Marshal(event)
+	data, err := json.Marshal(WSEvent{Type: eventType, Payload: payload})
 	if err != nil {
 		return
 	}
+	h.broadcastToUserIDs(tenantID, userIDs, data)
+}
+
+func (h *Hub) broadcastToUserIDs(tenantID string, userIDs []string, data []byte) {
+	var stale []*Client
 
 	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	send := func(client *Client) bool {
-		select {
-		case client.Send <- data:
-			return true
-		default:
-			close(client.Send)
-			return false
-		}
-	}
-
 	seen := make(map[*Client]bool)
 	deliver := func(userClients map[*Client]bool) {
 		for client := range userClients {
@@ -209,8 +179,13 @@ func (h *Hub) BroadcastEvent(tenantID string, userIDs []string, eventType string
 				continue
 			}
 			seen[client] = true
-			if !send(client) {
-				delete(userClients, client)
+			if client.Send == nil {
+				continue
+			}
+			select {
+			case client.Send <- data:
+			default:
+				stale = append(stale, client)
 			}
 		}
 	}
@@ -234,74 +209,50 @@ func (h *Hub) BroadcastEvent(tenantID string, userIDs []string, eventType string
 			}
 		}
 	}
+	h.mu.RUnlock()
+
+	h.evictClients(stale)
 }
 
 // BroadcastEventToTenant sends a generic event to every connected client of a tenant,
 // regardless of user ID. Use this for monitoring/live-feed events that multiple roles
 // (admins, managers, the assigned user) need to observe simultaneously.
 func (h *Hub) BroadcastEventToTenant(tenantID string, eventType string, payload interface{}) {
-	event := WSEvent{
-		Type:    eventType,
-		Payload: payload,
-	}
-
-	data, err := json.Marshal(event)
-	if err != nil {
-		return
-	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	tenantClients, ok := h.clients[tenantID]
-	if !ok {
-		return
-	}
-
-	for _, userClients := range tenantClients {
-		for client := range userClients {
-			select {
-			case client.Send <- data:
-			default:
-				close(client.Send)
-				delete(userClients, client)
-			}
-		}
-	}
+	h.broadcastToTenant(tenantID, eventType, payload, false)
 }
 
 func (h *Hub) BroadcastEventToTenantInternal(tenantID string, eventType string, payload interface{}) {
-	event := WSEvent{
-		Type:    eventType,
-		Payload: payload,
-	}
+	h.broadcastToTenant(tenantID, eventType, payload, true)
+}
 
-	data, err := json.Marshal(event)
+func (h *Hub) broadcastToTenant(tenantID string, eventType string, payload interface{}, excludeCliente bool) {
+	data, err := json.Marshal(WSEvent{Type: eventType, Payload: payload})
 	if err != nil {
 		return
 	}
 
+	var stale []*Client
 	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	tenantClients, ok := h.clients[tenantID]
-	if !ok {
-		return
-	}
-
-	for _, userClients := range tenantClients {
-		for client := range userClients {
-			if client.Role == "cliente" {
-				continue
-			}
-			select {
-			case client.Send <- data:
-			default:
-				close(client.Send)
-				delete(userClients, client)
+	if tenantClients, ok := h.clients[tenantID]; ok {
+		for _, userClients := range tenantClients {
+			for client := range userClients {
+				if excludeCliente && client.Role == "cliente" {
+					continue
+				}
+				if client.Send == nil {
+					continue
+				}
+				select {
+				case client.Send <- data:
+				default:
+					stale = append(stale, client)
+				}
 			}
 		}
 	}
+	h.mu.RUnlock()
+
+	h.evictClients(stale)
 }
 
 // GetTenantUserIDs returns all connected user IDs for a given tenant

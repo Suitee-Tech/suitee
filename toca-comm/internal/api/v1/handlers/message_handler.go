@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -424,11 +425,16 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 
 	msg, err := h.service.SendMessage(ctx, channelID, req.Content)
 	if err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
+		switch {
+		case errors.Is(err, message.ErrForbidden):
+			response.Forbidden(c, "permission denied")
+		case errors.Is(err, message.ErrChannelNotFound), err.Error() == "channel not found":
+			response.NotFound(c, "channel not found")
+		case errors.Is(err, message.ErrInvalidAttachment):
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalError(c, err)
 		}
-		response.InternalError(c, err)
 		return
 	}
 
@@ -716,7 +722,16 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 		multiFile,
 	)
 	if err != nil {
-		response.InternalError(c, err)
+		switch {
+		case errors.Is(err, message.ErrForbidden):
+			response.Forbidden(c, "permission denied")
+		case errors.Is(err, message.ErrChannelNotFound):
+			response.NotFound(c, "channel not found")
+		case errors.Is(err, message.ErrInvalidAttachment):
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
 
@@ -729,7 +744,16 @@ func (h *MessageHandler) DownloadAttachment(c *gin.Context) {
 
 	url, err := h.service.GetAttachmentDownloadURL(c.Request.Context(), channelID, attachmentID)
 	if err != nil {
-		response.InternalError(c, err)
+		switch {
+		case errors.Is(err, message.ErrForbidden):
+			response.Forbidden(c, "permission denied")
+		case errors.Is(err, message.ErrChannelNotFound):
+			response.NotFound(c, "channel not found")
+		case errors.Is(err, message.ErrInvalidAttachment):
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
 

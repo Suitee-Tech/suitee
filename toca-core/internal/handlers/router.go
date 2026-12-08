@@ -62,10 +62,10 @@ func SetupRouter(
 	r.Use(metrics.GinMiddleware("toca-core"))
 
 	// Authentication Middleware
-	// Applied globally but skips public endpoints via whitelist check inside the middleware
-	// Alternatively, we can apply it to specific groups. Here we apply globally for simplicity and security by default.
-	r.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
-
+	// Rotas públicas/infra e `/core/internal` ficam fora do InternalOrMiddleware
+	// global para não bloquear health/metrics ou exigir X-Tenant-Id em chamadas
+	// internas que enviam `?tenant_id=`. Rotas de operador exigem
+	// InternalOrMiddleware + RejectFunctionalRole("cliente").
 	// Dependencies
 	propertyHandler := NewPropertyHandler(propertyService, storageSvc, eventBus)
 	partnershipHandler := NewPartnershipHandler(partnershipService)
@@ -89,72 +89,10 @@ func SetupRouter(
 		// Health check (compatibilidade com Gateway: /api/v1/health)
 		v1.Any("/health", healthHandler.HealthCheck)
 
-		// This route must have auth middleware explicitly, or be inside a group with auth middleware if it relies on JWT context
-		v1.GET("/me/permissions", pkgAuth.RequirePermission(permissionAdapter, ""), permissionsHandler.GetMyPermissions)
-
-		properties := v1.Group("/properties")
-		{
-			// `Create` registers a brand-new property in the portfolio — that's
-			// the captação act, so it requires `properties:capture`. Existing
-			// edits (Update/UploadImage/etc.) keep `properties:write`. Adding
-			// owners and capturing brokers to an already-created property are
-			// also part of the captação flow and so are gated by the same
-			// permission. See plan Phase 1 item 4.
-			properties.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.Create)
-			properties.GET("/:id/history", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetHistory)
-			properties.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetByID)
-			properties.GET("", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetAll)
-			properties.PUT("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Update)
-			properties.DELETE("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:delete"), propertyHandler.Delete)
-			properties.POST("/:id/media/images", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.UploadImage)
-			properties.DELETE("/:id/media/images", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.DeleteImage)
-
-			// Cross-entity linking — single source of truth
-			properties.POST("/:id/interested-leads", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.AddInterestedLead)
-			properties.DELETE("/:id/interested-leads/:leadId", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.RemoveInterestedLead)
-			properties.POST("/:id/capturing-brokers", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.AddCapturingBroker)
-			properties.POST("/:id/owners", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.AddOwner)
-			properties.PATCH("/:id/active-deal", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.SetActiveDeal)
-		}
-
-		// Captação aggregator endpoint — Phase 3.4. Single POST creates the
-		// Property, attaches owner-leads and capturing brokers, and publishes
-		// `property.captured`. Same `properties:capture` permission as the
-		// individual sub-endpoints (no extra permission needed).
-		captacao := v1.Group("/captacao")
-		{
-			captacao.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), captacaoHandler.Capturar)
-		}
-
-		partnerships := v1.Group("/partnerships")
-		{
-			// Writes gate on `partnerships:write` (admin/gestor); reads gate
-			// on `partnerships:read`. Migrated off `company:manage_members`
-			// so partnership management is no longer coupled to blanket
-			// company administration.
-			partnerships.POST("", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.Create)
-			partnerships.GET("", pkgAuth.RequirePermission(permissionAdapter, "partnerships:read"), partnershipHandler.List)
-			// Aggregated shared properties across every active partnership the
-			// caller participates in. STATIC path — registered BEFORE the
-			// `/:id` param routes so gin does not capture "shared" as an :id.
-			partnerships.GET("/shared/properties", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.AllSharedProperties)
-			partnerships.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "partnerships:read"), partnershipHandler.GetByID)
-			partnerships.PUT("/:id/agreement", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.ChangeAgreement)
-			partnerships.POST("/:id/accept", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
-			partnerships.POST("/:id/reject", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
-			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
-			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
-			partnerships.PUT("/:id/sharing-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
-			// Shared portfolio — returns the counterpart company's shared
-			// properties. No extra permission middleware: the service
-			// enforces the partnership-level shared_portfolio permission and
-			// verifies the caller participates in the partnership.
-			partnerships.GET("/:id/shared-portfolio", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.SharedPortfolio)
-		}
-
 		// Rotas INTERNAS (serviço-a-serviço): chegam com a credencial interna e
-		// sem JWT de usuário — é o caso dos fluxos que montam dias civis
-		// (financeiro, negócios, agenda) sem usuário na ponta.
+		// sem JWT de usuário — e sem passar pelo InternalOrMiddleware global
+		// (que rejeitava X-Internal-Key sem header X-Tenant-Id quando o chamador
+		// informava ?tenant_id= na query).
 		coreInternal := v1.Group("/core/internal")
 		coreInternal.Use(pkgAuth.RequireInternalKey())
 		{
@@ -164,7 +102,74 @@ func SetupRouter(
 			coreInternal.GET("/properties/:id", propertyHandler.GetByIDInternal)
 		}
 
-		companySettings := v1.Group("/company-settings")
+		protected := v1.Group("")
+		protected.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
+		{
+			// This route requires JWT context
+			protected.GET("/me/permissions", pkgAuth.RejectServicePrincipal(), pkgAuth.RequirePermission(permissionAdapter, ""), permissionsHandler.GetMyPermissions)
+
+			properties := protected.Group("/properties")
+			{
+				// `Create` registers a brand-new property in the portfolio — that's
+				// the captação act, so it requires `properties:capture`. Existing
+				// edits (Update/UploadImage/etc.) keep `properties:write`. Adding
+				// owners and capturing brokers to an already-created property are
+				// also part of the captação flow and so are gated by the same
+				// permission. See plan Phase 1 item 4.
+				properties.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.Create)
+				properties.GET("/:id/history", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetHistory)
+				properties.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetByID)
+				properties.GET("", pkgAuth.RequirePermission(permissionAdapter, "properties:read"), propertyHandler.GetAll)
+				properties.PUT("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.Update)
+				properties.DELETE("/:id", pkgAuth.RequirePermission(permissionAdapter, "properties:delete"), propertyHandler.Delete)
+				properties.POST("/:id/media/images", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.UploadImage)
+				properties.DELETE("/:id/media/images", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.DeleteImage)
+
+				// Cross-entity linking — single source of truth
+				properties.POST("/:id/interested-leads", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.AddInterestedLead)
+				properties.DELETE("/:id/interested-leads/:leadId", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.RemoveInterestedLead)
+				properties.POST("/:id/capturing-brokers", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.AddCapturingBroker)
+				properties.POST("/:id/owners", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), propertyHandler.AddOwner)
+				properties.PATCH("/:id/active-deal", pkgAuth.RequirePermission(permissionAdapter, "properties:write"), propertyHandler.SetActiveDeal)
+			}
+
+			// Captação aggregator endpoint — Phase 3.4. Single POST creates the
+			// Property, attaches owner-leads and capturing brokers, and publishes
+			// `property.captured`. Same `properties:capture` permission as the
+			// individual sub-endpoints (no extra permission needed).
+			captacao := protected.Group("/captacao")
+			{
+				captacao.POST("", pkgAuth.RequirePermission(permissionAdapter, "properties:capture"), captacaoHandler.Capturar)
+			}
+
+			partnerships := protected.Group("/partnerships")
+			{
+				// Writes gate on `partnerships:write` (admin/gestor); reads gate
+				// on `partnerships:read`. Migrated off `company:manage_members`
+				// so partnership management is no longer coupled to blanket
+				// company administration.
+				partnerships.POST("", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.Create)
+				partnerships.GET("", pkgAuth.RequirePermission(permissionAdapter, "partnerships:read"), partnershipHandler.List)
+				// Aggregated shared properties across every active partnership the
+				// caller participates in. STATIC path — registered BEFORE the
+				// `/:id` param routes so gin does not capture "shared" as an :id.
+				partnerships.GET("/shared/properties", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.AllSharedProperties)
+				partnerships.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "partnerships:read"), partnershipHandler.GetByID)
+				partnerships.PUT("/:id/agreement", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.ChangeAgreement)
+				partnerships.POST("/:id/accept", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+				partnerships.POST("/:id/reject", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+				partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+				partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+				partnerships.PUT("/:id/sharing-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+				// Shared portfolio — returns the counterpart company's shared
+				// properties. No extra permission middleware: the service
+				// enforces the partnership-level shared_portfolio permission and
+				// verifies the caller participates in the partnership.
+				partnerships.GET("/:id/shared-portfolio", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.SharedPortfolio)
+			}
+
+			companySettings := protected.Group("/company-settings")
+			companySettings.Use(pkgAuth.RejectServicePrincipal())
 		{
 			// P0/A1 — as leituras que expõem SEGREDO ou o MAPA DE AUTORIZAÇÃO
 			// exigem permissão: a listagem de webhooks devolve o signing secret,
@@ -218,6 +223,7 @@ func SetupRouter(
 			companySettings.POST("/api-keys", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.CreateAPIKey)
 			companySettings.GET("/api-keys", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.ListAPIKeys)
 			companySettings.DELETE("/api-keys/:id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.RevokeAPIKey)
+		}
 		}
 	}
 

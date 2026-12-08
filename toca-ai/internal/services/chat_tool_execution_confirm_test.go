@@ -66,3 +66,26 @@ func TestFindMatchingPendingAction_ResolvesSecondPartialNativeToolCall(t *testin
 		t.Fatalf("expected remaining call_2 to remain confirmable, got ok=%v matched=%#v", ok, matched)
 	}
 }
+
+func TestFindMatchingPendingAction_RejectsAlreadyExecutedProseAction(t *testing.T) {
+	history := []domain.Message{
+		{
+			Role: domain.RoleAssistant,
+			Content: "Revise:\n```suitee_action\n" +
+				`{"action_id":"deal-status-update-1","tool_name":"update_deal_status","title":"Atualizar etapa","inputs_default":{"deal_id":"d-1","status":"CONTRACT"}}` +
+				"\n```",
+		},
+		{
+			Role:       domain.RoleTool,
+			ToolCallID: "deal-status-update-1",
+			ToolName:   "update_deal_status",
+			Content:    `{"ok":true}`,
+		},
+	}
+	toolIndex := map[string]DeepseekTool{
+		"update_deal_status": {ReadOnly: false, Function: DeepseekToolFunction{Name: "update_deal_status"}},
+	}
+	if _, ok := findMatchingPendingAction(history, "deal-status-update-1", toolIndex, nil); ok {
+		t.Fatal("already executed prose suitee_action must not match again on replay")
+	}
+}

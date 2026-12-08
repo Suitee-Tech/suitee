@@ -183,3 +183,55 @@ func TestRedisCachePreservesContentTypeOnHit(t *testing.T) {
 		t.Fatalf("expected 1 upstream execution, got %d", hits)
 	}
 }
+
+func TestRedisCacheIsolatesByHostSiteHostAndOrigin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	addr := startFakeRESPServer(t)
+	rdb := redis.NewClient(&redis.Options{Addr: addr, Protocol: 2, DisableIdentity: true})
+	t.Cleanup(func() { _ = rdb.Close() })
+
+	r := gin.New()
+	r.Use(RedisCache(rdb))
+	hits := 0
+	r.GET("/api/v1/public/sites/resolve", func(c *gin.Context) {
+		hits++
+		c.JSON(http.StatusOK, gin.H{"host": c.Request.Host, "site_host": c.GetHeader("X-Site-Host"), "origin": c.GetHeader("Origin"), "hit": hits})
+	})
+
+	makeReq := func(host, siteHost, origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/public/sites/resolve", nil)
+		req.Host = host
+		if siteHost != "" {
+			req.Header.Set("X-Site-Host", siteHost)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	w1 := makeReq("tenant-a.imoveis.suitee.com.br", "tenant-a.imoveis.suitee.com.br", "https://tenant-a.imoveis.suitee.com.br")
+	if w1.Header().Get("X-Cache") == "HIT" {
+		t.Fatalf("first request must miss")
+	}
+	// Different X-Site-Host must miss even on identical path
+	w2 := makeReq("api.suitee.com.br", "tenant-b.imoveis.suitee.com.br", "https://tenant-b.imoveis.suitee.com.br")
+	if w2.Header().Get("X-Cache") == "HIT" || !strings.Contains(w2.Body.String(), "tenant-b") {
+		t.Fatalf("different X-Site-Host poisoned cache: headers=%v body=%s", w2.Header(), w2.Body.String())
+	}
+	// Different Host must miss even without X-Site-Host
+	w3 := makeReq("tenant-c.com.br", "", "")
+	if w3.Header().Get("X-Cache") == "HIT" || !strings.Contains(w3.Body.String(), "tenant-c.com.br") {
+		t.Fatalf("different Host poisoned cache: headers=%v body=%s", w3.Header(), w3.Body.String())
+	}
+	// Repeat of w1 hits cached response
+	w4 := makeReq("TENANT-A.imoveis.suitee.com.br", "tenant-a.imoveis.suitee.com.br", "https://tenant-a.imoveis.suitee.com.br")
+	if w4.Header().Get("X-Cache") != "HIT" || !strings.Contains(w4.Body.String(), "tenant-a") {
+		t.Fatalf("normalized repeat request should HIT tenant-a cache, got %v %s", w4.Header(), w4.Body.String())
+	}
+	if hits != 3 {
+		t.Fatalf("expected 3 upstream hits across 3 hosts + 1 normalized repeat, got %d", hits)
+	}
+}

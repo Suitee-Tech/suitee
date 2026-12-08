@@ -95,7 +95,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		panic(err)
 	}
 
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient, accountServiceRepo, credentialServiceRepo)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient, accountServiceRepo, credentialServiceRepo).WithDB(pgDB)
 	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
 
 	regService := service.NewRegistrationService(
@@ -205,7 +205,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			auth.GET("/internal/companies/:id/members", pkgAuth.RequireInternalKey(), authHandler.ListCompanyMembersInternal)
 
 			// Protected routes
-			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectServicePrincipal())
 			{
 				auth.GET("/me", authHandler.Me)
 				auth.PATCH("/me", authHandler.UpdateMe)
@@ -233,7 +233,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		// autenticado acessa os PRÓPRIOS dados — não precisa de
 		// permission especial, é direito constitucional).
 		lgpdGroup := v1.Group("/lgpd")
-		lgpdGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		lgpdGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectServicePrincipal())
 		{
 			lgpdGroup.GET("/me/data", lgpdHandler.GetMyData)
 			// #476 — Art. 18 esquecimento. Irreversível: requer
@@ -253,7 +253,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		// RejectFunctionalRole do grupo de operador logo abaixo — mas o papel
 		// `cliente` continua barrado (P0/A11).
 		onboarding := v1.Group("/companies")
-		onboarding.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		onboarding.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectServicePrincipal())
 		{
 			onboarding.POST("", pkgAuth.RejectFunctionalRoleAllowUnassigned("cliente"), authHandler.CreateCompany)
 		}
@@ -272,7 +272,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		// A checagem de VÍNCULO do chamador com a empresa (P0/C1) continua no
 		// serviço: permissão não substitui "só mexo na minha empresa".
 		companies := v1.Group("/companies")
-		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
+		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"), pkgAuth.RejectServicePrincipal())
 		{
 			// Static segment registered before the /:id param route so gin
 			// routes "/companies/lookup" to the lookup handler rather than
@@ -306,7 +306,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		settings := v1.Group("/settings")
-		settings.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		settings.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectServicePrincipal())
 		{
 			settings.PUT("/profile", settingsHandler.UpdateProfile)
 			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)

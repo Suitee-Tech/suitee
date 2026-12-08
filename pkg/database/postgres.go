@@ -85,7 +85,8 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	)
 
 	poolConfig.MaxConnLifetime = time.Hour
-	poolConfig.MaxConnIdleTime = 30 * time.Minute
+	poolConfig.MaxConnIdleTime = 3 * time.Minute
+	poolConfig.HealthCheckPeriod = 30 * time.Second
 
 	// Set request.jwt.claims per checkout so Supabase RLS policies that read
 	// auth.jwt() see the correct tenant. This runs for every connection pulled
@@ -135,6 +136,7 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		servicePoolConfig.MinConns = poolConfig.MinConns
 		servicePoolConfig.MaxConnLifetime = poolConfig.MaxConnLifetime
 		servicePoolConfig.MaxConnIdleTime = poolConfig.MaxConnIdleTime
+		servicePoolConfig.HealthCheckPeriod = poolConfig.HealthCheckPeriod
 		// The service-role pool intentionally does not apply request.jwt.claims:
 		// its cross-tenant workers are authorized by application-level guards and
 		// must retain BYPASSRLS. It still needs bounded statements/lock waits,
@@ -280,34 +282,25 @@ func normalizePoolLimits(maxConns, minConns int32) (int32, int32) {
 	return maxConns, minConns
 }
 
-// applyJWTClaimsHook is used as pgxpool's BeforeAcquire callback. It seeds
-// request.jwt.claims on every connection checkout so Supabase RLS policies
-// that read auth.jwt() receive the current tenant. Clears the setting when
-// the context carries no tenant so a leftover value from a previous checkout
-// cannot leak across requests.
-func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
+const defaultStatementTimeoutMS = "15000"
+
+const jwtClaimsHookSQL = `SELECT set_config('request.jwt.claims', $1, false), set_config('statement_timeout', $2, false)`
+
+func jwtHookSettings(ctx context.Context, now time.Time) (claimsJSON, statementTimeout string) {
 	tenantID, _ := appCtx.GetTenantID(ctx)
 	accountID, _ := appCtx.GetAccountID(ctx)
-	statementTimeout := "0"
-	if strings.TrimSpace(tenantID) != "" {
-		// Backstop cap for tenant-scoped requests that carry no explicit
-		// deadline. Overridden below when the request context has one.
-		statementTimeout = "15000"
-	}
+
+	statementTimeout = defaultStatementTimeoutMS
 	// Track the request deadline (set by the RequestTimeout middleware) so the
-	// DB aborts the query just BEFORE the middleware fires. Without this a fixed
-	// statement_timeout races the middleware: when the DB wins, the handler sees
-	// a query error and returns 500; when the middleware wins, the client gets
-	// 504 — same slowness, two codes. Cancelling ~1.5s early makes the DB win
-	// deterministically (callers map 57014 -> 504 via database.IsTimeout), and
-	// it also stops the old fixed 15s from wrongly cutting the 60s batch routes.
+	// DB aborts the query just BEFORE the middleware fires.
 	if dl, ok := ctx.Deadline(); ok {
-		budget := time.Until(dl) - 1500*time.Millisecond
+		budget := dl.Sub(now) - databaseDeadlineMargin
 		if budget < time.Second {
 			budget = time.Second
 		}
 		statementTimeout = strconv.FormatInt(budget.Milliseconds(), 10)
 	}
+
 	claims := map[string]interface{}{}
 	if strings.TrimSpace(accountID) != "" {
 		claims["sub"] = accountID
@@ -317,28 +310,37 @@ func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 			"tenant_id": tenantID,
 		}
 	}
+	claimsJSON = "{}"
 	if len(claims) > 0 {
-		claimsJSON, err := json.Marshal(claims)
-		if err == nil {
-			_, err = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', $1, false)", string(claimsJSON))
-			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					logger.Debug("Context ended while setting request.jwt.claims", "error", err.Error())
-				} else {
-					logger.Error("Failed to set request.jwt.claims", "error", err.Error())
-				}
-				return false
-			}
+		if encoded, err := json.Marshal(claims); err == nil {
+			claimsJSON = string(encoded)
 		}
-	} else {
-		_, _ = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', '{}', false)")
 	}
-	_, err := conn.Exec(ctx, "SELECT set_config('statement_timeout', $1, false)", statementTimeout)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			logger.Debug("Context ended while setting statement_timeout", "error", err.Error())
+	return claimsJSON, statementTimeout
+}
+
+func isTransientAcquireConnError(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "conn closed") || strings.Contains(msg, "connection reset") || strings.Contains(msg, "broken pipe") || strings.Contains(msg, "eof")
+}
+
+// applyJWTClaimsHook is used as pgxpool's BeforeAcquire callback. It seeds
+// request.jwt.claims and statement_timeout on every connection checkout in a
+// single round trip so Supabase RLS policies receive the current tenant and
+// anonymous/unbounded queries never run with statement_timeout = 0.
+func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
+	claimsJSON, statementTimeout := jwtHookSettings(ctx, time.Now())
+	if _, err := conn.Exec(ctx, jwtClaimsHookSQL, claimsJSON, statementTimeout); err != nil {
+		if isTransientAcquireConnError(ctx, err) {
+			logger.Debug("Discarding stale/canceled connection before acquire", "error", err.Error())
 		} else {
-			logger.Error("Failed to set statement_timeout", "error", err.Error())
+			logger.Error("Failed to configure database connection before acquire", "error", err.Error())
 		}
 		return false
 	}
@@ -364,8 +366,8 @@ func applyServiceTimeoutsHook(ctx context.Context, conn *pgx.Conn) bool {
 	statementTimeout, lockTimeout := serviceTimeoutValues(ctx, time.Now())
 	_, err := conn.Exec(ctx, serviceTimeoutConfigSQL, statementTimeout, lockTimeout)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			logger.Debug("Context ended while setting service-role database timeouts", "error", err.Error())
+		if isTransientAcquireConnError(ctx, err) {
+			logger.Debug("Discarding stale/canceled service connection before acquire", "error", err.Error())
 		} else {
 			logger.Error("Failed to set service-role database timeouts", "error", err.Error())
 		}

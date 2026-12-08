@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -107,11 +109,14 @@ func (h *MessageHandler) UpdateStatus(c *gin.Context) {
 	// Oh wait, UpdateChannelStatus accepts message.ChannelStatus. We should import it.
 
 	if err := h.service.UpdateChannelStatus(c.Request.Context(), channelID, message.ChannelStatus(req.Status)); err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
+		switch {
+		case errors.Is(err, message.ErrForbidden):
+			response.Forbidden(c, "permission denied")
+		case errors.Is(err, message.ErrChannelNotFound), err.Error() == "channel not found":
+			response.NotFound(c, "channel not found")
+		default:
+			response.InternalError(c, err)
 		}
-		response.InternalError(c, err)
 		return
 	}
 

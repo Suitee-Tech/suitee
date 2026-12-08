@@ -99,7 +99,7 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 		requestorProfile = "owner"
 	} else {
 		for _, m := range compAcc.Company.Members {
-			if m.AccountID == requestorID {
+			if m.AccountID == requestorID && m.Active() {
 				requestorProfile = m.Profile
 				break
 			}
@@ -107,6 +107,11 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 	}
 	if requestorProfile == "" || (requestorProfile != "owner" && requestorProfile != "admin") {
 		return nil, errors.New("unauthorized")
+	}
+
+	requestedRole := strings.ToLower(strings.TrimSpace(req.Role))
+	if requestedRole == pkgAuth.FunctionalRoleAdmin && requestorProfile != "owner" {
+		return nil, errors.New("only the company owner can invite an admin")
 	}
 
 	// 1. Rate limit: max invitations per company per day
@@ -160,16 +165,10 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 	}
 	token := hex.EncodeToString(tokenBytes)
 
-	role := req.Role
+	role := requestedRole
 	if role == "" || !pkgAuth.IsAssignableRole(role) {
-		if s.authService.tenantSettingsRepo != nil {
-			defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, companyID)
-			if defRole != "" {
-				role = defRole
-			} else {
-				role = "corretor"
-			}
-		} else {
+		role = s.resolveDefaultRoleForCompany(ctx, companyID)
+		if role == pkgAuth.FunctionalRoleAdmin && requestorProfile != "owner" {
 			role = "corretor"
 		}
 	}
@@ -519,22 +518,9 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 		return nil, err
 	}
 
-	functionalRole := invite.Role
-	if !pkgAuth.IsAssignableRole(functionalRole) {
-		if s.authService.tenantSettingsRepo != nil {
-			defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, invite.CompanyID)
-			if defRole != "" {
-				functionalRole = defRole
-			} else {
-				functionalRole = "corretor"
-			}
-		} else {
-			functionalRole = "corretor"
-		}
-	}
-	profile := "member"
-	if functionalRole == pkgAuth.FunctionalRoleAdmin {
-		profile = "admin"
+	functionalRole, profile := s.resolveAcceptedMemberRoleAndProfile(ctx, invite, "")
+	if compAcc, err := s.accountServiceRepo.GetByIDService(ctx, invite.CompanyID); err == nil && compAcc != nil && compAcc.Company != nil {
+		functionalRole, profile = s.resolveAcceptedMemberRoleAndProfile(ctx, invite, compAcc.Company.OwnerID)
 	}
 
 	appMeta := map[string]interface{}{
@@ -626,26 +612,7 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		}
 
 		if !isMember {
-			functionalRole := invite.Role
-			if !pkgAuth.IsAssignableRole(functionalRole) {
-				// Fallback if invalid or empty
-				if s.authService != nil && s.authService.tenantSettingsRepo != nil {
-					defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(workCtx, invite.CompanyID)
-					if defRole != "" {
-						functionalRole = defRole
-					} else {
-						functionalRole = "corretor"
-					}
-				} else {
-					functionalRole = "corretor"
-				}
-			}
-
-			// Map profile based on functional role
-			profile := "member"
-			if functionalRole == pkgAuth.FunctionalRoleAdmin {
-				profile = "admin"
-			}
+			functionalRole, profile := s.resolveAcceptedMemberRoleAndProfile(workCtx, invite, compAcc.Company.OwnerID)
 
 			compAcc.Company.Members = append(compAcc.Company.Members, company.CompanyMember{
 				AccountID:      userID,
@@ -676,7 +643,30 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		}
 	}
 
-	// Reload invite once only for event payload / metadata below (group assignment already ran inside acceptFn)
-
 	return nil
+}
+
+func (s *InvitationService) resolveDefaultRoleForCompany(ctx context.Context, companyID string) string {
+	if s.authService != nil && s.authService.tenantSettingsRepo != nil {
+		if defRole, err := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, companyID); err == nil && defRole != "" {
+			return defRole
+		}
+	}
+	return "corretor"
+}
+
+func (s *InvitationService) resolveAcceptedMemberRoleAndProfile(ctx context.Context, inv *invitation.Invitation, companyOwnerID string) (functionalRole, profile string) {
+	functionalRole = strings.ToLower(strings.TrimSpace(inv.Role))
+	if !pkgAuth.IsAssignableRole(functionalRole) {
+		functionalRole = s.resolveDefaultRoleForCompany(ctx, inv.CompanyID)
+	}
+	// Only invitations created by the company owner may grant the "admin" root profile;
+	// otherwise non-owner admins could bypass AddUserToCompany's owner-only check via invites.
+	if functionalRole == pkgAuth.FunctionalRoleAdmin && (companyOwnerID == "" || inv.CreatedBy != companyOwnerID) {
+		return "gestor", "member"
+	}
+	if functionalRole == pkgAuth.FunctionalRoleAdmin {
+		return functionalRole, "admin"
+	}
+	return functionalRole, "member"
 }

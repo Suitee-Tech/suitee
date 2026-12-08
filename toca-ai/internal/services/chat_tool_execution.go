@@ -103,8 +103,8 @@ func (s *ChatService) executeMCPTool(
 		llmOut = shield.TokenizeJSONText(rawOut, entityHintFromToolName(toolName))
 		maskedPreview = shield.FormatSummaryForPersistence(llmOut, 200)
 		maskedArgs = shield.MaskArgsForPersistence(execArgs)
-	} else if len([]rune(maskedPreview)) > 200 {
-		maskedPreview = string([]rune(maskedPreview)[:200])
+	} else {
+		maskedPreview = pii.TruncateSafe(maskedPreview, 200)
 	}
 
 	if emit != nil {
@@ -425,6 +425,22 @@ func (s *ChatService) tryExecutePendingToolCall(
 
 		messages = spliceToolResultForCall(messages, tc, llmOut)
 	} else {
+		persistedToolContent := llmOut
+		if shield != nil {
+			persistedToolContent = shield.FormatForPersistence(llmOut)
+		}
+		if err := s.persistMessage(ctx, emit, conversationID, &domain.Message{
+			ID:             uuid.NewString(),
+			TenantID:       tenantID,
+			ConversationID: conversationID,
+			Role:           domain.RoleTool,
+			Content:        persistedToolContent,
+			ToolCallID:     tc.ID,
+			ToolName:       tc.Function.Name,
+		}); err != nil {
+			return true
+		}
+
 		messages = append(messages, DeepseekMessage{
 			Role: "system",
 			Content: fmt.Sprintf(
@@ -522,7 +538,7 @@ func findMatchingPendingAction(history []domain.Message, actionID string, toolIn
 			if candidateID == "" {
 				candidateID = strings.TrimSpace(act.ID)
 			}
-			if candidateID != targetID {
+			if candidateID != targetID || executedCallIDs[candidateID] {
 				continue
 			}
 			toolName := strings.TrimSpace(act.ToolName)

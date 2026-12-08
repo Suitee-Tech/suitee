@@ -247,3 +247,44 @@ func TestRefreshToken_MembershipReadFailureDoesNotBlock(t *testing.T) {
 		t.Fatalf("falha de leitura não deve bloquear: %v", err)
 	}
 }
+
+type refreshServiceOnlyRepo struct {
+	account.ServiceRepository
+	acc *account.Account
+	err error
+}
+
+func (r *refreshServiceOnlyRepo) GetByIDService(_ context.Context, _ string) (*account.Account, error) {
+	return r.acc, r.err
+}
+
+func TestRefreshToken_UsesServiceRepoWhenAppRepoReturnsEmptyUnderRLS(t *testing.T) {
+	// Under RLS without JWT claims, app-pool accountRepo returns nil; resolveMembership
+	// must consult accountServiceRepo so removed/revoked ex-members are still blocked.
+	companyWithoutMember := companyWith("owner-1",
+		company.CompanyMember{AccountID: "owner-1", Profile: "owner", FunctionalRole: "admin"},
+	)
+	svc := &AuthService{
+		accountRepo:        &refreshFakeAccountRepo{acc: nil},
+		accountServiceRepo: &refreshServiceOnlyRepo{acc: companyWithoutMember},
+		supabaseAuth:       &refreshFakeSupabase{accessToken: jwtWithContext(t, testTenant, testAccount, "member", "corretor")},
+	}
+
+	if _, err := svc.RefreshToken(context.Background(), "refresh-velho"); !errors.Is(err, ErrMembershipNoLongerActive) {
+		t.Fatalf("ex-member bypassed RLS-empty app repo; err = %v, want ErrMembershipNoLongerActive", err)
+	}
+}
+
+func TestRefreshToken_PortalDeniesDeactivatedAccount(t *testing.T) {
+	deactivated := inactiveUserAccount()
+	deactivated.ID = testAccount
+	deactivated.Individual.ID = testAccount
+	svc := &AuthService{
+		accountServiceRepo: &refreshServiceOnlyRepo{acc: deactivated},
+		supabaseAuth:       &refreshFakeSupabase{accessToken: jwtWithContext(t, testAccount, testAccount, "", "cliente")},
+	}
+
+	if _, err := svc.RefreshToken(context.Background(), "refresh-portal", true); !errors.Is(err, ErrAccountInactive) {
+		t.Fatalf("portal refresh for deactivated account: err = %v, want ErrAccountInactive", err)
+	}
+}

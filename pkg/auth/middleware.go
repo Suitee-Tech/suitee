@@ -781,6 +781,22 @@ func RejectFunctionalRoleAllowUnassigned(roles ...string) gin.HandlerFunc {
 	}
 }
 
+// RejectServicePrincipal bloqueia chamadores autenticados por chave interna de
+// serviço (`permission`/`functional_role` == `"service"`) em rotas estritamente de
+// usuário final (mesmo quando a rota não usa RequirePermission).
+func RejectServicePrincipal() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		profile := strings.TrimSpace(c.GetString("permission"))
+		role := strings.TrimSpace(c.GetString("functional_role"))
+		if profile == "service" || role == "service" || strings.TrimSpace(c.GetString("type")) == "service" {
+			denyAuthz(c, "internal service callers cannot use user routes", "")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 // RequireRole is a legacy middleware to check if the user has the required static role (AccountRole/Profile)
 //
 // Sem chamador no repositório (verificado na reauditoria de 2026-09-20): as

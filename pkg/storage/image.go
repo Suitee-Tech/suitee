@@ -37,17 +37,33 @@ type ResizeOptions struct {
 	JPEGQuality int
 }
 
+const (
+	maxImageDimension = 10000
+	maxImagePixels    = 40_000_000
+	maxImageInputSize = 25 << 20 // 25 MiB
+)
+
 // ProcessImage decoda src (JPEG ou PNG), redimensiona se necessário e
 // re-encoda como JPEG no nível de qualidade pedido. Retorna os bytes
 // processados prontos para upload, mais width/height finais para
 // metadata.
 //
 // Erros:
-//   - bytes não decodificam como imagem → erro descritivo
+//   - bytes não decodificam como imagem ou dimensões excedem teto anti-OOM → erro descritivo
 //   - encoding JPEG falha (raríssimo) → erro embrulha o stdlib
 func ProcessImage(src []byte, opts ResizeOptions) (out []byte, width, height int, err error) {
 	if len(src) == 0 {
 		return nil, 0, 0, fmt.Errorf("empty image bytes")
+	}
+	if len(src) > maxImageInputSize {
+		return nil, 0, 0, fmt.Errorf("image size %d exceeds maximum of %d bytes", len(src), maxImageInputSize)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(src))
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("decode image config: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageDimension || cfg.Height > maxImageDimension || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return nil, 0, 0, fmt.Errorf("image dimensions %dx%d exceed allowed bounds", cfg.Width, cfg.Height)
 	}
 	if opts.MaxDimensionPx <= 0 {
 		opts.MaxDimensionPx = 1920

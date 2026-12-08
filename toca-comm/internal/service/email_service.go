@@ -3,8 +3,10 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"mime"
 	"net"
@@ -20,6 +22,21 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
 )
+
+func sanitizeEmailHref(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+		return trimmed
+	}
+	if strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") {
+		return trimmed
+	}
+	return "#"
+}
 
 const defaultResendBaseURL = "https://api.resend.com"
 
@@ -101,7 +118,15 @@ func (s *EmailService) sendSMTPEmail(ctx context.Context, payload resendEmailReq
 		return fmt.Errorf("invalid SMTP from address %q: %w", from, err)
 	}
 
-	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	var conn net.Conn
+	if port == "465" {
+		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", addr, &tls.Config{
+			ServerName: host,
+			MinVersion: tls.VersionTLS12,
+		})
+	} else {
+		conn, err = net.DialTimeout("tcp", addr, 10*time.Second)
+	}
 	if err != nil {
 		return fmt.Errorf("connect SMTP %s: %w", addr, err)
 	}
@@ -113,6 +138,19 @@ func (s *EmailService) sendSMTPEmail(ctx context.Context, payload resendEmailReq
 		return fmt.Errorf("SMTP handshake: %w", err)
 	}
 	defer client.Close()
+
+	if port != "465" {
+		if ok, _ := client.Extension("STARTTLS"); ok {
+			if err := client.StartTLS(&tls.Config{
+				ServerName: host,
+				MinVersion: tls.VersionTLS12,
+			}); err != nil {
+				return fmt.Errorf("SMTP STARTTLS: %w", err)
+			}
+		} else if strings.TrimSpace(s.cfg.SMTPUsername) != "" && config.IsReleaseEnv(os.Getenv("APP_ENV"), os.Getenv("APP_MODE")) {
+			return fmt.Errorf("SMTP server %s does not support STARTTLS", addr)
+		}
+	}
 
 	if user := strings.TrimSpace(s.cfg.SMTPUsername); user != "" {
 		auth := smtp.PlainAuth("", user, s.cfg.SMTPPassword, host)
@@ -205,7 +243,7 @@ func (s *EmailService) SendWelcomeEmail(ctx context.Context, email, name, appURL
 	if s.smtpEnabled() {
 		htmlContent := s.buildEmailHTML(
 			"Bem-vindo à Suitee",
-			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Olá <strong>%s</strong>,</p><p style='margin: 0 0 32px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Sua conta está pronta. Use o botão abaixo para acessar a plataforma.</p>", name),
+			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Olá <strong>%s</strong>,</p><p style='margin: 0 0 32px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Sua conta está pronta. Use o botão abaixo para acessar a plataforma.</p>", html.EscapeString(name)),
 			"Acessar Suitee",
 			appURL,
 			"Este é um e-mail automático de boas-vindas.",
@@ -249,7 +287,7 @@ func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyNa
 	if s.smtpEnabled() {
 		htmlContent := s.buildEmailHTML(
 			"Convite para a Suitee",
-			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você foi convidado(a) para participar da operação da <strong>%s</strong> na Suitee.</p>", companyName),
+			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você foi convidado(a) para participar da operação da <strong>%s</strong> na Suitee.</p>", html.EscapeString(companyName)),
 			"Aceitar convite",
 			inviteURL,
 			"Se você não esperava este convite, ignore esta mensagem.",
@@ -278,7 +316,7 @@ func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name s
 
 	htmlContent := s.buildEmailHTML(
 		"Você foi convidado para o Portal do Cliente",
-		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Olá <strong>%s</strong>,</p><p style='margin: 0 0 32px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você foi convidado para acompanhar seu processo. Acesse o portal clicando no botão abaixo:</p>", name),
+		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Olá <strong>%s</strong>,</p><p style='margin: 0 0 32px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Você foi convidado para acompanhar seu processo. Acesse o portal clicando no botão abaixo:</p>", html.EscapeString(name)),
 		"Acessar Portal",
 		portalURL,
 		"Se você desconhece este convite, por favor, ignore esta mensagem. Para suporte, entre em contato com a imobiliária responsável.",
@@ -339,7 +377,7 @@ func (s *EmailService) resolvePortalBase() string {
 func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string) error {
 	htmlContent := s.buildEmailHTML(
 		"Seu código de acesso",
-		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Aqui está o seu código de verificação para acessar o Portal do Cliente:</p><div style='background-color: #f3f4f6; border-radius: 8px; padding: 16px; text-align: center; margin-bottom: 32px;'><span style='font-size: 32px; font-weight: 700; color: #111827; letter-spacing: 4px;'>%s</span></div>", code),
+		fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Aqui está o seu código de verificação para acessar o Portal do Cliente:</p><div style='background-color: #f3f4f6; border-radius: 8px; padding: 16px; text-align: center; margin-bottom: 32px;'><span style='font-size: 32px; font-weight: 700; color: #111827; letter-spacing: 4px;'>%s</span></div>", html.EscapeString(code)),
 		"", // No button
 		"",
 		"Este código é válido por 10 minutos. Se você não solicitou este acesso, por favor, ignore esta mensagem.",
@@ -393,10 +431,13 @@ func (s *EmailService) buildEmailHTML(title, bodyContent, btnText, btnURL, discl
 // o convite principal (ex.: adicionar ao calendário) não pode esconder o
 // portal, que continua sendo o caminho para acompanhar o compromisso.
 func (s *EmailService) buildEmailHTMLWithSecondary(title, bodyContent, btnText, btnURL, secondaryText, secondaryURL, disclaimer string) string {
-	logoURL := s.logoURL()
+	escapedTitle := html.EscapeString(title)
+	escapedLogoURL := html.EscapeString(sanitizeEmailHref(s.logoURL()))
 
 	btnHTML := ""
 	if btnText != "" && btnURL != "" {
+		safeBtnURL := html.EscapeString(sanitizeEmailHref(btnURL))
+		safeBtnText := html.EscapeString(btnText)
 		btnHTML = fmt.Sprintf(`
                     <table role="presentation" width="100%%" cellpadding="0" cellspacing="0" style="margin: 0 0 32px 0;">
                       <tr>
@@ -412,14 +453,16 @@ func (s *EmailService) buildEmailHTMLWithSecondary(title, bodyContent, btnText, 
                           </table>
                         </td>
                       </tr>
-                    </table>`, btnURL, btnText)
+                    </table>`, safeBtnURL, safeBtnText)
 	}
 
 	if secondaryText != "" && secondaryURL != "" {
+		safeSecondaryURL := html.EscapeString(sanitizeEmailHref(secondaryURL))
+		safeSecondaryText := html.EscapeString(secondaryText)
 		btnHTML += fmt.Sprintf(`
                     <p style="margin: 0 0 32px 0; font-size: 14px; line-height: 1.6; text-align: center;">
                       <a href="%s" target="_blank" style="color: #1C905B; text-decoration: underline;">%s</a>
-                    </p>`, secondaryURL, secondaryText)
+                    </p>`, safeSecondaryURL, safeSecondaryText)
 	}
 
 	return fmt.Sprintf(`<!DOCTYPE html>
@@ -491,5 +534,5 @@ func (s *EmailService) buildEmailHTMLWithSecondary(title, bodyContent, btnText, 
     </tr>
   </table>
 </body>
-</html>`, title, logoURL, title, bodyContent, btnHTML, disclaimer, time.Now().Year())
+</html>`, escapedTitle, escapedLogoURL, escapedTitle, bodyContent, btnHTML, html.EscapeString(disclaimer), time.Now().Year())
 }
