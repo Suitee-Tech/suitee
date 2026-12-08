@@ -262,8 +262,21 @@ func rewriteTopicLinks(markdown string, fileToID map[string]string) string {
 	})
 }
 
+var ptDiacriticsReplacer = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ã", "a", "ä", "a",
+	"é", "e", "è", "e", "ê", "e", "ë", "e",
+	"í", "i", "ì", "i", "î", "i", "ï", "i",
+	"ó", "o", "ò", "o", "ô", "o", "õ", "o", "ö", "o",
+	"ú", "u", "ù", "u", "û", "u", "ü", "u",
+	"ç", "c", "ñ", "n",
+)
+
 func normalize(s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
+}
+
+func normalizeSearch(s string) string {
+	return ptDiacriticsReplacer.Replace(normalize(s))
 }
 
 var stopwords = map[string]bool{
@@ -277,7 +290,7 @@ var stopwords = map[string]bool{
 
 // tokenize separa em termos normalizados (min. 2 caracteres, sem stopwords).
 func tokenize(s string) []string {
-	fields := strings.FieldsFunc(normalize(s), func(r rune) bool {
+	fields := strings.FieldsFunc(normalizeSearch(s), func(r rune) bool {
 		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-'
 	})
 	seen := map[string]bool{}
@@ -296,7 +309,7 @@ func tokenize(s string) []string {
 }
 
 func countTokens(haystack string, terms []string) float64 {
-	hay := " " + normalize(haystack) + " "
+	hay := " " + normalizeSearch(haystack) + " "
 	score := 0.0
 	for _, t := range terms {
 		score += float64(strings.Count(hay, t))
@@ -321,7 +334,7 @@ func (c *Corpus) Search(query string, limit int) []SearchHit {
 		if score <= 0 {
 			continue
 		}
-		if strings.Contains(" "+normalize(t.Title)+" ", phrase) {
+		if strings.Contains(" "+normalizeSearch(t.Title)+" ", phrase) {
 			score += 4
 		}
 		hits = append(hits, SearchHit{Topic: t, Score: score, Excerpt: excerptFor(t, terms)})
@@ -348,7 +361,7 @@ func excerptFor(t Topic, terms []string) string {
 	if plain == "" {
 		plain = markdownToPlainText(t.Body)
 	}
-	body := normalize(plain)
+	body := normalizeSearch(plain)
 	best := -1
 	for _, term := range terms {
 		if i := strings.Index(body, term); i >= 0 && (best == -1 || i < best) {

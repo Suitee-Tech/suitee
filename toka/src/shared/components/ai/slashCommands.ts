@@ -1,20 +1,93 @@
 export type SlashCommandKind = "prompt" | "action";
+export type SlashCommandCategory = "Contexto" | "Consultas" | "Ações" | "Ajuda";
 
 export interface SlashCommand {
   command: string;
   label: string;
   description: string;
   kind: SlashCommandKind;
+  category?: SlashCommandCategory;
   expand?: string;
+  template?: string;
+  submitOnSelect?: boolean;
+  requiresTool?: string;
+  entityScopes?: Array<"lead" | "property" | "deal" | "contract">;
+  routeHints?: string[];
+  keywords?: string[];
   action?: "clear";
 }
 
 export const SLASH_COMMANDS: SlashCommand[] = [
   {
+    command: "resumo",
+    label: "/resumo",
+    description: "Resumir tela ou registro aberto",
+    kind: "prompt",
+    category: "Contexto",
+    entityScopes: ["lead", "property", "deal", "contract"],
+    routeHints: ["/leads", "/imoveis", "/esteira", "/contratos"],
+    keywords: ["resumir", "detalhes", "contexto", "pendencias", "proximos passos"],
+    expand: "Resuma o contexto atual desta tela ou registro aberto, destacando pendências e os 3 próximos passos recomendados.",
+  },
+  {
+    command: "match",
+    label: "/match",
+    description: "Encontrar imóveis compatíveis com o lead",
+    kind: "prompt",
+    category: "Contexto",
+    requiresTool: "get_matched_properties",
+    entityScopes: ["lead"],
+    routeHints: ["/leads"],
+    keywords: ["compativel", "compativeis", "combinar", "recomendados", "imoveis"],
+    expand: "Encontre os imóveis mais compatíveis com o perfil e faixa de interesse deste lead.",
+  },
+  {
+    command: "nota",
+    label: "/nota",
+    description: "Registrar anotação rápida no lead aberto",
+    kind: "prompt",
+    category: "Contexto",
+    requiresTool: "add_lead_note_from_screen",
+    entityScopes: ["lead"],
+    routeHints: ["/leads"],
+    submitOnSelect: false,
+    template: "Registre esta nota no histórico do lead atual: ",
+    keywords: ["observacao", "comentario", "historico", "anotacao"],
+    expand: "Quero adicionar uma nota no histórico deste lead. Pergunte o conteúdo da anotação e prepare a confirmação.",
+  },
+  {
+    command: "checklist",
+    label: "/checklist",
+    description: "Ver pendências do checklist da negociação",
+    kind: "prompt",
+    category: "Contexto",
+    requiresTool: "get_deal_by_id",
+    entityScopes: ["deal"],
+    routeHints: ["/esteira"],
+    keywords: ["documentos", "pendencias", "esteira", "aprovacao"],
+    expand: "Liste todos os itens e pendências do checklist desta negociação e sugira o próximo passo.",
+  },
+  {
+    command: "avancar",
+    label: "/avancar",
+    description: "Mover etapa da negociação na esteira",
+    kind: "prompt",
+    category: "Contexto",
+    requiresTool: "update_deal_status",
+    entityScopes: ["deal"],
+    routeHints: ["/esteira"],
+    keywords: ["etapa", "mover", "proposta", "fechar", "esteira"],
+    expand: "Analise o estágio atual desta negociação e prepare a movimentação para a próxima etapa da Esteira Digital.",
+  },
+  {
     command: "leads",
     label: "/leads",
     description: "Liste os leads recentes",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_leads",
+    routeHints: ["/leads", "/roleta"],
+    keywords: ["crm", "clientes", "contatos"],
     expand: "Liste os 10 leads mais recentes com nome, telefone, corretor e status.",
   },
   {
@@ -22,6 +95,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/leads novos",
     description: "Leads em status novo",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_leads",
+    routeHints: ["/leads", "/roleta"],
+    keywords: ["atendimento", "triagem"],
     expand: "Liste os 10 leads mais recentes com status novo, mostrando nome, telefone e corretor responsável.",
   },
   {
@@ -29,6 +106,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/leads sem corretor",
     description: "Leads sem responsável",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_leads",
+    routeHints: ["/leads", "/roleta"],
+    keywords: ["roleta", "sem dono", "nao atribuidos"],
     expand: "Liste os leads que ainda não têm corretor designado, ordenados pelos mais recentes.",
   },
   {
@@ -36,6 +117,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/imoveis",
     description: "Inventário de imóveis",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_properties",
+    routeHints: ["/imoveis", "/captacoes"],
+    keywords: ["catalogo", "unidades", "portfolio"],
     expand: "Mostre um resumo do meu inventário de imóveis: total por status (disponível, reservado, vendido, alugado).",
   },
   {
@@ -43,6 +128,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/imoveis disponíveis",
     description: "Imóveis para venda",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_properties",
+    routeHints: ["/imoveis"],
+    keywords: ["venda", "disponivel"],
     expand: "Liste os imóveis disponíveis para venda, mostrando título, valor, bairro e quartos.",
   },
   {
@@ -50,6 +139,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/imoveis aluguel",
     description: "Imóveis para locação",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_properties",
+    routeHints: ["/imoveis", "/locacao"],
+    keywords: ["alugar", "locacao"],
     expand: "Liste os imóveis disponíveis para aluguel, mostrando título, valor mensal, bairro e quartos.",
   },
   {
@@ -57,6 +150,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/agenda",
     description: "Compromissos de hoje e amanhã",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_appointments",
+    routeHints: ["/agenda"],
+    keywords: ["calendario", "visitas", "reunioes"],
     expand: "Mostre meus compromissos de hoje e amanhã com horário, tipo e contraparte.",
   },
   {
@@ -64,6 +161,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/agenda hoje",
     description: "Compromissos de hoje",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_appointments",
+    routeHints: ["/agenda"],
+    keywords: ["hoje", "dia"],
     expand: "Mostre meus compromissos de hoje com horário, tipo e contraparte.",
   },
   {
@@ -71,20 +172,109 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/pipeline",
     description: "Visão do pipeline de deals",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "get_deals_pipeline",
+    routeHints: ["/esteira"],
+    keywords: ["esteira", "negocios", "deals", "funil"],
     expand: "Mostre o pipeline de deals com total e valor por etapa.",
+  },
+  {
+    command: "contratos",
+    label: "/contratos",
+    description: "Contratos ativos e minutas",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "get_contracts",
+    routeHints: ["/contratos", "/modelos-contrato"],
+    keywords: ["assinatura", "locacao", "venda", "minuta"],
+    expand: "Liste os contratos recentes mostrando imóvel, cliente, tipo, status e valor.",
+  },
+  {
+    command: "documentos",
+    label: "/documentos",
+    description: "Arquivos e certidões na central",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "get_documents",
+    routeHints: ["/documentos", "/esteira", "/contratos"],
+    keywords: ["arquivos", "anexos", "certidao"],
+    expand: "Liste os documentos recentes cadastrados na central de arquivos.",
+  },
+  {
+    command: "vistorias",
+    label: "/vistorias",
+    description: "Vistorias agendadas e em andamento",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_inspections",
+    routeHints: ["/manutencao", "/locacao", "/agenda"],
+    keywords: ["inspecao", "laudo", "entrada", "saida"],
+    expand: "Liste as vistorias agendadas ou em andamento com imóvel, vistoriador e data.",
+  },
+  {
+    command: "chamados",
+    label: "/chamados",
+    description: "Chamados e solicitações de suporte",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_tickets",
+    routeHints: ["/chamados", "/manutencao"],
+    keywords: ["tickets", "manutencao", "ocorrencias", "suporte"],
+    expand: "Liste os chamados em aberto ordenados por prioridade.",
+  },
+  {
+    command: "corretores",
+    label: "/corretores",
+    description: "Equipe de corretores da imobiliária",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "get_brokers",
+    routeHints: ["/roleta", "/relatorios", "/configuracoes"],
+    keywords: ["equipe", "agentes", "time"],
+    expand: "Liste os corretores cadastrados com papel e disponibilidade.",
   },
   {
     command: "financeiro",
     label: "/financeiro",
     description: "Resumo financeiro do mês",
     kind: "prompt",
-    expand: "Mostre o resumo financeiro do mês corrente: receitas, despesas, inadimplência e saldo.",
+    category: "Consultas",
+    requiresTool: "get_financial_dashboard",
+    routeHints: ["/financeiro", "/relatorios"],
+    keywords: ["receita", "despesa", "caixa", "saldo"],
+    expand: "Mostre o resumo financeiro consolidado e os principais indicadores do mês.",
+  },
+  {
+    command: "cobrancas",
+    label: "/cobrancas",
+    description: "Cobranças a receber e boletos",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_charges",
+    routeHints: ["/financeiro"],
+    keywords: ["boleto", "pix", "aluguel", "parcela"],
+    expand: "Liste as cobranças recentes e pendentes com cliente, vencimento, valor e status.",
+  },
+  {
+    command: "repasses",
+    label: "/repasses",
+    description: "Repasses a proprietários",
+    kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_transfers",
+    routeHints: ["/financeiro"],
+    keywords: ["proprietario", "transferencia", "payout"],
+    expand: "Liste os repasses a proprietários pendentes ou recentes com competência, valor e status.",
   },
   {
     command: "inadimplencia",
     label: "/inadimplencia",
     description: "Cobranças em atraso",
     kind: "prompt",
+    category: "Consultas",
+    requiresTool: "search_charges",
+    routeHints: ["/financeiro", "/inadimplencia"],
+    keywords: ["atraso", "vencido", "devedores"],
     expand: "Liste as cobranças em atraso, ordenadas por dias de atraso, mostrando contraparte, valor e vencimento.",
   },
   {
@@ -92,13 +282,23 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/criar lead",
     description: "Iniciar criação de lead",
     kind: "prompt",
+    category: "Ações",
+    requiresTool: "create_lead",
+    routeHints: ["/leads"],
+    template: "Criar novo lead: nome ",
+    keywords: ["novo lead", "cadastrar", "cliente"],
     expand: "Quero criar um novo lead. Pergunte os dados necessários (nome, telefone, e-mail, origem) e prepare a confirmação.",
   },
   {
     command: "criar agendamento",
     label: "/criar agendamento",
-    description: "Agendar visita",
+    description: "Agendar visita ou reunião",
     kind: "prompt",
+    category: "Ações",
+    requiresTool: "create_appointment",
+    routeHints: ["/agenda", "/leads", "/imoveis"],
+    template: "Agendar visita para ",
+    keywords: ["agendar", "visita", "reuniao", "compromisso"],
     expand: "Quero agendar uma visita. Pergunte os dados necessários (lead/cliente, imóvel, data e horário) e prepare a confirmação.",
   },
   {
@@ -106,6 +306,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/criar deal",
     description: "Iniciar negociação",
     kind: "prompt",
+    category: "Ações",
+    requiresTool: "create_deal_from_lead_and_property",
+    routeHints: ["/esteira", "/leads", "/imoveis"],
+    keywords: ["nova negociacao", "proposta", "deal"],
     expand: "Quero criar um novo deal. Pergunte os dados necessários (lead, imóvel, valor, etapa) e prepare a confirmação.",
   },
   {
@@ -113,6 +317,8 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/help",
     description: "O que posso fazer aqui",
     kind: "prompt",
+    category: "Ajuda",
+    keywords: ["comandos", "capacidades", "opcoes"],
     expand: "Liste de forma resumida o que posso fazer com você (consultas, criações, ações), agrupado por domínio.",
   },
   {
@@ -120,19 +326,90 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     label: "/ajuda",
     description: "Como usar a plataforma (Central de Ajuda)",
     kind: "prompt",
+    category: "Ajuda",
+    requiresTool: "search_help",
+    template: "Como faço para ",
+    keywords: ["manual", "tutorial", "passo a passo", "dimob", "roleta"],
     expand: "Explique como usar a plataforma: consulte a Central de Ajuda (search_help / get_help_topic) e responda com o passo a passo.",
   },
-  { command: "clear", label: "/clear", description: "Iniciar nova conversa", kind: "action", action: "clear" },
+  {
+    command: "clear",
+    label: "/clear",
+    description: "Iniciar nova conversa",
+    kind: "action",
+    category: "Ajuda",
+    keywords: ["limpar", "nova conversa", "reiniciar", "reset"],
+    action: "clear",
+  },
 ];
 
-export function filterSlashCommands(query: string): SlashCommand[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return SLASH_COMMANDS;
-  return SLASH_COMMANDS.filter(
-    (c) =>
-      c.command.toLowerCase().includes(q) ||
-      c.label.toLowerCase().includes(q) ||
-      c.description.toLowerCase().includes(q),
-  );
+function normalizeCommandText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export interface FilterSlashCommandsOptions {
+  availableToolNames?: string[];
+  entity?: string | null;
+  screenPath?: string;
+}
+
+export function filterSlashCommands(
+  query: string,
+  options?: FilterSlashCommandsOptions,
+): SlashCommand[] {
+  const available = options?.availableToolNames ?? [];
+  const restrictByTools = available.length > 0;
+  const activeEntity = (options?.entity ?? "").trim().toLowerCase();
+  const activePath = (options?.screenPath ?? "").trim().toLowerCase();
+
+  const eligible = SLASH_COMMANDS.filter((c) => {
+    if (restrictByTools && c.requiresTool && !available.includes(c.requiresTool)) {
+      return false;
+    }
+    return true;
+  });
+
+  const q = normalizeCommandText(query);
+  const filtered = !q
+    ? eligible
+    : eligible.filter((c) => {
+        const hay = [
+          c.command,
+          c.label,
+          c.description,
+          c.category ?? "",
+          ...(c.keywords ?? []),
+        ]
+          .map(normalizeCommandText)
+          .join(" ");
+        return hay.includes(q);
+      });
+
+  if (!activeEntity && !activePath) {
+    return filtered;
+  }
+
+  return [...filtered].sort((a, b) => {
+    const score = (c: SlashCommand): number => {
+      let s = 0;
+      if (q) {
+        const cmdNorm = normalizeCommandText(c.command);
+        if (cmdNorm === q) s += 100;
+        else if (cmdNorm.startsWith(q)) s += 50;
+      }
+      if (activeEntity && c.entityScopes?.includes(activeEntity as NonNullable<SlashCommand["entityScopes"]>[number])) {
+        s += 30;
+      }
+      if (activePath && c.routeHints?.some((r) => activePath.startsWith(r))) {
+        s += 15;
+      }
+      return s;
+    };
+    return score(b) - score(a);
+  });
 }
 

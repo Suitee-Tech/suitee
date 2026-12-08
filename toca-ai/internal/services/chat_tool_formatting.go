@@ -4,9 +4,54 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
+	_ "time/tzdata"
 
 	"github.com/oginoino/toca/pkg/money"
 )
+
+var brtLoc = func() *time.Location {
+	if loc, err := time.LoadLocation("America/Sao_Paulo"); err == nil {
+		return loc
+	}
+	return time.FixedZone("BRT", -3*3600)
+}()
+
+func formatDateTimePtBR(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if len(s) == 10 {
+		if t, err := time.Parse("2006-01-02", s); err == nil {
+			return t.Format("02/01/2006")
+		}
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.In(brtLoc).Format("02/01/2006 15:04")
+		}
+	}
+	return s
+}
+
+func formatCurrencyAny(v any) string {
+	switch t := v.(type) {
+	case float64:
+		return formatCurrencyBRLFromFloat(t)
+	case int:
+		return formatCurrencyBRLFromFloat(float64(t))
+	case int64:
+		return formatCurrencyBRLFromFloat(float64(t))
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(t), 64); err == nil && f > 0 {
+			return formatCurrencyBRLFromFloat(f)
+		}
+		return formatCurrencyBRL(t)
+	default:
+		return ""
+	}
+}
 
 func checklistStatusColor(status string) string {
 	s := strings.ToUpper(strings.TrimSpace(status))
@@ -232,4 +277,47 @@ func firstString(m map[string]any, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+func humanizeOperationalStatus(st string) string {
+	switch strings.ToUpper(strings.TrimSpace(st)) {
+	case "PENDING":
+		return "Pendente"
+	case "PAID":
+		return "Pago"
+	case "OVERDUE":
+		return "Em atraso"
+	case "TRANSFERRED":
+		return "Transferido"
+	case "FAILED":
+		return "Falhou"
+	case "CANCELLED", "CANCELED":
+		return "Cancelado"
+	case "DRAFT":
+		return "Rascunho"
+	case "PENDING_SIGNATURE":
+		return "Aguardando assinatura"
+	case "SIGNED":
+		return "Assinado"
+	case "ACTIVE":
+		return "Ativo"
+	case "TERMINATED":
+		return "Encerrado"
+	case "OPEN":
+		return "Aberto"
+	case "IN_PROGRESS":
+		return "Em andamento"
+	case "RESOLVED":
+		return "Resolvido"
+	case "CLOSED":
+		return "Fechado"
+	case "ENTRY":
+		return "Entrada"
+	case "EXIT":
+		return "Saída"
+	case "PERIODIC":
+		return "Periódica"
+	default:
+		return strings.TrimSpace(st)
+	}
 }

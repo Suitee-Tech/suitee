@@ -361,3 +361,18 @@ func TestTokenize_SplitsWords(t *testing.T) {
 		t.Errorf("'roleta' deveria estar nos tokens: %v", tokens)
 	}
 }
+
+func TestSearch_MatchesAccentedAndUnaccentedPortugueseTerms(t *testing.T) {
+	corpus, err := Load(writeTestCorpus(t))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	accHits := corpus.Search("captação", 5)
+	plainHits := corpus.Search("captacao", 5)
+	if len(accHits) == 0 || len(plainHits) == 0 {
+		t.Fatalf("expected hits for both accented and unaccented queries, got %d vs %d", len(accHits), len(plainHits))
+	}
+	if accHits[0].Topic.ID != plainHits[0].Topic.ID {
+		t.Fatalf("expected top topic match %q == %q", accHits[0].Topic.ID, plainHits[0].Topic.ID)
+	}
+}

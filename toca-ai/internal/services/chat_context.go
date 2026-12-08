@@ -456,7 +456,7 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 		return args
 	}
 	switch strings.TrimSpace(toolName) {
-	case "add_lead_note_from_screen", "add_lead_note", "update_lead", "get_lead_by_id":
+	case "add_lead_note_from_screen", "add_lead_note", "update_lead", "get_lead_by_id", "get_matched_properties":
 		if v, _ := m["lead_id"].(string); strings.TrimSpace(v) == "" {
 			if id := screenLeadIDFromContext(screenContext); id != "" {
 				m["lead_id"] = id
@@ -466,6 +466,34 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 		if v, _ := m["property_id"].(string); strings.TrimSpace(v) == "" {
 			if id := screenPropertyIDFromContext(screenContext); id != "" {
 				m["property_id"] = id
+			}
+		}
+	case "search_inspections", "create_inspection":
+		if v, _ := m["property_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenPropertyIDFromContext(screenContext); id != "" {
+				m["property_id"] = id
+			}
+		}
+		if v, _ := m["contract_id"].(string); strings.TrimSpace(v) == "" {
+			entity, entityID := screenEntityFromContext(screenContext)
+			if entity == "contract" && entityID != "" {
+				m["contract_id"] = entityID
+			}
+		}
+	case "create_appointment":
+		if v, _ := m["lead_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenLeadIDFromContext(screenContext); id != "" {
+				m["lead_id"] = id
+			}
+		}
+		if v, _ := m["property_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenPropertyIDFromContext(screenContext); id != "" {
+				m["property_id"] = id
+			}
+		}
+		if v, _ := m["deal_id"].(string); strings.TrimSpace(v) == "" {
+			if id := screenDealIDFromContext(screenContext); id != "" {
+				m["deal_id"] = id
 			}
 		}
 	case "link_lead_to_property", "unlink_lead_from_property":
@@ -496,7 +524,9 @@ func enrichToolArgsForScreen(toolName string, args any, screenContext any) any {
 		if _, ok := m["set_active_deal"]; !ok {
 			m["set_active_deal"] = true
 		}
-	case "update_deal_status", "get_deal_by_id":
+	case "update_deal_status", "get_deal_by_id",
+		"init_deal_checklist", "add_deal_checklist_item", "solicit_deal_checklist_item",
+		"update_deal_checklist_item_status", "remove_deal_checklist_item", "create_contract":
 		if v, _ := m["deal_id"].(string); strings.TrimSpace(v) == "" {
 			if id := screenDealIDFromContext(screenContext); id != "" {
 				m["deal_id"] = id
