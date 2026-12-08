@@ -7,6 +7,12 @@ import { normalizeAiPath } from "../../utils/aiPaths";
 import { maskAuditValue, maskPiiText } from "../../utils/pii-mask";
 import { UserAvatar } from "../UserAvatar";
 import { MaskedValue } from "./MaskedValue";
+import {
+  formatCurrencyBRLPtBR,
+  isCurrencyFieldKey,
+  translateFieldLabelPtBR,
+  translateStatusTextPtBR,
+} from "./components/chatConstants";
 
 interface JsonTableProps {
   content: string;
@@ -22,26 +28,57 @@ const HEADER_LABELS: Record<string, string> = {
   title: "Título",
   name: "Nome",
   nome: "Nome",
+  client: "Cliente",
+  owner: "Proprietário",
+  broker: "Corretor",
+  property: "Imóvel",
+  property_title: "Imóvel",
   subtitle: "Detalhe",
   description: "Descrição",
   descricao: "Descrição",
   status: "Status",
+  stage: "Etapa",
+  type: "Tipo",
   role: "Perfil",
-  email: "Email",
+  email: "E-mail",
   phone: "Telefone",
+  neighborhood: "Bairro",
+  city: "Cidade",
   created_at: "Cadastro",
   updated_at: "Atualizado",
+  due_date: "Vencimento",
   date: "Data",
+  amount: "Valor",
   value: "Valor",
   total: "Total",
 };
 
 const STATUS_META: Record<string, { label: string; variant: "pending" | "success" | "warning" | "critical" | "neutral" }> = {
+  NEW: { label: "Novo", variant: "pending" },
+  PENDING_ACCEPTANCE: { label: "Aguardando aceite", variant: "pending" },
+  CONTACTED: { label: "Em atendimento", variant: "pending" },
+  QUALIFIED: { label: "Qualificado", variant: "success" },
+  VISIT_SCHEDULED: { label: "Visita agendada", variant: "pending" },
+  LOST: { label: "Perdido", variant: "critical" },
+  DISQUALIFIED: { label: "Desqualificado", variant: "critical" },
   PENDING: { label: "Pendente", variant: "pending" },
+  SOLICITED: { label: "Solicitado", variant: "pending" },
   APPROVED: { label: "Aprovado", variant: "success" },
   PAID: { label: "Pago", variant: "success" },
+  SIGNED: { label: "Assinado", variant: "success" },
+  TRANSFERRED: { label: "Transferido", variant: "success" },
+  COMPLETED: { label: "Concluído", variant: "success" },
+  CONVERTED: { label: "Convertido", variant: "success" },
   ACTIVE: { label: "Ativo", variant: "success" },
   INACTIVE: { label: "Inativo", variant: "neutral" },
+  DRAFT: { label: "Rascunho", variant: "neutral" },
+  UPLOADED: { label: "Enviado", variant: "pending" },
+  NEGOTIATION: { label: "Em negociação", variant: "pending" },
+  PROPOSAL: { label: "Proposta", variant: "pending" },
+  ANALYSIS: { label: "Em análise", variant: "pending" },
+  CONTRACT: { label: "Contrato", variant: "pending" },
+  REJECTED: { label: "Recusado", variant: "critical" },
+  FAILED: { label: "Com falha", variant: "critical" },
   CANCELLED: { label: "Cancelado", variant: "critical" },
   OVERDUE: { label: "Em atraso", variant: "warning" },
 };
@@ -83,7 +120,7 @@ function isImageKey(key: string): boolean {
 }
 
 function headerLabel(key: string): string {
-  return HEADER_LABELS[key] ?? key.replace(/_/g, " ").replace(/^\w/, (char) => char.toUpperCase());
+  return HEADER_LABELS[key] ?? translateFieldLabelPtBR(key);
 }
 
 function getOpenPath(item: Record<string, unknown>): string | undefined {
@@ -285,6 +322,9 @@ function CellValue({
   }
 
   if (typeof value === "number") {
+    if (isCurrencyFieldKey(columnKey)) {
+      return <span className="tabular-nums">{formatCurrencyBRLPtBR(value)}</span>;
+    }
     if ((value > 1_000_000_000 && value < 2_000_000_000) || (value > 1_000_000_000_000 && value < 2_000_000_000_000)) {
       const date = new Date(value > 1_000_000_000_000 ? value : value * 1000);
       if (!Number.isNaN(date.getTime())) return <span>{date.toLocaleDateString("pt-BR")}</span>;
@@ -293,14 +333,18 @@ function CellValue({
   }
 
   if (typeof value === "string") {
-    if (columnKey === "status") {
-      const upper = value.toUpperCase();
+    const colKey = columnKey.toLowerCase();
+    if (colKey === "status" || colKey === "stage" || colKey === "new_status" || colKey === "previous_status") {
+      const upper = value.trim().toUpperCase();
       const meta = STATUS_META[upper];
       return (
         <Badge variant={meta?.variant ?? "neutral"} className="rounded-full text-caption">
-          {meta?.label ?? value}
+          {meta?.label ?? translateStatusTextPtBR(value)}
         </Badge>
       );
+    }
+    if (colKey === "role" || colKey === "source" || colKey === "type" || colKey === "priority" || colKey === "category" || colKey === "listing_type" || colKey === "action") {
+      return <span>{translateStatusTextPtBR(value)}</span>;
     }
     const normalized = normalizeAiPath(value);
     if (isAppPath(normalized)) {
@@ -331,7 +375,6 @@ function CellValue({
       );
     }
 
-    const colKey = columnKey.toLowerCase();
     const safeCell = OPERATIONAL_NAME_COLUMNS.has(colKey)
       ? maskPiiText(value)
       : maskAuditValue(columnKey, value);
@@ -344,6 +387,66 @@ function CellValue({
         className="break-words"
       />
     );
+  }
+
+  if (Array.isArray(value)) {
+    const objectItems = value.filter((v): v is Record<string, unknown> => Boolean(v && typeof v === "object" && !Array.isArray(v)));
+    if (objectItems.length > 0 && objectItems.length <= 6) {
+      return (
+        <div className="space-y-1 text-caption">
+          {objectItems.map((entry, idx) => {
+            const act = typeof entry.action === "string" ? translateStatusTextPtBR(entry.action) : "";
+            const prevSt = typeof entry.previous_status === "string" ? translateStatusTextPtBR(entry.previous_status) : "";
+            const newSt = typeof entry.new_status === "string" ? translateStatusTextPtBR(entry.new_status) : "";
+            if (act) {
+              return (
+                <div key={idx} className="break-words text-foreground">
+                  {act}
+                  {(prevSt || newSt) && ` (${prevSt || "—"} → ${newSt || "—"})`}
+                </div>
+              );
+            }
+            return (
+              <div key={idx} className="break-words text-foreground">
+                {Object.entries(entry)
+                  .slice(0, 3)
+                  .map(([ek, ev]) => `${translateFieldLabelPtBR(ek)}: ${translateStatusTextPtBR(String(ev ?? "—"))}`)
+                  .join(" · ")}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+  }
+
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length > 0 && entries.length <= 8) {
+      return (
+        <div className="space-y-0.5 text-caption">
+          {entries.map(([k, v]) => {
+            const label = translateFieldLabelPtBR(k);
+            const display =
+              typeof v === "number" && isCurrencyFieldKey(k)
+                ? formatCurrencyBRLPtBR(v)
+                : typeof v === "boolean"
+                  ? v
+                    ? "Sim"
+                    : "Não"
+                  : typeof v === "string"
+                    ? translateStatusTextPtBR(maskPiiText(v))
+                    : JSON.stringify(v);
+            return (
+              <div key={k} className="break-words">
+                <span className="font-medium text-muted-foreground">{label}: </span>
+                <span className="text-foreground">{display}</span>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
   }
 
   try {

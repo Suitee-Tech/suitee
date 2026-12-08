@@ -30,16 +30,29 @@ export function MaskedValue({ value, kind, revealablePii, conversationId, classN
   const canReveal = Boolean(match && conversationId && (match.kind === "email" || match.kind === "phone"));
 
   const [revealedValue, setRevealedValue] = useState<string | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setRevealedValue(null);
+    setRemainingSeconds(null);
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
   }, [conversationId, value]);
+
+  useEffect(() => {
+    if (revealedValue === null) {
+      setRemainingSeconds(null);
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      setRemainingSeconds((prev) => (prev !== null && prev > 1 ? prev - 1 : prev));
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [revealedValue]);
 
   useEffect(() => {
     return () => {
@@ -53,6 +66,7 @@ export function MaskedValue({ value, kind, revealablePii, conversationId, classN
   const handleToggleReveal = async () => {
     if (revealedValue !== null) {
       setRevealedValue(null);
+      setRemainingSeconds(null);
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -65,9 +79,12 @@ export function MaskedValue({ value, kind, revealablePii, conversationId, classN
     try {
       const res = await revealPII(conversationId, match.token);
       setRevealedValue(res.value);
-      const ttlMs = Math.max(5, Math.min(res.expires_in_seconds || 30, 60)) * 1000;
+      const ttlSeconds = Math.max(5, Math.min(res.expires_in_seconds || 30, 60));
+      setRemainingSeconds(ttlSeconds);
+      const ttlMs = ttlSeconds * 1000;
       timerRef.current = window.setTimeout(() => {
         setRevealedValue(null);
+        setRemainingSeconds(null);
         timerRef.current = null;
       }, ttlMs);
     } catch (err: unknown) {
@@ -89,18 +106,30 @@ export function MaskedValue({ value, kind, revealablePii, conversationId, classN
   if (canReveal) {
     return (
       <span
-        className={`inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/5 pl-2 pr-0.5 py-0.5 align-middle ${className ?? ""}`}
+        className={`inline-flex max-w-full items-center gap-0.5 rounded-md border pl-1.5 pr-0.5 py-0 align-middle leading-snug transition-colors ${
+          revealedValue !== null
+            ? "border-status-warning/40 bg-status-warning/10"
+            : "border-primary/25 bg-primary/5"
+        } ${className ?? ""}`}
       >
-        <span className={revealedValue ? "font-medium text-foreground" : "font-mono text-muted-foreground"}>
+        <span className={revealedValue ? "min-w-0 truncate text-xs font-medium text-foreground" : "font-mono text-xs text-muted-foreground"}>
           {revealedValue ?? safeMasked}
         </span>
+        {revealedValue !== null && remainingSeconds !== null && (
+          <span
+            className="shrink-0 whitespace-nowrap text-caption tabular-nums text-muted-foreground"
+            aria-label={`Oculta automaticamente em ${remainingSeconds} segundos`}
+          >
+            · {remainingSeconds}s
+          </span>
+        )}
         <button
           type="button"
           onClick={() => void handleToggleReveal()}
           disabled={loading}
           aria-label={revealedValue ? "Ocultar contato" : "Revelar contato"}
           title={revealedValue ? "Ocultar contato (oculta automaticamente em 30s)" : "Revelar contato (ação auditada por 30s)"}
-          className="inline-flex h-6 w-6 min-h-[24px] min-w-[24px] items-center justify-center rounded text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="inline-flex h-6 w-6 min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           {loading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

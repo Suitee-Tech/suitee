@@ -213,6 +213,10 @@ func (h *ChatHandler) Tools(c *gin.Context) {
 		return
 	}
 
+	if h.chat != nil {
+		tools = h.chat.FilterAuthorizedTools(ctx, tools)
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"mcp_connected":       true,
 		"tools":               tools,

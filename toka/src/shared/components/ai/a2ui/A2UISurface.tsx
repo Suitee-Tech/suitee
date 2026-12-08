@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../ui/tabs";
 import { normalizeAiPath } from "../../../utils/aiPaths";
 import { maskPiiText } from "../../../utils/pii-mask";
 import { MaskedValue } from "../MaskedValue";
+import { formatAiDetailValuePtBR, translateFieldLabelPtBR, translateStatusTextPtBR } from "../components/chatConstants";
 import {
   getByPointer,
   resolveBinding,
@@ -167,10 +168,52 @@ export function A2UISurface({
         return <div className="flex flex-col gap-3">{childNodes}</div>;
 
       case "Row":
-        return <div className="flex flex-wrap items-stretch gap-2.5">{childNodes}</div>;
+        return <div className="flex flex-wrap items-stretch gap-2">{childNodes}</div>;
 
-      case "List":
-        return <div className="space-y-2.5">{childNodes}</div>;
+      case "List": {
+        const rawItems = Array.isArray(def.items) ? def.items : [];
+        const structuredItems = rawItems.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item && typeof item === "object" && !Array.isArray(item)),
+        );
+        return (
+          <div className="space-y-2.5">
+            {structuredItems.length > 0 && (
+              <div className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card/80">
+                {structuredItems.map((item, idx) => {
+                  const titleText = translateStatusTextPtBR(
+                    maskPiiText(String(resolveBinding(item.title ?? item.label ?? `Item ${idx + 1}`, surface.dataModel) ?? "")),
+                  );
+                  const subtitleText = item.subtitle
+                    ? translateStatusTextPtBR(maskPiiText(String(resolveBinding(item.subtitle, surface.dataModel) ?? "")))
+                    : "";
+                  const trailingRaw = item.trailing ?? item.value;
+                  const trailingText =
+                    trailingRaw !== undefined && trailingRaw !== null
+                      ? maskPiiText(String(resolveBinding(trailingRaw, surface.dataModel) ?? ""))
+                      : "";
+                  return (
+                    <div key={idx} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-foreground break-words">{titleText}</p>
+                        {subtitleText && (
+                          <p className="text-xs text-muted-foreground mt-0.5 break-words">{subtitleText}</p>
+                        )}
+                      </div>
+                      {trailingText && (
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                          {trailingText}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {childNodes}
+          </div>
+        );
+      }
 
       case "Divider":
         return <Separator className="my-1" />;
@@ -191,15 +234,19 @@ export function A2UISurface({
       }
 
       case "Tabs": {
-        const items = Array.isArray(def.items) ? (def.items as Array<Record<string, unknown>>) : [];
-        if (items.length === 0) return null;
-        const firstTab = String(items[0].id || "tab-0");
+        const rawItems = Array.isArray(def.items)
+          ? (def.items as Array<Record<string, unknown>>)
+          : Array.isArray(def.tabs)
+            ? (def.tabs as Array<Record<string, unknown>>)
+            : [];
+        if (rawItems.length === 0) return null;
+        const firstTab = String(rawItems[0].id || "tab-0");
         return (
           <Tabs defaultValue={firstTab} className="w-full">
             <TabsList className="inline-flex w-full justify-start overflow-x-auto">
-              {items.map((it, idx) => {
+              {rawItems.map((it, idx) => {
                 const tabId = String(it.id || `tab-${idx}`);
-                const resolvedTabLabel = maskPiiText(String(resolveBinding(it.label ?? tabId, surface.dataModel) ?? tabId));
+                const resolvedTabLabel = maskPiiText(String(resolveBinding(it.label ?? it.title ?? tabId, surface.dataModel) ?? tabId));
                 return (
                   <TabsTrigger key={tabId} value={tabId} className="shrink-0">
                     {resolvedTabLabel}
@@ -207,12 +254,19 @@ export function A2UISurface({
                 );
               })}
             </TabsList>
-            {items.map((it, idx) => {
+            {rawItems.map((it, idx) => {
               const tabId = String(it.id || `tab-${idx}`);
-              const childId = typeof it.child === "string" ? it.child : "";
+              const childIds =
+                typeof it.child === "string" && it.child
+                  ? [it.child]
+                  : Array.isArray(it.children)
+                    ? it.children.filter((c): c is string => typeof c === "string" && Boolean(c))
+                    : [];
               return (
-                <TabsContent key={tabId} value={tabId} className="pt-2.5">
-                  {childId ? renderNode(childId) : null}
+                <TabsContent key={tabId} value={tabId} className="space-y-2.5 pt-2.5">
+                  {childIds.length === 1
+                    ? renderNode(childIds[0])
+                    : childIds.map((cid) => <div key={cid}>{renderNode(cid)}</div>)}
                 </TabsContent>
               );
             })}
@@ -258,7 +312,7 @@ export function A2UISurface({
       }
 
       case "Badge": {
-        const rawBadge = maskPiiText(String(resolveBinding(def.text, surface.dataModel) ?? ""));
+        const rawBadge = translateStatusTextPtBR(maskPiiText(String(resolveBinding(def.text, surface.dataModel) ?? "")));
         const displayBadge = isSyntheticDemo && rawBadge.toLowerCase().includes("spike") ? "Demonstração" : rawBadge;
         return (
           <Badge variant={resolveBadgeVariant(displayBadge)} className="rounded-full text-caption">
@@ -269,27 +323,52 @@ export function A2UISurface({
 
       case "Button": {
         const label = maskPiiText(String(resolveBinding(def.label ?? "Executar", surface.dataModel) ?? "Executar"));
-        const variantRaw = typeof def.variant === "string" ? def.variant : "default";
-        const btnVariant =
-          variantRaw === "outline" || variantRaw === "secondary" || variantRaw === "ghost" ? variantRaw : "default";
-        const disabled = Boolean(resolveBinding(def.disabled, surface.dataModel));
         const actionDef = (def.action ?? {}) as Record<string, unknown>;
         const actionName = typeof actionDef.name === "string" ? actionDef.name : "a2ui.action";
+        const variantRaw = typeof def.variant === "string" ? def.variant : "";
+        const isNavAction = actionName.trim().toLowerCase() === "open_path";
+        const btnVariant =
+          variantRaw === "outline" || variantRaw === "secondary" || variantRaw === "ghost"
+            ? variantRaw
+            : variantRaw === "default"
+              ? "default"
+              : isNavAction
+                ? "outline"
+                : "default";
+        const disabled = Boolean(resolveBinding(def.disabled, surface.dataModel));
         const contextPath = typeof actionDef.contextPath === "string" ? actionDef.contextPath : undefined;
         const baseCtx =
           actionDef.context && typeof actionDef.context === "object"
             ? (actionDef.context as Record<string, unknown>)
             : {};
-        const pathCtx = contextPath
-          ? ((getByPointer(surface.dataModel, contextPath) as Record<string, unknown>) ?? {})
+        const pointerVal = contextPath ? getByPointer(surface.dataModel, contextPath) : undefined;
+        const pathCtx = pointerVal && typeof pointerVal === "object" && !Array.isArray(pointerVal)
+          ? (pointerVal as Record<string, unknown>)
           : {};
-        const resolvedCtx = { ...baseCtx, ...pathCtx };
+        const resolvedCtx: Record<string, unknown> = { ...baseCtx, ...pathCtx };
+        const hasPointerData = Boolean(pointerVal && typeof pointerVal === "object");
+        if (!hasPointerData && contextPath && typeof contextPath === "string") {
+          resolvedCtx.contextPath = contextPath;
+          if (contextPath.startsWith("/") && !resolvedCtx.openPath && !resolvedCtx.path) {
+            resolvedCtx.openPath = contextPath;
+          }
+        }
+        for (const k of ["openPath", "open_path", "path", "route", "url", "href", "prompt", "query", "text", "tool_name"] as const) {
+          const v = actionDef[k] ?? def[k];
+          if (typeof v === "string" && v.trim() && resolvedCtx[k] === undefined) {
+            resolvedCtx[k] = v.trim();
+          }
+        }
+        if (Object.keys(resolvedCtx).length === 0 && label) {
+          resolvedCtx.label = label;
+        }
         return (
           <Button
             type="button"
             size="sm"
             variant={btnVariant}
             disabled={disabled}
+            className={isNavAction ? "h-8 gap-1.5 px-2.5 text-xs" : undefined}
             onClick={() =>
               onAction({
                 surfaceId: surface.surfaceId,
@@ -299,6 +378,7 @@ export function A2UISurface({
               })
             }
           >
+            {isNavAction && <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />}
             {label}
           </Button>
         );
@@ -415,17 +495,28 @@ export function A2UISurface({
       }
 
       case "SuiteeMetricCard": {
-        const label = maskPiiText(String(resolveBinding(def.label ?? "", surface.dataModel) ?? ""));
-        const value = maskPiiText(String(resolveBinding(def.value, surface.dataModel) ?? "—"));
-        const change = def.change ? maskPiiText(String(resolveBinding(def.change, surface.dataModel) ?? "")) : "";
-        const tone = typeof def.tone === "string" ? def.tone : "info";
+        const label = translateStatusTextPtBR(maskPiiText(String(resolveBinding(def.label ?? def.title ?? "", surface.dataModel) ?? "")));
+        const value = translateStatusTextPtBR(maskPiiText(String(resolveBinding(def.value, surface.dataModel) ?? "—")));
+        const changeRaw = def.change ?? def.subtitle;
+        const change = changeRaw ? translateStatusTextPtBR(maskPiiText(String(resolveBinding(changeRaw, surface.dataModel) ?? ""))) : "";
+        const rawTone = typeof def.tone === "string" ? def.tone.trim().toLowerCase() : "info";
+        const tone =
+          rawTone === "success" || rawTone === "positive" || rawTone === "green"
+            ? "ok"
+            : rawTone === "error" || rawTone === "danger" || rawTone === "red"
+              ? "critical"
+              : rawTone === "warn" || rawTone === "yellow"
+                ? "warning"
+                : rawTone === "neutral" || rawTone === "muted"
+                  ? "info"
+                  : rawTone;
         const barCls = METRIC_TONE_BAR[tone] ?? METRIC_TONE_BAR.info;
         const textCls = METRIC_TONE_TEXT[tone] ?? METRIC_TONE_TEXT.info;
         return (
-          <div className="relative min-w-[120px] flex-1 overflow-hidden rounded-xl border border-border bg-card py-2.5 pl-3.5 pr-3 shadow-token-xs">
+          <div className="relative min-w-[140px] flex-1 overflow-hidden rounded-xl border border-border bg-card py-2.5 pl-3.5 pr-3 shadow-token-xs">
             <span aria-hidden="true" className={`absolute inset-y-2 left-0 w-1 rounded-r-full ${barCls}`} />
-            <div className="text-caption text-muted-foreground">{label}</div>
-            <div className={`mt-0.5 text-base font-bold tabular-nums ${textCls}`}>{value}</div>
+            <div className="text-caption leading-snug text-muted-foreground">{label}</div>
+            <div className={`mt-0.5 text-sm font-bold leading-snug tracking-tight whitespace-nowrap tabular-nums ${textCls}`}>{value}</div>
             {change && <div className="mt-0.5 text-caption text-muted-foreground">{change}</div>}
           </div>
         );
@@ -433,11 +524,13 @@ export function A2UISurface({
 
       case "SuiteePropertyCard": {
         const title = maskPiiText(String(resolveBinding(def.title, surface.dataModel) ?? "Registro"));
-        const subtitle = def.subtitle ? maskPiiText(String(resolveBinding(def.subtitle, surface.dataModel) ?? "")) : "";
+        const subtitle = def.subtitle
+          ? translateStatusTextPtBR(maskPiiText(String(resolveBinding(def.subtitle, surface.dataModel) ?? "")))
+          : "";
         const price = def.price ? maskPiiText(String(resolveBinding(def.price, surface.dataModel) ?? "")) : "";
         const statusColor = typeof def.statusColor === "string" ? def.statusColor : "";
         const badges = Array.isArray(def.badges)
-          ? (def.badges as unknown[]).map((b) => maskPiiText(String(b))).filter(Boolean)
+          ? (def.badges as unknown[]).map((b) => translateStatusTextPtBR(maskPiiText(String(b)))).filter(Boolean)
           : [];
         const metadata = Array.isArray(def.metadata)
           ? (def.metadata as Array<{ kind?: string; value?: unknown }>)
@@ -505,14 +598,14 @@ export function A2UISurface({
                 {details.length > 0 && (
                   <div className="space-y-1.5">
                     {details.slice(0, 6).map((d, idx) => {
-                      const val = String(resolveBinding(d.value, surface.dataModel) ?? "");
+                      const val = formatAiDetailValuePtBR(String(resolveBinding(d.value, surface.dataModel) ?? ""));
                       return (
                         <div
                           key={idx}
-                          className="flex items-center justify-between gap-3 border-b border-border/40 pb-1.5 text-caption text-muted-foreground last:border-0 last:pb-0"
+                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border/40 pb-1.5 text-caption text-muted-foreground last:border-0 last:pb-0"
                         >
-                          <span className="shrink-0 font-medium text-foreground/75">{d.label}</span>
-                          <span className="min-w-0 text-right break-words">
+                          <span className="shrink-0 font-medium text-foreground/75">{translateFieldLabelPtBR(d.label ?? "")}</span>
+                          <span className="min-w-0 max-w-full text-right break-words">
                             <MaskedValue
                               value={val}
                               revealablePii={revealablePii}
@@ -633,8 +726,8 @@ export function A2UISurface({
             </CardHeader>
             <CardContent className="px-4 py-0">
               {rows.length === 0 ? (
-                <div className="flex h-[120px] items-center justify-center text-caption text-muted-foreground">
-                  Sem dados disponíveis para exibir no gráfico.
+                <div className="flex min-h-[56px] items-center justify-center rounded-lg border border-dashed border-border/70 bg-muted/20 px-3 py-3 text-center text-caption text-muted-foreground">
+                  Sem dados disponíveis para exibir neste período.
                 </div>
               ) : (
                 <div role="img" aria-label={`Gráfico: ${title} (${rows.length} pontos)`}>
@@ -708,8 +801,8 @@ export function A2UISurface({
             size="icon"
             className="h-7 w-7 text-muted-foreground hover:text-foreground"
             onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? "Expandir painel" : "Recolher painel"}
-            title={collapsed ? "Expandir painel" : "Recolher painel"}
+            aria-label={collapsed ? "Expandir bloco interativo" : "Recolher bloco interativo"}
+            title={collapsed ? "Expandir bloco interativo" : "Recolher bloco interativo"}
           >
             {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
           </Button>
@@ -720,8 +813,8 @@ export function A2UISurface({
               size="icon"
               className="h-7 w-7 text-muted-foreground hover:text-foreground"
               onClick={() => onDismiss(surface.surfaceId)}
-              aria-label="Fechar painel"
-              title="Fechar painel"
+              aria-label="Ocultar bloco interativo"
+              title="Ocultar bloco interativo"
             >
               <X className="h-3.5 w-3.5" />
             </Button>

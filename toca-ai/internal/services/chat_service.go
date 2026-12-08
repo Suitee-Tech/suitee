@@ -192,6 +192,9 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		}); err != nil {
 			return err
 		}
+		if err := shield.Save(ctx); err != nil {
+			logger.Error("Failed to save PII vault after user message", "error", err.Error(), "tenant_id", tenantID, "conversation_id", convID)
+		}
 	}
 
 	history, err := s.repo.ListMessages(ctx, convID, tenantID, accountID, 200)
@@ -211,7 +214,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 	hasMCP := false
 	if session != nil {
 		if t, err := s.mcp.ListTools(ctx, session); err == nil {
-			tools = t
+			tools = s.FilterAuthorizedTools(ctx, t)
 			hasMCP = true
 		} else {
 			logger.Error(
@@ -247,22 +250,8 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		HasMCP:         hasMCP,
 		AvailableTools: tools,
 	})}
-	messages := make([]DeepseekMessage, 0, len(history)+2)
+	messages := make([]DeepseekMessage, 0, len(history)+4)
 	messages = append(messages, system)
-	lastUserIdx := -1
-	for _, m := range history {
-		dm := toDeepseekMessage(m)
-		if dm.Content != "" {
-			dm.Content = shield.TokenizeText(dm.Content, "history", "")
-		}
-		if dm.Role == "user" {
-			lastUserIdx = len(messages)
-		}
-		messages = append(messages, dm)
-	}
-	if req.Confirm == nil && userMsgForLLM != "" && lastUserIdx >= 0 {
-		messages[lastUserIdx].Content = userMsgForLLM
-	}
 	if screenCtxForLLM != nil {
 		if b, err := json.Marshal(screenCtxForLLM); err == nil && len(b) > 0 {
 			messages = append(messages, DeepseekMessage{
@@ -270,8 +259,6 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				Content: "Contexto da tela atual (use isso para sugerir ações e evitar suposições):\n" + string(b),
 			})
 		}
-	}
-	if screenCtxForLLM != nil {
 		entity, entityID := screenEntityFromContext(screenCtxForLLM)
 		if entityID == "" {
 			_, p := screenFieldsFromContext(screenCtxForLLM)
@@ -287,6 +274,23 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 					"- Quando chamar ferramentas que aceitam lead_id/property_id/deal_id e o usuário não especificar, use entity_id como default.\n",
 			})
 		}
+	}
+	lastUserIdx := -1
+	for _, m := range history {
+		dm := toDeepseekMessage(m)
+		if dm.Content != "" {
+			// Escape any untrusted markers & tokenize legacy raw PII first, then re-hydrate
+			// legitimate session tokens from masked DB placeholders without mutilating «PII:...».
+			tokenized := shield.TokenizeText(dm.Content, "history", "")
+			dm.Content = shield.RestoreTokensFromMaskedForLLM(tokenized)
+		}
+		if dm.Role == "user" {
+			lastUserIdx = len(messages)
+		}
+		messages = append(messages, dm)
+	}
+	if req.Confirm == nil && userMsgForLLM != "" && lastUserIdx >= 0 {
+		messages[lastUserIdx].Content = userMsgForLLM
 	}
 
 	if isNewConversation {
@@ -384,10 +388,18 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 		if len(assistant.ToolCalls) == 0 {
 			content := strings.TrimSpace(fullContent)
-			lastToolName, lastToolOut := findLastToolInMessages(messages)
-			if lastToolName != "" && lastToolOut != "" && shouldReuseLastToolResult(userMsgForLLM) {
-				if interpreted, ok := s.llmInterpretToolResult(ctx, userMsgForLLM, lastToolName, lastToolOut); ok && strings.TrimSpace(interpreted) != "" {
-					content = interpreted
+			if content == "" || isLikelyBoilerplate(content) {
+				if combinedTools := collectCurrentTurnToolOutputs(messages); combinedTools != "" {
+					if interpreted, ok := s.llmInterpretToolResult(ctx, userMsgForLLM, "current_turn_tools", combinedTools); ok && strings.TrimSpace(interpreted) != "" {
+						content = interpreted
+					}
+				} else {
+					lastToolName, lastToolOut := findLastToolInMessages(messages)
+					if lastToolName != "" && lastToolOut != "" && shouldReuseLastToolResult(userMsgForLLM) {
+						if interpreted, ok := s.llmInterpretToolResult(ctx, userMsgForLLM, lastToolName, lastToolOut); ok && strings.TrimSpace(interpreted) != "" {
+							content = interpreted
+						}
+					}
 				}
 			}
 			if hasMCP && session != nil && len(tools) > 0 && shouldAttemptAutoToolRouting(content) {

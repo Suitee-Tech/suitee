@@ -147,6 +147,7 @@ describe("SidebarPlanIndicator", () => {
     const link = screen.getByRole("link", { name: /Pro em teste/ });
     expect(link).toHaveAttribute("href", "/assinatura");
     expect(link).toHaveAttribute("data-plan-indicator", "trial");
+    expect(link.querySelector(".sidebar-icon")).toHaveAttribute("data-icon-motion", "crown");
     expect(screen.getByText("14 dias")).toBeInTheDocument();
     expect(screen.getByText(/vai até 20\/10\/2026/)).toBeInTheDocument();
   });

@@ -14,6 +14,7 @@ import { Input } from "../ui/input";
 import { SignatureStatusBadge } from "../components/signature/SignatureStatusBadge";
 import {
   fetchPublicSignatureVerification,
+  normalizeVerificationCode,
   SignatureVerificationError,
   type PublicSignatureVerificationDTO,
 } from "../services/signatureVerification.service";
@@ -51,20 +52,23 @@ export function VerifySignature() {
   const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
-    setLookupInput(contractId);
-    const trimmed = contractId.trim();
-    if (!trimmed) {
+    const normalized = normalizeVerificationCode(contractId);
+    setLookupInput(normalized || contractId);
+    if (!normalized) {
       setData(null);
       setError(null);
       setLoading(false);
       return;
+    }
+    if (normalized !== contractId) {
+      navigate(`/verify/${encodeURIComponent(normalized)}`, { replace: true });
     }
 
     const controller = new AbortController();
     setLoading(true);
     setError(null);
 
-    fetchPublicSignatureVerification(trimmed, controller.signal)
+    fetchPublicSignatureVerification(normalized, controller.signal)
       .then((res) => {
         setData(res);
       })
@@ -84,11 +88,11 @@ export function VerifySignature() {
       });
 
     return () => controller.abort();
-  }, [contractId, retryNonce]);
+  }, [contractId, navigate, retryNonce]);
 
   const handleSearch = (e: FormEvent) => {
     e.preventDefault();
-    const cleaned = lookupInput.trim();
+    const cleaned = normalizeVerificationCode(lookupInput);
     if (!cleaned) return;
     navigate(`/verify/${encodeURIComponent(cleaned)}`);
   };

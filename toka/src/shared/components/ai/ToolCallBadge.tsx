@@ -1,6 +1,7 @@
 import { Check, Loader2 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip';
 import { maskPiiText } from '../../utils/pii-mask';
+import { toolLabel, translateToolMessagePtBR } from './components/chatConstants';
 
 type Props = {
   toolName: string;
@@ -8,14 +9,8 @@ type Props = {
   resultPreview?: string;
 };
 
-const labelForTool = (toolName: string | undefined | null) => {
-  const safe = typeof toolName === 'string' ? toolName : '';
-  const base = safe.replace(/_/g, ' ').trim();
-  return base.length ? base.charAt(0).toUpperCase() + base.slice(1) : 'Executando';
-};
-
 export function ToolCallBadge({ toolName, status, resultPreview }: Props) {
-  const label = labelForTool(toolName);
+  const label = toolLabel(toolName) || 'Executando';
   const loadingText = `${label}…`;
 
   const previewText = (() => {
@@ -24,11 +19,11 @@ export function ToolCallBadge({ toolName, status, resultPreview }: Props) {
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object' && typeof (parsed as any).message === 'string') {
-        return maskPiiText((parsed as any).message);
+        return translateToolMessagePtBR(maskPiiText((parsed as any).message));
       }
-      return JSON.stringify(parsed, null, 2);
+      return translateToolMessagePtBR(JSON.stringify(parsed, null, 2));
     } catch {
-      return raw;
+      return translateToolMessagePtBR(raw);
     }
   })();
 

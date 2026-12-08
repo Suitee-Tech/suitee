@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/pii"
 	"github.com/oginoino/toca/toca-ai/internal/a2ui"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 	"github.com/oginoino/toca/toca-ai/internal/privacy"
@@ -53,7 +56,7 @@ func (s *ChatService) executeMCPTool(
 		if submittedInputs != nil {
 			resolved, err = shield.PreserveOrDetokenizeArgs(baseMap, submittedInputs)
 		} else {
-			resolved, err = shield.DetokenizeMap(baseMap)
+			resolved, err = shield.RecoverAndDetokenizeArgs(baseMap)
 		}
 		if err != nil {
 			maskedPreview := "token de proteção inválido ou expirado para esta sessão"
@@ -64,6 +67,25 @@ func (s *ChatService) executeMCPTool(
 			return maskedPreview, true
 		}
 		execArgs = resolved
+	}
+
+	if !toolIsReadOnly(toolName) {
+		if argsMap, ok := execArgs.(map[string]any); ok {
+			baseMap, _ := tokenizedArgs.(map[string]any)
+			cleanedArgs, blockReason := sanitizeOrRejectMaskedWriteArgs(toolName, argsMap, baseMap, submittedInputs)
+			if blockReason != "" {
+				if emit != nil {
+					_ = emit("tool_end", domain.ToolEndEvent{ToolCallID: callID, ResultPreview: blockReason, HasError: true})
+				}
+				maskedArgs := execArgs
+				if shield != nil {
+					maskedArgs = shield.MaskArgsForPersistence(execArgs)
+				}
+				s.recordToolInvocation(ctx, tenantID, accountID, convID, toolName, maskedArgs, blockReason, false, true, int(time.Since(start).Milliseconds()))
+				return blockReason, true
+			}
+			execArgs = cleanedArgs
+		}
 	}
 
 	rawOut, hasError, _ := s.callAuthorizedTool(ctx, session, toolName, execArgs)
@@ -109,6 +131,7 @@ func (s *ChatService) emitAndPersistAssistantReply(
 	var revealableDomain []domain.RevealablePII
 
 	if shield != nil {
+		registerSuiteeActionsInVault(shield, llmContent)
 		var revealTokens []privacy.RevealableToken
 		displayContent, revealTokens = formatAssistantContentForDisplay(shield, llmContent)
 		persistedContent = shield.FormatForPersistence(llmContent)
@@ -263,6 +286,11 @@ func formatJSONStringsForDisplay(shield *privacy.Session, node any, addReveal fu
 		return out
 	case string:
 		formatted, rev := shield.FormatForUserDisplay(val)
+		if len(rev) == 0 {
+			if tok, ok := shield.MatchRevealableByMasked(formatted); ok {
+				rev = []privacy.RevealableToken{tok}
+			}
+		}
 		addReveal(rev)
 		return formatted
 	default:
@@ -298,6 +326,49 @@ func entityHintFromToolName(toolName string) string {
 	}
 }
 
+var suiteeActionFenceRe = regexp.MustCompile("(?s)```suitee_action\\s*([\\s\\S]*?)```")
+
+type matchedPendingAction struct {
+	toolCall      DeepseekToolCall
+	baseArgs      any
+	isProseAction bool
+	title         string
+}
+
+func spliceToolResultForCall(messages []DeepseekMessage, tc DeepseekToolCall, content string) []DeepseekMessage {
+	toolMsg := DeepseekMessage{
+		Role:       "tool",
+		ToolCallID: tc.ID,
+		Name:       tc.Function.Name,
+		Content:    content,
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "assistant" || len(messages[i].ToolCalls) == 0 {
+			continue
+		}
+		matchedIdx := -1
+		for j, call := range messages[i].ToolCalls {
+			if call.ID == tc.ID {
+				matchedIdx = j
+				break
+			}
+		}
+		if matchedIdx < 0 {
+			continue
+		}
+		out := make([]DeepseekMessage, len(messages)+1)
+		copy(out, messages[:i+1])
+		if len(messages[i].ToolCalls) > 1 {
+			// Narrow sibling unconfirmed calls so sanitizeHistoryForDeepseek preserves this confirmed pair.
+			out[i].ToolCalls = []DeepseekToolCall{messages[i].ToolCalls[matchedIdx]}
+		}
+		out[i+1] = toolMsg
+		copy(out[i+2:], messages[i+1:])
+		return out
+	}
+	return append(messages, toolMsg)
+}
+
 func (s *ChatService) tryExecutePendingToolCall(
 	ctx context.Context,
 	session *MCPSession,
@@ -312,60 +383,59 @@ func (s *ChatService) tryExecutePendingToolCall(
 	screenContext any,
 	emit SSEEmitter,
 ) bool {
-	pending := findPendingToolCalls(history, toolIndex)
-	if len(pending) == 0 {
+	matched, ok := findMatchingPendingAction(history, confirm.ActionID, toolIndex, screenContext)
+	if !ok {
 		return false
 	}
 
-	var tc *DeepseekToolCall
-	for i := range pending {
-		if pending[i].ID == confirm.ActionID {
-			tc = &pending[i]
-			break
-		}
-	}
-	if tc == nil {
-		return false
-	}
-
-	baseArgs := enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), screenContext)
-
+	tc := matched.toolCall
 	if emit != nil {
 		_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})
 	}
 
+	baseArgs := matched.baseArgs
+	if shield != nil {
+		if baseMap, ok := baseArgs.(map[string]any); ok {
+			baseArgs = shield.ResolvePendingActionInputs(confirm.ActionID, baseMap)
+		}
+	}
 	llmOut, _ := s.executeMCPTool(ctx, session, shield, tenantID, accountID, conversationID, tc.Function.Name, tc.ID, baseArgs, confirm.Inputs, emit)
 	if shield != nil {
 		_ = shield.Save(ctx)
 	}
 
-	persistedToolContent := llmOut
-	if shield != nil {
-		persistedToolContent = shield.FormatForPersistence(llmOut)
-	}
-	if err := s.persistMessage(ctx, emit, conversationID, &domain.Message{
-		ID:             uuid.NewString(),
-		TenantID:       tenantID,
-		ConversationID: conversationID,
-		Role:           domain.RoleTool,
-		Content:        persistedToolContent,
-		ToolCallID:     tc.ID,
-		ToolName:       tc.Function.Name,
-	}); err != nil {
-		return true
-	}
+	if !matched.isProseAction {
+		persistedToolContent := llmOut
+		if shield != nil {
+			persistedToolContent = shield.FormatForPersistence(llmOut)
+		}
+		if err := s.persistMessage(ctx, emit, conversationID, &domain.Message{
+			ID:             uuid.NewString(),
+			TenantID:       tenantID,
+			ConversationID: conversationID,
+			Role:           domain.RoleTool,
+			Content:        persistedToolContent,
+			ToolCallID:     tc.ID,
+			ToolName:       tc.Function.Name,
+		}); err != nil {
+			return true
+		}
 
-	messages = append(messages, DeepseekMessage{
-		Role:       "tool",
-		ToolCallID: tc.ID,
-		Name:       tc.Function.Name,
-		Content:    llmOut,
-	})
+		messages = spliceToolResultForCall(messages, tc, llmOut)
+	} else {
+		messages = append(messages, DeepseekMessage{
+			Role: "system",
+			Content: fmt.Sprintf(
+				"A ação %q (ferramenta %s) proposta no cartão anterior foi confirmada e executada agora.\nResultado:\n%s",
+				matched.title, tc.Function.Name, llmOut,
+			),
+		})
+	}
 
 	messages = append(messages, DeepseekMessage{
 		Role: "system",
 		Content: "Instruções: o usuário confirmou a execução da ação proposta anteriormente. " +
-			"Responda diretamente com o resultado e próximos passos objetivos. Não cumprimente e não descreva capacidades.",
+			"Responda diretamente em português brasileiro (pt-BR) com o resultado e próximos passos objetivos. Não cumprimente e não descreva capacidades.",
 	})
 
 	messages = sanitizeHistoryForDeepseek(messages)
@@ -385,9 +455,113 @@ func (s *ChatService) tryExecutePendingToolCall(
 	return true
 }
 
+func findMatchingPendingAction(history []domain.Message, actionID string, toolIndex map[string]DeepseekTool, screenContext any) (matchedPendingAction, bool) {
+	targetID := strings.TrimSpace(actionID)
+	if targetID == "" {
+		return matchedPendingAction{}, false
+	}
+
+	executedCallIDs := map[string]bool{}
+	for _, m := range history {
+		if m.Role == domain.RoleTool && strings.TrimSpace(m.ToolCallID) != "" {
+			executedCallIDs[strings.TrimSpace(m.ToolCallID)] = true
+		}
+	}
+
+	type wrapper struct {
+		ToolCalls []DeepseekToolCall `json:"tool_calls"`
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		m := history[i]
+		if m.Role != domain.RoleAssistant || m.ToolCalls == nil {
+			continue
+		}
+		var w wrapper
+		b, _ := json.Marshal(m.ToolCalls)
+		_ = json.Unmarshal(b, &w)
+		if len(w.ToolCalls) == 0 || !requiresConfirmation(w.ToolCalls, toolIndex) {
+			continue
+		}
+		for _, tc := range w.ToolCalls {
+			if tc.ID == targetID && !executedCallIDs[tc.ID] {
+				baseArgs := enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), screenContext)
+				return matchedPendingAction{
+					toolCall:      tc,
+					baseArgs:      baseArgs,
+					isProseAction: false,
+					title:         actionTitleForTool(tc.Function.Name),
+				}, true
+			}
+		}
+	}
+
+	type proseAction struct {
+		ID            string         `json:"id"`
+		ActionID      string         `json:"action_id"`
+		ToolName      string         `json:"tool_name"`
+		Title         string         `json:"title"`
+		InputsDefault map[string]any `json:"inputs_default"`
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		m := history[i]
+		if m.Role != domain.RoleAssistant || !strings.Contains(m.Content, "```suitee_action") {
+			continue
+		}
+		matches := suiteeActionFenceRe.FindAllStringSubmatch(m.Content, -1)
+		for _, match := range matches {
+			if len(match) < 2 {
+				continue
+			}
+			var act proseAction
+			if err := json.Unmarshal([]byte(strings.TrimSpace(match[1])), &act); err != nil {
+				continue
+			}
+			candidateID := strings.TrimSpace(act.ActionID)
+			if candidateID == "" {
+				candidateID = strings.TrimSpace(act.ID)
+			}
+			if candidateID != targetID {
+				continue
+			}
+			toolName := strings.TrimSpace(act.ToolName)
+			if toolName == "" {
+				continue
+			}
+			if _, ok := toolIndex[toolName]; !ok {
+				continue
+			}
+			baseArgs := enrichToolArgsForScreen(toolName, act.InputsDefault, screenContext)
+			title := strings.TrimSpace(act.Title)
+			if title == "" {
+				title = actionTitleForTool(toolName)
+			}
+			return matchedPendingAction{
+				toolCall: DeepseekToolCall{
+					ID:   candidateID,
+					Type: "function",
+					Function: DeepseekToolCallFunc{
+						Name: toolName,
+					},
+				},
+				baseArgs:      baseArgs,
+				isProseAction: true,
+				title:         title,
+			}, true
+		}
+	}
+	return matchedPendingAction{}, false
+}
+
 func findPendingToolCalls(history []domain.Message, toolIndex map[string]DeepseekTool) []DeepseekToolCall {
 	type wrapper struct {
 		ToolCalls []DeepseekToolCall `json:"tool_calls"`
+	}
+
+	executedCallIDs := map[string]bool{}
+	for _, m := range history {
+		if m.Role == domain.RoleTool && strings.TrimSpace(m.ToolCallID) != "" {
+			executedCallIDs[strings.TrimSpace(m.ToolCallID)] = true
+		}
 	}
 
 	for i := len(history) - 1; i >= 0; i-- {
@@ -399,34 +573,19 @@ func findPendingToolCalls(history []domain.Message, toolIndex map[string]Deepsee
 		var w wrapper
 		b, _ := json.Marshal(m.ToolCalls)
 		_ = json.Unmarshal(b, &w)
-		if len(w.ToolCalls) == 0 {
+		if len(w.ToolCalls) == 0 || !requiresConfirmation(w.ToolCalls, toolIndex) {
 			continue
 		}
 
-		if !requiresConfirmation(w.ToolCalls, toolIndex) {
-			continue
-		}
-
-		executed := false
-		for j := i + 1; j < len(history); j++ {
-			if history[j].Role != domain.RoleTool {
-				continue
-			}
-			for _, tc := range w.ToolCalls {
-				if history[j].ToolCallID == tc.ID {
-					executed = true
-					break
-				}
-			}
-			if executed {
-				break
+		var pending []DeepseekToolCall
+		for _, tc := range w.ToolCalls {
+			if !executedCallIDs[tc.ID] {
+				pending = append(pending, tc)
 			}
 		}
-		if executed {
-			continue
+		if len(pending) > 0 {
+			return pending
 		}
-
-		return w.ToolCalls
 	}
 	return nil
 }
@@ -440,6 +599,182 @@ func parseToolArgs(raw string) any {
 		return map[string]any{}
 	}
 	return obj
+}
+
+func registerSuiteeActionsInVault(shield *privacy.Session, content string) {
+	if shield == nil || !strings.Contains(content, "```suitee_action") {
+		return
+	}
+	type rawAction struct {
+		ID            string         `json:"id"`
+		ActionID      string         `json:"action_id"`
+		InputsDefault map[string]any `json:"inputs_default"`
+	}
+	for _, match := range suiteeActionFenceRe.FindAllStringSubmatch(content, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		var act rawAction
+		if err := json.Unmarshal([]byte(strings.TrimSpace(match[1])), &act); err != nil {
+			continue
+		}
+		actionID := strings.TrimSpace(act.ActionID)
+		if actionID == "" {
+			actionID = strings.TrimSpace(act.ID)
+		}
+		if actionID != "" && len(act.InputsDefault) > 0 {
+			shield.RegisterPendingActionInputs(actionID, act.InputsDefault)
+		}
+	}
+}
+
+func sanitizeOrRejectMaskedWriteArgs(toolName string, args map[string]any, baseArgs map[string]any, submitted map[string]any) (map[string]any, string) {
+	if args == nil {
+		return args, ""
+	}
+	lowerTool := strings.ToLower(strings.TrimSpace(toolName))
+	isPartialUpdate := strings.HasPrefix(lowerTool, "update_") || strings.HasPrefix(lowerTool, "patch_")
+
+	out := make(map[string]any, len(args))
+	var blockedLabels []string
+	for k, v := range args {
+		if strVal, ok := v.(string); ok {
+			if looksLikeMaskedPIIFieldValue(k, strVal) {
+				explicitEdit := false
+				if submitted != nil {
+					if subStr, okSub := submitted[k].(string); okSub && baseArgs != nil {
+						if baseStr, okBase := baseArgs[k].(string); okBase && strings.TrimSpace(subStr) != strings.TrimSpace(baseStr) {
+							explicitEdit = true
+						}
+					}
+				}
+				if isPartialUpdate && !explicitEdit && isOptionalStrippablePIIKey(k) {
+					continue
+				}
+				blockedLabels = append(blockedLabels, humanFieldNameForError(k))
+				continue
+			}
+			out[k] = strVal
+			continue
+		}
+		if hasNestedMaskedPII(k, v) {
+			blockedLabels = append(blockedLabels, humanFieldNameForError(k))
+			continue
+		}
+		out[k] = v
+	}
+
+	if len(blockedLabels) > 0 {
+		return nil, fmt.Sprintf(
+			"Não foi possível executar %s: o(s) campo(s) %s contêm valor protegido/mascarado (***) indisponível no cofre desta sessão. Informe o valor completo para salvar no sistema.",
+			toolName,
+			strings.Join(blockedLabels, ", "),
+		)
+	}
+	if isPartialUpdate && !hasNonIdentifierUpdateField(out) {
+		return nil, fmt.Sprintf(
+			"Não foi possível executar %s: nenhum campo editável válido restou após remover valores mascarados (***). Informe o valor completo para atualizar.",
+			toolName,
+		)
+	}
+	return out, ""
+}
+
+var (
+	reMaskedEmailValue = regexp.MustCompile(`^[^\s@]*\*{3,}[^\s@]*@[^\s@]+\.[A-Za-z]{2,}$`)
+	reMaskedPhoneValue = regexp.MustCompile(`^(?:\*{3,}|••••)[0-9]{2,4}$|^\*\*\/\*\*\/\d{4}$`)
+)
+
+func looksLikeMaskedPIIFieldValue(key string, val string) bool {
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "" {
+		return false
+	}
+	if strings.Contains(trimmed, privacy.TokenPrefix) {
+		return true
+	}
+	switch trimmed {
+	case "<dado-protegido>", "<redacted>", "<address-redacted>", "<birth-date-redacted>", "R$ ••••", "[credenciais removidas]", "***", "****":
+		return true
+	}
+	lowerKey := strings.ToLower(strings.TrimSpace(key))
+	if lowerKey == "content" || lowerKey == "notes" || lowerKey == "note" || lowerKey == "description" || lowerKey == "summary" {
+		// Free-text notes/descriptions can carry legitimate Markdown syntax like **bold**;
+		// only block unambiguous masked email/phone tokens inside such fields.
+		return reMaskedEmailValue.MatchString(trimmed) || reMaskedPhoneValue.MatchString(trimmed)
+	}
+	_, hasPIIKey := pii.InferKindFromKey(key)
+	if hasPIIKey || strings.Contains(lowerKey, "email") || strings.Contains(lowerKey, "phone") ||
+		strings.Contains(lowerKey, "fone") || strings.Contains(lowerKey, "cpf") ||
+		strings.Contains(lowerKey, "cnpj") || strings.Contains(lowerKey, "document") {
+		if strings.Contains(trimmed, "*") || strings.Contains(trimmed, "•") {
+			return true
+		}
+	}
+	return reMaskedEmailValue.MatchString(trimmed) || reMaskedPhoneValue.MatchString(trimmed)
+}
+
+func hasNestedMaskedPII(key string, node any) bool {
+	switch val := node.(type) {
+	case map[string]any:
+		for k, child := range val {
+			if hasNestedMaskedPII(k, child) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range val {
+			if hasNestedMaskedPII(key, child) {
+				return true
+			}
+		}
+	case string:
+		return looksLikeMaskedPIIFieldValue(key, val)
+	}
+	return false
+}
+
+func isOptionalStrippablePIIKey(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	switch k {
+	case "email", "phone", "telefone", "celular", "name", "nome", "full_name", "document", "cpf", "cnpj", "address", "company_name":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasNonIdentifierUpdateField(args map[string]any) bool {
+	for k, v := range args {
+		low := strings.ToLower(strings.TrimSpace(k))
+		if low == "id" || strings.HasSuffix(low, "_id") || low == "dry_run" {
+			continue
+		}
+		if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+			continue
+		}
+		if v != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func humanFieldNameForError(key string) string {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "email":
+		return "e-mail"
+	case "phone", "telefone", "celular":
+		return "telefone"
+	case "name", "nome", "full_name":
+		return "nome"
+	case "document", "cpf", "cnpj":
+		return "documento"
+	case "address":
+		return "endereço"
+	default:
+		return key
+	}
 }
 
 func (s *ChatService) recordToolInvocation(ctx context.Context, tenantID, accountID, conversationID, toolName string, args any, preview string, success bool, hasError bool, durationMS int) {

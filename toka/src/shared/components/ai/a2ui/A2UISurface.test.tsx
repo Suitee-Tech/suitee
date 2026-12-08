@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 import { A2UISurface } from "./A2UISurface";
 import { buildA2UISurfacesFromEnvelopes, parseSuiteeA2UIFences, suiteeCardsToA2UIEnvelopes } from "./adapter";
+import { parseSuiteeCards } from "../components/chatParsers";
+import { sanitizeConversationPreview } from "../hooks/useAIChatHistory";
 import { isA2UIEnabled, parseA2UIEnvelope, A2UI_PROTOCOL_VERSION, SUITE_CATALOG_ID } from "./protocol";
 import { applyEnvelopeToSurfaces, useA2UISurfaces } from "./useA2UISurfaces";
 
@@ -237,12 +239,12 @@ describe("A2UI v1.0 Protocol Conformance & Native Surface Renderer", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Recolher painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recolher bloco interativo" }));
     expect(screen.queryByText("Maria Clara")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Expandir painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expandir bloco interativo" }));
     expect(screen.getByText("Maria Clara")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Fechar painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar bloco interativo" }));
     expect(onDismiss).toHaveBeenCalledWith("msg-10-cards-0");
   });
 
@@ -355,5 +357,179 @@ describe("A2UI v1.0 Protocol Conformance & Native Surface Renderer", () => {
         context: expect.objectContaining({ inlineFeedback: true }),
       }),
     );
+  });
+
+  it("promotes shorthand SuiteeMetricCard with title/subtitle/success tone and strips bare-array suitee_cards", () => {
+    const rawA2UI = [
+      "Indicadores:",
+      "```suitee_a2ui",
+      JSON.stringify([
+        {
+          type: "SuiteeMetricCard",
+          props: {
+            title: "Contratos Ativos",
+            value: "5",
+            subtitle: "Soma: R$ 8.210.000,00",
+            tone: "success",
+          },
+        },
+        {
+          type: "SuiteeMetricCard",
+          props: {
+            title: "Taxa de Conversão",
+            value: "83%",
+            subtitle: "5 fechados",
+            tone: "ok",
+          },
+        },
+      ]),
+      "```",
+    ].join("\n");
+
+    const parsedA2UI = parseSuiteeA2UIFences(rawA2UI, "shorthand");
+    expect(parsedA2UI.cleaned).toBe("Indicadores:");
+    const surfaces = buildA2UISurfacesFromEnvelopes(parsedA2UI.envelopes);
+    expect(surfaces).toHaveLength(1);
+
+    render(
+      <MemoryRouter>
+        <A2UISurface surface={surfaces[0]} onUpdateData={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Contratos Ativos")).toBeInTheDocument();
+    expect(screen.getByText("Soma: R$ 8.210.000,00")).toBeInTheDocument();
+    expect(screen.getByText("83%")).toBeInTheDocument();
+
+    const rawCards = [
+      "Veja:",
+      "```suitee_cards",
+      JSON.stringify([
+        {
+          id: "p1",
+          title: "Casa Jardins",
+          subtitle: "Jardins",
+          price: "R$ 2.500.000",
+          type: "Casa",
+          status_color: "green",
+          open_path: "/imoveis/p1",
+        },
+      ]),
+      "```",
+    ].join("\n");
+    const parsedCards = parseSuiteeCards(rawCards);
+    expect(parsedCards.cleaned).toBe("Veja:");
+    expect(parsedCards.blocks).toHaveLength(1);
+    expect(parsedCards.blocks[0].items[0].title).toBe("Casa Jardins");
+    expect(parsedCards.blocks[0].items[0].open_path).toBe("/imoveis/p1");
+    expect(parsedCards.blocks[0].items[0].metadata?.[0]?.value).toBe("R$ 2.500.000");
+  });
+
+  it("strips Markdown syntax in conversation history previews while preserving masked PII stars", () => {
+    const raw = "### **Resumo Financeiro** | Saldo: R$ 100 | [Abrir](/financeiro/repasses) | Tel ***5432";
+    expect(sanitizeConversationPreview(raw)).toBe("Resumo Financeiro Saldo: R$ 100 Abrir Tel ***5432");
+
+    const inlineLegacy = "# Comparação de imóveis ## Resumo O sistema retornou **apenas 1 imóvel**.";
+    expect(sanitizeConversationPreview(inlineLegacy)).toBe(
+      "Comparação de imóveis Resumo O sistema retornou apenas 1 imóvel.",
+    );
+
+    const truncatedFence = "Texto limpo.\n```suitee_a2ui\n[{\"version\":\"1.0\"";
+    expect(sanitizeConversationPreview(truncatedFence)).toBe("Texto limpo.");
+  });
+
+  it("parses and renders fin-dash-1 Tabs with tabs/children and structured List items", () => {
+    const finDash = [
+      "### Resumo",
+      "",
+      "```suitee_a2ui",
+      JSON.stringify([
+        {
+          version: "1.0",
+          catalogId: "suitee.imob.v1",
+          surfaceId: "fin-dash-1",
+          createSurface: {
+            surfaceId: "fin-dash-1",
+            catalogId: "suitee.imob.v1",
+            title: "Dashboard financeiro",
+          },
+        },
+        {
+          version: "1.0",
+          catalogId: "suitee.imob.v1",
+          surfaceId: "fin-dash-1",
+          updateComponents: {
+            surfaceId: "fin-dash-1",
+            components: [
+              { id: "root", component: "Column", children: ["kpis", "div1", "tabs"] },
+              { id: "kpis", component: "Row", children: ["m1"] },
+              {
+                id: "m1",
+                component: "SuiteeMetricCard",
+                label: "Recebido no período",
+                value: "R$ 2.700.000,00",
+                change: "1 cobrança paga",
+                tone: "ok",
+              },
+              { id: "div1", component: "Divider" },
+              {
+                id: "tabs",
+                component: "Tabs",
+                tabs: [
+                  { label: "Fluxo de caixa", children: ["fc"] },
+                  { label: "Inadimplência", children: ["inad"] },
+                ],
+              },
+              { id: "fc", component: "Card", children: ["fcTitle", "fcList", "fcBtn"] },
+              { id: "fcTitle", component: "Text", text: "Lançamentos do período", variant: "subtitle" },
+              {
+                id: "fcList",
+                component: "List",
+                items: [
+                  { title: "Comissão de fechamento (40%)", subtitle: "Pendente", trailing: "R$ 64.800,00" },
+                  { title: "Repasse ao proprietário", subtitle: "Pendente", trailing: "R$ 2.538.000,00" },
+                ],
+              },
+              {
+                id: "fcBtn",
+                component: "Button",
+                label: "Abrir lançamentos",
+                action: { name: "open_path", context: { openPath: "/financeiro/lancamentos" } },
+              },
+              { id: "inad", component: "Card", children: ["inadList"] },
+              {
+                id: "inadList",
+                component: "List",
+                items: [{ title: "0-30 dias", subtitle: "0 títulos", trailing: "R$ 0,00" }],
+              },
+            ],
+          },
+        },
+      ]),
+      "```",
+    ].join("\n");
+
+    const parsed = parseSuiteeA2UIFences(finDash, "dash");
+    expect(parsed.cleaned).toBe("### Resumo");
+    expect(parsed.envelopes).toHaveLength(2);
+
+    const surfaces = buildA2UISurfacesFromEnvelopes(parsed.envelopes);
+    expect(surfaces).toHaveLength(1);
+
+    const onAction = vi.fn();
+    render(
+      <MemoryRouter>
+        <A2UISurface surface={surfaces[0]} onUpdateData={vi.fn()} onAction={onAction} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Dashboard financeiro")).toBeInTheDocument();
+    expect(screen.getByText("Recebido no período")).toBeInTheDocument();
+    expect(screen.getByText("Comissão de fechamento (40%)")).toBeInTheDocument();
+    expect(screen.getByText("R$ 64.800,00")).toBeInTheDocument();
+
+    const inadTab = screen.getByRole("tab", { name: "Inadimplência" });
+    fireEvent.mouseDown(inadTab);
+    fireEvent.click(inadTab);
+    expect(screen.getByText("0-30 dias")).toBeInTheDocument();
   });
 });
