@@ -83,10 +83,17 @@ htmlcov/
 .venv/
 venv/
 
-# ====== Graphify (cache local reproduzivel) ======
+# ====== Graphify (cache local e grafo pesado reproduzível) ======
 graphify-out/cache/
 graphify-out/.graphify_python
 graphify-out/.graphify_root
+graphify-out/.graphify_*.json*
+graphify-out/.vocab.txt
+graphify-out/graph.json
+graphify-out/GRAPH_TREE.html
+graphify-out/manifest.json
+graphify-out/financial-files-changed.json
+graphify-out/p2-11-evidence.json
 # Local safety snapshots created by incremental Graphify rebuilds.
 graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
 # Memória de queries internas — não deve entrar no repo público

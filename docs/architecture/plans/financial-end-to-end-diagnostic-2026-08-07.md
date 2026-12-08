@@ -53,8 +53,8 @@ Portanto, o diagnóstico Graphify final é: **snapshot atualizado e estrutura ú
 para navegação, mas precisão semântica insuficiente para certificar sozinho o
 fluxo financeiro**.
 
-Fontes: [`GRAPH_REPORT.md`](../../../graphify-out/GRAPH_REPORT.md),
-[`graph.json`](../../../graphify-out/graph.json).
+Fontes: [`GRAPH_REPORT.md`](../../../graphify-out/GRAPH_REPORT.md) e
+`graphify-out/graph.json` (gerado localmente via Graphify).
 
 ## Fluxo efetivo
 
