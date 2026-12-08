@@ -3,10 +3,13 @@ package storage
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"strings"
 	"testing"
 )
 
@@ -184,5 +187,32 @@ func TestProcessImage_AcceptsWebP(t *testing.T) {
 	}
 	if _, err := jpeg.Decode(bytes.NewReader(out)); err != nil {
 		t.Errorf("expected output to be valid JPEG: %v", err)
+	}
+}
+
+func TestProcessImage_RejectsOversizedDimensionsBeforeDecode(t *testing.T) {
+	// Build a minimal valid PNG signature + IHDR chunk claiming 20000x20000 pixels (~400MP).
+	var buf bytes.Buffer
+	buf.Write([]byte("\x89PNG\r\n\x1a\n"))
+	var ihdr [13]byte
+	binary.BigEndian.PutUint32(ihdr[0:4], 20000)
+	binary.BigEndian.PutUint32(ihdr[4:8], 20000)
+	ihdr[8] = 8 // bit depth
+	ihdr[9] = 2 // RGB
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(ihdr)))
+	buf.Write(lenBuf[:])
+	chunk := append([]byte("IHDR"), ihdr[:]...)
+	buf.Write(chunk)
+	var crcBuf [4]byte
+	binary.BigEndian.PutUint32(crcBuf[:], crc32.ChecksumIEEE(chunk))
+	buf.Write(crcBuf[:])
+
+	_, _, _, err := ProcessImage(buf.Bytes(), ResizeOptions{})
+	if err == nil {
+		t.Fatalf("expected error for oversized PNG dimensions")
+	}
+	if !strings.Contains(err.Error(), "dimens") && !strings.Contains(err.Error(), "pixel") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

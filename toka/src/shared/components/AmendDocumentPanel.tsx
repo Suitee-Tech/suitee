@@ -40,6 +40,7 @@ import { Button } from "../ui/button";
 import { MoneyInput } from "../ui/money-input";
 import { NativeSelect } from "../ui/native-select";
 import { addMonthsClamped } from "../lib/finance/rentalProration";
+import { formatDateISOBRT } from "../utils/format";
 
 /**
  * Painel lateral do aditivo.
@@ -85,7 +86,7 @@ function defaultRenewalStart(contract: Contract): string {
     dt.setUTCDate(dt.getUTCDate() + 1);
     return dt.toISOString().slice(0, 10);
   }
-  return new Date().toISOString().slice(0, 10);
+  return formatDateISOBRT();
 }
 
 export function AmendDocumentPanel({ open, onClose, contract, mode = "create", preset = "amend", onCompleted }: AmendDocumentPanelProps) {

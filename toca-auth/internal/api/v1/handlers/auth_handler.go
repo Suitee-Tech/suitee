@@ -104,6 +104,10 @@ func (h *AuthHandler) VerifyOTP(c *gin.Context) {
 
 	tokens, err := h.authService.VerifyOTP(c.Request.Context(), req.Contact, req.Code)
 	if err != nil {
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Forbidden(c, err.Error())
+			return
+		}
 		response.Error(c, http.StatusUnauthorized, err.Error())
 		return
 	}
@@ -499,32 +503,16 @@ func (h *AuthHandler) OAuthLogin(c *gin.Context) {
 // @Failure      401  {object}  response.Response
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *gin.Context) {
-	refreshToken, ok := getRefreshToken(c, false)
-	if !ok {
-		return
-	}
-	if refreshToken == "" {
-		response.ValidationError(c, "refresh token is required")
-		return
-	}
-
-	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, false)
-	if err != nil {
-		if isAuthUpstreamUnavailable(err) {
-			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
-			return
-		}
-		h.clearRefreshTokenCookie(c, false)
-		response.Unauthorized(c, err.Error())
-		return
-	}
-
-	h.respondWithTokens(c, "Token refreshed successfully", tokens, http.StatusOK, false)
+	h.handleRefreshToken(c, false)
 }
 
 // PortalRefreshToken refreshes the token for portal users using portal_refresh_token
 func (h *AuthHandler) PortalRefreshToken(c *gin.Context) {
-	refreshToken, ok := getRefreshToken(c, true)
+	h.handleRefreshToken(c, true)
+}
+
+func (h *AuthHandler) handleRefreshToken(c *gin.Context, isPortal bool) {
+	refreshToken, ok := getRefreshToken(c, isPortal)
 	if !ok {
 		return
 	}
@@ -533,18 +521,22 @@ func (h *AuthHandler) PortalRefreshToken(c *gin.Context) {
 		return
 	}
 
-	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, true)
+	tokens, err := h.authService.RefreshToken(c.Request.Context(), refreshToken, isPortal)
 	if err != nil {
 		if isAuthUpstreamUnavailable(err) {
+			var partial *service.PartialRefreshUpstreamError
+			if errors.As(err, &partial) && partial.Tokens != nil && partial.Tokens.RefreshToken != "" {
+				h.setRefreshTokenCookie(c, partial.Tokens.RefreshToken, isPortal)
+			}
 			response.Error(c, http.StatusServiceUnavailable, "Serviço de autenticação temporariamente indisponível")
 			return
 		}
-		h.clearRefreshTokenCookie(c, true)
+		h.clearRefreshTokenCookie(c, isPortal)
 		response.Unauthorized(c, err.Error())
 		return
 	}
 
-	h.respondWithTokens(c, "Token refreshed successfully", tokens, http.StatusOK, true)
+	h.respondWithTokens(c, "Token refreshed successfully", tokens, http.StatusOK, isPortal)
 }
 
 // Me godoc

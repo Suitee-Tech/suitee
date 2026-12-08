@@ -79,7 +79,7 @@ func SetupRouter(
 	brokerAdvanceRepo := repository.NewBrokerAdvancePostgresRepository(pgDB)
 	brokerAdvanceService := service.NewBrokerAdvanceService(brokerAdvanceRepo)
 	taxObligationRepo := repository.NewTaxObligationPostgresRepository(pgDB)
-	taxObligationService := service.NewTaxObligationService(taxObligationRepo, commRepo)
+	taxObligationService := service.NewTaxObligationService(taxObligationRepo, commRepo).WithDB(pgDB)
 	commHandler := NewCommissionHandler(commService)
 
 	invRepo := repository.NewInvoicePostgresRepository(pgDB)
@@ -216,6 +216,7 @@ func SetupRouter(
 	// Na Fase 2 o serviço também materializa as parcelas do acordo e dá baixa nas
 	// cobranças (garantia/judicial), e lança as custas do processo como despesa.
 	collectionService := service.NewCollectionService(collectionRepo).
+		WithDB(pgDB).
 		WithChargeRepository(chargeRepo).
 		WithAgreementRepository(agreementRepo).
 		WithChargeService(chargeService).

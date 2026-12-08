@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import type { Listing } from '@/payload-types'
+import { resolveSiteAssetUrl } from '@/lib/format'
 
 interface GalleryImage {
   url: string
@@ -16,7 +16,11 @@ interface ListingGalleryProps {
 
 export function ListingGallery({ title, images }: ListingGalleryProps) {
   const ordered = useMemo(
-    () => images.filter((image) => Boolean(image.url)),
+    () =>
+      images.flatMap((image) => {
+        const safeUrl = resolveSiteAssetUrl(image.url, '')
+        return safeUrl ? [{ ...image, url: safeUrl }] : []
+      }),
     [images],
   )
   const [activeIndex, setActiveIndex] = useState(0)

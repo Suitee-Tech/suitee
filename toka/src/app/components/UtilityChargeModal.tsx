@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { Button } from "./ui/button";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { formatDateISOBRT, formatMonthISOBRT, formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { utilityChargeService } from "../services/utilityCharge.service";
 import { UtilityAccount } from "../services/utilityAccount.service";
 import { notifyApiError } from "../../shared/services/errorToast";
@@ -26,12 +26,13 @@ interface UtilityChargeModalProps {
 // wants for the tenant.
 export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityChargeModalProps) {
   const fieldId = useId();
-  const today = new Date();
-  const defaultMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const todayBRT = formatDateISOBRT();
+  const [y, m, d] = todayBRT.split("-").map(Number);
+  const defaultMonth = formatMonthISOBRT();
   const defaultDue = (() => {
-    const d = new Date(today);
-    d.setDate(account.due_day && account.due_day > 0 ? account.due_day : today.getDate() + 7);
-    return d.toISOString().slice(0, 10);
+    const dueDay = account.due_day && account.due_day > 0 ? account.due_day : d + 7;
+    const due = new Date(Date.UTC(y, m - 1, dueDay));
+    return due.toISOString().slice(0, 10);
   })();
 
   const [referenceMonth, setReferenceMonth] = useState(defaultMonth);
@@ -55,7 +56,7 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
       await utilityChargeService.emit(account.id, {
         reference_month: referenceMonth,
         amount_cents: Math.round(value * 100),
-        due_date: new Date(dueDate).toISOString(),
+        due_date: new Date(`${dueDate}T12:00:00Z`).toISOString(),
         description: description.trim() || undefined,
       });
       toast.success("Cobrança emitida.");

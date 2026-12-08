@@ -74,3 +74,28 @@ func TestPublicGuardRateLimitsPerHostAndIP(t *testing.T) {
 		t.Fatal("429 precisa de Retry-After")
 	}
 }
+
+func TestPublicGuardBlocksForgedXSiteHostAndPerIPRateBypass(t *testing.T) {
+	r := guardEngine(2)
+
+	// Spoofed/malformed X-Site-Host must be rejected
+	if w := doPOST(r, `{}`, "", "bad host/../../etc"); w.Code != http.StatusForbidden {
+		t.Fatalf("malformed X-Site-Host should return 403, got %d", w.Code)
+	}
+
+	// Origin vs X-Site-Host mismatch for tenant origin must be rejected
+	if w := doPOST(r, `{}`, "https://cariri.imoveis.suitee.com.br", "outro.imoveis.suitee.com.br"); w.Code != http.StatusForbidden {
+		t.Fatalf("mismatched Origin vs X-Site-Host should return 403, got %d", w.Code)
+	}
+
+	// Rotating valid-looking X-Site-Host values from the same IP still hits per-IP rate limit
+	for i := 0; i < 2; i++ {
+		host := "site" + string(rune('a'+i)) + ".imoveis.suitee.com.br"
+		if w := doPOST(r, `{}`, "", host); w.Code != http.StatusAccepted {
+			t.Fatalf("request %d status=%d", i, w.Code)
+		}
+	}
+	if w := doPOST(r, `{}`, "", "sitez.imoveis.suitee.com.br"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("rotating X-Site-Host should hit per-IP 429, got %d", w.Code)
+	}
+}

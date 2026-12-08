@@ -19,6 +19,7 @@ import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 import { BillCard } from "../components/finance/BillCard";
 import { usePortalFinance } from "../hooks/usePortalFinance";
+import { openSafeExternalUrl } from "../../../shared/utils/sanitizeHtmlUrl";
 
 function formatCurrencyBRL(value: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -26,7 +27,7 @@ function formatCurrencyBRL(value: number): string {
 }
 
 function openPayment(paymentUrl: string): void {
-  window.open(paymentUrl, "_blank", "noopener,noreferrer");
+  openSafeExternalUrl(paymentUrl, { allowRelative: false });
 }
 
 export function PortalFinance() {

@@ -22,28 +22,81 @@ import (
 // universally honor). pkg/config validates the wildcard+credentials
 // combo at boot, so this factory trusts its input.
 func SetupCORS(cfg config.CORSConfig) gin.HandlerFunc {
-	c := cors.DefaultConfig()
-	c.AllowOrigins = cfg.AllowedOrigins
-	c.AllowMethods = cfg.AllowedMethods
-	c.AllowHeaders = append(append([]string(nil), cfg.AllowedHeaders...), RequestIDHeader)
-	c.ExposeHeaders = []string{RequestIDHeader}
-	c.AllowCredentials = cfg.AllowCredentials
-	c.MaxAge = 12 * time.Hour
+	base := cors.DefaultConfig()
+	base.AllowMethods = cfg.AllowedMethods
+	base.AllowHeaders = append(append([]string(nil), cfg.AllowedHeaders...), RequestIDHeader)
+	base.ExposeHeaders = []string{RequestIDHeader}
+	base.AllowCredentials = cfg.AllowCredentials
+	base.MaxAge = 12 * time.Hour
 
 	if len(cfg.AllowedOrigins) == 1 && cfg.AllowedOrigins[0] == "*" {
-		c.AllowAllOrigins = true
-		c.AllowOrigins = nil
-	} else if HasWildcardOrigin(cfg.AllowedOrigins) {
-		// Zona pública multi-tenant (ex.: https://*.imoveis.suitee.com.br):
-		// a origem muda por imobiliária, então a comparação exata do
-		// gin-contrib/cors não serve. AllowOriginFunc é a única forma de
-		// aceitar um padrão sem abrir mão de credentials (aqui desligadas).
-		allowed := append([]string(nil), cfg.AllowedOrigins...)
-		c.AllowOriginFunc = func(origin string) bool { return OriginAllowed(origin, allowed) }
-		c.AllowOrigins = nil
+		base.AllowAllOrigins = true
+		base.AllowOrigins = nil
+		base.AllowCredentials = false
+		return cors.New(base)
 	}
 
-	return cors.New(c)
+	if !HasWildcardOrigin(cfg.AllowedOrigins) {
+		base.AllowOrigins = cfg.AllowedOrigins
+		return cors.New(base)
+	}
+
+	// Wildcard origins (including multi-tenant storefront patterns such as
+	// https://*.imoveis.suitee.com.br) must NEVER emit AllowCredentials: true.
+	// When explicit origins coexist with wildcard patterns, handle exact
+	// origins with cfg.AllowCredentials and wildcard matches without credentials.
+	exactOrigins, wildcardOrigins := splitCORSOrigins(cfg.AllowedOrigins)
+	hasGlobalWildcard := false
+	for _, w := range wildcardOrigins {
+		if w == "*" {
+			hasGlobalWildcard = true
+			break
+		}
+	}
+
+	wildcardCfg := base
+	wildcardCfg.AllowCredentials = false
+	if hasGlobalWildcard {
+		wildcardCfg.AllowAllOrigins = true
+		wildcardCfg.AllowOrigins = nil
+	} else {
+		wildcardAllowed := append([]string(nil), wildcardOrigins...)
+		wildcardCfg.AllowOriginFunc = func(origin string) bool { return OriginAllowed(origin, wildcardAllowed) }
+		wildcardCfg.AllowOrigins = nil
+	}
+	wildcardHandler := cors.New(wildcardCfg)
+
+	if len(exactOrigins) == 0 || !cfg.AllowCredentials {
+		if !hasGlobalWildcard && len(exactOrigins) > 0 {
+			allAllowed := append([]string(nil), cfg.AllowedOrigins...)
+			wildcardCfg.AllowOriginFunc = func(origin string) bool { return OriginAllowed(origin, allAllowed) }
+			return cors.New(wildcardCfg)
+		}
+		return wildcardHandler
+	}
+
+	exactCfg := base
+	exactCfg.AllowOrigins = exactOrigins
+	exactHandler := cors.New(exactCfg)
+
+	return func(c *gin.Context) {
+		if OriginAllowed(c.GetHeader("Origin"), exactOrigins) {
+			exactHandler(c)
+			return
+		}
+		wildcardHandler(c)
+	}
+}
+
+func splitCORSOrigins(origins []string) (exact, wildcard []string) {
+	for _, o := range origins {
+		if strings.Contains(o, "*") {
+			wildcard = append(wildcard, o)
+		} else if trimmed := strings.TrimSpace(o); trimmed != "" {
+			exact = append(exact, trimmed)
+		}
+	}
+	return exact, wildcard
 }
 
 // HasWildcardOrigin informa se a lista tem um padrão de subdomínio (`*`).

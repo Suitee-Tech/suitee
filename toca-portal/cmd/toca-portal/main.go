@@ -112,8 +112,9 @@ func main() {
 	integService := service.NewIntegrationService(integRepo, feedBaseURL)
 	feedService := service.NewFeedService(cacheRepo, coreServiceURL, cfg.InternalAPIKey)
 	webhookService := service.NewWebhookService(leadRepo, integRepo, eventBus, crmServiceURL, cfg.InternalAPIKey)
-	syncService := service.NewSyncService(syncRepo, integRepo, feedService, eventBus)
+	syncService := service.NewSyncService(syncRepo, integRepo, feedService, eventBus).WithLocker(pgDB)
 	propertyEvents := service.NewPropertyEventConsumer(integRepo, syncService)
+	defer propertyEvents.Close()
 	if err := propertyEvents.Subscribe(eventBus); err != nil {
 		log.Printf("Failed to subscribe property.updated feed refreshes: %v", err)
 	}
@@ -139,7 +140,7 @@ func main() {
 	health.RegisterDeepGin(r, "toca-portal", deep)
 
 	// Start Scheduler for periodic syncs
-	scheduler := app.NewScheduler(integRepo, syncService)
+	scheduler := app.NewScheduler(integRepo, syncService).WithLocker(pgDB)
 	scheduler.Start()
 	defer scheduler.Stop()
 

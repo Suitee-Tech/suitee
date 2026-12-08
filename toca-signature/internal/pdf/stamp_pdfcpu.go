@@ -22,14 +22,17 @@ import (
 //	Assinado digitalmente | ID: <short-id> | <date> BRT | Verificar: <url>
 func stampFooterPdfcpu(pdfBytes []byte, info CertInfo) ([]byte, error) {
 	brt := time.FixedZone("BRT", -3*3600)
-	dateStr := info.CompletedAt.In(brt).Format("02/01/2006 15:04")
+	dateStr := "Pendente"
+	if !info.CompletedAt.IsZero() {
+		dateStr = info.CompletedAt.In(brt).Format("02/01/2006 15:04") + " BRT"
+	}
 
 	shortID := info.ContractID
 	if len(shortID) > 8 {
 		shortID = shortID[:8]
 	}
 
-	text := fmt.Sprintf("Assinado digitalmente | ID: %s | %s BRT | Verificar: %s",
+	text := fmt.Sprintf("Assinado digitalmente | ID: %s | %s | Verificar: %s",
 		shortID, dateStr, info.VerifyURL)
 
 	// pdfcpu watermark description string syntax (second arg to TextWatermark):

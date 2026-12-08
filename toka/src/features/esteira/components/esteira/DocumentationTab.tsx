@@ -21,7 +21,7 @@ import {
   type DocumentChecklistItem,
 } from "../../../../shared/data";
 import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
-import { getAccessToken, toGatewayUrl, withGatewayToken } from "../../../../shared/services/api";
+import { toGatewayUrl } from "../../../../shared/services/api";
 import {
   dealService,
   type ChecklistRequestedFieldDTO,
@@ -82,7 +82,7 @@ export function DocumentationTab({
   const { fetchDealById } = useDealsContext();
   const { can, functionalRole, isLoading: permissionsLoading } = usePermissionsContext();
   const canValidateDocuments =
-    !permissionsLoading && functionalRole !== null ? can("documents:validate") : true;
+    !permissionsLoading && functionalRole !== null && can("documents:validate");
 
   const dealId = dealDetails?.id || "";
   const parties = dealDetails?.parties ?? [];
@@ -681,7 +681,7 @@ export function DocumentationTab({
       toast.error("Arquivo ainda não disponível.");
       return;
     }
-    setViewer({ url: withGatewayToken(toGatewayUrl(fileUrl), getAccessToken()), title: item.name });
+    setViewer({ url: toGatewayUrl(fileUrl), title: item.name });
   };
 
   return (

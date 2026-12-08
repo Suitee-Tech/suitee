@@ -178,16 +178,7 @@ func EnqueueOutboxInTxService(ctx context.Context, tx *sqlx.Tx, db *database.Pos
 	tenantID := tenantIDForOutbox(ctx, event, payloadBytes)
 
 	if database.DeferTxUntilCommit(tx, func() {
-		actx, cancel := context.WithTimeout(context.Background(), postCommitOutboxTimeout)
-		defer cancel()
-		var tid interface{} = nil
-		if tenantID != "" {
-			tid = tenantID
-		}
-		var msgID string
-		if err := db.ServicePool.QueryRow(actx, outboxInsertQuery, tid, event.Name(), string(payloadBytes)).Scan(&msgID); err != nil {
-			log.Printf("outbox deferred insert failed after commit (event=%s): %v", event.Name(), err)
-		}
+		persistDeferredOutboxEvent(db, tidForQuery(tenantID), event.Name(), string(payloadBytes))
 	}) {
 		// Enfileirado: a linha entra no pool de serviço logo após o commit.
 		return "", nil
@@ -200,7 +191,51 @@ func EnqueueOutboxInTxService(ctx context.Context, tx *sqlx.Tx, db *database.Pos
 // postCommitOutboxTimeout limita o insert adiado do outbox: o commit já
 // aconteceu, então uma indisponibilidade do pool de serviço não pode pendurar
 // a resposta do caller indefinidamente.
-const postCommitOutboxTimeout = 5 * time.Second
+const (
+	postCommitOutboxTimeout   = 5 * time.Second
+	deferredOutboxMaxAttempts = 3
+)
+
+func tidForQuery(tenantID string) interface{} {
+	if tenantID == "" {
+		return nil
+	}
+	return tenantID
+}
+
+func persistDeferredOutboxEvent(db *database.PostgresDB, tid interface{}, eventName, payload string) {
+	actx, cancel := context.WithTimeout(context.Background(), postCommitOutboxTimeout)
+	defer cancel()
+
+	var lastErr error
+	for attempt := 0; attempt < deferredOutboxMaxAttempts; attempt++ {
+		if attempt > 0 {
+			backoff := time.Duration(50*(1<<(attempt-1))) * time.Millisecond
+			timer := time.NewTimer(backoff)
+			select {
+			case <-actx.Done():
+				timer.Stop()
+				lastErr = actx.Err()
+			case <-timer.C:
+			}
+			if actx.Err() != nil {
+				break
+			}
+		}
+
+		var msgID string
+		if err := db.ServicePool.QueryRow(actx, outboxInsertQuery, tid, eventName, payload).Scan(&msgID); err == nil {
+			return
+		} else {
+			lastErr = err
+			metrics.IncOutboxPublishError(eventName)
+		}
+	}
+
+	metrics.IncOutboxFailed(eventName)
+	log.Printf("outbox deferred insert FAILED after commit after %d attempts (event=%s tenant=%v): %v",
+		deferredOutboxMaxAttempts, eventName, tid, lastErr)
+}
 
 // tenantIDForOutbox extracts the tenant id used for the outbox row,
 // preferring the context value over the event payload (supporting both map and

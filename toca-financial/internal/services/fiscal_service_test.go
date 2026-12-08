@@ -491,6 +491,8 @@ func TestBuildDimobFile_SkipsCancelledAndSales(t *testing.T) {
 		"2025-03": {
 			{ContractID: "ctr-A", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 2000, AdminFeeAmount: 200, Status: transfer.StatusProcessed},
 			{ContractID: "ctr-B", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 999, AdminFeeAmount: 99, Status: transfer.StatusCancelled},
+			{ContractID: "ctr-P", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 777, AdminFeeAmount: 77, Status: transfer.StatusPending},
+			{ContractID: "ctr-AP", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 888, AdminFeeAmount: 88, Status: transfer.StatusApproved},
 			// Repasse de venda (intermediação) vai para a ficha R04 — ainda não emitida.
 			{ContractID: "ctr-C", OwnerID: "lead-owner", PropertyID: "prop-1", SettlementType: "sale", GrossRent: 9000, AdminFeeAmount: 900, Status: transfer.StatusProcessed},
 		},
@@ -502,10 +504,12 @@ func TestBuildDimobFile_SkipsCancelledAndSales(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSuffix(content, "\r\n"), "\r\n")
 	if len(lines) != 4 { // só ctr-A: header + R01 + 1×R02 + T9
-		t.Fatalf("cancelado/venda deveriam ser ignorados, linhas = %d", len(lines))
+		t.Fatalf("não liquidados/cancelados/vendas deveriam ser ignorados, linhas = %d", len(lines))
 	}
-	if strings.Contains(content, "00000000099900") {
-		t.Error("repasse cancelado não deveria aparecer no arquivo")
+	for _, unexpected := range []string{"00000000099900", "00000000077700", "00000000088800"} {
+		if strings.Contains(content, unexpected) {
+			t.Errorf("repasse não liquidado ou cancelado (%s) não deveria aparecer no arquivo", unexpected)
+		}
 	}
 }
 

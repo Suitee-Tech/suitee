@@ -123,18 +123,32 @@ export function usePortalDashboard(): UsePortalDashboardReturn {
       update(current ?? []),
     );
 
+  const activeLeadStorageKey = user?.id ? `portal_active_lead_id:${user.id}` : null;
+
   // ── Estados locais ──────────────────────────────────────────────────────
   const [visitOpen, setVisitOpen] = useState(false);
   const [visitLeadId, setVisitLeadId] = useState<string | null>(null);
   const [activeOverviewLeadId, setActiveOverviewLeadId] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
+    if (typeof window === "undefined" || !activeLeadStorageKey) return null;
     try {
-      return window.localStorage.getItem("portal_active_lead_id");
+      return window.localStorage.getItem(activeLeadStorageKey);
     } catch {
       return null;
     }
   });
   const [cancelLoading, setCancelLoading] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !activeLeadStorageKey) {
+      setActiveOverviewLeadId(null);
+      return;
+    }
+    try {
+      setActiveOverviewLeadId(window.localStorage.getItem(activeLeadStorageKey));
+    } catch {
+      setActiveOverviewLeadId(null);
+    }
+  }, [activeLeadStorageKey]);
 
   // ── useMemos ────────────────────────────────────────────────────────────
   const activeOverviewLead = useMemo(
@@ -193,8 +207,9 @@ export function usePortalDashboard(): UsePortalDashboardReturn {
   // ── Handlers ────────────────────────────────────────────────────────────
   const selectOverviewLead = (leadId: string): void => {
     setActiveOverviewLeadId(leadId);
+    if (!activeLeadStorageKey) return;
     try {
-      window.localStorage.setItem("portal_active_lead_id", leadId);
+      window.localStorage.setItem(activeLeadStorageKey, leadId);
     } catch {}
   };
 

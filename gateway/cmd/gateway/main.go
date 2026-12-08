@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log"
+	"net/http"
+	"time"
 
 	"github.com/oginoino/toca/gateway/internal/config"
 	"github.com/oginoino/toca/gateway/internal/repositories"
@@ -41,7 +43,13 @@ func main() {
 	log.Printf("Signature Service: %s", cfg.SignatureServiceURL)
 	log.Printf("Sites Service: %s", cfg.SitesServiceURL)
 
-	if err := public.Run(":" + cfg.Port); err != nil {
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           public,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		panic(err)
 	}
 }

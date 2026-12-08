@@ -16,7 +16,7 @@ func TestCalendarLinkRoundTrip(t *testing.T) {
 
 	expires := time.Now().Add(CalendarLinkTTL)
 	url := link.URL("appt-1", "tenant-a", expires)
-	require.Contains(t, url, "/api/v1/appointments/public/appt-1/calendar.ics?token=")
+	require.Contains(t, url, "/api/v1/calendar/public/appointments/appt-1/calendar.ics?token=")
 	// A URL usa a base pública sem barra duplicada.
 	require.Contains(t, url, "https://api-beta.suitee.com.br/api/v1/")
 

@@ -1,9 +1,9 @@
 import Link from 'next/link'
 import type { Tenant } from '@/payload-types'
 import { tenantDisplayName, tenantLogoUrl } from '@/lib/format'
-import { MenuIcon } from './icons'
 import { FavoritesLink } from './FavoritesLink'
 import { BrandMark } from './BrandMark'
+import { MobileNavMenu } from './MobileNavMenu'
 
 interface SiteHeaderProps {
   tenant: Tenant
@@ -51,11 +51,7 @@ export function SiteHeader({ tenant, portalUrl }: SiteHeaderProps) {
           </Link>
         </div>
 
-        <details className="site-menu">
-          <summary className="site-menu__trigger" aria-label="Abrir menu">
-            <MenuIcon width={22} height={22} />
-            <span>Menu</span>
-          </summary>
+        <MobileNavMenu>
           <nav className="site-menu__panel" aria-label="Navegação mobile">
             {navItems.map((item) => (
               <Link key={item.href} href={item.href} className="site-menu__link">
@@ -72,7 +68,7 @@ export function SiteHeader({ tenant, portalUrl }: SiteHeaderProps) {
               Falar com a imobiliária
             </Link>
           </nav>
-        </details>
+        </MobileNavMenu>
       </div>
     </header>
   )

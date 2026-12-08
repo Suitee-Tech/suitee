@@ -1,4 +1,4 @@
-import { formatCurrencyBRL, formatDateTimeBR, formatISODateBR } from '../../utils/format';
+import { formatCurrencyBRL, formatDateISOBRT, formatDateTimeBR, formatISODateBR } from '../../utils/format';
 import type {
   AgreementStatus,
   CollectionAgreement,
@@ -369,9 +369,9 @@ export function mergeNotes(existing: string | null | undefined, added: string | 
   return `${base}\n\n${extra}`;
 }
 
-/** Data de hoje em ISO (yyyy-mm-dd) para defaults de formulário. */
+/** Data de hoje em ISO (yyyy-mm-dd, BRT) para defaults de formulário. */
 export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return formatDateISOBRT();
 }
 
 /** Classes dos campos dos painéis — mesma linguagem visual do restante do app. */

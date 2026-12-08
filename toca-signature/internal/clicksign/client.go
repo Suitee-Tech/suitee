@@ -8,13 +8,17 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 )
 
-const acceptHeader = "application/vnd.api+json"
+const (
+	acceptHeader         = "application/vnd.api+json"
+	tenantClientCacheTTL = 5 * time.Minute
+)
 
 // API is the surface used by EnvelopeService. Defining it as an interface lets
 // tests replace the network layer with a fake without spinning up an HTTP
@@ -65,8 +69,9 @@ type Client struct {
 }
 
 type tenantClient struct {
-	http  *clients.HTTPClient
-	creds *credential.Credentials
+	http      *clients.HTTPClient
+	creds     *credential.Credentials
+	expiresAt time.Time
 }
 
 func NewClient(creds credential.CredentialProvider) *Client {
@@ -76,11 +81,23 @@ func NewClient(creds credential.CredentialProvider) *Client {
 	}
 }
 
+// InvalidateTenant drops any cached HTTP client for tenantID so subsequent
+// Clicksign requests reload rotated credentials immediately.
+func (c *Client) InvalidateTenant(tenantID string) {
+	if c == nil || tenantID == "" {
+		return
+	}
+	c.mu.Lock()
+	delete(c.cache, tenantID)
+	c.mu.Unlock()
+}
+
 func (c *Client) httpFor(ctx context.Context, tenantID string) (*tenantClient, error) {
+	now := time.Now()
 	c.mu.RLock()
 	tc, ok := c.cache[tenantID]
 	c.mu.RUnlock()
-	if ok {
+	if ok && now.Before(tc.expiresAt) {
 		return tc, nil
 	}
 	cred, err := c.creds.Get(ctx, tenantID)
@@ -100,7 +117,11 @@ func (c *Client) httpFor(ctx context.Context, tenantID string) (*tenantClient, e
 			h.Set("Content-Type", acceptHeader)
 		}),
 	)
-	tc = &tenantClient{http: httpC, creds: cred}
+	tc = &tenantClient{
+		http:      httpC,
+		creds:     cred,
+		expiresAt: time.Now().Add(tenantClientCacheTTL),
+	}
 	c.mu.Lock()
 	c.cache[tenantID] = tc
 	c.mu.Unlock()

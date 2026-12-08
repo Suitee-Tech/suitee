@@ -272,6 +272,55 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 	return c, nil
 }
 
+type CommissionBatchInput struct {
+	SourceEventID string
+	DealID        string
+	BrokerID      string
+	ContractID    string
+	Role          string
+	Percentage    float64
+	Amount        float64
+	TenantID      string
+	RequestedBy   string
+}
+
+// CreateBatch creates all commission splits inside a single SQL transaction when
+// Postgres is wired so a partial failure never leaves orphan splits persisted.
+func (s *CommissionService) CreateBatch(ctx context.Context, items []CommissionBatchInput) ([]*commission.Commission, error) {
+	out := make([]*commission.Commission, 0, len(items))
+	run := func(txCtx context.Context) error {
+		out = out[:0]
+		for _, item := range items {
+			var (
+				comm *commission.Commission
+				err  error
+			)
+			if item.SourceEventID != "" {
+				comm, err = s.CreateWithRoleFromEvent(txCtx, item.SourceEventID, item.DealID, item.BrokerID, item.ContractID, item.Role, item.Percentage, item.Amount, item.TenantID, "", "", "", "", item.RequestedBy)
+			} else {
+				comm, err = s.CreateWithRole(txCtx, item.DealID, item.BrokerID, item.ContractID, item.Role, item.Percentage, item.Amount, item.TenantID, item.RequestedBy)
+			}
+			if err != nil {
+				return err
+			}
+			out = append(out, comm)
+		}
+		return nil
+	}
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		if err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			return run(database.WithTx(ctx, tx))
+		}); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	if err := run(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string, planHash, requestedBy string) (*commission.Commission, error) {
 	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "", 0, requestedBy)
 }
@@ -900,99 +949,100 @@ func (s *CommissionService) persistDeductionChange(ctx context.Context, c *commi
 // the same database transaction.
 func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id string, d commission.Deduction) (*commission.Commission, error) {
 	d = normalizeDeductionIdentity(tenantID, id, d)
-	if s.taxObligations != nil {
-		// Competência do desconto que está sendo lançado: se a guia daquele mês
-		// já foi recolhida, lançar mais retenção nele deixaria o razão contando
-		// um imposto maior do que o retido.
-		if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, d.Kind, taxObligationCompetence(d)); err != nil {
-			return nil, err
+	return s.runLifecycleTx(ctx, func(ctx context.Context) (*commission.Commission, error) {
+		if s.db != nil && database.TxFromCtx(ctx) != nil {
+			if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", tenantID+":commission:"+id); err != nil {
+				return nil, fmt.Errorf("lock commission deduction: %w", err)
+			}
 		}
-	}
-	// Desconto de adiantamento é validado contra o SALDO do corretor antes de
-	// gravar: abater mais do que existe reduziria o líquido sem dar baixa em
-	// nada. A comissão é carregada aqui só para esse caso.
-	if s.brokerAdvances != nil && commission.DeductionKind(d.Kind) == commission.DeductionAdvance {
-		current, err := s.repo.GetByID(ctx, tenantID, id)
-		if err != nil {
-			return nil, err
-		}
-		if current == nil {
-			return nil, errors.New("commission not found")
-		}
-		if err := s.settleBrokerAdvance(ctx, current, d); err != nil {
-			return nil, err
-		}
-	}
-	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
-		c, prevNet, changed, err := repo.AddDeductionAtomic(ctx, tenantID, id, d)
-		if err != nil {
-			return nil, err
-		}
-		if changed {
-			audit.Record(ctx, audit.Entry{
-				Action:     "add_deduction",
-				EntityType: "Commission",
-				EntityID:   c.ID,
-				Before:     map[string]any{"net_amount": prevNet},
-				After: map[string]any{
-					"deduction_id": d.ID,
-					"net_amount":   c.NetAmount,
-					"kind":         d.Kind,
-					"amount":       d.Amount,
-					"description":  d.Description,
-				},
-			})
-			s.syncTaxObligation(ctx, tenantID, c.ID)
-		}
-		return c, nil
-	}
-
-	c, err := s.repo.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return nil, err
-	}
-	if c == nil {
-		return nil, errors.New("commission not found")
-	}
-	if existing, ok := c.DeductionByID(d.ID); ok {
-		if !sameDeductionData(existing, d) {
-			return nil, commission.ErrDeductionConflict
-		}
-		return c, nil
-	}
-	// One-time compatibility bridge for rows created before deductions carried
-	// IDs. Attach the deterministic ID instead of duplicating an identical line.
-	for i, existing := range c.Deductions {
-		if existing.ID == "" && sameDeductionData(existing, d) {
-			c.Deductions[i].ID = d.ID
-			c.UpdatedAt = time.Now()
-			if err := s.persistDeductionChange(ctx, c); err != nil {
+		if s.taxObligations != nil {
+			// Competência do desconto checada dentro da mesma TX/locks para evitar TOCTOU com Pay.
+			if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, d.Kind, taxObligationCompetence(d)); err != nil {
 				return nil, err
+			}
+		}
+		// Desconto de adiantamento é validado contra o SALDO do corretor dentro
+		// da mesma transação SQL para que falha posterior reverta o abatimento.
+		if s.brokerAdvances != nil && commission.DeductionKind(d.Kind) == commission.DeductionAdvance {
+			current, err := s.repo.GetByID(ctx, tenantID, id)
+			if err != nil {
+				return nil, err
+			}
+			if current == nil {
+				return nil, errors.New("commission not found")
+			}
+			if _, exists := current.DeductionByID(d.ID); !exists {
+				if err := s.settleBrokerAdvance(ctx, current, d); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
+			c, prevNet, changed, err := repo.AddDeductionAtomic(ctx, tenantID, id, d)
+			if err != nil {
+				return nil, err
+			}
+			if changed {
+				s.recordDeductionAudit(ctx, "add_deduction", c.ID, prevNet, d, c.NetAmount)
+				s.syncTaxObligation(ctx, tenantID, c.ID)
 			}
 			return c, nil
 		}
-	}
-	prevNet := c.NetAmount
-	if err := c.AddDeduction(d); err != nil {
-		return nil, err
-	}
-	if err := s.persistDeductionChange(ctx, c); err != nil {
-		return nil, err
-	}
-	audit.Record(ctx, audit.Entry{
-		Action:     "add_deduction",
+
+		c, err := s.repo.GetByID(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if c == nil {
+			return nil, errors.New("commission not found")
+		}
+		if existing, ok := c.DeductionByID(d.ID); ok {
+			if !sameDeductionData(existing, d) {
+				return nil, commission.ErrDeductionConflict
+			}
+			return c, nil
+		}
+		// One-time compatibility bridge for rows created before deductions carried
+		// IDs. Attach the deterministic ID instead of duplicating an identical line.
+		for i, existing := range c.Deductions {
+			if existing.ID == "" && sameDeductionData(existing, d) {
+				c.Deductions[i].ID = d.ID
+				c.UpdatedAt = time.Now()
+				if err := s.persistDeductionChange(ctx, c); err != nil {
+					return nil, err
+				}
+				return c, nil
+			}
+		}
+		prevNet := c.NetAmount
+		if err := c.AddDeduction(d); err != nil {
+			return nil, err
+		}
+		if err := s.persistDeductionChange(ctx, c); err != nil {
+			return nil, err
+		}
+		s.recordDeductionAudit(ctx, "add_deduction", c.ID, prevNet, d, c.NetAmount)
+		return c, nil
+	})
+}
+
+func (s *CommissionService) recordDeductionAudit(ctx context.Context, action, commissionID string, prevNet float64, d commission.Deduction, netAmount float64) {
+	entry := audit.Entry{
+		Action:     action,
 		EntityType: "Commission",
-		EntityID:   c.ID,
+		EntityID:   commissionID,
 		Before:     map[string]any{"net_amount": prevNet},
 		After: map[string]any{
 			"deduction_id": d.ID,
-			"net_amount":   c.NetAmount,
+			"net_amount":   netAmount,
 			"kind":         d.Kind,
 			"amount":       d.Amount,
 			"description":  d.Description,
 		},
-	})
-	return c, nil
+	}
+	if !database.DeferUntilCommit(ctx, func() { audit.Record(context.Background(), entry) }) {
+		audit.Record(ctx, entry)
+	}
 }
 
 func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, deductionID string) (*commission.Commission, error) {
@@ -1000,79 +1050,69 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 	if deductionID == "" {
 		return nil, commission.ErrDeductionIDRequired
 	}
-	if s.taxObligations != nil || s.brokerAdvances != nil {
-		current, err := s.repo.GetByID(ctx, tenantID, id)
-		if err != nil {
-			return nil, err
+	return s.runLifecycleTx(ctx, func(ctx context.Context) (*commission.Commission, error) {
+		if s.db != nil && database.TxFromCtx(ctx) != nil {
+			if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", tenantID+":commission:"+id); err != nil {
+				return nil, fmt.Errorf("lock commission deduction: %w", err)
+			}
 		}
-		if current != nil {
-			for _, existing := range current.Deductions {
-				if existing.ID != deductionID {
-					continue
-				}
-				if s.taxObligations != nil {
-					// A remoção só é permitida enquanto o tributo daquela
-					// competência não foi recolhido: depois da guia paga, o
-					// desconto representa dinheiro que já saiu do corretor e foi
-					// para o fisco.
-					if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, existing.Kind, taxObligationCompetence(existing)); err != nil {
-						return nil, err
+		if s.taxObligations != nil || s.brokerAdvances != nil {
+			current, err := s.repo.GetByID(ctx, tenantID, id)
+			if err != nil {
+				return nil, err
+			}
+			if current != nil {
+				for _, existing := range current.Deductions {
+					if existing.ID != deductionID {
+						continue
 					}
-				}
-				if s.brokerAdvances != nil && commission.DeductionKind(existing.Kind) == commission.DeductionAdvance {
-					// Desconto de adiantamento removido devolve o saldo ao corretor.
-					if err := s.brokerAdvances.ReverseFromDeduction(ctx, tenantID, current.BrokerID, current.ID, existing.ID); err != nil {
-						return nil, err
+					if s.taxObligations != nil {
+						if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, existing.Kind, taxObligationCompetence(existing)); err != nil {
+							return nil, err
+						}
+					}
+					if s.brokerAdvances != nil && commission.DeductionKind(existing.Kind) == commission.DeductionAdvance {
+						if err := s.brokerAdvances.ReverseFromDeduction(ctx, tenantID, current.BrokerID, current.ID, existing.ID); err != nil {
+							return nil, err
+						}
 					}
 				}
 			}
 		}
-	}
-	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
-		c, prevNet, changed, err := repo.RemoveDeductionAtomic(ctx, tenantID, id, deductionID)
+		if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
+			c, prevNet, changed, err := repo.RemoveDeductionAtomic(ctx, tenantID, id, deductionID)
+			if err != nil {
+				return nil, err
+			}
+			if changed {
+				s.recordDeductionAudit(ctx, "remove_deduction", c.ID, prevNet, commission.Deduction{ID: deductionID}, c.NetAmount)
+				s.syncTaxObligation(ctx, tenantID, c.ID)
+			}
+			return c, nil
+		}
+
+		c, err := s.repo.GetByID(ctx, tenantID, id)
 		if err != nil {
 			return nil, err
 		}
-		if changed {
-			audit.Record(ctx, audit.Entry{
-				Action:     "remove_deduction",
-				EntityType: "Commission",
-				EntityID:   c.ID,
-				Before:     map[string]any{"net_amount": prevNet},
-				After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
-			})
-			s.syncTaxObligation(ctx, tenantID, c.ID)
+		if c == nil {
+			return nil, errors.New("commission not found")
 		}
+		prevNet := c.NetAmount
+		changed, err := c.RemoveDeductionByID(deductionID)
+		if err != nil {
+			return nil, err
+		}
+		if !changed {
+			return c, nil
+		}
+		if err := s.persistDeductionChange(ctx, c); err != nil {
+			return nil, err
+		}
+		s.recordDeductionAudit(ctx, "remove_deduction", c.ID, prevNet, commission.Deduction{ID: deductionID}, c.NetAmount)
+		s.syncTaxObligation(ctx, tenantID, c.ID)
 		return c, nil
-	}
-
-	c, err := s.repo.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return nil, err
-	}
-	if c == nil {
-		return nil, errors.New("commission not found")
-	}
-	prevNet := c.NetAmount
-	changed, err := c.RemoveDeductionByID(deductionID)
-	if err != nil {
-		return nil, err
-	}
-	if !changed {
-		return c, nil
-	}
-	if err := s.persistDeductionChange(ctx, c); err != nil {
-		return nil, err
-	}
-	audit.Record(ctx, audit.Entry{
-		Action:     "remove_deduction",
-		EntityType: "Commission",
-		EntityID:   c.ID,
-		Before:     map[string]any{"net_amount": prevNet},
-		After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
 	})
-	s.syncTaxObligation(ctx, tenantID, c.ID)
-	return c, nil
 }
 
 // LinkPayoutOrder associa a commission a um payout_order. Chamado pelo

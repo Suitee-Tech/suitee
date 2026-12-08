@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/oginoino/toca/pkg/pii"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 )
 
@@ -53,10 +54,7 @@ func (b *ExtractionPromptBuilder) Build(docType string, ctx domain.DocumentConte
 		sb.WriteString(fmt.Sprintf("- %s (tipo %s): %s\n", f.Name, f.Type, label))
 	}
 
-	user := strings.TrimSpace(markdown)
-	if len(user) > extractionMaxDocChars {
-		user = user[:extractionMaxDocChars]
-	}
+	user := pii.TruncateSafe(strings.TrimSpace(markdown), extractionMaxDocChars)
 
 	return []DeepseekMessage{
 		{Role: "system", Content: sb.String()},

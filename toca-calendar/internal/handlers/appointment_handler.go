@@ -506,15 +506,36 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 		endDate = c.Query("endDate")
 	}
 
-	leadID := c.Query("lead_id")
-	if leadID == "" {
-		leadID = c.Query("leadId")
+	rawLeadIDs := append([]string{}, c.QueryArray("lead_id")...)
+	rawLeadIDs = append(rawLeadIDs, c.QueryArray("leadId")...)
+	if csv := c.Query("lead_ids"); csv != "" {
+		rawLeadIDs = append(rawLeadIDs, strings.Split(csv, ",")...)
+	}
+	var leadID string
+	var leadIDs []string
+	seenLead := map[string]bool{}
+	for _, raw := range rawLeadIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !seenLead[id] {
+			seenLead[id] = true
+			leadIDs = append(leadIDs, id)
+		}
+	}
+	if len(leadIDs) == 1 {
+		leadID = leadIDs[0]
+		leadIDs = nil
+	}
+
+	sortOrder := ""
+	if strings.EqualFold(c.Query("sort"), "asc") {
+		sortOrder = "asc"
 	}
 
 	filters := appointment.ListFilters{
 		AgentID:    agentID,
 		PropertyID: propertyID,
 		LeadID:     leadID,
+		LeadIDs:    leadIDs,
 		StartDate:  startDate,
 		EndDate:    endDate,
 		Status:     c.Query("status"),
@@ -523,6 +544,7 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 		AgentName:  c.Query("agent_name"),
 		Priority:   c.Query("priority"),
 		Search:     c.Query("search"),
+		SortOrder:  sortOrder,
 		Limit:      limit,
 		Offset:     offset,
 	}
@@ -787,7 +809,20 @@ func (h *AppointmentHandler) CalendarFile(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	file, name, err := h.service.CalendarFile(c.Request.Context(), tenantID, c.Param("id"))
+	appt, err := h.service.GetByID(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		calendarError(c, err)
+		return
+	}
+	if appt == nil || appt.TenantID != tenantID {
+		calendarError(c, services.ErrNotFound)
+		return
+	}
+	if !canAccessAppointment(c, appt) {
+		response.Forbidden(c, "access denied")
+		return
+	}
+	file, name, err := h.service.RenderCalendar(c.Request.Context(), appt)
 	if err != nil {
 		calendarError(c, err)
 		return

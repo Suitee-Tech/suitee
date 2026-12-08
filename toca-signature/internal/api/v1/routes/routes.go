@@ -47,6 +47,9 @@ type Deps struct {
 	// AuditReader reads the DocumentAuditLog for certification data.
 	// Nil = certification disabled.
 	AuditReader *documenso.AuditReader
+	// OnCredentialRotated clears any per-tenant HTTP client cache after
+	// StoreCredential saves/rotates Clicksign credentials.
+	OnCredentialRotated func(tenantID string)
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *gin.Engine {
@@ -134,9 +137,14 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		// `envelope_finished` webhook came without the URL ready.
 		internal.POST("/envelopes/by-contract/:contractId/refresh-signed-url",
 			envelopeHandler.RefreshSignedDocumentURLInternal)
-		// Proxy de PDF assinado para Documenso CE (armazenamento local sem S3).
-		// toca-deal usa este endpoint para baixar o PDF e persistir no MinIO.
-		internal.GET("/documenso/signed-pdf/:envelopeId",
+	}
+
+	// Proxy de PDF assinado para Documenso CE (somente credencial interna de serviço).
+	// toca-deal usa este endpoint para baixar o PDF e persistir no MinIO.
+	documensoInternal := r.Group("/api/v1/signature/internal/documenso")
+	documensoInternal.Use(auth.RequireInternalKey(), internalServiceTx(pgDB))
+	{
+		documensoInternal.GET("/signed-pdf/:envelopeId",
 			documensoProxyHandler.ServeSignedPDF)
 	}
 
@@ -193,7 +201,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	// (admin). Quando o provider por tenant não está wired (tests), o grupo
 	// responde 503 em vez de expor segredos.
 	if deps.CredentialAdmin != nil {
-		credentialHandler := handlers.NewCredentialHandler(deps.CredentialAdmin)
+		credentialHandler := handlers.NewCredentialHandler(deps.CredentialAdmin).
+			WithCacheInvalidator(deps.OnCredentialRotated)
 		admin := signature.Group("/admin/clicksign-credentials")
 		admin.Use(auth.RequirePermission(permissionProvider, "settings:manage_integrations"))
 		{

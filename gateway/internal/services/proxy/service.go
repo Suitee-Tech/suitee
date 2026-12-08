@@ -85,6 +85,7 @@ func (s *Service) getOrCreateProxy(target string, streaming bool) gin.HandlerFun
 	handler := func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
 		sanitizeForwardedChain(c)
+		sanitizeSpoofableInternalHeaders(c)
 
 		if !streaming && c.GetHeader("Upgrade") == "websocket" {
 			c.Request.Header.Set("Connection", "Upgrade")
@@ -139,6 +140,14 @@ func sanitizeForwardedChain(c *gin.Context) {
 	if clientIP != "" {
 		c.Request.Header.Set("X-Forwarded-For", clientIP)
 	}
+}
+
+// sanitizeSpoofableInternalHeaders garante que nenhum cliente da borda pública
+// consiga injetar credenciais/identidades internas de serviço-a-serviço via
+// headers HTTP ao passar pelo proxy reverso do gateway.
+func sanitizeSpoofableInternalHeaders(c *gin.Context) {
+	c.Request.Header.Del("X-Internal-Key")
+	c.Request.Header.Del("X-Tenant-Id")
 }
 
 // stripUpstreamCORS remove os headers CORS que o serviço interno também

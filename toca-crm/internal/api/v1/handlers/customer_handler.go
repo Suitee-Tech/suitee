@@ -265,29 +265,30 @@ func (h *CustomerHandler) GetSummary(c *gin.Context) {
 		go func() {
 			defer wg.Done()
 			today := time.Now().Format("2006-01-02")
-			times := make([]time.Time, len(customerIDs))
-			var calWG sync.WaitGroup
-			for i, leadID := range customerIDs {
-				calWG.Add(1)
-				go func(idx int, lid string) {
-					defer calWG.Done()
-					var out svcResponse[[]appointmentDTO]
-					q := url.Values{"lead_id": {lid}, "start_date": {today}, "limit": {"1"}, "offset": {"0"}}
-					err := h.authedGet(summaryCtx, h.calendarURL, "/api/v1/appointments?"+q.Encode(), token, &out)
-					if err != nil || len(out.Data) == 0 {
-						return
-					}
-					a := out.Data[0]
-					if tm, err := time.Parse("2006-01-02 15:04", a.Date+" "+a.Time); err == nil {
-						times[idx] = tm
-					}
-				}(i, leadID)
-			}
-			calWG.Wait()
 			best := time.Time{}
-			for _, tm := range times {
-				if !tm.IsZero() && (best.IsZero() || tm.Before(best)) {
-					best = tm
+			const batchSize = 100
+			for start := 0; start < len(customerIDs); start += batchSize {
+				end := start + batchSize
+				if end > len(customerIDs) {
+					end = len(customerIDs)
+				}
+				var out svcResponse[[]appointmentDTO]
+				q := url.Values{
+					"lead_ids":   {strings.Join(customerIDs[start:end], ",")},
+					"start_date": {today},
+					"sort":       {"asc"},
+					"limit":      {"100"},
+					"offset":     {"0"},
+				}
+				if err := h.authedGet(summaryCtx, h.calendarURL, "/api/v1/appointments?"+q.Encode(), token, &out); err != nil {
+					continue
+				}
+				for _, a := range out.Data {
+					if tm, err := time.Parse("2006-01-02 15:04", a.Date+" "+a.Time); err == nil {
+						if best.IsZero() || tm.Before(best) {
+							best = tm
+						}
+					}
 				}
 			}
 			if !best.IsZero() {

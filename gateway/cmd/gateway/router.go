@@ -164,6 +164,7 @@ func startMetricsServer(port string, engine *gin.Engine) *http.Server {
 		Addr:              ":" + port,
 		Handler:           engine,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 	go func() {
 		log.Printf("Gateway metrics listener on port %s (not exposed by the edge)", port)

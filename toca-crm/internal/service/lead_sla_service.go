@@ -114,18 +114,36 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 				if !l.ExpiresAt.IsZero() && l.ExpiresAt.After(now) {
 					continue
 				}
-				l.RouletteRetries++
+				expected := &lead.LeadExpectedVersion{
+					UpdatedSeq: &l.UpdatedSeq,
+					UpdatedAt:  &l.UpdatedAt,
+				}
+				nextRetries := l.RouletteRetries + 1
 				previousBroker := l.AssignedBrokerID
 
-				if l.RouletteRetries >= tier.MaxRetries {
-					// Max retries reached, trigger escalation
-					l.Status = lead.LeadStatusNew
-					l.AssignedBrokerID = ""
-					l.ExpiresAt = time.Time{}
-					if err := s.leadRepo.Update(tenantCtx, l); err != nil {
+				if nextRetries >= tier.MaxRetries {
+					// Max retries reached, trigger escalation (CAS prevents overwriting concurrent broker acceptance).
+					patched, ok, err := s.leadRepo.Patch(tenantCtx, l.ID, l.TenantID, expected, map[string]interface{}{
+						"RouletteRetries":  nextRetries,
+						"Status":           lead.LeadStatusNew,
+						"AssignedBrokerID": "",
+						"ExpiresAt":        time.Time{},
+					})
+					if err != nil {
 						logger.Warn("sla.escalate update failed",
 							"tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
 						continue
+					}
+					if !ok {
+						continue
+					}
+					l.RouletteRetries = nextRetries
+					l.Status = lead.LeadStatusNew
+					l.AssignedBrokerID = ""
+					l.ExpiresAt = time.Time{}
+					if patched != nil {
+						l.UpdatedSeq = patched.UpdatedSeq
+						l.UpdatedAt = patched.UpdatedAt
 					}
 
 					if s.historyRepo != nil {
@@ -143,9 +161,32 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 
 					s.triggerEscalation(tenantCtx, l, cfg)
 				} else {
-					// Not max retries, unassign and send back to roulette
+					// Not max retries: unassign via CAS BEFORE auto-pausing broker so a concurrent accept wins cleanly.
+					patched, ok, err := s.leadRepo.Patch(tenantCtx, l.ID, l.TenantID, expected, map[string]interface{}{
+						"RouletteRetries":  nextRetries,
+						"Status":           lead.LeadStatusNew,
+						"AssignedBrokerID": "",
+						"ExpiresAt":        time.Time{},
+					})
+					if err != nil {
+						logger.Warn("sla.redirect update failed",
+							"tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
+						continue
+					}
+					if !ok {
+						continue
+					}
+					l.RouletteRetries = nextRetries
+					l.AssignedBrokerID = ""
+					l.Status = lead.LeadStatusNew
+					l.ExpiresAt = time.Time{}
+					if patched != nil {
+						l.UpdatedSeq = patched.UpdatedSeq
+						l.UpdatedAt = patched.UpdatedAt
+					}
+
 					if tier.Actions.AutoPauseBroker {
-						if s.brokerRepo != nil && l.AssignedBrokerID != "" {
+						if s.brokerRepo != nil && previousBroker != "" {
 							// Wave P1.7 — pausa com cooldown. Cooldown vem do tier
 							// (em minutos); zero/negativo cai no default do
 							// domínio (4h) para evitar pausa indefinida.
@@ -154,14 +195,14 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 								cooldown = broker.DefaultBrokerPauseCooldown
 							}
 							pausedUntil := time.Now().Add(cooldown)
-							if ok, _ := s.brokerRepo.SetPausedUntil(tenantCtx, l.AssignedBrokerID, tenantID, true, &pausedUntil); ok {
+							if pausedOK, _ := s.brokerRepo.SetPausedUntil(tenantCtx, previousBroker, tenantID, true, &pausedUntil); pausedOK {
 								if s.auditRepo != nil {
 									_ = s.auditRepo.Create(tenantCtx, &lead.RouletteAuditEntry{
 										ID:       uuid.New().String(),
 										TenantID: tenantID,
 										ActorID:  "system",
 										Action:   "broker.paused",
-										TargetID: l.AssignedBrokerID,
+										TargetID: previousBroker,
 										Diff: map[string]interface{}{
 											"reason":       "sla_violation",
 											"lead_id":      l.ID,
@@ -176,14 +217,6 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 						}
 					}
 
-					l.AssignedBrokerID = ""
-					l.Status = lead.LeadStatusNew
-					l.ExpiresAt = time.Time{}
-					if err := s.leadRepo.Update(tenantCtx, l); err != nil {
-						logger.Warn("sla.redirect update failed",
-							"tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
-						continue
-					}
 					metrics.IncRouletteSLAAction(tenantID, "redirect")
 					if s.historyRepo != nil {
 						_ = s.historyRepo.Create(tenantCtx, &lead.RouletteHistory{
@@ -231,13 +264,28 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 		maxEscalations = lead.DefaultMaxEscalations
 	}
 
+	expected := &lead.LeadExpectedVersion{
+		UpdatedSeq: &l.UpdatedSeq,
+		UpdatedAt:  &l.UpdatedAt,
+	}
+
 	// Already at or above the cap → mark the lead as LOST and stop escalating.
 	if l.EscalationLevel >= maxEscalations {
-		l.Status = lead.LeadStatusLost
-		if err := s.leadRepo.Update(ctx, l); err != nil {
+		patched, ok, err := s.leadRepo.Patch(ctx, l.ID, l.TenantID, expected, map[string]interface{}{
+			"Status": lead.LeadStatusLost,
+		})
+		if err != nil {
 			logger.Warn("sla.escalation_cap update failed",
 				"tenant_id", l.TenantID, "lead_id", l.ID, "error", err.Error())
 			return
+		}
+		if !ok {
+			return
+		}
+		l.Status = lead.LeadStatusLost
+		if patched != nil {
+			l.UpdatedSeq = patched.UpdatedSeq
+			l.UpdatedAt = patched.UpdatedAt
 		}
 		if s.auditRepo != nil {
 			_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
@@ -256,11 +304,22 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 
 	previousLevel := l.EscalationLevel
 	step := cfg.Escalation[previousLevel%len(cfg.Escalation)]
-	l.EscalationLevel = previousLevel + 1
-	if err := s.leadRepo.Update(ctx, l); err != nil {
+	nextLevel := previousLevel + 1
+	patched, ok, err := s.leadRepo.Patch(ctx, l.ID, l.TenantID, expected, map[string]interface{}{
+		"EscalationLevel": nextLevel,
+	})
+	if err != nil {
 		logger.Warn("sla.escalate level update failed",
 			"tenant_id", l.TenantID, "lead_id", l.ID, "error", err.Error())
 		return
+	}
+	if !ok {
+		return
+	}
+	l.EscalationLevel = nextLevel
+	if patched != nil {
+		l.UpdatedSeq = patched.UpdatedSeq
+		l.UpdatedAt = patched.UpdatedAt
 	}
 	metrics.IncRouletteSLAAction(l.TenantID, "escalate")
 
@@ -375,11 +434,25 @@ func (s *LeadSLAService) CheckFirstContactSLAViolations(ctx context.Context) err
 				continue
 			}
 			now := time.Now()
-			l.FirstContactSLAViolatedAt = &now
-			if err := s.leadRepo.Update(tenantCtx, l); err != nil {
+			expected := &lead.LeadExpectedVersion{
+				UpdatedSeq: &l.UpdatedSeq,
+				UpdatedAt:  &l.UpdatedAt,
+			}
+			patched, ok, err := s.leadRepo.Patch(tenantCtx, l.ID, l.TenantID, expected, map[string]interface{}{
+				"FirstContactSLAViolatedAt": &now,
+			})
+			if err != nil {
 				logger.Warn("sla.first_contact update failed",
 					"tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
 				continue
+			}
+			if !ok {
+				continue
+			}
+			l.FirstContactSLAViolatedAt = &now
+			if patched != nil {
+				l.UpdatedSeq = patched.UpdatedSeq
+				l.UpdatedAt = patched.UpdatedAt
 			}
 
 			minutesOverdue := int(now.Sub(l.AssignedAt).Minutes()) - FirstContactSLAMinutes

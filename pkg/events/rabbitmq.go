@@ -243,12 +243,18 @@ func (b *RabbitMQEventBus) reconnect() {
 		log.Printf("RabbitMQ reconnect attempt %d/%d", i+1, maxRetries)
 
 		b.mu.Lock()
+		if b.closed {
+			b.mu.Unlock()
+			return
+		}
 		err := b.connectLocked()
 		subs := append([]subscription(nil), b.subscriptions...)
 		b.mu.Unlock()
 		if err != nil {
 			log.Printf("RabbitMQ reconnect failed: %v", err)
-			time.Sleep(reconnectDelay * time.Duration(i+1))
+			if !b.waitReconnectBackoff(reconnectDelay * time.Duration(i+1)) {
+				return
+			}
 			continue
 		}
 
@@ -272,7 +278,9 @@ func (b *RabbitMQEventBus) reconnect() {
 			if failedConn != nil && !failedConn.IsClosed() {
 				_ = failedConn.Close()
 			}
-			time.Sleep(reconnectDelay * time.Duration(i+1))
+			if !b.waitReconnectBackoff(reconnectDelay * time.Duration(i+1)) {
+				return
+			}
 			continue
 		}
 
@@ -281,6 +289,17 @@ func (b *RabbitMQEventBus) reconnect() {
 	}
 
 	log.Printf("RabbitMQ reconnect failed after %d attempts", maxRetries)
+}
+
+func (b *RabbitMQEventBus) waitReconnectBackoff(delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-b.closeCh:
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func setupAllSubscriptions(subs []subscription, setup func(subscription) error) error {

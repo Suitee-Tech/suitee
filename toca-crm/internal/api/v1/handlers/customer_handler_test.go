@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -220,5 +222,51 @@ func TestCustomerGetSummary_Sucesso_SemServicosExternos(t *testing.T) {
 	w := doCustomerGet(r, "/customers/lead-1/summary", "tenant-1", "tok")
 	if w.Code != http.StatusOK {
 		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCustomerGetSummary_BatchesCalendarAppointmentsInsteadOfNPlusOne(t *testing.T) {
+	var calendarCalls atomic.Int32
+	var gotQuery string
+	calSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calendarCalls.Add(1)
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"a1","date":"2099-12-20","time":"15:00","status":"Confirmado"},{"id":"a2","date":"2099-12-10","time":"09:30","status":"Confirmado"}]}`))
+	}))
+	defer calSrv.Close()
+
+	leads := []*lead.Lead{
+		{ID: "lead-1", TenantID: "tenant-1", AccountID: "conta-1", Name: "Cliente"},
+		{ID: "lead-2", TenantID: "tenant-1", AccountID: "conta-1", Name: "Cliente"},
+		{ID: "lead-3", TenantID: "tenant-1", AccountID: "conta-1", Name: "Cliente"},
+	}
+	repo := &fakeLeadRepo{
+		getByIDFunc: func(_ context.Context, _, _ string) (*lead.Lead, error) { return leads[0], nil },
+		listByAccountIDFunc: func(_ context.Context, _, _ string, _ int64) ([]*lead.Lead, error) {
+			return leads, nil
+		},
+	}
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	h := NewCustomerHandler(repo)
+	h.calendarURL = calSrv.URL
+	r.GET("/customers/:id/summary", h.GetSummary)
+
+	w := doCustomerGet(r, "/customers/lead-1/summary", "tenant-1", "tok")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if calls := calendarCalls.Load(); calls != 1 {
+		t.Fatalf("esperava 1 requisição em lote ao calendar para 3 leads, ocorreram %d", calls)
+	}
+	for _, sub := range []string{"lead_ids=", "lead-1", "lead-2", "lead-3", "sort=asc"} {
+		if !strings.Contains(gotQuery, sub) {
+			t.Fatalf("query faltando %q: %s", sub, gotQuery)
+		}
+	}
+	if body := w.Body.String(); !strings.Contains(body, "2099-12-10T09:30:00Z") {
+		t.Fatalf("next_visit não escolheu a visita mais próxima: %s", body)
 	}
 }

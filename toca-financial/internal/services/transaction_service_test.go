@@ -1200,3 +1200,44 @@ func TestSettlePlainEntradaSaidaRecordsCashJournalAndProof(t *testing.T) {
 		t.Fatalf("late proof attach must not duplicate the journal, got %d entries", len(journalRepo.entries))
 	}
 }
+
+func TestTransactionUpdate_BlocksFinancialAndMethodEditsWhenPaid(t *testing.T) {
+	repo := newStoringTxRepo()
+	svc := NewTransactionService(repo)
+	paidAt := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+	entry := transaction.New("contract-1", transaction.TypeReceita, "Aluguel Dez", 2500, paidAt, "tenant-1")
+	entry.Status = transaction.StatusPaid
+	entry.PaymentDate = &paidAt
+	entry.PaymentMethod = "PIX"
+	if err := repo.Create(context.Background(), entry); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*transaction.Transaction)
+	}{
+		{"value", func(u *transaction.Transaction) { u.Value = 3000 }},
+		{"payment_method", func(u *transaction.Transaction) { u.PaymentMethod = "TED" }},
+		{"payment_date", func(u *transaction.Transaction) {
+			next := paidAt.Add(24 * time.Hour)
+			u.PaymentDate = &next
+		}},
+		{"status", func(u *transaction.Transaction) { u.Status = transaction.StatusPending }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			updated := *entry
+			tc.mutate(&updated)
+			if err := svc.Update(context.Background(), &updated); !errors.Is(err, transaction.ErrInvalidStatusTransition) {
+				t.Fatalf("%s: expected ErrInvalidStatusTransition, got %v", tc.name, err)
+			}
+		})
+	}
+
+	// Metadado descritivo sem alteração financeira continua permitido.
+	descOnly := *entry
+	descOnly.Description = "Aluguel Dezembro (ajustado)"
+	if err := svc.Update(context.Background(), &descOnly); err != nil {
+		t.Fatalf("expected non-financial metadata edit to succeed on PAID tx, got %v", err)
+	}
+}

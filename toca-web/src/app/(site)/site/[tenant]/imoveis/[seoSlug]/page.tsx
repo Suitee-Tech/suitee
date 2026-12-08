@@ -31,6 +31,7 @@ import {
   listingSecondaryPrice,
   paragraphList,
   phoneHref,
+  resolveSiteAssetUrl,
   tenantDisplayName,
   tenantLogoUrl,
   PROPERTY_TYPE_LABELS,
@@ -152,7 +153,7 @@ export default async function ListingDetailPage({ params }: DetailParams) {
               title: listing.title,
               price: listingPrimaryPrice(listing),
               location: location || undefined,
-              imageUrl: images[0]?.url || undefined,
+              imageUrl: resolveSiteAssetUrl(images[0]?.url, '') || undefined,
               listingType: listing.listingType,
               savedAt: 0,
             }}

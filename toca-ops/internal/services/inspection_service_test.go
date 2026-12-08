@@ -146,6 +146,12 @@ func TestInspectionService_Update_ToConcluidaPublishesCompleted(t *testing.T) {
 	}
 	assert.NoError(t, svc.Update(context.Background(), &updated))
 
+	stored, err := repo.GetByID(context.Background(), "tenant-1", insp.ID)
+	assert.NoError(t, err)
+	if assert.NotNil(t, stored) {
+		assert.NotNil(t, stored.CompletedDate, "CompletedDate deve ser persistida em repo.Update")
+	}
+
 	completed := bus.byName("inspection.completed")
 	if assert.Len(t, completed, 1) {
 		p := completed[0].Payload().(contracts.InspectionCompletedEventPayload)

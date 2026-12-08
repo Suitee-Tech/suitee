@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
@@ -50,13 +51,15 @@ func (h *FeedHandler) ServeFeed(c *gin.Context) {
 	}
 
 	if integ.Status != integration.IntegrationActive {
+		c.Header("Cache-Control", "no-store")
 		c.String(http.StatusServiceUnavailable, "Integration is not active")
 		return
 	}
 
 	// Serve cached XML
 	xmlContent, err := h.feedService.GetCachedFeed(c.Request.Context(), integ)
-	if err != nil {
+	if err != nil || strings.TrimSpace(xmlContent) == "" {
+		c.Header("Cache-Control", "no-store")
 		c.String(http.StatusServiceUnavailable, "Feed not available yet. Please try again later.")
 		return
 	}

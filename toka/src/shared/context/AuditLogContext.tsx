@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AuditLogEntry } from "../types/auditLog";
+import { subscribeToDataChanges } from "../lib/dataSync";
 
 type AuditLogContextValue = {
   auditLog: AuditLogEntry[];
@@ -11,6 +12,14 @@ const AuditLogContext = createContext<AuditLogContextValue | null>(null);
 
 export function AuditLogProvider({ children }: { children: ReactNode }) {
   const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
+
+  useEffect(() => {
+    return subscribeToDataChanges((change) => {
+      if (change.resetCache) {
+        setAuditLog([]);
+      }
+    });
+  }, []);
 
   const appendAuditLogEntry = useCallback((entry: AuditLogEntry) => {
     setAuditLog((prev) => [...prev, entry]);

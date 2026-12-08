@@ -286,7 +286,21 @@ func (h *BrokerCommissionHandler) storePlan(in ContractFinancialsInput, plan Res
 	}
 }
 
+func (h *BrokerCommissionHandler) FreezePlanSaleComposition(ctx context.Context, in ContractFinancialsInput) error {
+	if in.CommissionPlan == nil || in.CommissionPlan.IsZero() {
+		return nil
+	}
+	return h.applySaleEconomicComposition(ctx, in, *in.CommissionPlan)
+}
+
 func (h *BrokerCommissionHandler) freezeSaleComposition(ctx context.Context, in ContractFinancialsInput, plan ResolvedCommissionPlan) error {
+	if in.CrossCompany != nil && in.CrossCompany.PartnershipID != "" && strings.EqualFold(in.CrossCompany.RoyaltyBaseMode, "net_commission") {
+		return nil
+	}
+	return h.applySaleEconomicComposition(ctx, in, plan)
+}
+
+func (h *BrokerCommissionHandler) applySaleEconomicComposition(ctx context.Context, in ContractFinancialsInput, plan ResolvedCommissionPlan) error {
 	if h.chargeService == nil || !isSaleDealType(in.Payload.Type) {
 		return nil
 	}
@@ -328,6 +342,10 @@ func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput
 			ClosingPercentage: in.CrossCompany.ClosingPercentage,
 			RoyaltyPercentage: in.CrossCompany.RoyaltyPercentage,
 			RoyaltyBaseMode:   in.CrossCompany.RoyaltyBaseMode,
+		}
+		if in.CrossCompany.HasClosingAmount {
+			planInput.UseTargetTotalCents = true
+			planInput.TargetTotalCents = in.CrossCompany.ClosingAmountCents
 		}
 	}
 	return planInput

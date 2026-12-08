@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { Button } from '../../../../shared/ui/button';
 import { getMediaUrl } from '../../../../shared/media';
+import { PrivateAttachmentImage } from '../../../../shared/components/PrivateAttachmentImage';
+import { fetchPortalContent } from '../../services/portal-content';
 import {
   getPortalInitials,
   getPortalMessageSender,
@@ -114,7 +116,12 @@ export function PortalMessageItem({
                       onClick={() => onViewAttachment(url, attachment.name || 'Imagem', attachment.type)}
                       className="block overflow-hidden rounded-xl border border-white/20 bg-black/5"
                     >
-                      <img src={url} alt={attachment.name || 'Imagem anexada'} className="h-40 w-full max-w-[280px] object-cover" />
+                      <PrivateAttachmentImage
+                        src={url}
+                        fetchContent={fetchPortalContent}
+                        alt={attachment.name || 'Imagem anexada'}
+                        className="h-40 w-full max-w-[280px] object-cover"
+                      />
                     </button>
                   ) : (
                     <button

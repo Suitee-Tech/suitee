@@ -30,7 +30,9 @@ import {
 } from "../services/calendar.service";
 import { leadService } from "../services/lead.service";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { subscribeToDataChanges } from "../lib/dataSync";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
+import { formatDateISOBRT } from "../utils/format";
 import { unwrapApiData } from "../services/api";
 import type { Agent } from "../types/agent";
 
@@ -131,7 +133,7 @@ export function CalendarProvider({
         title: apiApt.title || fallback?.title || "",
         client: apiApt.client || fallback?.client || "",
         type,
-        date: apiApt.date || fallback?.date || new Date().toISOString().split("T")[0],
+        date: apiApt.date || fallback?.date || formatDateISOBRT(),
         time,
         endTime,
         location: apiApt.property ?? "",
@@ -234,6 +236,16 @@ export function CalendarProvider({
   useDataChangeRefresh(["calendar", "inspections"], fetchAppointments, {
     enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading,
   });
+
+  useEffect(() => {
+    return subscribeToDataChanges((change) => {
+      if (change.resetCache) {
+        calendarCache.clear();
+        activeCacheKeyRef.current = null;
+        setAppointments([]);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     fetchAbortRef.current?.abort();

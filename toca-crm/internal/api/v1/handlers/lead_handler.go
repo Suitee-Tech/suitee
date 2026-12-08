@@ -529,6 +529,19 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 // quando só a atualização tinha o mapeamento, um telefone malformado no
 // cadastro retornava "erro interno" e gerava ticket falso.
 func respondLeadMutationError(c *gin.Context, err error) {
+	var dupErr *service.DuplicateLeadError
+	if errors.As(err, &dupErr) {
+		var existingDTO interface{}
+		if dupErr.Existing != nil {
+			existingDTO = dto.MapLeadToDTO(dupErr.Existing)
+		}
+		c.JSON(http.StatusConflict, gin.H{
+			"success": false,
+			"error":   dupErr.Error(),
+			"data":    existingDTO,
+		})
+		return
+	}
 	if isValidationError(err) {
 		response.ValidationError(c, err.Error())
 		return
@@ -1332,6 +1345,10 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 	actorEmail, _ := pkgcontext.GetEmail(c.Request.Context())
 	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req, service.RouletteActor{ID: actorID, Email: actorEmail})
 	if err != nil {
+		if errors.Is(err, lead.ErrRouletteConfigConflict) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { portalService, type PortalTransfer, type PortalTransferStatus } from "../services/portal.service";
+import { fetchPortalContent } from "../services/portal-content";
+import { toGatewayUrl } from "../../../shared/services/api";
 
 export interface UsePortalRepassesReturn {
   transfers: PortalTransfer[];
@@ -62,12 +64,8 @@ export function usePortalRepasses(): UsePortalRepassesReturn {
   const handleDownload = async (transfer: PortalTransfer): Promise<void> => {
     setDownloadingId(transfer.id);
     try {
-      const url = portalService.getMyTransferReceiptUrl(transfer.id);
-      const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) {
-        throw new Error("HTTP " + res.status);
-      }
-      const blob = await res.blob();
+      const url = toGatewayUrl(portalService.getMyTransferReceiptUrl(transfer.id));
+      const { blob } = await fetchPortalContent(url);
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;

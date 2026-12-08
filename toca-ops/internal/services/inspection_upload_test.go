@@ -12,8 +12,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
+
+type cleanOpsScanner struct {
+	err error
+}
+
+func (s *cleanOpsScanner) Scan(_ context.Context, r io.Reader) (virusscan.Result, error) {
+	_, _ = io.Copy(io.Discard, r)
+	if s.err != nil {
+		return virusscan.Result{}, s.err
+	}
+	return virusscan.Result{Clean: true}, nil
+}
 
 type stubInspectionRepo struct {
 	inspection.Repository
@@ -131,7 +144,7 @@ func TestUploadFindingPhotos_HappyPath(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
 	store := &stubStorage{}
-	svc := NewInspectionService(repo, nil).WithStorage(store)
+	svc := NewInspectionService(repo, nil).WithStorage(store).WithVirusScanner(&cleanOpsScanner{})
 
 	urls, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "actor-1", "Operator", []FindingPhotoUpload{
 		{FileName: "a.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 2000, 1500)},
@@ -171,7 +184,7 @@ func TestUploadFindingPhotos_NoStorage_ReturnsError(t *testing.T) {
 }
 
 func TestUploadFindingPhotos_EmptyList(t *testing.T) {
-	svc := NewInspectionService(newStubRepo(nil), nil).WithStorage(&stubStorage{})
+	svc := NewInspectionService(newStubRepo(nil), nil).WithStorage(&stubStorage{}).WithVirusScanner(&cleanOpsScanner{})
 	_, err := svc.UploadFindingPhotos(context.Background(), "t", "i", "f", "a", "n", nil)
 	if err == nil {
 		t.Error("expected error for empty uploads list")
@@ -179,7 +192,7 @@ func TestUploadFindingPhotos_EmptyList(t *testing.T) {
 }
 
 func TestUploadFindingPhotos_TooMany(t *testing.T) {
-	svc := NewInspectionService(newStubRepo(nil), nil).WithStorage(&stubStorage{})
+	svc := NewInspectionService(newStubRepo(nil), nil).WithStorage(&stubStorage{}).WithVirusScanner(&cleanOpsScanner{})
 	uploads := make([]FindingPhotoUpload, 6)
 	_, err := svc.UploadFindingPhotos(context.Background(), "t", "i", "f", "a", "n", uploads)
 	if !errors.Is(err, ErrTooManyPhotos) {
@@ -189,7 +202,7 @@ func TestUploadFindingPhotos_TooMany(t *testing.T) {
 
 func TestUploadFindingPhotos_InspectionNotFound(t *testing.T) {
 	repo := newStubRepo(nil)
-	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})
+	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{}).WithVirusScanner(&cleanOpsScanner{})
 	_, err := svc.UploadFindingPhotos(context.Background(), "t", "missing", "f", "a", "n", []FindingPhotoUpload{
 		{FileName: "x.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 100, 100)},
 	})
@@ -202,7 +215,7 @@ func TestUploadFindingPhotos_CrossTenant_HiddenAsNotFound(t *testing.T) {
 	insp := makeInspection("finding-1")
 	insp.TenantID = "tenant-A"
 	repo := newStubRepo(insp)
-	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})
+	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{}).WithVirusScanner(&cleanOpsScanner{})
 
 	_, err := svc.UploadFindingPhotos(context.Background(), "tenant-B", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
 		{FileName: "x.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 100, 100)},
@@ -215,7 +228,7 @@ func TestUploadFindingPhotos_CrossTenant_HiddenAsNotFound(t *testing.T) {
 func TestUploadFindingPhotos_FindingNotFound(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
-	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})
+	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{}).WithVirusScanner(&cleanOpsScanner{})
 
 	_, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "wrong-finding", "a", "n", []FindingPhotoUpload{
 		{FileName: "x.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 100, 100)},
@@ -229,7 +242,7 @@ func TestUploadFindingPhotos_BackfillFindingID(t *testing.T) {
 	insp := makeInspection("")
 	insp.Findings[0].ID = ""
 	repo := newStubRepo(insp)
-	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})
+	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{}).WithVirusScanner(&cleanOpsScanner{})
 
 	backfilled := inspection.EnsureIDs(insp.Findings)
 	expectedID := backfilled[0].ID
@@ -251,7 +264,7 @@ func TestUploadFindingPhotos_RejectsBadContentTypes(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
 	store := &stubStorage{}
-	svc := NewInspectionService(repo, nil).WithStorage(store)
+	svc := NewInspectionService(repo, nil).WithStorage(store).WithVirusScanner(&cleanOpsScanner{})
 
 	_, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
 		{FileName: "doc.pdf", ContentType: "application/pdf", RawBytes: []byte("%PDF-")},
@@ -268,7 +281,7 @@ func TestUploadFindingPhotos_PartialFailure_KeepsOthers(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
 	store := &stubStorage{failNthCall: 3}
-	svc := NewInspectionService(repo, nil).WithStorage(store)
+	svc := NewInspectionService(repo, nil).WithStorage(store).WithVirusScanner(&cleanOpsScanner{})
 
 	urls, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
 		{FileName: "a.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 600, 400)},
@@ -294,7 +307,7 @@ func TestUploadFindingPhotos_ThumbnailFailure_PhotoStillPersists(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
 	store := &stubStorage{failNthCall: 2}
-	svc := NewInspectionService(repo, nil).WithStorage(store)
+	svc := NewInspectionService(repo, nil).WithStorage(store).WithVirusScanner(&cleanOpsScanner{})
 
 	urls, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
 		{FileName: "a.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 600, 400)},
@@ -321,7 +334,7 @@ func TestUploadFindingPhotos_ThumbnailsPersistAlongsidePhotos(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
 	store := &stubStorage{}
-	svc := NewInspectionService(repo, nil).WithStorage(store)
+	svc := NewInspectionService(repo, nil).WithStorage(store).WithVirusScanner(&cleanOpsScanner{})
 
 	_, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
 		{FileName: "a.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 800, 600)},
@@ -353,7 +366,7 @@ func TestUploadFindingPhotos_ThumbnailsPersistAlongsidePhotos(t *testing.T) {
 func TestUploadFindingPhotos_AllFailButOne_StillSucceeds(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
-	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})
+	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{}).WithVirusScanner(&cleanOpsScanner{})
 
 	urls, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
 		{FileName: "bad.xyz", ContentType: "application/garbage", RawBytes: []byte("bad")},

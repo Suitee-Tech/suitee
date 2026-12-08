@@ -40,6 +40,7 @@ package dimob
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -243,6 +244,37 @@ func (d Declaration) Validate() ([]string, error) {
 		if onlyDigits(r.CodigoMunicipio) != "" && !municipioDigits.MatchString(onlyDigits(r.CodigoMunicipio)) {
 			warnings = append(warnings, fmt.Sprintf("locação %d com código de município inválido (%q)", i+1, r.CodigoMunicipio))
 		}
+		for m := 0; m < 12; m++ {
+			for label, amt := range map[string]float64{
+				"rendimento": r.MonthlyRent[m],
+				"comissão":   r.MonthlyCommission[m],
+				"imposto":    r.MonthlyTax[m],
+			} {
+				if math.IsNaN(amt) || math.IsInf(amt, 0) || amt < 0 {
+					return nil, fmt.Errorf("%w: locação %d mês %02d possui %s inválido (%.2f)", ErrInvalidDeclaration, i+1, m+1, label, amt)
+				}
+			}
+		}
+	}
+	for i, s := range d.SalesConstruction {
+		for label, amt := range map[string]float64{
+			"valor da operação": s.ValorOperacao,
+			"valor pago no ano": s.ValorPagoAno,
+		} {
+			if math.IsNaN(amt) || math.IsInf(amt, 0) || amt < 0 {
+				return nil, fmt.Errorf("%w: construção %d possui %s inválido (%.2f)", ErrInvalidDeclaration, i+1, label, amt)
+			}
+		}
+	}
+	for i, s := range d.SalesIntermediation {
+		for label, amt := range map[string]float64{
+			"valor da venda":    s.ValorVenda,
+			"valor da comissão": s.ValorComissao,
+		} {
+			if math.IsNaN(amt) || math.IsInf(amt, 0) || amt < 0 {
+				return nil, fmt.Errorf("%w: intermediação %d possui %s inválido (%.2f)", ErrInvalidDeclaration, i+1, label, amt)
+			}
+		}
 	}
 	return warnings, nil
 }
@@ -388,7 +420,10 @@ func recordType(record string) string {
 // leiaute — 12 posições de parte inteira e 2 de decimais — escrita a partir dos
 // centavos, que produzem exatamente a mesma cadeia.
 func amount(v float64) string {
-	cents := int64(v*100 + 0.5)
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		v = 0
+	}
+	cents := int64(math.Round(v * 100))
 	return padLeft(fmt.Sprintf("%d", cents), 14)
 }
 

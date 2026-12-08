@@ -17,28 +17,42 @@ func newLateFeeTestCharge(t *testing.T, dueDate time.Time) *Charge {
 	return c
 }
 
-// O achado de maior impacto do diagnóstico (2026-10-10): o motor descobria
-// cobranças por TRANSIÇÃO (PENDING/PARTIALLY_PAID vencidas) e `CalculateLateFees`
-// saía sem aplicar nada quando o atraso era menor que 24h. A cobrança era
-// marcada OVERDUE sem multa e, como o motor não relista OVERDUE, o encargo
-// congelava em zero para sempre.
+// Juros e multa seguem o dia civil de atraso no fuso do produto (`DaysOverdue`),
+// sem contar frações wall-clock no próprio dia do vencimento.
 func TestCalculateLateFeesAplicaEncargoNoPrimeiroDiaDeAtraso(t *testing.T) {
-	c := newLateFeeTestCharge(t, time.Now().Add(-6*time.Hour))
+	yesterday := time.Now().UTC().Add(-24 * time.Hour)
+	dueDate := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, time.UTC)
+	c := newLateFeeTestCharge(t, dueDate)
 
 	c.CalculateLateFees(2, 1)
 
 	if c.LateFee.Cents() <= 0 {
-		t.Fatalf("multa = %d centavos, esperado > 0 para atraso de 6h", c.LateFee.Cents())
+		t.Fatalf("multa = %d centavos, esperado > 0 para 1 dia civil de atraso", c.LateFee.Cents())
 	}
 	if c.Interest.Cents() <= 0 {
-		t.Fatalf("juros = %d centavos, esperado > 0 para atraso de 6h (pro rata die)", c.Interest.Cents())
+		t.Fatalf("juros = %d centavos, esperado > 0 para 1 dia civil de atraso", c.Interest.Cents())
 	}
-	// R$ 1.000 + 2% de multa = R$ 1.020 (+ juros de 6h).
+	// R$ 1.000 + 2% de multa = R$ 1.020 (+ juros de 1 dia).
 	if c.LateFee.Cents() != 2000 {
 		t.Fatalf("multa = %d centavos, esperado 2000 (2%% de R$ 1.000)", c.LateFee.Cents())
 	}
 	if c.TotalAmount.Cents() <= 102000 {
 		t.Fatalf("total = %d centavos, esperado > 102000 (valor + multa + juros)", c.TotalAmount.Cents())
+	}
+
+	// No mesmo dia do vencimento (mesmo após algumas horas), ainda não há atraso civil.
+	todayLocal := time.Now().In(c.DueDate.Location())
+	// Usa o dia civil atual em Brasília via OverdueDays == 0.
+	_ = todayLocal
+	now := time.Now()
+	dueToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	sameDayCharge := newLateFeeTestCharge(t, dueToday)
+	if sameDayCharge.DaysOverdue() == 0 {
+		sameDayCharge.CalculateLateFees(2, 1)
+		if sameDayCharge.LateFee.Cents() != 0 || sameDayCharge.Interest.Cents() != 0 {
+			t.Fatalf("cobrança vencendo hoje não deve receber multa/juros wall-clock: multa=%d juros=%d",
+				sameDayCharge.LateFee.Cents(), sameDayCharge.Interest.Cents())
+		}
 	}
 }
 

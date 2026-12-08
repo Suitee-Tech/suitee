@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -88,5 +89,34 @@ func TestRecordDeductions_RejectsForeignTenant(t *testing.T) {
 	assert.NoError(t, err)
 	if assert.NotNil(t, stored) {
 		assert.Empty(t, stored.Deductions, "deduções de outro tenant não podem ser gravadas")
+	}
+}
+
+func TestRecordDeductions_RejectsInvalidAmountsAndBlankFields(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		deduction inspection.Deduction
+	}{
+		{name: "negative", deduction: inspection.Deduction{Room: "Sala", Description: "Pintura", Amount: -50}},
+		{name: "zero", deduction: inspection.Deduction{Room: "Sala", Description: "Pintura", Amount: 0}},
+		{name: "nan", deduction: inspection.Deduction{Room: "Sala", Description: "Pintura", Amount: math.NaN()}},
+		{name: "inf", deduction: inspection.Deduction{Room: "Sala", Description: "Pintura", Amount: math.Inf(1)}},
+		{name: "blank-room", deduction: inspection.Deduction{Room: "   ", Description: "Pintura", Amount: 100}},
+		{name: "blank-desc", deduction: inspection.Deduction{Room: "Sala", Description: "  ", Amount: 100}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newInMemoryInspectionRepo()
+			bus := &captureEventBus{}
+			svc := services.NewInspectionService(repo, bus)
+			insp := inspection.New("prop-1", "contract-1", inspection.TypeExit, "ins-1", "Maria", "tenant-1", time.Now())
+			insp.Status = inspection.StatusConcluida
+			insp.ReportURL = "https://docs/laudo.pdf"
+			assert.NoError(t, repo.Create(context.Background(), insp))
+			bus.events = nil
+
+			_, err := svc.RecordDeductions(context.Background(), "tenant-1", insp.ID, []inspection.Deduction{tc.deduction})
+			assert.Error(t, err)
+			assert.Empty(t, bus.byName("inspection.deductions_recorded"))
+		})
 	}
 }

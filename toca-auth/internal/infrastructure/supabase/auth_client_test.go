@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 )
@@ -321,5 +325,48 @@ func TestIsDuplicateUserError(t *testing.T) {
 	}
 	if isDuplicateUserError(errors.New(`supabase request failed: status 422: {"error_code":"email_provider_disabled"}`)) {
 		t.Fatal("provider desligado não é duplicidade")
+	}
+}
+
+func TestIsUpstreamUnavailable_TreatsTransportEOFAsUnavailable(t *testing.T) {
+	for _, err := range []error{
+		io.EOF,
+		io.ErrUnexpectedEOF,
+		fmt.Errorf("post token: %w", io.EOF),
+		syscall.ECONNRESET,
+		syscall.ECONNREFUSED,
+		context.DeadlineExceeded,
+		&UpstreamStatusError{Operation: "request", StatusCode: http.StatusBadGateway},
+	} {
+		if !IsUpstreamUnavailable(err) {
+			t.Fatalf("expected IsUpstreamUnavailable(%v) = true", err)
+		}
+	}
+	if IsUpstreamUnavailable(context.Canceled) {
+		t.Fatal("client context.Canceled must not be classified as upstream unavailable")
+	}
+	if IsUpstreamUnavailable(&UpstreamStatusError{Operation: "request", StatusCode: http.StatusBadRequest}) {
+		t.Fatal("HTTP 400 must not be classified as upstream unavailable")
+	}
+}
+
+func TestNewAuthClientFromEnv_UsesDedicatedTransportWithShortIdleTimeout(t *testing.T) {
+	t.Setenv("SUPABASE_URL", "https://example.supabase.co")
+	t.Setenv("SUPABASE_ANON_KEY", "anon-key")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "service-key")
+
+	client, err := NewAuthClientFromEnv()
+	if err != nil {
+		t.Fatalf("NewAuthClientFromEnv: %v", err)
+	}
+	if client.httpClient == nil || client.httpClient.Transport == nil || client.httpClient.Transport == http.DefaultTransport {
+		t.Fatalf("expected dedicated http.Transport, got %T", client.httpClient.Transport)
+	}
+	tr, ok := client.httpClient.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("expected *http.Transport, got %T", client.httpClient.Transport)
+	}
+	if tr.IdleConnTimeout != 30*time.Second {
+		t.Fatalf("expected IdleConnTimeout=30s, got %v", tr.IdleConnTimeout)
 	}
 }

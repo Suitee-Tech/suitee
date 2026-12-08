@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-signature/internal/pdf"
 )
 
@@ -45,13 +46,35 @@ func TestDefaultRenderer_DownloadsURL(t *testing.T) {
 		_, _ = w.Write([]byte("%PDF-from-server"))
 	}))
 	defer srv.Close()
-	r := pdf.NewDefaultRenderer(nil)
+	r := pdf.NewDefaultRenderer(srv.Client())
 	out, err := r.Render(context.Background(), "c1", srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if string(out) != "%PDF-from-server" {
 		t.Errorf("download mismatch: %q", out)
+	}
+}
+
+func TestDefaultRenderer_BlocksPrivateAndMetadataSSRF(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("%PDF-from-loopback"))
+	}))
+	defer srv.Close()
+
+	r := pdf.NewDefaultRenderer(nil)
+	for _, target := range []string{srv.URL, "http://169.254.169.254/latest/meta-data/", "http://10.0.0.1/secret.pdf"} {
+		if _, err := r.Render(context.Background(), "c1", target); !errors.Is(err, clients.ErrSSRFBlocked) {
+			t.Errorf("Render(%q) error = %v, want ErrSSRFBlocked", target, err)
+		}
+	}
+}
+
+func TestDefaultRenderer_RejectsOversizedInlineBase64(t *testing.T) {
+	r := pdf.NewDefaultRenderer(nil)
+	huge := "data:application/pdf;base64," + strings.Repeat("A", 70*1024*1024)
+	if _, err := r.Render(context.Background(), "c1", huge); !errors.Is(err, clients.ErrResponseTooLarge) {
+		t.Fatalf("expected ErrResponseTooLarge, got %v", err)
 	}
 }
 

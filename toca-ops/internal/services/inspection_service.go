@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"path"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 	"github.com/oginoino/toca/toca-ops/internal/models/supplier"
 )
@@ -32,11 +34,12 @@ var ErrTooManyPhotos = errors.New("max 5 photos per upload request")
 var ErrInspectionNotFound = errors.New("inspection not found")
 
 type InspectionService struct {
-	suppliers   supplier.Repository
-	repo        inspection.Repository
-	eventBus    events.EventBus
-	storage     storage.Service
-	pdfRenderer pdf.Renderer
+	suppliers    supplier.Repository
+	repo         inspection.Repository
+	eventBus     events.EventBus
+	storage      storage.Service
+	pdfRenderer  pdf.Renderer
+	virusScanner virusscan.Scanner
 }
 
 func NewInspectionService(repo inspection.Repository, eventBus events.EventBus) *InspectionService {
@@ -84,6 +87,11 @@ func (s *InspectionService) WithStorage(st storage.Service) *InspectionService {
 
 func (s *InspectionService) WithPDFRenderer(r pdf.Renderer) *InspectionService {
 	s.pdfRenderer = r
+	return s
+}
+
+func (s *InspectionService) WithVirusScanner(scanner virusscan.Scanner) *InspectionService {
+	s.virusScanner = scanner
 	return s
 }
 
@@ -230,17 +238,18 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 	insp.TenantID = existing.TenantID
 	insp.CreatedAt = existing.CreatedAt
 	s.canonicalizeInspectionURLs(insp)
+	justCompleted := existing.Status != inspection.StatusConcluida && insp.Status == inspection.StatusConcluida && insp.ReportURL != ""
+	if justCompleted && insp.CompletedDate == nil {
+		now := time.Now()
+		insp.CompletedDate = &now
+	}
 	if err := s.repo.Update(ctx, insp); err != nil {
 		return err
 	}
-	s.hydrateInspectionURLs(ctx, insp)
-	if existing.Status != inspection.StatusConcluida && insp.Status == inspection.StatusConcluida && insp.ReportURL != "" {
-		if insp.CompletedDate == nil {
-			now := time.Now()
-			insp.CompletedDate = &now
-		}
+	if justCompleted {
 		s.publishCompleted(ctx, insp)
 	}
+	s.hydrateInspectionURLs(ctx, insp)
 	if existing.Status != inspection.StatusCancelada && insp.Status == inspection.StatusCancelada {
 		s.publishCancelled(ctx, insp)
 	}
@@ -267,6 +276,17 @@ func (s *InspectionService) List(ctx context.Context, f inspection.ListFilter) (
 func (s *InspectionService) RecordDeductions(ctx context.Context, tenantID, id string, deductions []inspection.Deduction) (*inspection.Inspection, error) {
 	if len(deductions) == 0 {
 		return nil, fmt.Errorf("at least one deduction is required")
+	}
+	for i, d := range deductions {
+		if strings.TrimSpace(d.Room) == "" {
+			return nil, fmt.Errorf("deduction[%d]: room is required", i)
+		}
+		if strings.TrimSpace(d.Description) == "" {
+			return nil, fmt.Errorf("deduction[%d]: description is required", i)
+		}
+		if math.IsNaN(d.Amount) || math.IsInf(d.Amount, 0) || d.Amount <= 0 {
+			return nil, fmt.Errorf("deduction[%d]: amount must be a finite number greater than zero", i)
+		}
 	}
 	insp, err := s.loadTenantInspection(ctx, tenantID, id)
 	if err != nil {
@@ -329,6 +349,9 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 	if s.storage == nil {
 		return nil, errors.New("storage service not configured")
 	}
+	if s.virusScanner == nil {
+		return nil, fmt.Errorf("%w: virus scanner not configured for uploads", virusscan.ErrScannerUnavailable)
+	}
 	if len(uploads) == 0 {
 		return nil, errors.New("no photos in request")
 	}
@@ -348,6 +371,28 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 	idx := inspection.FindFindingIndex(insp.Findings, findingID)
 	if idx < 0 {
 		return nil, ErrFindingNotFound
+	}
+
+	for i, up := range uploads {
+		if int64(len(up.RawBytes)) > virusscan.MaxUploadBytes {
+			return nil, fmt.Errorf("%w: photo #%d exceeds %d bytes", virusscan.ErrFileTooLarge, i, virusscan.MaxUploadBytes)
+		}
+		if _, scanErr := s.virusScanner.Scan(ctx, bytes.NewReader(up.RawBytes)); scanErr != nil {
+			if errors.Is(scanErr, virusscan.ErrVirusFound) {
+				audit.Record(ctx, audit.Entry{
+					Action:     "inspection.photo_virus_rejected",
+					EntityType: "inspection",
+					EntityID:   insp.ID,
+					Metadata: map[string]any{
+						"finding_id": findingID,
+						"filename":   up.FileName,
+						"error":      scanErr.Error(),
+						"tenant":     tenantID,
+					},
+				})
+			}
+			return nil, scanErr
+		}
 	}
 
 	urls := make([]string, 0, len(uploads))

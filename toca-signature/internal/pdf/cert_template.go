@@ -8,6 +8,7 @@ package pdf
 import (
 	"bytes"
 	"html/template"
+	"strings"
 	"time"
 )
 
@@ -76,6 +77,28 @@ var certPageHTML = template.Must(template.New("cert").Funcs(template.FuncMap{
 			return h[:16] + "..." + h[len(h)-4:]
 		}
 		return h
+	},
+	"signerStatus": func(s SignerInfo) string {
+		switch strings.ToUpper(strings.TrimSpace(s.Status)) {
+		case "REJECTED", "REFUSED", "DECLINED":
+			return "Recusado"
+		case "SIGNED":
+			if !s.SignedAt.IsZero() {
+				return "Assinado"
+			}
+			return "Pendente"
+		case "":
+			if !s.SignedAt.IsZero() {
+				return "Assinado"
+			}
+		}
+		return "Pendente"
+	},
+	"completedBadge": func(completedAt time.Time) string {
+		if completedAt.IsZero() {
+			return "EM ANDAMENTO"
+		}
+		return "CONCLUÍDO"
 	},
 }).Parse(`<!DOCTYPE html>
 <html lang="pt-BR">
@@ -258,7 +281,7 @@ var certPageHTML = template.Must(template.New("cert").Funcs(template.FuncMap{
     <h1>Certificado de Assinatura Digital</h1>
     <p>Este certificado faz parte integrante do documento assinado eletronicamente</p>
   </div>
-  <div class="header-badge">VÁLIDO</div>
+  <div class="header-badge">{{completedBadge .CompletedAt}}</div>
 </div>
 
 <!-- INFORMAÇÕES DO DOCUMENTO -->
@@ -287,7 +310,9 @@ var certPageHTML = template.Must(template.New("cert").Funcs(template.FuncMap{
         <th>Nome</th>
         <th>E-mail</th>
         <th>Papel</th>
+        <th>Status</th>
         <th>Data / Hora</th>
+        <th>IP</th>
       </tr>
     </thead>
     <tbody>
@@ -296,7 +321,9 @@ var certPageHTML = template.Must(template.New("cert").Funcs(template.FuncMap{
         <td>{{.Name}}</td>
         <td>{{.Email}}</td>
         <td><span class="badge badge-signer">{{.Role}}</span></td>
+        <td>{{signerStatus .}}</td>
         <td>{{brtTime .SignedAt}}</td>
+        <td>{{if .IPAddress}}{{.IPAddress}}{{else}}—{{end}}</td>
       </tr>
       {{end}}
     </tbody>

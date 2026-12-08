@@ -137,8 +137,16 @@ func (r *dealPostgresRepository) GetByIDInTx(ctx context.Context, tx *sqlx.Tx, t
 	return &d, nil
 }
 
+func nextMonotonicDealUpdatedAt(prev time.Time) time.Time {
+	next := time.Now().UTC()
+	if !prev.IsZero() && !next.After(prev) {
+		next = prev.Add(time.Microsecond)
+	}
+	return next
+}
+
 func (r *dealPostgresRepository) Update(ctx context.Context, d *deal.Deal) error {
-	d.UpdatedAt = time.Now()
+	d.UpdatedAt = nextMonotonicDealUpdatedAt(d.UpdatedAt)
 	metadata, _ := marshalStoredDeal(d)
 	// B12: `AND tenant_id` como defesa em profundidade — um agregado montado a
 	// partir de corpo de requisição (sem leitura prévia) não pode sobrescrever a
@@ -152,6 +160,25 @@ func (r *dealPostgresRepository) Update(ctx context.Context, d *deal.Deal) error
 	// tenant, esse caso gravava na linha de outro tenant.
 	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
 		return fmt.Errorf("deal not updated: id=%s tenant=%s not found", d.ID, d.TenantID)
+	}
+	return nil
+}
+
+func (r *dealPostgresRepository) UpdateIfUnchanged(ctx context.Context, d *deal.Deal, expectedUpdatedAt time.Time) error {
+	d.UpdatedAt = nextMonotonicDealUpdatedAt(d.UpdatedAt)
+	metadata, err := marshalStoredDeal(d)
+	if err != nil {
+		return err
+	}
+	res, err := r.db.ExecContext(ctx, `UPDATE deal.deals SET metadata = $1
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+		AND COALESCE(NULLIF(metadata->>'updated_at', ''), '0001-01-01T00:00:00Z') = $4`,
+		string(metadata), d.ID, d.TenantID, expectedUpdatedAt.Format(time.RFC3339Nano))
+	if err != nil {
+		return err
+	}
+	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n != 1 {
+		return deal.ErrConcurrentModification
 	}
 	return nil
 }

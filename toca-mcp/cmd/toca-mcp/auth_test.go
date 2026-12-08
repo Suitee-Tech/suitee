@@ -633,3 +633,64 @@ func TestVerifiedSessionContextIgnoraHeaderDeTenant(t *testing.T) {
 		t.Fatalf("sem claims verificadas o rank deveria ser 0, veio %d", rank)
 	}
 }
+
+func TestToolPermissionsAndXMinRoleAlignment(t *testing.T) {
+	s := server.NewMCPServer("toca-mcp-rbac-audit", "1.0.0")
+	registerCoreToolsAndResources(s, "http://127.0.0.1:1")
+	registered := s.ListTools()
+
+	for name, req := range toolPermissions {
+		st, ok := registered[name]
+		if !ok {
+			t.Fatalf("toolPermissions references unknown tool %q", name)
+		}
+		minRole, _ := st.Tool.Meta.AdditionalFields["x-min-role"].(string)
+		metaRank := roleRank(minRole)
+		if req.minRank > 0 && metaRank != req.minRank {
+			t.Fatalf("tool %q misaligned: toolPermissions.minRank=%d vs x-min-role=%q (rank=%d)",
+				name, req.minRank, minRole, metaRank)
+		}
+		// Any minRank == 3 tool (owner/gestor+) must also enforce requireMinRole >= 3 inside its raw handler.
+		if req.minRank == 3 {
+			brokerCtx := context.WithValue(context.Background(), userRankKey, rankFunctionalRole("corretor"))
+			brokerCtx = context.WithValue(brokerCtx, userRoleKey, "corretor")
+			res, err := st.Handler(brokerCtx, mcp.CallToolRequest{})
+			if err != nil {
+				t.Fatalf("tool %q direct handler error: %v", name, err)
+			}
+			if res == nil || !res.IsError || !strings.Contains(textoDoResultado(t, res), "forbidden") {
+				t.Fatalf("tool %q direct handler must reject corretor (rank 2) when minRank==3, got %v", name, res)
+			}
+		}
+	}
+
+	roleCtx := func(funcRole string) context.Context {
+		ctx := context.WithValue(context.Background(), userRankKey, rankFunctionalRole(funcRole))
+		ctx = context.WithValue(ctx, userRoleKey, funcRole)
+		return ctx
+	}
+
+	// Finance reads allow financeiro, auditor, gestor, admin; deny corretor and operacoes.
+	for _, role := range []string{"financeiro", "auditor", "gestor", "admin"} {
+		if err := checkToolPermission(roleCtx(role), "search_charges", toolPermissions["search_charges"]); err != nil {
+			t.Fatalf("finance read must allow %q: %v", role, err)
+		}
+	}
+	for _, role := range []string{"corretor", "operacoes", "marketing", "cliente"} {
+		if err := checkToolPermission(roleCtx(role), "search_charges", toolPermissions["search_charges"]); err == nil {
+			t.Fatalf("finance read must deny %q", role)
+		}
+	}
+
+	// get_broker_performance aligns with brokers:read (operacoes, gestor, admin; NOT financeiro/corretor).
+	for _, role := range []string{"operacoes", "gestor", "admin"} {
+		if err := checkToolPermission(roleCtx(role), "get_broker_performance", toolPermissions["get_broker_performance"]); err != nil {
+			t.Fatalf("get_broker_performance must allow %q: %v", role, err)
+		}
+	}
+	for _, role := range []string{"financeiro", "corretor", "auditor", "cliente"} {
+		if err := checkToolPermission(roleCtx(role), "get_broker_performance", toolPermissions["get_broker_performance"]); err == nil {
+			t.Fatalf("get_broker_performance must deny %q", role)
+		}
+	}
+}

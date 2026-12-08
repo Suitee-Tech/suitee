@@ -430,9 +430,14 @@ func (r *envelopePostgresRepository) AppendWebhookEvent(ctx context.Context, ext
 		      WHERE external_envelope_id = $2
 		      ORDER BY created_at DESC LIMIT 1)
 		)
+		ON CONFLICT (delivery_id) WHERE delivery_id IS NOT NULL DO NOTHING
 	`
-	if err := r.db.ExecService(ctx, query, id, externalEnvelopeID, eventType, deliveryID, string(body), sigHeader, sourceIP); err != nil {
+	tag, err := r.db.ExecServiceRows(ctx, query, id, externalEnvelopeID, eventType, deliveryID, string(body), sigHeader, sourceIP)
+	if err != nil {
 		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", envelope.ErrDuplicateWebhookDelivery
 	}
 	return id, nil
 }

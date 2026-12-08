@@ -41,6 +41,9 @@ func (m *mockDealRepo) GetByIDInTx(ctx context.Context, _ *sqlx.Tx, tenantID, id
 	return m.d, nil
 }
 func (m *mockDealRepo) Update(ctx context.Context, d *deal.Deal) error { return nil }
+func (m *mockDealRepo) UpdateIfUnchanged(ctx context.Context, d *deal.Deal, _ time.Time) error {
+	return m.Update(ctx, d)
+}
 func (m *mockDealRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, d *deal.Deal) error {
 	return m.Update(ctx, d)
 }

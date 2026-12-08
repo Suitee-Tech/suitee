@@ -58,7 +58,7 @@ export type AdminNavItem = {
   iconMotion?: SidebarIconMotion;
   label: string;
   to: string;
-  permission?: string;
+  permission?: string | string[];
   planFeature?: string;
 };
 
@@ -125,7 +125,7 @@ export const adminNavGroups: AdminNavGroup[] = [
       { icon: Repeat, iconMotion: "spin", label: "Conferência", to: "/financeiro/conciliacao", permission: "finance:read" },
       { icon: BadgeDollarSign, iconMotion: "check", label: "Ordens de pagamento", to: "/financeiro/payouts", permission: "finance:read" },
       { icon: FileBarChart, iconMotion: "chart", label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
-      { icon: AlertCircle, iconMotion: "ring", label: "Inadimplência", to: "/inadimplencia", permission: "charges:read" },
+      { icon: AlertCircle, iconMotion: "ring", label: "Inadimplência", to: "/inadimplencia", permission: ["collections:read", "charges:read"] },
     ],
   },
   {
@@ -171,9 +171,11 @@ export function getVisibleAdminNavGroups(params: {
     .map((group) => {
       const hasModulePermission = group.permission ? can(group.permission) : true;
       if (!hasModulePermission) return { ...group, items: [] };
+      const hasPermission = (perm?: string | string[]) =>
+        !perm ? true : Array.isArray(perm) ? perm.some((p) => can(p)) : can(perm);
       return {
         ...group,
-        items: group.items.filter((item) => (!item.permission ? true : can(item.permission)) && passesPlan(item)),
+        items: group.items.filter((item) => hasPermission(item.permission) && passesPlan(item)),
       };
     })
     .filter((g) => g.items.length > 0);

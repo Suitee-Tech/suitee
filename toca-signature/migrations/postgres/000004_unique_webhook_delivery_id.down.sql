@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS signature.uq_signature_webhook_events_delivery_id;

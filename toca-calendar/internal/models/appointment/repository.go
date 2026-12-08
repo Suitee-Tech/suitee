@@ -6,6 +6,7 @@ type ListFilters struct {
 	AgentID    string
 	PropertyID string
 	LeadID     string
+	LeadIDs    []string
 	DealID     string
 	Date       string
 	StartDate  string
@@ -16,6 +17,7 @@ type ListFilters struct {
 	AgentName  string
 	Priority   string
 	Search     string
+	SortOrder  string
 	// AccessAgentID and TeamScope are authorization filters, applied before
 	// COUNT/LIMIT so pagination can never reveal or skip inaccessible events.
 	AccessAgentID string

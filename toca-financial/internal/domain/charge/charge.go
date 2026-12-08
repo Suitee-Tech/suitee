@@ -572,13 +572,13 @@ func (c *Charge) CalculateTotal() {
 //   - a multa é devida a partir do PRIMEIRO dia de atraso (antes, um atraso de
 //     menos de 24h saía sem multa e, como o motor não relistava a cobrança já
 //     marcada OVERDUE, o encargo congelava em zero para sempre);
-//   - os juros são pro rata die, com fração de dia (a cobrança de hoje à tarde
-//     já conta as horas decorridas desde o vencimento).
+//   - os juros são pro rata die por dia civil de atraso no fuso do produto,
+//     alinhados a DaysOverdue() (sem depender de fração wall-clock).
 func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float64) {
 	if !IsOutstandingStatus(c.Status) {
 		return
 	}
-	overdueDays := time.Since(c.DueDate).Hours() / 24
+	overdueDays := c.DaysOverdue()
 	if overdueDays <= 0 {
 		// Ainda não venceu: nada a aplicar (e o total volta ao valor original,
 		// caso uma cobrança tenha sido antecipada no cadastro).
@@ -588,7 +588,7 @@ func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float6
 	c.LateFee = c.Amount.Percentage(lateFeePercent)
 
 	dailyInterestRate := (monthlyInterestPercent / 100) / 30
-	c.Interest = valueobjects.NewMoneyFromFloat(c.Amount.Float() * dailyInterestRate * overdueDays)
+	c.Interest = valueobjects.NewMoneyFromFloat(c.Amount.Float() * dailyInterestRate * float64(overdueDays))
 
 	c.CalculateTotal()
 }

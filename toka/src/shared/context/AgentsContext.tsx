@@ -28,6 +28,7 @@ type CompanyMemberLike = {
 type AgentsContextValue = {
   agents: Agent[];
   refreshBrokers: () => Promise<void>;
+  syncBrokers: () => Promise<void>;
 };
 
 const AgentsContext = createContext<AgentsContextValue | null>(null);
@@ -38,8 +39,8 @@ export function AgentsProvider({
   companyId,
   permissionsLoading,
   canReadBrokers,
+  canWriteBrokers = false,
   listCompanyMembers,
-  getPermissions,
   me,
 }: {
   children: ReactNode;
@@ -47,8 +48,8 @@ export function AgentsProvider({
   companyId?: string;
   permissionsLoading: boolean;
   canReadBrokers: boolean;
+  canWriteBrokers?: boolean;
   listCompanyMembers?: (companyId: string) => Promise<CompanyMemberLike[]>;
-  getPermissions?: () => Promise<unknown>;
   me?: { id?: string; name?: string; avatar_url?: string; role?: string };
 }) {
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -86,16 +87,6 @@ export function AgentsProvider({
       try {
         const members = await listCompanyMembers(resolvedCompanyId);
         if (!isCurrent()) return;
-
-        if (getPermissions) {
-          try {
-            await getPermissions();
-            if (!isCurrent()) return;
-          } catch (e) {
-            if (!isCurrent()) return;
-            console.warn("[brokers] permissões não disponíveis para sync de roleta", e);
-          }
-        }
 
         let needsRefetch = false;
         for (const m of members) {
@@ -171,9 +162,11 @@ export function AgentsProvider({
         agentsCooldownUntilRef.current = Date.now() + 2000;
       }
     },
-    [beginScopedRequest, getPermissions, listCompanyMembers, mapBrokersToAgents],
+    [beginScopedRequest, listCompanyMembers, mapBrokersToAgents],
   );
 
+  // refreshBrokers é estritamente somente leitura (GET /brokers): nunca dispara
+  // POST/PUT em boot, foco de janela ou reconciliação automática.
   const refreshBrokers = useCallback(() => {
     const scope = `${isAuthenticated}:${companyId ?? ""}`;
     const existing = refreshPromiseRef.current;
@@ -196,7 +189,6 @@ export function AgentsProvider({
         }
       }
 
-      let brokersData: BrokerDTO[] = [];
       try {
         const response = await retry(() => brokerService.getAll(), {
           attempts: 3,
@@ -208,7 +200,7 @@ export function AgentsProvider({
         if (!isCurrent()) return;
         if (agentsVersionRef.current !== fetchVersion) return;
         if (Date.now() < agentsCooldownUntilRef.current) return;
-        brokersData = response.data?.data || [];
+        const brokersData = response.data?.data || [];
 
         const mappedAgents = mapBrokersToAgents(brokersData);
         setAgents(mappedAgents);
@@ -218,9 +210,6 @@ export function AgentsProvider({
         if (isAbortedError(error as any)) return;
         console.error("Erro ao buscar corretores após retries:", error);
       }
-
-      if (!resolvedCompanyId || !isCurrent()) return;
-      await syncBrokersWithMembers(resolvedCompanyId, brokersData);
     })().finally(() => {
       if (refreshPromiseRef.current?.promise === promise) {
         refreshPromiseRef.current = null;
@@ -229,7 +218,25 @@ export function AgentsProvider({
 
     refreshPromiseRef.current = { scope, promise };
     return promise;
-  }, [beginScopedRequest, companyId, isAuthenticated, mapBrokersToAgents, syncBrokersWithMembers]);
+  }, [beginScopedRequest, companyId, isAuthenticated, mapBrokersToAgents]);
+
+  const syncBrokers = useCallback(async () => {
+    if (!isAuthenticated || !companyId || !canWriteBrokers || !listCompanyMembers) {
+      return;
+    }
+    const isCurrent = beginScopedRequest();
+    try {
+      const response = await brokerService.getAll();
+      if (!isCurrent()) return;
+      const brokersData = response.data?.data || [];
+      await syncBrokersWithMembers(companyId, brokersData);
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (!isAbortedError(error as any)) {
+        console.warn("[brokers] sincronização explícita falhou", error);
+      }
+    }
+  }, [beginScopedRequest, canWriteBrokers, companyId, isAuthenticated, listCompanyMembers, syncBrokersWithMembers]);
 
   useEffect(() => {
     const scope = `${isAuthenticated}:${companyId ?? ""}`;
@@ -300,8 +307,9 @@ export function AgentsProvider({
     () => ({
       agents: agentsWithMe,
       refreshBrokers,
+      syncBrokers,
     }),
-    [agentsWithMe, refreshBrokers],
+    [agentsWithMe, refreshBrokers, syncBrokers],
   );
 
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;

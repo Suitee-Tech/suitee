@@ -46,6 +46,7 @@ function AdminProvidersInner({ children }: { children: ReactNode }) {
             <FocusModeProvider>
               <SharedViewPreferencesProvider
                 userId={user?.id}
+                companyId={companyId}
                 remoteClient={VIEW_PREFERENCES_REMOTE_CLIENT}
               >
                 <AdminDomainProviders isAuthenticated={isAuthenticated} companyId={companyId}>

@@ -210,6 +210,9 @@ jobs:
       - name: Run repository invariants
         run: make check
 
+      - name: Run deployment script tests
+        run: make test-deployment
+
   documentation:
     runs-on: ubuntu-latest
     steps:
@@ -296,7 +299,7 @@ jobs:
       - name: Compile Python sources and run OCR unit tests
         run: |
           python -m compileall -q toca-ocr/app toca-ocr/tests
-          python -m pip install --no-cache-dir pytest fastapi httpx python-multipart
+          python -m pip install --no-cache-dir -r toca-ocr/requirements-dev.txt
           pytest -q toca-ocr/tests
 
       - uses: docker/setup-buildx-action@18ce135bb5112fa8ce4ed6c17ab05699d7f3a5e0 # v3.11.0

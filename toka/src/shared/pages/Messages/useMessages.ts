@@ -22,7 +22,7 @@ import { useAgentsContext } from "../../context/AgentsContext";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../ws/useWsSubscription";
 import type { WSEvent } from "../../ws/wsManager";
-import { getAccessToken, toGatewayUrl, withGatewayToken } from "../../services/api";
+import { toGatewayUrl } from "../../services/api";
 import { useConfirmAction } from "../../hooks/useConfirmAction";
 
 export function useMessages() {
@@ -108,6 +108,13 @@ export function useMessages() {
   const activeChannelIdRef = useRef(activeChannelId);
   const resolveParticipantNameRef = useRef<(id: string, name?: string) => string>(() => "");
   const lastMarkReadRef = useRef<{ channelId: string; time: number }>({ channelId: "", time: 0 });
+  const attemptedParticipantIdsRef = useRef<Set<string>>(new Set());
+
+  const isUsefulParticipantName = useCallback((name: string | undefined, id: string): name is string => {
+    const trimmed = name?.trim();
+    if (!trimmed || trimmed === id) return false;
+    return !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+  }, []);
 
   useEffect(() => {
     activeChannelIdRef.current = activeChannelId;
@@ -148,13 +155,11 @@ export function useMessages() {
         }
       });
 
-      if (c.last_message) {
-        if (
-          !map.has(c.last_message.sender_id) ||
-          map.get(c.last_message.sender_id)?.name === c.last_message.sender_id
-        ) {
+      if (c.last_message && isUsefulParticipantName(c.last_message.sender_name, c.last_message.sender_id)) {
+        const existing = map.get(c.last_message.sender_id);
+        if (!existing || !isUsefulParticipantName(existing.name, c.last_message.sender_id)) {
           map.set(c.last_message.sender_id, {
-            name: c.last_message.sender_name,
+            name: c.last_message.sender_name.trim(),
             avatar: c.last_message.sender_avatar_url || c.last_message.sender_avatar,
           });
         }
@@ -162,16 +167,22 @@ export function useMessages() {
     });
 
     messages.forEach((m) => {
-      if (!map.has(m.sender_id) || map.get(m.sender_id)?.name === m.sender_id) {
-        map.set(m.sender_id, {
-          name: m.sender_name,
-          avatar: m.sender_avatar_url || m.sender_avatar,
-        });
+      if (isUsefulParticipantName(m.sender_name, m.sender_id)) {
+        const existing = map.get(m.sender_id);
+        if (!existing || !isUsefulParticipantName(existing.name, m.sender_id)) {
+          map.set(m.sender_id, {
+            name: m.sender_name.trim(),
+            avatar: m.sender_avatar_url || m.sender_avatar,
+          });
+        }
       }
     });
 
     return map;
-  }, [user, agents, leads, channels, messages, companyMembers, fetchedParticipants]);
+  }, [user, agents, leads, channels, messages, companyMembers, fetchedParticipants, isUsefulParticipantName]);
+
+  const knownUsersMapRef = useRef(knownUsersMap);
+  knownUsersMapRef.current = knownUsersMap;
 
   // ─── Resolvers de participante ────────────────────────────────────────────
   const resolveParticipantName = useCallback(
@@ -378,36 +389,54 @@ export function useMessages() {
       for (const p of activeChannel.participants) {
         if (cancelled) return;
         const pId = typeof p === "string" ? p : p.id;
-        if (knownUsersMap.has(pId) || fetchedParticipants[pId]) continue;
-        setFetchedParticipants((prev) => ({ ...prev, [pId]: { name: pId } }));
+        if (!pId || knownUsersMapRef.current.has(pId) || attemptedParticipantIdsRef.current.has(pId)) {
+          continue;
+        }
+        attemptedParticipantIdsRef.current.add(pId);
 
+        let resolved = false;
         try {
           const brokerResp = await brokerService.getById(pId);
-          if (cancelled) return;
+          if (cancelled) {
+            attemptedParticipantIdsRef.current.delete(pId);
+            return;
+          }
           const b = brokerResp.data?.data;
           if (b?.name) {
             setFetchedParticipants((prev) => ({ ...prev, [pId]: { name: b.name, avatar: b.avatar } }));
-            continue;
+            resolved = true;
           }
         } catch {
-          // corretor não encontrado — tentar como lead
+          if (cancelled) {
+            attemptedParticipantIdsRef.current.delete(pId);
+            return;
+          }
         }
+        if (resolved) continue;
+
         try {
           const lead = await leadService.getById(pId);
-          if (cancelled) return;
+          if (cancelled) {
+            attemptedParticipantIdsRef.current.delete(pId);
+            return;
+          }
           if (lead?.name) {
             setFetchedParticipants((prev) => ({
               ...prev,
               [pId]: { name: lead.name, avatar: (lead as unknown as Record<string, unknown>).avatar as string | undefined },
             }));
           }
-        } catch {}
+        } catch {
+          if (cancelled) {
+            attemptedParticipantIdsRef.current.delete(pId);
+          }
+        }
       }
     };
 
-    fetchAll();
+    void fetchAll();
     return () => { cancelled = true; };
-  }, [activeChannel?.participants, knownUsersMap, fetchedParticipants]);
+  }, [activeChannel?.participants]);
 
   // ─── Handler WebSocket ────────────────────────────────────────────────────
   const handleWsEvent = useCallback(
@@ -770,7 +799,7 @@ export function useMessages() {
           rawUrl = "/api/v1/channels/" + activeChannelId + "/messages/attachments/" + encodeURIComponent(filename) + "/download";
         }
       }
-      return withGatewayToken(getAttachmentUrl(rawUrl), getAccessToken());
+      return getAttachmentUrl(rawUrl);
     },
     [activeChannelId],
   );

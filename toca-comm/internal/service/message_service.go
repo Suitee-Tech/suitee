@@ -59,6 +59,18 @@ func attachmentDownloadPath(channelID, attachmentID string) string {
 	return "/api/v1/channels/" + url.PathEscape(channelID) + "/messages/attachments/" + url.PathEscape(attachmentID) + "/download"
 }
 
+func sanitizeAttachmentSegment(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "." || trimmed == ".." || strings.ContainsAny(trimmed, "/\\\x00") || strings.Contains(trimmed, "..") {
+		return "", message.ErrInvalidAttachment
+	}
+	return trimmed, nil
+}
+
+func attachmentStorageKey(tenantID, channelID, attachmentID string) string {
+	return tenantID + "/" + channelID + "/" + attachmentID
+}
+
 // CreateChannel creates a new messaging channel for a tenant
 func (s *MessageService) CreateChannel(ctx context.Context, name string, channelType message.ChannelType, participants []string, entityID, entityType string) (*message.Channel, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
@@ -816,7 +828,17 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 
 	// Add support for attachments
 	if attachments, ok := ctx.Value(CtxAttachments).([]message.Attachment); ok && len(attachments) > 0 {
-		msg.Attachments = attachments
+		sanitized := make([]message.Attachment, 0, len(attachments))
+		for _, att := range attachments {
+			cleanID, cleanErr := sanitizeAttachmentSegment(att.ID)
+			if cleanErr != nil {
+				return nil, cleanErr
+			}
+			att.ID = cleanID
+			att.URL = attachmentDownloadPath(channelID, cleanID)
+			sanitized = append(sanitized, att)
+		}
+		msg.Attachments = sanitized
 	}
 
 	// Execute Slash Commands
@@ -1077,6 +1099,10 @@ func (s *MessageService) CreateTemplate(ctx context.Context, name, category, con
 
 // UploadAttachment handles file upload and returns an attachment object
 func (s *MessageService) UploadAttachment(ctx context.Context, channelID string, filename string, displayName string, contentType string, size int64, content io.Reader) (*message.Attachment, error) {
+	cleanFilename, err := sanitizeAttachmentSegment(filename)
+	if err != nil {
+		return nil, err
+	}
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
 		return nil, errors.New("tenant ID is required")
@@ -1092,17 +1118,19 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	}
 	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
-	// Upload to storage
+	// Upload to storage scoped by tenant and channel so attachments are never
+	// readable across channels or tenants even by guessing IDs.
 	bucket := "toca-message-attachments"
-	_, err = s.storage.Upload(ctx, bucket, filename, contentType, content)
+	objectKey := attachmentStorageKey(ch.TenantID, channelID, cleanFilename)
+	_, err = s.storage.Upload(ctx, bucket, objectKey, contentType, content)
 	if err != nil {
 		return nil, err
 	}
 
 	attachment := &message.Attachment{
-		ID:   filename, // Could use a UUID here
+		ID:   cleanFilename,
 		Name: displayName,
-		URL:  attachmentDownloadPath(channelID, filename),
+		URL:  attachmentDownloadPath(channelID, cleanFilename),
 		Type: contentType,
 		Size: size,
 	}
@@ -1111,6 +1139,10 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 }
 
 func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID, attachmentID string) (string, error) {
+	cleanID, err := sanitizeAttachmentSegment(attachmentID)
+	if err != nil {
+		return "", err
+	}
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
 		tenantID = ""
@@ -1125,7 +1157,8 @@ func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID
 	}
 	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
-	storageURL, err := s.storage.GetPresignedURL(ctx, "toca-message-attachments", attachmentID, 15*time.Minute)
+	objectKey := attachmentStorageKey(ch.TenantID, channelID, cleanID)
+	storageURL, err := s.storage.GetPresignedURL(ctx, "toca-message-attachments", objectKey, 15*time.Minute)
 	if err != nil {
 		return "", err
 	}
@@ -1330,11 +1363,19 @@ func (s *MessageService) handleSlashCommand(ctx context.Context, channelID, cont
 
 	switch cmd {
 	case "/encerrar":
+		role, _ := pkgcontext.GetFunctionalRole(ctx)
+		if strings.EqualFold(strings.TrimSpace(role), "cliente") {
+			return nil, message.ErrForbidden
+		}
 		if err := s.UpdateChannelStatus(ctx, channelID, message.ChannelStatusClosed); err != nil {
 			return nil, err
 		}
 		msg.Content = "Canal encerrado pelo usuário."
 	case "/arquivar":
+		role, _ := pkgcontext.GetFunctionalRole(ctx)
+		if strings.EqualFold(strings.TrimSpace(role), "cliente") {
+			return nil, message.ErrForbidden
+		}
 		// Assuming we had an archived status
 		if err := s.UpdateChannelStatus(ctx, channelID, "archived"); err != nil {
 			return nil, err
