@@ -152,6 +152,8 @@ func shouldForceReadToolFallback(assistantContent string, userMessage string) bo
 		strings.Contains(u, "exiba") ||
 		strings.Contains(u, "quais ") ||
 		strings.Contains(u, "me traga") ||
+		strings.Contains(u, "resum") ||
+		strings.Contains(u, "encontre") ||
 		strings.Contains(u, "recent") ||
 		strings.Contains(u, "últim") ||
 		strings.Contains(u, "ultim") ||
@@ -168,7 +170,17 @@ func shouldForceReadToolFallback(assistantContent string, userMessage string) bo
 		strings.Contains(u, "metrica") ||
 		strings.Contains(u, "performance") ||
 		strings.Contains(u, "fechad") ||
-		strings.Contains(u, "ganh")
+		strings.Contains(u, "ganh") ||
+		strings.Contains(u, "match") ||
+		strings.Contains(u, "compatív") ||
+		strings.Contains(u, "compativ") ||
+		strings.Contains(u, "vistoria") ||
+		strings.Contains(u, "chamado") ||
+		strings.Contains(u, "inadimpl") ||
+		strings.Contains(u, "cobran") ||
+		strings.Contains(u, "repasse") ||
+		strings.Contains(u, "contrato") ||
+		strings.Contains(u, "corretor")
 	if !wantsData {
 		return false
 	}
@@ -236,12 +248,22 @@ func fallbackReadToolForUserMessage(userMessage string, screenContext any, toolI
 
 	switch entity {
 	case "lead":
+		if (strings.Contains(msg, "match") || strings.Contains(msg, "compat") || strings.Contains(msg, "imóve") || strings.Contains(msg, "imove")) && entityID != "" {
+			if _, ok := toolIndex["get_matched_properties"]; ok {
+				return "get_matched_properties", map[string]any{"lead_id": entityID, "limit": limit}
+			}
+		}
 		if wantsDetail {
 			if _, ok := toolIndex["get_lead_by_id"]; ok && entityID != "" {
 				return "get_lead_by_id", map[string]any{"lead_id": entityID}
 			}
 		}
 	case "property":
+		if strings.Contains(msg, "vistoria") && entityID != "" {
+			if _, ok := toolIndex["search_inspections"]; ok {
+				return "search_inspections", map[string]any{"property_id": entityID, "limit": limit}
+			}
+		}
 		if wantsDetail {
 			if _, ok := toolIndex["get_property_by_id"]; ok && entityID != "" {
 				return "get_property_by_id", map[string]any{"property_id": entityID}
@@ -256,6 +278,23 @@ func fallbackReadToolForUserMessage(userMessage string, screenContext any, toolI
 	}
 
 	switch {
+	case strings.Contains(msg, "template") && strings.Contains(msg, "checklist"):
+		if _, ok := toolIndex["list_checklist_templates"]; ok {
+			return "list_checklist_templates", map[string]any{}
+		}
+	case strings.HasPrefix(msg, "/match"):
+		if entity == "lead" && entityID != "" {
+			if _, ok := toolIndex["get_matched_properties"]; ok {
+				return "get_matched_properties", map[string]any{"lead_id": entityID, "limit": limit}
+			}
+		}
+	case wantsAnalytics && (strings.Contains(msg, "deal") || strings.Contains(msg, "negóci") || strings.Contains(msg, "negocia") || strings.Contains(msg, "venda") || strings.Contains(msg, "pipeline")):
+		if _, ok := toolIndex["get_deal_stats"]; ok && !strings.Contains(msg, "lista") && !strings.Contains(msg, "etapa") {
+			return "get_deal_stats", map[string]any{}
+		}
+		if _, ok := toolIndex["get_deals_pipeline"]; ok {
+			return "get_deals_pipeline", map[string]any{"limit": limit}
+		}
 	case wantsAnalytics:
 		if (strings.Contains(msg, "lead") || strings.Contains(label, "lead")) && !strings.Contains(msg, "deal") && !strings.Contains(msg, "negóci") && !strings.Contains(msg, "negocia") {
 			if _, ok := toolIndex["search_leads"]; ok {
@@ -268,6 +307,53 @@ func fallbackReadToolForUserMessage(userMessage string, screenContext any, toolI
 		if _, ok := toolIndex["get_deals_pipeline"]; ok {
 			return "get_deals_pipeline", map[string]any{}
 		}
+	case strings.Contains(msg, "como ") || strings.Contains(msg, "ajuda") || strings.Contains(msg, "tutorial") || strings.Contains(msg, "passo a passo"):
+		if _, ok := toolIndex["search_help"]; ok {
+			return "search_help", map[string]any{"query": strings.TrimSpace(userMessage), "limit": 5}
+		}
+	case strings.Contains(msg, "vistoria") || strings.Contains(msg, "inspeç") || strings.Contains(msg, "inspec"):
+		if _, ok := toolIndex["search_inspections"]; ok {
+			return "search_inspections", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "chamado") || strings.Contains(msg, "manutenç") || strings.Contains(msg, "manutenc") || strings.Contains(msg, "ticket"):
+		if _, ok := toolIndex["search_tickets"]; ok {
+			return "search_tickets", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "repasse"):
+		if _, ok := toolIndex["search_transfers"]; ok {
+			return "search_transfers", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "cobranç") || strings.Contains(msg, "cobranc") || strings.Contains(msg, "boleto") || strings.Contains(msg, "em atraso"):
+		if _, ok := toolIndex["search_charges"]; ok {
+			args := map[string]any{"limit": limit}
+			if strings.Contains(msg, "atraso") || strings.Contains(msg, "vencid") {
+				args["status"] = "OVERDUE"
+			}
+			return "search_charges", args
+		}
+	case strings.Contains(msg, "inadimpl"):
+		if _, ok := toolIndex["get_financial_dashboard"]; ok {
+			return "get_financial_dashboard", map[string]any{}
+		}
+	case strings.Contains(msg, "resumo financeiro") || strings.Contains(msg, "/financeiro") || strings.Contains(msg, "financeir"):
+		if _, ok := toolIndex["get_financial_summary"]; ok && !strings.Contains(msg, "lançament") && !strings.Contains(msg, "lancament") {
+			return "get_financial_summary", map[string]any{}
+		}
+		if _, ok := toolIndex["search_transactions"]; ok {
+			return "search_transactions", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "contrato"):
+		if _, ok := toolIndex["get_contracts"]; ok {
+			return "get_contracts", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "documento"):
+		if _, ok := toolIndex["get_documents"]; ok {
+			return "get_documents", map[string]any{"limit": limit}
+		}
+	case strings.Contains(msg, "corretor"):
+		if _, ok := toolIndex["get_brokers"]; ok {
+			return "get_brokers", map[string]any{"limit": limit}
+		}
 	case strings.Contains(msg, "lead") || strings.Contains(label, "lead"):
 		if _, ok := toolIndex["search_leads"]; ok {
 			return "search_leads", map[string]any{"limit": limit}
@@ -276,7 +362,10 @@ func fallbackReadToolForUserMessage(userMessage string, screenContext any, toolI
 		if _, ok := toolIndex["search_properties"]; ok {
 			return "search_properties", map[string]any{"limit": limit}
 		}
-	case strings.Contains(msg, "agenda") || strings.Contains(msg, "compromiss") || strings.Contains(msg, "calend"):
+	case strings.Contains(msg, "agenda") || strings.Contains(msg, "compromiss") || strings.Contains(msg, "calend") || strings.Contains(msg, "visita"):
+		if _, ok := toolIndex["search_appointments"]; ok {
+			return "search_appointments", map[string]any{"limit": limit}
+		}
 		if _, ok := toolIndex["get_calendar_events"]; ok {
 			return "get_calendar_events", map[string]any{"limit": limit}
 		}

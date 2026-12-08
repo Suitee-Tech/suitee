@@ -284,11 +284,15 @@ export const listTools = async (): Promise<ToolsResponse> => {
 export const getSuggestions = async (
   screenLabel: string,
   screenPath?: string,
+  entity?: string,
+  entityId?: string,
 ): Promise<Array<{ label: string; prompt: string }>> => {
-  const q = encodeURIComponent(screenLabel || 'Tela atual');
-  const p = encodeURIComponent(screenPath || '');
-  const qs = p ? `screen_label=${q}&screen_path=${p}` : `screen_label=${q}`;
-  const r = await api.get(`ai/suggestions?${qs}`);
+  const params = new URLSearchParams();
+  params.set('screen_label', screenLabel || 'Tela atual');
+  if (screenPath) params.set('screen_path', screenPath);
+  if (entity) params.set('entity', entity);
+  if (entityId) params.set('entity_id', entityId);
+  const r = await api.get(`ai/suggestions?${params.toString()}`);
   const data = r.data?.data ?? r.data;
   return data?.suggestions ?? [];
 };
