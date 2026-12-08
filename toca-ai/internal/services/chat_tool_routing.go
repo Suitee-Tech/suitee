@@ -88,9 +88,9 @@ func (s *ChatService) llmInterpretToolResult(ctx context.Context, userMessage st
 		"Não escreva menu de opções genérico.\n" +
 		"Se usar links ou open_path, use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
 	if listWanted {
-		sys += "O usuário pediu explicitamente uma listagem. Você pode usar no máximo 1 bloco ```suitee_cards``` (ou ```suitee_a2ui``` com `SuiteePropertyCard`) para listar entidades navegáveis com open_path. Use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
+		sys += "O usuário pediu explicitamente uma listagem. Você pode usar no máximo 1 bloco ```suitee_cards``` no formato objeto `{\"title\":\"...\",\"items\":[{\"title\":\"...\",\"subtitle\":\"...\",\"badges\":[\"...\"],\"status_color\":\"green|yellow|red|gray\",\"open_path\":\"/rota/{id}\"}]}` (nunca array solto) ou 1 bloco ```suitee_a2ui``` v1.0 com `SuiteePropertyCard`. Use rotas canônicas: /leads/{id}, /imoveis/{id}, /esteira/deals/{id}, /contratos/{id}, /financeiro/repasses, /financeiro/cobrancas. Nunca use /properties, /deals, /transfers ou /finance.\n"
 	} else {
-		sys += "O usuário NÃO pediu listagem explícita. Prefira análise estruturada em Markdown e, quando houver múltiplos KPIs numéricos ou séries mensais reais nos dados, você pode resumir com um painel ```suitee_a2ui``` (`SuiteeMetricCard` / `SuiteeChartCard`). Não invente métricas.\n"
+		sys += "O usuário NÃO pediu listagem explícita. Prefira análise estruturada em Markdown e, quando houver múltiplos KPIs numéricos ou séries mensais reais nos dados, resuma com no máximo 1 bloco ```suitee_a2ui``` v1.0 (array de envelopes `createSurface` + `updateComponents`, usando `SuiteeMetricCard` com `label`, `value`, `change`, `tone` em `ok|warning|critical|info` — nunca `{type, props}`). Não invente métricas.\n"
 	}
 
 	msgs := []DeepseekMessage{
@@ -301,6 +301,59 @@ type suiteeAction struct {
 	InputsDefault  any    `json:"inputs_default,omitempty"`
 }
 
+func actionTitleForTool(toolName string) string {
+	switch strings.TrimSpace(toolName) {
+	case "create_lead":
+		return "Criar novo lead"
+	case "update_lead":
+		return "Atualizar lead"
+	case "add_lead_note", "add_lead_note_from_screen":
+		return "Adicionar nota ao lead"
+	case "create_property":
+		return "Cadastrar imóvel"
+	case "add_property_owner":
+		return "Vincular proprietário ao imóvel"
+	case "link_lead_to_property":
+		return "Vincular lead interessado ao imóvel"
+	case "unlink_lead_from_property":
+		return "Desvincular lead do imóvel"
+	case "set_property_active_deal":
+		return "Definir negociação ativa do imóvel"
+	case "create_deal":
+		return "Criar negociação"
+	case "create_deal_from_lead_and_property":
+		return "Criar negociação (lead + imóvel)"
+	case "update_deal_status":
+		return "Atualizar etapa da negociação"
+	case "init_deal_checklist":
+		return "Iniciar checklist da negociação"
+	case "add_deal_checklist_item":
+		return "Adicionar item ao checklist"
+	case "solicit_deal_checklist_item":
+		return "Solicitar documento do checklist"
+	case "update_deal_checklist_item_status":
+		return "Atualizar status do item do checklist"
+	case "remove_deal_checklist_item":
+		return "Remover item do checklist"
+	case "create_contract":
+		return "Gerar contrato"
+	case "create_appointment":
+		return "Agendar compromisso"
+	case "update_appointment":
+		return "Atualizar compromisso"
+	case "create_inspection":
+		return "Criar vistoria"
+	case "update_inspection":
+		return "Atualizar vistoria"
+	default:
+		clean := strings.ReplaceAll(strings.TrimSpace(toolName), "_", " ")
+		if clean == "" {
+			return "Confirmar ação"
+		}
+		return "Confirmar: " + clean
+	}
+}
+
 func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolCall, toolIndex map[string]DeepseekTool, screenContext any) string {
 	if strings.Contains(content, "```suitee_action") {
 		return content
@@ -316,21 +369,16 @@ func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolC
 			continue
 		}
 
-		title := strings.ReplaceAll(strings.TrimSpace(tc.Function.Name), "_", " ")
-		if title == "" {
-			title = "Executar ação"
-		} else {
-			title = "Executar " + title
-		}
+		title := actionTitleForTool(tc.Function.Name)
 
 		a := suiteeAction{
 			ActionID:       tc.ID,
 			ToolName:       tc.Function.Name,
 			Title:          title,
-			Description:    "Posso executar esta ação no sistema. Revise os campos e confirme para continuar.",
-			ConfirmMessage: "CONFIRMAR " + tc.Function.Name,
-			Prefill:        "CONFIRMAR " + tc.Function.Name,
-			PrimaryLabel:   "Executar",
+			Description:    "Revise os campos abaixo e clique em Confirmar para executar esta ação no sistema.",
+			ConfirmMessage: "Confirmar: " + title,
+			Prefill:        "Confirmar: " + title,
+			PrimaryLabel:   "Confirmar",
 			SecondaryLabel: "Editar",
 		}
 		if t, ok := toolIndex[tc.Function.Name]; ok {

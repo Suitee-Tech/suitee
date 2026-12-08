@@ -82,4 +82,34 @@ describe("VerifySignature", () => {
       screen.getByText("Nenhum registro de assinatura eletrônica foi encontrado para este código."),
     ).toBeInTheDocument();
   });
+
+  it("normalizes /verify/20<uuid> URL artifact to the canonical contract UUID", async () => {
+    mocks.fetchPublicSignatureVerification.mockResolvedValue({
+      contract_id: "b3a352d4-83dc-4209-92d0-fe70c684d2aa",
+      envelope_id: "5ba64ede-ea97-46ae-a966-83a87cd0847c",
+      kind: "contract",
+      status: "FINISHED",
+      verified: true,
+      created_at: "2026-12-07T11:25:54Z",
+      completed_at: "2026-12-07T11:27:19Z",
+      documents: [{ filename: "contrato.pdf", sha256: "80ce0aa8" }],
+      signers: [],
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/verify/20b3a352d4-83dc-4209-92d0-fe70c684d2aa"]}>
+        <Routes>
+          <Route path="/verify/:contractId" element={<VerifySignature />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Documento assinado e autêntico")).toBeInTheDocument();
+    });
+    expect(mocks.fetchPublicSignatureVerification).toHaveBeenCalledWith(
+      "b3a352d4-83dc-4209-92d0-fe70c684d2aa",
+      expect.any(AbortSignal),
+    );
+  });
 });

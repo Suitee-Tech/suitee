@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -130,7 +131,7 @@ func (r *AuditReader) GetCertInfo(ctx context.Context, envelopeID, contractID, v
 	}
 
 	// Build verify URL.
-	verifyURL := verifyBaseURL
+	verifyURL := strings.TrimRight(strings.TrimSpace(verifyBaseURL), "/")
 	if contractID != "" {
 		if verifyURL != "" {
 			verifyURL = verifyURL + "/" + contractID

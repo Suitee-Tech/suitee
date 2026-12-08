@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/toca-signature/internal/documenso"
+	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 	"github.com/oginoino/toca/toca-signature/internal/pdf"
 )
 
@@ -29,6 +31,7 @@ type DocumensoProxyHandler struct {
 	db          *documenso.DBReader
 	certifier   *pdf.Certifier
 	auditReader *documenso.AuditReader
+	repo        envelope.Repository
 }
 
 // NewDocumensoProxyHandler creates a handler backed by the given DBReader.
@@ -43,6 +46,13 @@ func NewDocumensoProxyHandler(db *documenso.DBReader) *DocumensoProxyHandler {
 func (h *DocumensoProxyHandler) WithCertifier(c *pdf.Certifier, ar *documenso.AuditReader) *DocumensoProxyHandler {
 	h.certifier = c
 	h.auditReader = ar
+	return h
+}
+
+// WithEnvelopeRepo wires the signature envelope repository so certification can
+// resolve contract UUIDs by external envelope ID when ?contract_id= is omitted.
+func (h *DocumensoProxyHandler) WithEnvelopeRepo(repo envelope.Repository) *DocumensoProxyHandler {
+	h.repo = repo
 	return h
 }
 
@@ -104,13 +114,14 @@ func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pd
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	// contractID can be passed as ?contract_id= or derived from the envelope title.
-	contractID := strings.TrimSpace(c.Query("contract_id"))
-
-	verifyBaseURL := strings.TrimSpace(os.Getenv("VERIFY_BASE_URL"))
+	verifyBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("VERIFY_BASE_URL")), "/")
 	if verifyBaseURL == "" {
 		verifyBaseURL = "https://app.suitee.com.br/verify"
 	}
+
+	// Resolve contractID upfront via ?contract_id= or local envelope lookup so
+	// descriptive titles ("Contrato - Apartamento ...") never leak into VerifyURL.
+	contractID := ResolveDocumensoContractID(ctx, c.Query("contract_id"), envelopeID, "", h.repo)
 
 	info, err := h.auditReader.GetCertInfo(ctx, envelopeID, contractID, verifyBaseURL)
 	if err != nil {
@@ -118,15 +129,13 @@ func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pd
 		return pdfBytes
 	}
 
-	// If contractID was empty, try extracting from envelope title (format:
-	// "Contrato <uuid>" as written by CreateEnvelope in documenso/client.go).
 	if info.ContractID == "" {
-		if t := info.Title; strings.HasPrefix(t, "Contrato ") {
-			info.ContractID = strings.TrimPrefix(t, "Contrato ")
-		}
+		info.ContractID = ResolveDocumensoContractID(ctx, "", envelopeID, info.Title, h.repo)
 	}
-	if info.VerifyURL == verifyBaseURL && info.ContractID != "" {
+	if info.ContractID != "" {
 		info.VerifyURL = verifyBaseURL + "/" + info.ContractID
+	} else {
+		info.VerifyURL = verifyBaseURL
 	}
 
 	certified, err := h.certifier.Certify(ctx, pdfBytes, *info)
@@ -137,4 +146,38 @@ func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pd
 	log.Printf("certify: PDF certified successfully envelope=%s contract=%s bytes_in=%d bytes_out=%d",
 		envelopeID, info.ContractID, len(pdfBytes), len(certified))
 	return certified
+}
+
+var embeddedUUIDPattern = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
+
+// ResolveDocumensoContractID resolves a canonical contract UUID from (in order):
+// explicit ?contract_id= query param, signature.envelopes lookup by external
+// envelope ID, or a strict UUID match inside the envelope title.
+func ResolveDocumensoContractID(ctx context.Context, queryContractID, envelopeID, title string, repo envelope.Repository) string {
+	if id, ok := parseCanonicalUUID(queryContractID); ok {
+		return id
+	}
+	if repo != nil && strings.TrimSpace(envelopeID) != "" {
+		if env, err := repo.GetByExternalID(ctx, strings.TrimSpace(envelopeID)); err == nil && env != nil {
+			if id, ok := parseCanonicalUUID(env.ContractID); ok {
+				return id
+			}
+			if id, ok := parseCanonicalUUID(env.ID); ok {
+				return id
+			}
+		}
+	}
+	for _, prefix := range []string{"Contrato ", "Distrato "} {
+		if strings.HasPrefix(title, prefix) {
+			if id, ok := parseCanonicalUUID(strings.TrimPrefix(title, prefix)); ok {
+				return id
+			}
+		}
+	}
+	if match := embeddedUUIDPattern.FindString(title); match != "" {
+		if id, ok := parseCanonicalUUID(match); ok {
+			return id
+		}
+	}
+	return ""
 }

@@ -40,7 +40,7 @@ export function ChatHeader({
         : "bg-status-warning/50";
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4">
+    <header className={`flex ${isPage ? "h-16" : "h-14"} shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:px-4`}>
       <div className="flex min-w-0 items-center gap-2.5">
         <SuiteeIntelligenceMark size="md" live pulse="hover" overlay />
         <div className="min-w-0">
@@ -134,7 +134,7 @@ export function ChatHeader({
             size="icon"
             className="h-8 w-8 text-muted-foreground hover:bg-muted hover:text-foreground"
             onClick={onClose}
-            title="Fechar (Esc)"
+            title="Minimizar (Esc)"
             aria-label="Fechar painel"
           >
             <X className="h-4 w-4" />

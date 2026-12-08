@@ -8,6 +8,7 @@ import { cn } from "../../ui/utils";
 import { normalizeAiPath } from "../../utils/aiPaths";
 import { maskPiiText } from "../../utils/pii-mask";
 import { MaskedValue } from "./MaskedValue";
+import { formatAiDetailValuePtBR, translateFieldLabelPtBR, translateStatusTextPtBR } from "./components/chatConstants";
 
 export type SuiteeCardItem = {
   key?: string;
@@ -79,13 +80,13 @@ export function ResultCards({ block, revealablePii, conversationId, onOpen, onCo
               <CardHeader className="px-4 py-0 pb-0">
                 <CardTitle className="text-sm font-semibold text-foreground">{maskPiiText(it.title)}</CardTitle>
                 {(it.subtitle || "").trim() !== "" && (
-                  <div className="text-xs text-muted-foreground mt-0.5">{maskPiiText(it.subtitle!)}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">{translateStatusTextPtBR(maskPiiText(it.subtitle!))}</div>
                 )}
                 {Array.isArray(it.badges) && it.badges.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-1.5">
                     {it.badges.map((b) => (
                       <Badge key={b} variant="neutral" className="rounded-full text-caption">
-                        {maskPiiText(b)}
+                        {translateStatusTextPtBR(maskPiiText(b))}
                       </Badge>
                     ))}
                   </div>
@@ -99,7 +100,7 @@ export function ResultCards({ block, revealablePii, conversationId, onOpen, onCo
                         <span key={i} className="inline-flex items-center gap-1 text-caption text-muted-foreground">
                           <span className="text-foreground/75">{labelForMeta(m.kind)}: </span>
                           <MaskedValue
-                            value={m.value}
+                            value={formatAiDetailValuePtBR(m.value)}
                             kind={m.kind}
                             revealablePii={revealablePii}
                             conversationId={conversationId}
@@ -111,11 +112,11 @@ export function ResultCards({ block, revealablePii, conversationId, onOpen, onCo
                   {it.details && it.details.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
                       {it.details.slice(0, 6).map((d, i) => (
-                        <div key={i} className="flex items-center justify-between gap-2 text-caption text-muted-foreground">
-                          <span className="shrink-0 text-foreground/75">{d.label}</span>
-                          <span className="min-w-0 truncate">
+                        <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
+                          <span className="shrink-0 text-foreground/75">{translateFieldLabelPtBR(d.label)}</span>
+                          <span className="min-w-0 max-w-full break-words">
                             <MaskedValue
-                              value={d.value}
+                              value={formatAiDetailValuePtBR(d.value)}
                               revealablePii={revealablePii}
                               conversationId={conversationId}
                             />

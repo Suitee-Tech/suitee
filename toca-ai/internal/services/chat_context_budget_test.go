@@ -71,3 +71,53 @@ func TestBudgetHistoryForDeepseekDropsOldestWhenOverBudget(t *testing.T) {
 		t.Fatalf("history starts with orphan tool message: %d messages", len(out))
 	}
 }
+
+func TestBudgetHistoryForDeepseekCompactsBloatedJSONToolHistory(t *testing.T) {
+	hugeTool := `{"deals":[{"id":"d1","title":"Deal 1","history":[`
+	for i := 0; i < 30; i++ {
+		if i > 0 {
+			hugeTool += ","
+		}
+		hugeTool += `{"stage":"contato","note":"` + strings.Repeat("log_", 30) + `"}`
+	}
+	hugeTool += `]}],"total":1}`
+
+	messages := []DeepseekMessage{
+		{Role: "user", Content: "pergunta 1"},
+		{Role: "assistant", Content: "", ToolCalls: []DeepseekToolCall{{ID: "c1"}}},
+		{Role: "tool", ToolCallID: "c1", Name: "get_deals_pipeline", Content: hugeTool},
+		{Role: "assistant", Content: "resumo anterior"},
+		{Role: "user", Content: "pergunta atual"},
+	}
+
+	out := budgetHistoryForDeepseek(messages)
+	var toolMsg DeepseekMessage
+	for _, m := range out {
+		if m.Role == "tool" {
+			toolMsg = m
+		}
+	}
+	if len(toolMsg.Content) >= len(hugeTool)/2 {
+		t.Fatalf("expected historical JSON tool payload to be compacted, before=%d after=%d", len(hugeTool), len(toolMsg.Content))
+	}
+	if !strings.Contains(toolMsg.Content, `"_omitted_history_count":28`) {
+		t.Fatalf("expected omitted history count marker, got: %s", toolMsg.Content)
+	}
+}
+
+func TestCollectCurrentTurnToolOutputsPreservesAllToolsInTurn(t *testing.T) {
+	messages := []DeepseekMessage{
+		{Role: "user", Content: "antiga"},
+		{Role: "tool", Name: "old_tool", Content: `{"old":true}`},
+		{Role: "user", Content: "atual"},
+		{Role: "tool", Name: "get_financial_dashboard", Content: `{"revenue":100}`},
+		{Role: "tool", Name: "search_transfers", Content: `{"transfers":[{"id":"t1"}]}`},
+	}
+	got := collectCurrentTurnToolOutputs(messages)
+	if strings.Contains(got, "old_tool") {
+		t.Fatalf("unexpected previous-turn tool included: %s", got)
+	}
+	if !strings.Contains(got, "[get_financial_dashboard]") || !strings.Contains(got, "[search_transfers]") {
+		t.Fatalf("expected all current-turn tool outputs, got: %s", got)
+	}
+}

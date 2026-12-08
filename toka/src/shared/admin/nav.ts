@@ -34,8 +34,28 @@ import {
 
 type UserLike = { permission?: string; functional_role?: string } | null | undefined;
 
+export type SidebarIconMotion =
+  | "dashboard"
+  | "lift"
+  | "tilt"
+  | "spin"
+  | "orbit"
+  | "rewind"
+  | "turn"
+  | "swap"
+  | "stamp"
+  | "ring"
+  | "check"
+  | "chart"
+  | "crown"
+  | "trend"
+  | "exit"
+  | "nudge-left"
+  | "nudge-right";
+
 export type AdminNavItem = {
   icon: ComponentType<any>;
+  iconMotion?: SidebarIconMotion;
   label: string;
   to: string;
   permission?: string;
@@ -55,37 +75,37 @@ export type AdminNavGroup = {
 export const adminNavGroups: AdminNavGroup[] = [
   {
     title: "",
-    items: [{ icon: LayoutDashboard, label: "Painel", to: "/" }],
+    items: [{ icon: LayoutDashboard, iconMotion: "dashboard", label: "Painel", to: "/" }],
   },
   {
     title: "CRM & Relacionamento",
     permission: "module:crm",
     items: [
-      { icon: Users, label: "Leads (CRM)", to: "/leads", permission: "leads:read" },
-      { icon: Shuffle, label: "Roleta de Leads", to: "/roleta", permission: "leads:configure_roulette" },
-      { icon: MessageSquare, label: "Mensagens", to: "/mensagens", permission: "messages:read" },
-      { icon: CalendarDays, label: "Agenda", to: "/agenda", permission: "deals:read" },
+      { icon: Users, iconMotion: "tilt", label: "Leads (CRM)", to: "/leads", permission: "leads:read" },
+      { icon: Shuffle, iconMotion: "swap", label: "Roleta de Leads", to: "/roleta", permission: "leads:configure_roulette" },
+      { icon: MessageSquare, iconMotion: "tilt", label: "Mensagens", to: "/mensagens", permission: "messages:read" },
+      { icon: CalendarDays, iconMotion: "lift", label: "Agenda", to: "/agenda", permission: "deals:read" },
     ],
   },
   {
     title: "Portfólio & Negócios",
     permission: "module:portfolio",
     items: [
-      { icon: Building2, label: "Imóveis", to: "/imoveis", permission: "properties:read" },
-      { icon: Globe, label: "Site de imóveis", to: "/site", permission: "sites:read" },
-      { icon: FileCheck, label: "Esteira Digital", to: "/esteira", permission: "deals:read" },
-      { icon: FileSignature, label: "Contratos", to: "/contratos", permission: "contracts:read" },
-      { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato", permission: "templates:read" },
-      { icon: FileText, label: "Documentos", to: "/documentos", permission: "documents:read" },
+      { icon: Building2, iconMotion: "lift", label: "Imóveis", to: "/imoveis", permission: "properties:read" },
+      { icon: Globe, iconMotion: "orbit", label: "Site de imóveis", to: "/site", permission: "sites:read" },
+      { icon: FileCheck, iconMotion: "check", label: "Esteira Digital", to: "/esteira", permission: "deals:read" },
+      { icon: FileSignature, iconMotion: "tilt", label: "Contratos", to: "/contratos", permission: "contracts:read" },
+      { icon: FileText, iconMotion: "lift", label: "Modelos de Contrato", to: "/modelos-contrato", permission: "templates:read" },
+      { icon: FileText, iconMotion: "lift", label: "Documentos", to: "/documentos", permission: "documents:read" },
     ],
   },
   {
     title: "Gestão de Locação",
     permission: "module:rentals",
     items: [
-      { icon: Key, label: "Contratos de locação", to: "/locacao", permission: "rentals:read" },
-      { icon: Wrench, label: "Manutenção", to: "/manutencao", permission: "rentals:inspect" },
-      { icon: LifeBuoy, label: "Chamados (Portal)", to: "/chamados", permission: "tickets:read" },
+      { icon: Key, iconMotion: "turn", label: "Contratos de locação", to: "/locacao", permission: "rentals:read" },
+      { icon: Wrench, iconMotion: "turn", label: "Manutenção", to: "/manutencao", permission: "rentals:inspect" },
+      { icon: LifeBuoy, iconMotion: "orbit", label: "Chamados (Portal)", to: "/chamados", permission: "tickets:read" },
     ],
   },
   {
@@ -94,36 +114,36 @@ export const adminNavGroups: AdminNavGroup[] = [
     permission: "module:finance",
     collapsible: true,
     items: [
-      { icon: Wallet, label: "Painel financeiro", to: "/financeiro", permission: "finance:read" },
-      { icon: Inbox, label: "Lançamentos", to: "/financeiro/lancamentos", permission: "finance:read" },
-      { icon: Receipt, label: "Recebimentos", to: "/financeiro/cobrancas", permission: "finance:read" },
-      { icon: HandCoins, label: "Comissões", to: "/financeiro/comissoes", permission: "finance:read" },
-      { icon: Banknote, label: "Adiantamentos", to: "/financeiro/adiantamentos", permission: "finance:read" },
-      { icon: Stamp, label: "Impostos retidos", to: "/financeiro/impostos", permission: "finance:read" },
-      { icon: ArrowLeftRight, label: "Repasses", to: "/financeiro/repasses", permission: "finance:read" },
-      { icon: Landmark, label: "Contas & encargos", to: "/financeiro/contas", permission: "finance:read" },
-      { icon: Repeat, label: "Conferência", to: "/financeiro/conciliacao", permission: "finance:read" },
-      { icon: BadgeDollarSign, label: "Ordens de pagamento", to: "/financeiro/payouts", permission: "finance:read" },
-      { icon: FileBarChart, label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
-      { icon: AlertCircle, label: "Inadimplência", to: "/inadimplencia", permission: "charges:read" },
+      { icon: Wallet, iconMotion: "lift", label: "Painel financeiro", to: "/financeiro", permission: "finance:read" },
+      { icon: Inbox, iconMotion: "lift", label: "Lançamentos", to: "/financeiro/lancamentos", permission: "finance:read" },
+      { icon: Receipt, iconMotion: "tilt", label: "Recebimentos", to: "/financeiro/cobrancas", permission: "finance:read" },
+      { icon: HandCoins, iconMotion: "tilt", label: "Comissões", to: "/financeiro/comissoes", permission: "finance:read" },
+      { icon: Banknote, iconMotion: "lift", label: "Adiantamentos", to: "/financeiro/adiantamentos", permission: "finance:read" },
+      { icon: Stamp, iconMotion: "stamp", label: "Impostos retidos", to: "/financeiro/impostos", permission: "finance:read" },
+      { icon: ArrowLeftRight, iconMotion: "swap", label: "Repasses", to: "/financeiro/repasses", permission: "finance:read" },
+      { icon: Landmark, iconMotion: "lift", label: "Contas & encargos", to: "/financeiro/contas", permission: "finance:read" },
+      { icon: Repeat, iconMotion: "spin", label: "Conferência", to: "/financeiro/conciliacao", permission: "finance:read" },
+      { icon: BadgeDollarSign, iconMotion: "check", label: "Ordens de pagamento", to: "/financeiro/payouts", permission: "finance:read" },
+      { icon: FileBarChart, iconMotion: "chart", label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
+      { icon: AlertCircle, iconMotion: "ring", label: "Inadimplência", to: "/inadimplencia", permission: "charges:read" },
     ],
   },
   {
     title: "Inteligência & Expansão",
     permission: "module:intelligence",
     items: [
-      { icon: FileBarChart, label: "Relatórios", to: "/relatorios", permission: "reports:read", planFeature: "reports" },
-      { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros", permission: "partnerships:read" },
+      { icon: FileBarChart, iconMotion: "chart", label: "Relatórios", to: "/relatorios", permission: "reports:read", planFeature: "reports" },
+      { icon: Handshake, iconMotion: "tilt", label: "Parceiros & Franquias", to: "/parceiros", permission: "partnerships:read" },
     ],
   },
   {
     title: "Administração",
     items: [
-      { icon: Building2, label: "Empresas", to: "/empresas", permission: "company:read_members" },
-      { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura", permission: "module:admin" },
-      { icon: History, label: "Trilha de auditoria", to: "/audit-trail", permission: "system:view_audit_trail" },
-      { icon: Settings, label: "Configurações", to: "/configuracoes" },
-      { icon: HelpCircle, label: "Ajuda & Documentação", to: "/ajuda" },
+      { icon: Building2, iconMotion: "lift", label: "Empresas", to: "/empresas", permission: "company:read_members" },
+      { icon: Crown, iconMotion: "crown", label: "Assinatura & Consumo", to: "/assinatura", permission: "module:admin" },
+      { icon: History, iconMotion: "rewind", label: "Trilha de auditoria", to: "/audit-trail", permission: "system:view_audit_trail" },
+      { icon: Settings, iconMotion: "spin", label: "Configurações", to: "/configuracoes" },
+      { icon: HelpCircle, iconMotion: "ring", label: "Ajuda & Documentação", to: "/ajuda" },
     ],
   },
 ];
