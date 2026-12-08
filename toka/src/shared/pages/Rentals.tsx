@@ -58,7 +58,7 @@ import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
 import type { ReminderRule } from "../services/reminderRule.service";
-import { formatCurrencyBRL, formatISODateBR, parseMoneyBR } from "../utils/format";
+import { formatCurrencyBRL, formatDateISOBRT, formatISODateBR, monthStartISOBRT, parseMoneyBR } from "../utils/format";
 import { buildContractIssues, showContractIssueToasts } from "../utils/contractIssues";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useAuditLogContext } from "../context/AuditLogContext";
@@ -794,12 +794,12 @@ export function Rentals() {
        monthlyInterestPct: interest === "" ? "" : String(interest),
      });
    } else {
-     const today = new Date();
-     const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, Math.min(defaultDueDay, 28));
+     const [y, m] = formatDateISOBRT().split("-").map(Number);
+     const nextMonth = new Date(Date.UTC(y, m, Math.min(defaultDueDay, 28)));
      setChargeConfigForm({
        monthlyAmount: String(selectedContract.value ?? 0),
        defaultDueDay: String(defaultDueDay),
-       firstChargeDate: nextMonth.toISOString().split('T')[0],
+       firstChargeDate: nextMonth.toISOString().slice(0, 10),
        firstChargeType: "same_month_pro_rata",
        adminFeePct: adminFee === "" ? "" : String(adminFee),
        lateFeePct: lateFee === "" ? "" : String(lateFee),
@@ -906,9 +906,9 @@ export function Rentals() {
      return;
    }
 
-   const start = selectedContract.start_date?.split('T')[0] ?? new Date().toISOString().split('T')[0];
+   const start = selectedContract.start_date?.split('T')[0] ?? formatDateISOBRT();
    const end = selectedContract.end_date?.split('T')[0]
-     ?? new Date(new Date(start).getTime() + 30 * 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+     ?? new Date(new Date(`${start}T00:00:00Z`).getTime() + 30 * 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
    createRentalChargeConfigMutation.mutate({
      contract_id: selectedContract.id,
@@ -1044,7 +1044,7 @@ export function Rentals() {
      setReajusteForm({
        index: selectedContract.adjust_index ?? selectedContract.index ?? 'IGPM',
        percent: '',
-       baseDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+       baseDate: formatDateISOBRT(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)),
      });
    }
  }, [activeModal, selectedContract]);
@@ -1198,12 +1198,11 @@ export function Rentals() {
  // "limpar filtros" affordance in the empty state.
  const periodCutoffISO = useMemo(() => {
    if (chargePeriod === 'all') return null;
-   const now = new Date();
    if (chargePeriod === 'this_month') {
-     return new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
+     return monthStartISOBRT(0);
    }
    const monthsBack = chargePeriod === 'last_3' ? 3 : 6;
-   return new Date(now.getFullYear(), now.getMonth() - monthsBack, 1).toISOString().split('T')[0];
+   return monthStartISOBRT(monthsBack);
  }, [chargePeriod]);
 
  const filteredCharges = useMemo(() => {

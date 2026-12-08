@@ -436,12 +436,12 @@ func (r *commissionPostgresRepository) List(ctx context.Context, tenantID string
 }
 
 func (r *commissionPostgresRepository) UpdateStatus(ctx context.Context, tenantID, id string, status commission.Status) error {
-	_, err := r.db.Exec(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", status, id, tenantID)
 	return err
 }
 
 func (r *commissionPostgresRepository) UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error {
-	_, err := r.db.Exec(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE metadata->>'deal_id' = $2 AND tenant_id = $3", status, dealID, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE metadata->>'deal_id' = $2 AND tenant_id = $3 AND deleted_at IS NULL", status, dealID, tenantID)
 	return err
 }
 

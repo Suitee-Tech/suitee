@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import type { Contract } from "../contracts/types";
 import { contractService, type ReadjustContractRequest } from "../services/contract.service";
-import { formatISODateBR } from "../utils/format";
+import { formatDateISOBRT, formatISODateBR } from "../utils/format";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -37,7 +37,22 @@ interface ReadjustContractPanelProps {
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value || 0);
 
-const toDateInput = (date: Date) => date.toISOString().slice(0, 10);
+function initialReadjustDates(nextAdjustment?: string | null): { effectiveFrom: string; nextDate: string } {
+  const scheduled = nextAdjustment ? new Date(nextAdjustment) : null;
+  if (scheduled && !Number.isNaN(scheduled.getTime())) {
+    const effectiveFrom = scheduled.toISOString().slice(0, 10);
+    const nextDate = new Date(
+      Date.UTC(scheduled.getUTCFullYear() + 1, scheduled.getUTCMonth(), scheduled.getUTCDate()),
+    )
+      .toISOString()
+      .slice(0, 10);
+    return { effectiveFrom, nextDate };
+  }
+  const effectiveFrom = formatDateISOBRT();
+  const [y, m, d] = effectiveFrom.split("-").map(Number);
+  const nextDate = new Date(Date.UTC(y + 1, m - 1, d)).toISOString().slice(0, 10);
+  return { effectiveFrom, nextDate };
+}
 
 export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: ReadjustContractPanelProps) {
   const currentValue = contract.value || 0;
@@ -48,18 +63,8 @@ export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: 
   const [indexName, setIndexName] = useState(indexFromContract);
   const [indexValue, setIndexValue] = useState<number>(0);
   const [newValue, setNewValue] = useState<number>(currentValue);
-  const [effectiveFrom, setEffectiveFrom] = useState<string>(() => {
-    // O reajuste normalmente vigora na data já agendada no contrato; sem
-    // agendamento, hoje.
-    const scheduled = contract.next_adjustment ? new Date(contract.next_adjustment) : null;
-    return scheduled && !Number.isNaN(scheduled.getTime()) ? toDateInput(scheduled) : toDateInput(new Date());
-  });
-  const [nextAdjustment, setNextAdjustment] = useState<string>(() => {
-    const base = contract.next_adjustment ? new Date(contract.next_adjustment) : new Date();
-    const next = Number.isNaN(base.getTime()) ? new Date() : base;
-    next.setFullYear(next.getFullYear() + 1);
-    return toDateInput(next);
-  });
+  const [effectiveFrom, setEffectiveFrom] = useState<string>(() => initialReadjustDates(contract.next_adjustment).effectiveFrom);
+  const [nextAdjustment, setNextAdjustment] = useState<string>(() => initialReadjustDates(contract.next_adjustment).nextDate);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -70,14 +75,9 @@ export function ReadjustContractPanel({ open, onClose, contract, onCompleted }: 
     setIndexName(indexFromContract);
     setIndexValue(0);
     setNewValue(currentValue);
-    const scheduled = contract.next_adjustment ? new Date(contract.next_adjustment) : null;
-    setEffectiveFrom(
-      scheduled && !Number.isNaN(scheduled.getTime()) ? toDateInput(scheduled) : toDateInput(new Date()),
-    );
-    const base = scheduled && !Number.isNaN(scheduled.getTime()) ? scheduled : new Date();
-    const next = new Date(base);
-    next.setFullYear(next.getFullYear() + 1);
-    setNextAdjustment(toDateInput(next));
+    const { effectiveFrom: nextEffective, nextDate } = initialReadjustDates(contract.next_adjustment);
+    setEffectiveFrom(nextEffective);
+    setNextAdjustment(nextDate);
     setNote("");
     setConfirmOpen(false);
   }, [open, indexFromContract, currentValue, contract.next_adjustment]);

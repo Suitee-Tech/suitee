@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/oginoino/toca-auth/internal/domain/auth"
@@ -34,9 +35,10 @@ func (e *UpstreamStatusError) Error() string {
 }
 
 // IsUpstreamUnavailable reports whether err represents a transient GoTrue or
-// transport availability failure (context deadline, network timeout, or HTTP 5xx).
+// transport availability failure (context deadline, network timeout, idle socket
+// EOF/connection reset, or HTTP 5xx).
 func IsUpstreamUnavailable(err error) bool {
-	if err == nil {
+	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -44,6 +46,14 @@ func IsUpstreamUnavailable(err error) bool {
 	}
 	var upErr *UpstreamStatusError
 	if errors.As(err, &upErr) && upErr.StatusCode >= http.StatusInternalServerError {
+		return true
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
 		return true
 	}
 	var netErr net.Error
@@ -100,12 +110,26 @@ func NewAuthClientFromEnv() (*AuthClient, error) {
 	if baseURL == "" || anonKey == "" || serviceRoleKey == "" {
 		return nil, fmt.Errorf("missing required supabase env vars")
 	}
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
 	return &AuthClient{
 		baseURL:        baseURL,
 		anonKey:        anonKey,
 		serviceRoleKey: serviceRoleKey,
 		httpClient: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout:   15 * time.Second,
+			Transport: transport,
 		},
 	}, nil
 }
@@ -561,26 +585,51 @@ func (c *AuthClient) doServiceJSON(ctx context.Context, method, path string, pay
 }
 
 func (c *AuthClient) doJSON(ctx context.Context, method, path string, payload interface{}, out interface{}, apiKey string, bearer string) error {
-	var body io.Reader
+	var bodyBytes []byte
 	if payload != nil {
-		b, err := json.Marshal(payload)
+		var err error
+		bodyBytes, err = json.Marshal(payload)
 		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+	newRequest := func() (*http.Request, error) {
+		var body io.Reader
+		if bodyBytes != nil {
+			body = bytes.NewReader(bodyBytes)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+		if err != nil {
+			return nil, err
+		}
+		if bodyBytes != nil {
+			raw := bodyBytes
+			req.GetBody = func() (io.ReadCloser, error) {
+				return io.NopCloser(bytes.NewReader(raw)), nil
+			}
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("apikey", apiKey)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		return req, nil
+	}
+
+	req, err := newRequest()
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("apikey", apiKey)
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
 
 	res, err := c.httpClient.Do(req)
+	// Retry once on transient transport EOF/reset only for non-token-rotation requests
+	// (single-use refresh tokens must not risk double submission).
+	if err != nil && !strings.Contains(path, "token") && isRetryableTransportErr(ctx, err) {
+		if retryReq, rerr := newRequest(); rerr == nil {
+			res, err = c.httpClient.Do(retryReq)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -595,4 +644,11 @@ func (c *AuthClient) doJSON(ctx context.Context, method, path string, payload in
 		return nil
 	}
 	return json.NewDecoder(res.Body).Decode(out)
+}
+
+func isRetryableTransportErr(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }

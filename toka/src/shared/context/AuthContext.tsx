@@ -61,6 +61,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('current_company_id');
     clearAgentsCache();
     clearAllPendingAppearance();
+    publishTenantChange("");
     wsManager.disconnect();
     logoutInProgress.current = false;
     window.location.href = '/login';
@@ -170,6 +171,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.removeItem('current_company_id');
           clearAgentsCache();
           clearAllPendingAppearance();
+          publishTenantChange("");
           wsManager.disconnect();
           return;
         }
@@ -246,9 +248,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (restored) {
           await fetchUserData();
         }
-      } catch {
-        markAuthRestoreFailed();
-        setAccessToken(null);
+      } catch (err) {
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        const isTransient = isRecoverableStatus(status) && status !== 401;
+        if (isTransient) {
+          setAccessToken(null, { preserveHint: true });
+        } else {
+          markAuthRestoreFailed();
+          setAccessToken(null);
+        }
         setUser(null);
         setCompanies([]);
         setIsAuthenticated(false);

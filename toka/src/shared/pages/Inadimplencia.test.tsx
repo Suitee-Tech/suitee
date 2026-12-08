@@ -80,8 +80,13 @@ vi.mock('sonner', () => ({ toast: { success: mocks.success, error: mocks.error, 
 vi.mock('../context/FocusModeContext', () => ({ useFocusMode: () => ({ focusMode: false }) }));
 vi.mock('../ui/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('../permissions/usePermission', () => ({
-  usePermission: (id: string) =>
-    id === 'charges:read' ? mocks.canRead : id === 'charges:write' ? mocks.canWrite : mocks.canTerminate,
+  usePermission: (id: string) => {
+    if (id === 'charges:read' || id === 'collections:read') return mocks.canRead;
+    if (id === 'charges:write' || id === 'collections:write' || id === 'delinquency:run') {
+      return mocks.canWrite;
+    }
+    return mocks.canTerminate;
+  },
 }));
 
 const collection = (overrides: Partial<Collection> = {}): Collection => ({

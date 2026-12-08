@@ -2,20 +2,31 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
 	psync "github.com/oginoino/toca/toca-portal/internal/domain/sync"
 )
+
+// ErrSyncInProgress indicates another worker/pod already holds the sync lock for this integration.
+var ErrSyncInProgress = errors.New("sync already in progress for integration")
+
+// AdvisoryLocker abstracts distributed Postgres advisory locks for multi-replica coordination.
+type AdvisoryLocker interface {
+	TryAdvisoryLock(ctx context.Context, key string) (database.AdvisoryLockResult, *database.Releaser, error)
+}
 
 type SyncService struct {
 	syncRepo    psync.Repository
 	integRepo   integration.Repository
 	feedService *FeedService
 	eventBus    events.EventBus
+	locker      AdvisoryLocker
 }
 
 func NewSyncService(syncRepo psync.Repository, integRepo integration.Repository, feedService *FeedService, eventBus events.EventBus) *SyncService {
@@ -25,6 +36,13 @@ func NewSyncService(syncRepo psync.Repository, integRepo integration.Repository,
 		feedService: feedService,
 		eventBus:    eventBus,
 	}
+}
+
+// WithLocker configures a distributed advisory locker so concurrent pods do not
+// regenerate feeds simultaneously for the same integration.
+func (s *SyncService) WithLocker(locker AdvisoryLocker) *SyncService {
+	s.locker = locker
+	return s
 }
 
 // TriggerSync manually triggers a sync for an integration of the caller's
@@ -44,6 +62,17 @@ func (s *SyncService) TriggerSync(ctx context.Context, tenantID, integrationID s
 
 // executeSync performs the actual sync operation
 func (s *SyncService) executeSync(ctx context.Context, integ *integration.PortalIntegration) (*psync.PortalSync, error) {
+	if s.locker != nil {
+		res, releaser, err := s.locker.TryAdvisoryLock(ctx, "toca-portal:sync:"+integ.ID)
+		if err != nil {
+			return nil, fmt.Errorf("acquire sync lock: %w", err)
+		}
+		defer func() { _ = releaser.Release(context.Background()) }()
+		if !res.Acquired {
+			return nil, ErrSyncInProgress
+		}
+	}
+
 	// Create sync record
 	syncRecord := psync.NewPortalSync(integ.ID, integ.TenantID, integ.Portal)
 	if err := s.syncRepo.Create(ctx, syncRecord); err != nil {

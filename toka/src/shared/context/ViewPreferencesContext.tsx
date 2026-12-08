@@ -22,10 +22,15 @@ const ViewPreferencesContext = createContext<ViewPreferencesContextType>({
   setScopePreference: () => {},
 });
 
-function readFromStorage(): ViewPreferencesMap {
+function storageKeyFor(companyId?: string | null): string {
+  const tenant = typeof companyId === "string" ? companyId.trim() : "";
+  return tenant ? `${STORAGE_KEY}:${tenant}` : STORAGE_KEY;
+}
+
+function readFromStorage(key: string): ViewPreferencesMap {
   try {
     if (typeof localStorage === "undefined") return {};
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") return parsed as ViewPreferencesMap;
@@ -35,10 +40,10 @@ function readFromStorage(): ViewPreferencesMap {
   return {};
 }
 
-function writeToStorage(prefs: ViewPreferencesMap) {
+function writeToStorage(key: string, prefs: ViewPreferencesMap) {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(key, JSON.stringify(prefs));
   } catch {
     return;
   }
@@ -47,31 +52,43 @@ function writeToStorage(prefs: ViewPreferencesMap) {
 export function ViewPreferencesProvider({
   children,
   userId,
+  companyId,
   remoteClient,
 }: {
   children: ReactNode;
   userId?: string | null;
+  companyId?: string | null;
   remoteClient?: RemotePreferencesClient;
 }) {
-  const [preferences, setPreferences] = useState<ViewPreferencesMap>(() => readFromStorage());
+  const activeStorageKey = useMemo(() => storageKeyFor(companyId), [companyId]);
+  const [preferences, setPreferences] = useState<ViewPreferencesMap>(() => readFromStorage(activeStorageKey));
 
   const pendingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pendingPayloads = useRef<Record<string, ViewPreference>>({});
 
   useEffect(() => {
+    setPreferences(readFromStorage(activeStorageKey));
+  }, [activeStorageKey]);
+
+  useEffect(() => {
     if (!userId || !remoteClient) return;
+    let cancelled = false;
     remoteClient
       .getPreferences()
       .then((prefs) => {
+        if (cancelled) return;
         const remote = prefs.view_preferences || {};
         setPreferences((prev) => {
           const merged = { ...prev, ...remote };
-          writeToStorage(merged);
+          writeToStorage(activeStorageKey, merged);
           return merged;
         });
       })
       .catch(() => {});
-  }, [remoteClient, userId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [remoteClient, userId, activeStorageKey]);
 
   const flushScope = useCallback(
     (scope: string) => {
@@ -84,11 +101,21 @@ export function ViewPreferencesProvider({
     [remoteClient],
   );
 
+  useEffect(() => {
+    return () => {
+      for (const key of Object.keys(pendingTimers.current)) {
+        clearTimeout(pendingTimers.current[key]);
+      }
+      pendingTimers.current = {};
+      pendingPayloads.current = {};
+    };
+  }, [activeStorageKey]);
+
   const setScopePreference = useCallback(
     (scope: string, next: ViewPreference) => {
       setPreferences((prev) => {
         const updated = { ...prev, [scope]: next };
-        writeToStorage(updated);
+        writeToStorage(activeStorageKey, updated);
         return updated;
       });
 
@@ -96,7 +123,7 @@ export function ViewPreferencesProvider({
       if (pendingTimers.current[scope]) clearTimeout(pendingTimers.current[scope]);
       pendingTimers.current[scope] = setTimeout(() => flushScope(scope), DEBOUNCE_MS);
     },
-    [flushScope],
+    [activeStorageKey, flushScope],
   );
 
   useEffect(() => {

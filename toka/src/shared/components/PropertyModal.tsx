@@ -131,7 +131,7 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuth();
-  const { can, profile, isLoading: permissionsLoading } = usePermissionsContext();
+  const { can, isLoading: permissionsLoading } = usePermissionsContext();
   const tenantId = user?.current_company_id;
   const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
@@ -139,11 +139,9 @@ export function PropertyModal({ isOpen, onClose, property, onCreated }: Property
   const [pendingDocUploads, setPendingDocUploads] = useState<PendingPropertyDocument[]>([]);
   const [pendingDocDeleteIds, setPendingDocDeleteIds] = useState<Set<string>>(() => new Set());
 
-  // Em testes isolados sem PermissionsProvider, `profile === null` e `permissionsLoading === true`.
-  const hasLoadedPermissions = profile !== null || !permissionsLoading;
-  const canReadDocs = !hasLoadedPermissions || can("documents:read");
-  const canWriteDocs = !hasLoadedPermissions || can("documents:write");
-  const canDeleteDocs = !hasLoadedPermissions || can("documents:delete");
+  const canReadDocs = !permissionsLoading && can("documents:read");
+  const canWriteDocs = !permissionsLoading && can("documents:write");
+  const canDeleteDocs = !permissionsLoading && can("documents:delete");
 
   useEffect(() => {
     if (!isOpen) {

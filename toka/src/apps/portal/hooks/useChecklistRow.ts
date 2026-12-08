@@ -5,8 +5,7 @@ import { ChecklistItemDTO, DealDTO } from "../../../shared/services/deal.service
 import { PortalPartyFieldsUpdateRequest, portalService } from "../services/portal.service";
 import { parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
 import { toPortalOwnedFileUrl } from "../services/portal-content";
-import { withGatewayToken, toGatewayUrl } from "../../../shared/services/api";
-import { getPortalAccessToken } from "../services/portal-api";
+import { toGatewayUrl } from "../../../shared/services/api";
 
 export interface UseChecklistRowOptions {
   item: ChecklistItemDTO;
@@ -34,7 +33,7 @@ export function useChecklistRow({ item, onUpdatePartyFields, dealParties }: UseC
     // (`/api/v1/deals/:id/checklist/:itemId/download`, gate `deals:read`), que o
     // cliente não atravessa. A rota do portal autoriza pela identidade dele.
     const portalUrl = toPortalOwnedFileUrl(item.file_url);
-    return withGatewayToken(toGatewayUrl(portalUrl), getPortalAccessToken());
+    return toGatewayUrl(portalUrl);
   }, [item.file_url]);
 
   const partyId = item.party_id;

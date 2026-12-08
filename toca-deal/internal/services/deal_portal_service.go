@@ -1200,6 +1200,11 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	if err != nil {
 		return nil, err
 	}
+	expectedUpdatedAt := d.UpdatedAt
+
+	if _, err := authorizePortalChecklistItem(d, accountID, email, itemID); err != nil {
+		return nil, err
+	}
 
 	uploadedBy := strings.TrimSpace(name)
 	if uploadedBy == "" {
@@ -1289,7 +1294,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	}
 
 	d.AddHistory(d.Status, accountID, "Documento enviado pelo portal do cliente")
-	if err := s.portal().Update(ctx, d); err != nil {
+	if err := s.portal().UpdateIfUnchanged(ctx, d, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -1700,15 +1705,8 @@ func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID
 		return nil, err
 	}
 
-	found := false
-	for i := range d.Checklist {
-		if d.Checklist[i].ID == itemID {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return nil, errors.New("checklist item not found")
+	if _, err := authorizePortalChecklistItem(d, accountID, email, itemID); err != nil {
+		return nil, err
 	}
 
 	if s.storage == nil {
@@ -1754,11 +1752,102 @@ func requireUploadSize(size int64) error {
 	return nil
 }
 
+type uploadSizeLimitReader struct {
+	r        io.Reader
+	n        int64
+	max      int64
+	exceeded bool
+}
+
+func (u *uploadSizeLimitReader) Read(p []byte) (int, error) {
+	if u.n >= u.max {
+		var one [1]byte
+		k, err := u.r.Read(one[:])
+		if k > 0 {
+			u.exceeded = true
+			u.n += int64(k)
+			return 0, fmt.Errorf("%w: exceeded %d bytes", virusscan.ErrFileTooLarge, u.max)
+		}
+		if err != nil {
+			return 0, err
+		}
+		return 0, io.EOF
+	}
+	rem := u.max - u.n
+	if int64(len(p)) > rem {
+		p = p[:rem]
+	}
+	n, err := u.r.Read(p)
+	u.n += int64(n)
+	return n, err
+}
+
+func authorizePortalChecklistItem(d *deal.Deal, accountID, email, itemID string) (*deal.ChecklistItem, error) {
+	var item *deal.ChecklistItem
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			item = &d.Checklist[i]
+			break
+		}
+	}
+	if item == nil {
+		return nil, errors.New("checklist item not found")
+	}
+	if item.PartyID == "" {
+		// Deal-level checklist item without party restriction.
+		return item, nil
+	}
+
+	d.EnsurePartiesFromLegacy()
+	var myPartyID string
+	if accountID != "" {
+		for i := range d.Parties {
+			if d.Parties[i].AccountID == accountID {
+				myPartyID = d.Parties[i].ID
+				break
+			}
+		}
+	}
+	if myPartyID == "" && email != "" {
+		for i := range d.Parties {
+			if strings.EqualFold(d.Parties[i].Email, email) {
+				myPartyID = d.Parties[i].ID
+				break
+			}
+		}
+	}
+	if myPartyID == "" && (accountID != "" || email != "") {
+		for _, s := range d.Signers {
+			if accountID != "" && s.AccountID == accountID {
+				myPartyID = s.ID
+				break
+			}
+			if email != "" && strings.EqualFold(s.Email, email) {
+				myPartyID = s.ID
+				break
+			}
+		}
+	}
+	if myPartyID == "" {
+		return nil, ErrPortalAccessDenied
+	}
+	if item.PartyID == myPartyID {
+		return item, nil
+	}
+	for i := range d.Parties {
+		p := &d.Parties[i]
+		if p.ID == item.PartyID && p.Representation != nil && p.Representation.RepresentativePartyID == myPartyID {
+			return item, nil
+		}
+	}
+	return nil, ErrPortalAccessDenied
+}
+
 // scanStoredUpload garante que o objeto enviado direto ao storage (fluxo
 // presigned) passa pelo MESMO antivírus do upload server-side (P1-13). Objeto
-// infectado é removido do storage e a conclusão falha; scanner indisponível
-// também recusa a conclusão (fail-closed), então o item nunca fica marcado como
-// enviado sem verificação.
+// infectado ou acima do limite é removido do storage e a conclusão falha;
+// scanner indisponível também recusa a conclusão (fail-closed), então o item
+// nunca fica marcado como enviado sem verificação.
 func (s *DealService) scanStoredUpload(ctx context.Context, bucket, storageKey string, size int64) error {
 	if err := requireUploadSize(size); err != nil {
 		return err
@@ -1776,19 +1865,30 @@ func (s *DealService) scanStoredUpload(ctx context.Context, bucket, storageKey s
 	}
 	defer reader.Close()
 
-	if _, err := s.virusScanner.Scan(ctx, reader); err != nil {
-		if errors.Is(err, virusscan.ErrVirusFound) {
+	limited := &uploadSizeLimitReader{r: reader, max: virusscan.MaxUploadBytes}
+	_, scanErr := s.virusScanner.Scan(ctx, limited)
+	if limited.exceeded || errors.Is(scanErr, virusscan.ErrFileTooLarge) {
+		if deleteErr := s.storage.Delete(ctx, bucket, storageKey); deleteErr != nil {
+			log.Printf("WARN: failed to delete oversized presigned upload %s: %v", storageKey, deleteErr)
+		}
+		if scanErr != nil && errors.Is(scanErr, virusscan.ErrFileTooLarge) {
+			return scanErr
+		}
+		return fmt.Errorf("%w: object exceeds %d bytes", virusscan.ErrFileTooLarge, virusscan.MaxUploadBytes)
+	}
+	if scanErr != nil {
+		if errors.Is(scanErr, virusscan.ErrVirusFound) {
 			audit.Record(ctx, audit.Entry{
 				Action:     "document.virus_rejected",
 				EntityType: "deal",
 				EntityID:   storageKey,
-				Metadata:   map[string]any{"filename": storageKey, "error": err.Error(), "origin": "presigned_upload"},
+				Metadata:   map[string]any{"filename": storageKey, "error": scanErr.Error(), "origin": "presigned_upload"},
 			})
 			if deleteErr := s.storage.Delete(ctx, bucket, storageKey); deleteErr != nil {
 				log.Printf("WARN: failed to delete infected presigned upload %s: %v", storageKey, deleteErr)
 			}
 		}
-		return err
+		return scanErr
 	}
 	return nil
 }
@@ -1801,6 +1901,11 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 
 	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
+		return nil, err
+	}
+	expectedUpdatedAt := d.UpdatedAt
+
+	if _, err := authorizePortalChecklistItem(d, accountID, email, itemID); err != nil {
 		return nil, err
 	}
 
@@ -1838,7 +1943,7 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 	}
 
 	d.AddHistory(d.Status, accountID, "Documento enviado pelo portal do cliente (upload direto)")
-	if err := s.portal().Update(ctx, d); err != nil {
+	if err := s.portal().UpdateIfUnchanged(ctx, d, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 

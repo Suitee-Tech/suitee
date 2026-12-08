@@ -52,6 +52,8 @@ export function Layout() {
   const isDesktop = useIsDesktop();
   const isAtLeastMd = useIsAtLeastMd();
   const isDedicatedAiRoute = location.pathname.startsWith("/inteligencia");
+  const isMessagesRoute =
+    location.pathname === "/mensagens" || location.pathname.startsWith("/mensagens/");
   const mobileNavOpen = !isDesktop && sidebarOpen;
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
   const [hasOpenedAI, setHasOpenedAI] = useState(false);
@@ -62,6 +64,7 @@ export function Layout() {
   const { theme } = useTheme();
   const { user, companies, logout } = useAuth();
   const { focusMode, toggleFocusMode } = useFocusMode();
+  const dockAiInNavbar = focusMode || isMessagesRoute;
   const { can } = usePermissionsContext();
   const { access, hasFeature } = useSubscriptionAccess();
   // P1/A8: capacidade nomeada do assistente (o servidor exige `ai:use`).
@@ -110,7 +113,7 @@ export function Layout() {
           navigate("/assinatura");
           return;
         }
-        lastAiOpenerRef.current = focusMode ? "topbar" : "bubble";
+        lastAiOpenerRef.current = dockAiInNavbar ? "topbar" : "bubble";
         if (isAIPanelOpen) {
           handleCloseAI();
         } else {
@@ -121,7 +124,7 @@ export function Layout() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canUseAI, canUseAIPlan, focusMode, handleCloseAI, isAIPanelOpen, isDedicatedAiRoute, navigate]);
+  }, [canUseAI, canUseAIPlan, dockAiInNavbar, handleCloseAI, isAIPanelOpen, isDedicatedAiRoute, navigate]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -518,7 +521,7 @@ export function Layout() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4">
-            {canUseAI && focusMode && !isDedicatedAiRoute && (
+            {canUseAI && dockAiInNavbar && !isDedicatedAiRoute && (
               <TooltipProvider delayDuration={200}>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -533,8 +536,8 @@ export function Layout() {
                       disabled={isScanning}
                       className={clsx(
                         // `p-1.5` + marca de 28px mantém o botão nos MESMOS 40px de
-                        // altura dos ícones vizinhos e aparece somente no Modo Foco,
-                        // quando o bubble flutuante inferior direito fica recolhido.
+                        // altura dos ícones vizinhos e aparece quando o bubble flutuante
+                        // inferior direito fica recolhido (Modo Foco ou /mensagens).
                         "relative p-1.5 rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] flex items-center justify-center group",
                         isAIPanelOpen || isScanning ? "text-primary" : "text-muted-foreground hover:text-primary",
                         !isAIPanelOpen && !isScanning && "hover:animate-living-glow",
@@ -750,7 +753,7 @@ export function Layout() {
             </div>
           </main>
 
-          {canUseAI && !isDedicatedAiRoute && !focusMode && (
+          {canUseAI && !isDedicatedAiRoute && !dockAiInNavbar && (
             <TooltipProvider delayDuration={200}>
               <Tooltip>
                 <TooltipTrigger asChild>

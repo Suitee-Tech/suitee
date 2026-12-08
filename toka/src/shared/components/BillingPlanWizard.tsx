@@ -10,7 +10,7 @@ import {
   SheetTitle,
 } from "../ui/sheet";
 import { Button } from "../ui/button";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { formatDateISOBRT, formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
 import { FinancialFlowSummary } from "./finance/FinancialFlowSummary";
 import { rentalChargeConfigService, BundledItem } from "../services/rentalChargeConfig.service";
@@ -81,11 +81,9 @@ export function BillingPlanWizard({
   const [downPayment, setDownPayment] = useState("R$ 0,00");
   const [installmentAmount, setInstallmentAmount] = useState("");
   const [totalAmount, setTotalAmount] = useState(defaultTotalAmount ? formatMoneyBR(defaultTotalAmount) : "");
-  const [firstDueDate, setFirstDueDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 5);
-    return d.toISOString().slice(0, 10);
-  });
+  const [firstDueDate, setFirstDueDate] = useState(() =>
+    formatDateISOBRT(new Date(Date.now() + 5 * 86_400_000)),
+  );
   // Composite legs for SALE — toggled in the UI; zero means "not used".
   const [dacaoAmount, setDacaoAmount] = useState("R$ 0,00");
   const [dacaoDescription, setDacaoDescription] = useState("");

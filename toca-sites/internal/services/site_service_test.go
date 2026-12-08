@@ -220,8 +220,18 @@ func TestListingURLOnlyForPublishedListingOnEnabledSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Published || out.PublicURL != "" {
-		t.Fatalf("site desligado não pode expor URL: %+v", out)
+	if out.Published || out.PublicURL != "" || out.SeoSlug != "" || out.Status != "" {
+		t.Fatalf("site desligado não pode expor URL, seo_slug nem status: %+v", out)
+	}
+
+	sites.byTenant[testTenant].Enabled = true
+	listings.byKey[listingKey(testTenant, testProperty)].Status = site.ListingUnpublished
+	out, err = svc.ListingURL(context.Background(), testTenant, testProperty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Published || out.PublicURL != "" || out.SeoSlug != "" || out.Status != "" {
+		t.Fatalf("anúncio não publicado não pode expor seo_slug nem status: %+v", out)
 	}
 }
 

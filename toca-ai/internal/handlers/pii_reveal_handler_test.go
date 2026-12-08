@@ -121,3 +121,56 @@ func TestConversationHandler_RevealPII_PolicyAuditAndRateLimit(t *testing.T) {
 		t.Fatalf("audit entry leaked raw PII value: %s", string(auditJSON))
 	}
 }
+
+func TestConversationHandler_RevealPII_FailClosedOnUnknownEntityAndCheckPermBeforeQuota(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	store := privacy.NewMemoryVaultStore()
+	scope := privacy.Scope{TenantID: "t-1", AccountID: "acc-1", ConversationID: "conv-2"}
+
+	sess, err := privacy.NewSession(ctx, store, scope)
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	_ = sess.TokenizeJSON(map[string]any{"email": "lead@cariri.com.br"}, "lead")
+	_ = sess.TokenizeJSON(map[string]any{"phone": "(85) 99999-1111"}, "unknown_entity")
+	if err := sess.Save(ctx); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	h := NewConversationHandler(nil).
+		WithPrivacyStore(store).
+		WithPermissionProvider(stubRevealPermProvider{roles: map[string]bool{"corretor": true}})
+
+	perform := func(role, token string) *httptest.ResponseRecorder {
+		r := gin.New()
+		r.POST("/ai/conversations/:id/pii/reveal", func(c *gin.Context) {
+			reqCtx := appCtx.WithTenantID(c.Request.Context(), "t-1")
+			reqCtx = appCtx.WithAccountID(reqCtx, "acc-1")
+			reqCtx = appCtx.WithFunctionalRole(reqCtx, role)
+			c.Request = c.Request.WithContext(reqCtx)
+			h.RevealPII(c)
+		})
+		body, _ := json.Marshal(map[string]string{"token": token})
+		req := httptest.NewRequest(http.MethodPost, "/ai/conversations/conv-2/pii/reveal", strings.NewReader(string(body)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	// Unknown targetEntity must fail closed (403), even for permitted role.
+	if w := perform("corretor", "«PII:FONE:1»"); w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for unmapped target entity, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// Unauthorized role probes beyond RevealLimit must receive 403 and NOT exhaust authorized quota.
+	for i := 0; i < privacy.RevealLimit+2; i++ {
+		if w := perform("marketing", "«PII:EMAIL:1»"); w.Code != http.StatusForbidden {
+			t.Fatalf("probe #%d expected 403 before rate limit, got %d (%s)", i, w.Code, w.Body.String())
+		}
+	}
+	if w := perform("corretor", "«PII:EMAIL:1»"); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 after denied probes, got %d (%s)", w.Code, w.Body.String())
+	}
+}

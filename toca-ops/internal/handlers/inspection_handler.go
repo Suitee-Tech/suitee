@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
@@ -259,7 +260,7 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 // Each item becomes a Charge in toca-financial via the
 // inspection.deductions_recorded event consumer.
 type RecordDeductionsRequest struct {
-	Deductions []inspection.Deduction `json:"deductions" binding:"required"`
+	Deductions []inspection.Deduction `json:"deductions" binding:"required,min=1,dive"`
 }
 
 func (h *InspectionHandler) RecordDeductions(c *gin.Context) {
@@ -452,7 +453,13 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 	actorID, _ := context.GetAccountID(c.Request.Context())
 	actorName, _ := context.GetUserName(c.Request.Context())
 
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxMultipartMemoryBytes+(1<<20))
 	if err := c.Request.ParseMultipartForm(maxMultipartMemoryBytes); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			response.Error(c, http.StatusRequestEntityTooLarge, "request body exceeds maximum upload size")
+			return
+		}
 		response.ValidationError(c, "invalid multipart form: "+err.Error())
 		return
 	}
@@ -480,7 +487,7 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 	uploads := make([]services.FindingPhotoUpload, 0, len(files))
 	for _, fh := range files {
 		if fh.Size > maxPhotoBytes {
-			response.ValidationError(c, fmt.Sprintf("file %q exceeds %d bytes", fh.Filename, maxPhotoBytes))
+			response.Error(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("file %q exceeds %d bytes", fh.Filename, maxPhotoBytes))
 			return
 		}
 		f, oerr := fh.Open()
@@ -488,10 +495,14 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 			response.InternalError(c, oerr)
 			return
 		}
-		buf, rerr := io.ReadAll(f)
+		buf, rerr := io.ReadAll(io.LimitReader(f, maxPhotoBytes+1))
 		_ = f.Close()
 		if rerr != nil {
 			response.InternalError(c, rerr)
+			return
+		}
+		if len(buf) > maxPhotoBytes {
+			response.Error(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("file %q exceeds %d bytes", fh.Filename, maxPhotoBytes))
 			return
 		}
 		uploads = append(uploads, services.FindingPhotoUpload{
@@ -512,6 +523,15 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 			return
 		case errors.Is(err, services.ErrInspectionNotFound):
 			response.NotFound(c, err.Error())
+			return
+		case errors.Is(err, virusscan.ErrVirusFound):
+			response.Error(c, http.StatusUnprocessableEntity, "Arquivo rejeitado pela verificação de segurança.")
+			return
+		case errors.Is(err, virusscan.ErrFileTooLarge):
+			response.Error(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("Arquivo acima do limite de %d MB.", virusscan.MaxUploadBytes>>20))
+			return
+		case errors.Is(err, virusscan.ErrScannerUnavailable):
+			response.Error(c, http.StatusServiceUnavailable, "Verificação de segurança indisponível. Tente novamente em instantes.")
 			return
 		case err.Error() == "storage service not configured":
 			response.InternalError(c, err)

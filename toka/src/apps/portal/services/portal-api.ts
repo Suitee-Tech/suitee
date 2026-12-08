@@ -25,6 +25,16 @@ export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 const PORTAL_SESSION_HINT_KEY = 'portal_has_session';
 
 let portalAccessToken: string | null = null;
+const portalTokenListeners = new Set<(token: string | null) => void>();
+
+export const subscribePortalToken = (
+  listener: (token: string | null) => void,
+): (() => void) => {
+  portalTokenListeners.add(listener);
+  return () => {
+    portalTokenListeners.delete(listener);
+  };
+};
 
 /** hasPortalSessionHint diz se este navegador já teve sessão de portal — é o
  *  que autoriza tentar restaurar via cookie em vez de bater em /auth/me às
@@ -44,16 +54,30 @@ export const hasPortalSessionHint = (): boolean => {
   }
 };
 
-export const setPortalAccessToken = (token: string | null) => {
+export const setPortalAccessToken = (
+  token: string | null,
+  options?: { preserveHint?: boolean },
+) => {
+  const changed = portalAccessToken !== token;
   portalAccessToken = token;
-  if (typeof window === 'undefined') return;
-  try {
-    if (token) {
-      window.localStorage.setItem(PORTAL_SESSION_HINT_KEY, '1');
-    } else {
-      window.localStorage.removeItem(PORTAL_SESSION_HINT_KEY);
+  if (typeof window !== 'undefined') {
+    try {
+      if (token) {
+        window.localStorage.setItem(PORTAL_SESSION_HINT_KEY, '1');
+      } else if (!options?.preserveHint) {
+        window.localStorage.removeItem(PORTAL_SESSION_HINT_KEY);
+      }
+    } catch {}
+  }
+  if (changed) {
+    for (const listener of portalTokenListeners) {
+      try {
+        listener(token);
+      } catch {
+        // Ignore subscriber errors so token updates always propagate.
+      }
     }
-  } catch {}
+  }
 };
 
 export const getPortalAccessToken = (): string | null => portalAccessToken;

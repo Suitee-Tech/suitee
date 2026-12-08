@@ -237,27 +237,44 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 		}
 	}
 
-	if req.Type != "" {
-		existing.Type = req.Type
+	isPaid := transaction.CanonicalStatus(existing.Status) == transaction.StatusPaid
+	if isPaid {
+		if hasPaidImmutableFieldChange(existing, &req) {
+			response.Conflict(c, "paid transactions cannot have financial amounts, dates, payment method, or status modified; reverse the transaction instead")
+			return
+		}
+	}
+
+	if !isPaid {
+		if req.Type != "" {
+			existing.Type = req.Type
+		}
+		if req.Value != nil {
+			if *req.Value != 0 {
+				existing.Value = *req.Value
+			}
+		}
+		if req.Date != nil {
+			existing.Date = *req.Date
+		}
+		if req.Status != "" {
+			existing.Status = transaction.CanonicalStatus(req.Status)
+		}
+		existing.DueDate = req.DueDate
+		existing.PaymentDate = req.PaymentDate
+		if req.PaymentMethod != "" {
+			existing.PaymentMethod = req.PaymentMethod
+		}
+		existing.GrossValue = req.GrossValue
+		existing.AdminFee = req.AdminFee
+		existing.MaintenanceDeductions = req.MaintenanceDeductions
+		existing.UtilityDeductions = req.UtilityDeductions
+		if req.PaymentPlan != "" {
+			existing.PaymentPlan = req.PaymentPlan
+		}
 	}
 	if req.Description != "" {
 		existing.Description = req.Description
-	}
-	if req.Value != nil {
-		if *req.Value != 0 {
-			existing.Value = *req.Value
-		}
-	}
-	if req.Date != nil {
-		existing.Date = *req.Date
-	}
-	if req.Status != "" {
-		existing.Status = transaction.CanonicalStatus(req.Status)
-	}
-	existing.DueDate = req.DueDate
-	existing.PaymentDate = req.PaymentDate
-	if req.PaymentMethod != "" {
-		existing.PaymentMethod = req.PaymentMethod
 	}
 	if req.Category != "" {
 		existing.Category = req.Category
@@ -271,13 +288,6 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	if req.Month != "" {
 		existing.Month = req.Month
 	}
-	existing.GrossValue = req.GrossValue
-	existing.AdminFee = req.AdminFee
-	existing.MaintenanceDeductions = req.MaintenanceDeductions
-	existing.UtilityDeductions = req.UtilityDeductions
-	if req.PaymentPlan != "" {
-		existing.PaymentPlan = req.PaymentPlan
-	}
 	if err := existing.Validate(); err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -289,6 +299,46 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	}
 
 	response.Success(c, "Transaction updated successfully", existing)
+}
+
+func hasPaidImmutableFieldChange(existing *transaction.Transaction, req *UpdateTransactionRequest) bool {
+	if req.Type != "" && req.Type != existing.Type {
+		return true
+	}
+	if req.Value != nil && *req.Value != existing.Value {
+		return true
+	}
+	if req.Date != nil && !req.Date.Equal(existing.Date) {
+		return true
+	}
+	if req.Status != "" && transaction.CanonicalStatus(req.Status) != transaction.CanonicalStatus(existing.Status) {
+		return true
+	}
+	if req.DueDate != nil && (existing.DueDate == nil || !req.DueDate.Equal(*existing.DueDate)) {
+		return true
+	}
+	if req.PaymentDate != nil && (existing.PaymentDate == nil || !req.PaymentDate.Equal(*existing.PaymentDate)) {
+		return true
+	}
+	if strings.TrimSpace(req.PaymentMethod) != "" && strings.TrimSpace(req.PaymentMethod) != strings.TrimSpace(existing.PaymentMethod) {
+		return true
+	}
+	if strings.TrimSpace(req.PaymentPlan) != "" && strings.TrimSpace(req.PaymentPlan) != strings.TrimSpace(existing.PaymentPlan) {
+		return true
+	}
+	if req.GrossValue != nil && (existing.GrossValue == nil || *req.GrossValue != *existing.GrossValue) {
+		return true
+	}
+	if req.AdminFee != nil && (existing.AdminFee == nil || *req.AdminFee != *existing.AdminFee) {
+		return true
+	}
+	if req.MaintenanceDeductions != nil && (existing.MaintenanceDeductions == nil || *req.MaintenanceDeductions != *existing.MaintenanceDeductions) {
+		return true
+	}
+	if req.UtilityDeductions != nil && (existing.UtilityDeductions == nil || *req.UtilityDeductions != *existing.UtilityDeductions) {
+		return true
+	}
+	return false
 }
 
 type SettleTransactionRequest struct {

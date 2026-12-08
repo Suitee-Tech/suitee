@@ -25,11 +25,16 @@ import (
 func TestGatewayDoesNotServeInternalPaths(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	// Backend de mentira: responde 200 em tudo o que chegar. Serve para provar
-	// que a requisição NÃO chega ao serviço quando o caminho é interno.
+	// Backend de mentira: responde 200 em tudo o que chegar e captura os headers
+	// encaminhados. Serve para provar que a requisição NÃO chega ao serviço
+	// quando o caminho é interno e que headers internos enviados por clientes são
+	// removidos antes do proxy nas rotas públicas.
 	hit := 0
+	var lastInternalKey, lastTenantID string
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hit++
+		lastInternalKey = r.Header.Get("X-Internal-Key")
+		lastTenantID = r.Header.Get("X-Tenant-Id")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true}`))
 	}))
@@ -91,7 +96,8 @@ func TestGatewayDoesNotServeInternalPaths(t *testing.T) {
 		}
 	}
 
-	// As rotas públicas continuam funcionando (não quebramos funcionalidade).
+	// As rotas públicas continuam funcionando (não quebramos funcionalidade),
+	// mas o gateway NUNCA pode encaminhar X-Internal-Key nem X-Tenant-Id do cliente.
 	public := []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/deals/abc"},
 		{http.MethodGet, "/api/v1/deals"},
@@ -101,11 +107,19 @@ func TestGatewayDoesNotServeInternalPaths(t *testing.T) {
 	}
 	for _, tc := range public {
 		before := hit
+		lastInternalKey = "untouched"
+		lastTenantID = "untouched"
 		if got := send(tc.method, tc.path); got != http.StatusOK {
 			t.Errorf("%s %s: status = %d, want 200 (rota pública)", tc.method, tc.path, got)
 		}
 		if hit == before {
 			t.Errorf("%s %s: não chegou ao serviço de destino (rota pública quebrada)", tc.method, tc.path)
+		}
+		if lastInternalKey != "" {
+			t.Errorf("%s %s: gateway encaminhou X-Internal-Key=%q (deveria remover)", tc.method, tc.path, lastInternalKey)
+		}
+		if lastTenantID != "" {
+			t.Errorf("%s %s: gateway encaminhou X-Tenant-Id=%q (deveria remover)", tc.method, tc.path, lastTenantID)
 		}
 	}
 }

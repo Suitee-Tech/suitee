@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getPortalAccessToken } from "../services/portal-api";
+import { getPortalAccessToken, subscribePortalToken } from "../services/portal-api";
 import { getWsUrl } from "../../../shared/services/api";
 import type { PortalNotification } from "../services/portal-notification.service";
 
@@ -21,8 +21,37 @@ class PortalWebSocketManager {
   private readonly messageHandlers = new Set<MessageHandler>();
   private readonly statusHandlers = new Set<StatusHandler>();
 
+  private activeToken: string | null = null;
+  private readonly unsubscribeToken: () => void;
+
+  constructor() {
+    this.unsubscribeToken =
+      typeof subscribePortalToken === "function"
+        ? subscribePortalToken((token) => {
+            if (this.consumerCount === 0) return;
+            if (!token) {
+              this.activeToken = null;
+              this.stop();
+              return;
+            }
+            if (
+              token !== this.activeToken ||
+              (!this.socket && !this.reconnectTimeout)
+            ) {
+              this.reconnect();
+            }
+          })
+        : () => {};
+  }
+
   retain() {
     this.consumerCount += 1;
+    this.connect();
+  }
+
+  reconnect() {
+    if (this.consumerCount === 0) return;
+    this.stop();
     this.connect();
   }
 
@@ -76,6 +105,7 @@ class PortalWebSocketManager {
 
     const token = getPortalAccessToken();
     if (!token) return;
+    this.activeToken = token;
 
     let socket: WebSocket;
     try {

@@ -22,7 +22,8 @@ func NewRoulettePostgresRepository(db *database.PostgresDB) *roulettePostgresRep
 
 func (r *roulettePostgresRepository) GetConfig(ctx context.Context, tenantID string) (*lead.RouletteConfig, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.roulette_configs WHERE tenant_id = $1 AND deleted_at IS NULL", tenantID).Scan(&metadata)
+	var updatedAt time.Time
+	err := r.db.QueryRowContext(ctx, "SELECT metadata, updated_at FROM crm.roulette_configs WHERE tenant_id = $1 AND deleted_at IS NULL", tenantID).Scan(&metadata, &updatedAt)
 	if err != nil {
 		if database.IsNoRows(err) {
 			// Fallback defaults (não configurado ainda)
@@ -40,7 +41,50 @@ func (r *roulettePostgresRepository) GetConfig(ctx context.Context, tenantID str
 	if err := json.Unmarshal(metadata, &config); err != nil {
 		return nil, err
 	}
+	config.UpdatedAt = updatedAt
 	return &config, nil
+}
+
+// UpdateConfigCAS atualiza a configuração da roleta verificando concorrência otimista em updated_at.
+func (r *roulettePostgresRepository) UpdateConfigCAS(ctx context.Context, config *lead.RouletteConfig, expectedUpdatedAt time.Time) error {
+	config.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(config)
+
+	var persistedAt time.Time
+	if !expectedUpdatedAt.IsZero() {
+		err := r.db.QueryRowContext(ctx, `
+			UPDATE crm.roulette_configs
+			SET metadata = $1, updated_at = NOW(), deleted_at = NULL
+			WHERE tenant_id = $2
+			  AND updated_at = $3
+			  AND deleted_at IS NULL
+			RETURNING updated_at
+		`, string(metadata), config.TenantID, expectedUpdatedAt).Scan(&persistedAt)
+		if err == nil {
+			config.UpdatedAt = persistedAt
+			return nil
+		}
+		if !database.IsNoRows(err) {
+			return err
+		}
+	}
+
+	err := r.db.QueryRowContext(ctx, `
+		INSERT INTO crm.roulette_configs (tenant_id, metadata)
+		VALUES ($1, $2)
+		ON CONFLICT (tenant_id) DO UPDATE
+		SET metadata = EXCLUDED.metadata, updated_at = NOW(), deleted_at = NULL
+		WHERE crm.roulette_configs.deleted_at IS NOT NULL
+		RETURNING updated_at
+	`, config.TenantID, string(metadata)).Scan(&persistedAt)
+	if err == nil {
+		config.UpdatedAt = persistedAt
+		return nil
+	}
+	if database.IsNoRows(err) {
+		return lead.ErrRouletteConfigConflict
+	}
+	return err
 }
 
 func (r *roulettePostgresRepository) UpdateConfig(ctx context.Context, config *lead.RouletteConfig) error {

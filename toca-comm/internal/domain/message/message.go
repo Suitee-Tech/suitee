@@ -17,6 +17,13 @@ import (
 // infraestrutura" não há como decidir se o fallback é legítimo.
 var ErrChannelNotFound = errors.New("channel not found")
 
+// ErrForbidden indica tentativa de executar operação não permitida para o papel
+// ou escopo do chamador (ex.: cliente tentando encerrar/arquivar canal).
+var ErrForbidden = errors.New("forbidden")
+
+// ErrInvalidAttachment indica identificador de anexo inválido ou traversal.
+var ErrInvalidAttachment = errors.New("invalid attachment identifier")
+
 // ChannelType represents the type of a message channel
 type ChannelType string
 

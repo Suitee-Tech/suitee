@@ -65,15 +65,27 @@ func (a goRedisAdapter) ScanKeys(ctx context.Context, pattern string) ([]string,
 	return keys, iter.Err()
 }
 
+const incrWithWindowLua = `
+local current = redis.call("INCR", KEYS[1])
+local ttl = redis.call("PTTL", KEYS[1])
+if current == 1 or ttl < 0 then
+	redis.call("PEXPIRE", KEYS[1], tonumber(ARGV[1]))
+end
+return current
+`
+
+var incrWithWindowScript = redis.NewScript(incrWithWindowLua)
+
 func (a goRedisAdapter) IncrWithWindow(ctx context.Context, key string, window time.Duration) (int64, error) {
-	count, err := a.c.Incr(ctx, key).Result()
+	windowMs := window.Milliseconds()
+	if windowMs <= 0 {
+		windowMs = int64(time.Second / time.Millisecond)
+	}
+	res, err := incrWithWindowScript.Run(ctx, a.c, []string{key}, windowMs).Int64()
 	if err != nil {
 		return 0, err
 	}
-	if count == 1 {
-		_ = a.c.Expire(ctx, key, window).Err()
-	}
-	return count, nil
+	return res, nil
 }
 
 // RedisVaultStore encrypts each VaultState with AES-256-GCM before storing in Redis

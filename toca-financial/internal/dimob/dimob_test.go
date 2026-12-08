@@ -393,3 +393,19 @@ func TestRender_ContratoEmBranco(t *testing.T) {
 		t.Errorf("data em branco deveria ser zeros: %q", got)
 	}
 }
+
+func TestValidate_RejeitaValoresNegativosEArredondaCentavos(t *testing.T) {
+	r := sampleRental()
+	r.MonthlyRent[0] = -10.50
+	d := Declaration{Declarante: sampleDeclarante(), Rentals: []Rental{r}}
+	if _, err := d.Validate(); err == nil {
+		t.Fatal("esperava erro para valor negativo no rendimento DIMOB")
+	}
+
+	if got := amount(19.99); got != "00000000001999" {
+		t.Errorf("amount(19.99) = %q, want 00000000001999", got)
+	}
+	if got := amount(-5); got != "00000000000000" {
+		t.Errorf("amount(-5) = %q, want 00000000000000", got)
+	}
+}

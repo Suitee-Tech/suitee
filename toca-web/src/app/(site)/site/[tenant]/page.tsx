@@ -93,7 +93,7 @@ export default async function HomePage() {
             </label>
             <label>
               <span>Onde</span>
-              <input type="text" name="city" placeholder="Cidade ou bairro" />
+              <input type="text" name="q" placeholder="Cidade ou bairro" />
             </label>
             <button type="submit" className="button button--accent">
               Buscar imóveis

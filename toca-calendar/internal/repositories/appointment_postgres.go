@@ -172,6 +172,10 @@ func (r *appointmentPostgresRepository) List(ctx context.Context, tenantID strin
 		where = append(where, fmt.Sprintf("(metadata->>'lead_id') = $%d", argN))
 		args = append(args, filters.LeadID)
 		argN++
+	} else if len(filters.LeadIDs) > 0 {
+		where = append(where, fmt.Sprintf("(metadata->>'lead_id') = ANY($%d)", argN))
+		args = append(args, filters.LeadIDs)
+		argN++
 	}
 	if filters.DealID != "" {
 		where = append(where, fmt.Sprintf("(metadata->>'deal_id') = $%d", argN))
@@ -230,8 +234,12 @@ func (r *appointmentPostgresRepository) List(ctx context.Context, tenantID strin
 		return nil, 0, err
 	}
 
+	orderDir := "DESC"
+	if strings.EqualFold(filters.SortOrder, "asc") {
+		orderDir = "ASC"
+	}
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM calendar.appointments %s ORDER BY (metadata->>'date') DESC, (metadata->>'time') DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM calendar.appointments %s ORDER BY (metadata->>'date') %s, (metadata->>'time') %s, id %s LIMIT $%d OFFSET $%d", whereSQL, orderDir, orderDir, orderDir, argN, argN+1)
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

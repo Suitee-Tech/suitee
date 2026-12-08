@@ -30,11 +30,13 @@ import logging
 import os
 import re
 import socket
+import struct
 import tempfile
+import weakref
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -139,6 +141,70 @@ app = FastAPI(title="toca-ocr", version="1.0.0", lifespan=lifespan)
 
 
 MAX_DOCUMENT_BYTES = int(os.getenv("OCR_MAX_DOCUMENT_BYTES", str(50 * 1024 * 1024)))
+MAX_PDF_PAGES = max(1, int(os.getenv("OCR_MAX_PDF_PAGES", "30")))
+OCR_CONVERSION_TIMEOUT_SECONDS = float(os.getenv("OCR_CONVERSION_TIMEOUT_SECONDS", "120"))
+OCR_MAX_CONCURRENT = max(1, int(os.getenv("OCR_MAX_CONCURRENT", "2")))
+_ocr_loop_semaphores: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+class PDFPageLimitError(ValueError):
+    """Erro disparado quando um PDF ultrapassa o limite de páginas suportado."""
+
+    def __init__(self, page_count: int, max_pages: int) -> None:
+        super().__init__(f"PDF possui {page_count} páginas (limite: {max_pages})")
+        self.page_count = page_count
+        self.max_pages = max_pages
+
+
+def _get_ocr_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    sem = _ocr_loop_semaphores.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(OCR_MAX_CONCURRENT)
+        _ocr_loop_semaphores[loop] = sem
+    return sem
+
+
+def _scan_clamav_bytes(addr: str, content: bytes) -> None:
+    """Varre bytes via protocolo ClamAV INSTREAM TCP; falha fechado se configurado."""
+    host, _, port_str = addr.strip().partition(":")
+    if not host:
+        raise HTTPException(status_code=503, detail="configuração antivírus inválida")
+    try:
+        port = int(port_str) if port_str else 3310
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="configuração antivírus inválida") from exc
+
+    try:
+        with socket.create_connection((host, port), timeout=10.0) as sock:
+            sock.settimeout(20.0)
+            sock.sendall(b"zINSTREAM\x00")
+            chunk_size = 64 * 1024
+            for offset in range(0, len(content), chunk_size):
+                chunk = content[offset : offset + chunk_size]
+                sock.sendall(struct.pack("!I", len(chunk)) + chunk)
+            sock.sendall(b"\x00\x00\x00\x00")
+
+            chunks: list[bytes] = []
+            while True:
+                data = sock.recv(4096)
+                if not data:
+                    break
+                chunks.append(data)
+                if b"\x00" in data:
+                    break
+        verdict = b"".join(chunks).rstrip(b"\x00").decode("utf-8", errors="replace").strip()
+    except OSError as exc:
+        logger.warning("falha ao consultar ClamAV em %s: %s", addr, exc)
+        raise HTTPException(status_code=503, detail="serviço antivírus indisponível") from exc
+
+    if "FOUND" in verdict:
+        raise HTTPException(status_code=422, detail="arquivo rejeitado pelo antivírus")
+    if not verdict.endswith("OK"):
+        logger.warning("veredito inesperado do ClamAV: %r", verdict)
+        raise HTTPException(status_code=503, detail="serviço antivírus indisponível")
 
 
 def _is_release_env() -> bool:
@@ -164,8 +230,29 @@ def _allowed_source_hosts() -> set[str]:
     return hosts
 
 
-def _validate_source_url(url: str) -> str:
-    parsed = urlparse(url.strip())
+def _is_disallowed_ip(ip_str: str) -> bool:
+    ip = ipaddress.ip_address(ip_str.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return (
+        not ip.is_global
+        or ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+async def _resolve_host(host: str, port: int):
+    loop = asyncio.get_running_loop()
+    return await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+
+
+async def _validate_and_resolve_source_url(url: str) -> tuple[str, dict[str, str], dict[str, Any]]:
+    cleaned = url.strip()
+    parsed = urlparse(cleaned)
     scheme = parsed.scheme.lower()
     allowed_schemes = {"https"} if _is_release_env() else {"http", "https"}
     host = (parsed.hostname or "").lower()
@@ -179,29 +266,36 @@ def _validate_source_url(url: str) -> str:
         raise HTTPException(status_code=400, detail="esquema de source_url não permitido")
 
     if host in allowed_hosts:
-        return url.strip()
+        return cleaned, {}, {}
 
+    port = parsed.port or (443 if scheme == "https" else 80)
     try:
-        addr_infos = socket.getaddrinfo(host, parsed.port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM)
+        addr_infos = await _resolve_host(host, port)
     except OSError as exc:
         raise HTTPException(status_code=400, detail="host de source_url não resolvido") from exc
 
     if not addr_infos:
         raise HTTPException(status_code=400, detail="host de source_url não resolvido")
 
+    pinned_ip: Optional[str] = None
     for _, _, _, _, sockaddr in addr_infos:
-        ip = ipaddress.ip_address(sockaddr[0])
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
-        ):
+        candidate_ip = str(sockaddr[0]).split("%", 1)[0]
+        if _is_disallowed_ip(candidate_ip):
             raise HTTPException(status_code=400, detail="host de source_url não permitido")
+        if pinned_ip is None:
+            pinned_ip = candidate_ip
 
-    return url.strip()
+    if not pinned_ip:
+        raise HTTPException(status_code=400, detail="host de source_url não resolvido")
+
+    # Conecta diretamente ao IP validado acima para evitar DNS rebinding (TOCTOU)
+    # entre a validação e o download no httpx, preservando Host e SNI TLS originais.
+    connect_host = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    pinned_netloc = f"{connect_host}:{parsed.port}" if parsed.port else connect_host
+    pinned_url = urlunparse(parsed._replace(netloc=pinned_netloc))
+    headers = {"Host": parsed.netloc}
+    extensions = {"sni_hostname": host} if scheme == "https" else {}
+    return pinned_url, headers, extensions
 
 
 # --------------------------------------------------------------------------- #
@@ -230,9 +324,9 @@ def _sanitize_url_credentials(text: str) -> str:
 
 
 async def _download(url: str) -> bytes:
-    validated_url = _validate_source_url(url)
+    pinned_url, headers, extensions = await _validate_and_resolve_source_url(url)
     async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client:
-        async with client.stream("GET", validated_url) as resp:
+        async with client.stream("GET", pinned_url, headers=headers, extensions=extensions) as resp:
             if 300 <= resp.status_code < 400:
                 raise HTTPException(status_code=400, detail="redirecionamento não permitido em source_url")
             resp.raise_for_status()
@@ -314,6 +408,8 @@ def _convert_pdf_pages(content: bytes, filename: str) -> dict:
     from docling.datamodel.base_models import DocumentStream
 
     pdf = pdfium.PdfDocument(content)
+    if len(pdf) > MAX_PDF_PAGES:
+        raise PDFPageLimitError(len(pdf), MAX_PDF_PAGES)
     converter = get_converter()
     markdowns: list[str] = []
     texts: list[str] = []
@@ -324,12 +420,17 @@ def _convert_pdf_pages(content: bytes, filename: str) -> dict:
         page = pdf[index]
         image = page.render(scale=2.0).to_pil()
         image_buf = io.BytesIO()
-        image.save(image_buf, format="PNG")
-        image_buf.seek(0)
-
-        result = converter.convert(
-            DocumentStream(name=f"{filename}.page-{index + 1}.png", stream=image_buf)
-        )
+        try:
+            image.save(image_buf, format="PNG")
+            image_buf.seek(0)
+            result = converter.convert(
+                DocumentStream(name=f"{filename}.page-{index + 1}.png", stream=image_buf)
+            )
+        finally:
+            image_buf.close()
+            close_img = getattr(image, "close", None)
+            if callable(close_img):
+                close_img()
         doc = result.document
 
         page_markdown = ""
@@ -482,8 +583,26 @@ async def parse(
     if not content:
         raise HTTPException(status_code=400, detail="documento vazio")
 
+    clamav_addr = os.getenv("CLAMAV_URL", "").strip()
+    if clamav_addr:
+        await asyncio.to_thread(_scan_clamav_bytes, clamav_addr, content)
+    elif os.getenv("OCR_REQUIRE_CLAMAV", "").strip().lower() in {"1", "true", "yes"}:
+        raise HTTPException(status_code=503, detail="serviço antivírus indisponível")
+
+    sem = _get_ocr_semaphore()
     try:
-        out = await asyncio.to_thread(_convert_bytes, content, filename)
+        async with sem:
+            out = await asyncio.wait_for(
+                asyncio.to_thread(_convert_bytes, content, filename),
+                timeout=OCR_CONVERSION_TIMEOUT_SECONDS,
+            )
+    except HTTPException:
+        raise
+    except PDFPageLimitError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except asyncio.TimeoutError as exc:
+        logger.warning("tempo limite excedido na conversão OCR (%ss)", OCR_CONVERSION_TIMEOUT_SECONDS)
+        raise HTTPException(status_code=504, detail="tempo limite do processamento OCR excedido") from exc
     except Exception as exc:  # noqa: BLE001
         logger.exception("falha na conversão OCR")
         raise HTTPException(status_code=502, detail="falha no processamento OCR") from exc

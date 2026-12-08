@@ -438,6 +438,11 @@ func (r *portalLeadPostgresRepository) ListByIntegration(ctx context.Context, te
 }
 
 func (r *portalLeadPostgresRepository) FindDuplicate(ctx context.Context, tenantID, portalID, email, phone, propertyID string) (*lead.PortalLead, error) {
+	email = strings.TrimSpace(email)
+	phone = strings.TrimSpace(phone)
+	if email == "" && phone == "" {
+		return nil, nil
+	}
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
@@ -446,8 +451,8 @@ func (r *portalLeadPostgresRepository) FindDuplicate(ctx context.Context, tenant
 		  AND (metadata->>'integration_id') = $2
 		  AND (metadata->>'property_id') = $3
 		  AND (
-		    (metadata->>'email') = $4
-		    OR (metadata->>'phone') = $5
+		    ($4 <> '' AND LOWER(COALESCE(metadata->>'email', '')) = LOWER($4))
+		    OR ($5 <> '' AND COALESCE(metadata->>'phone', '') = $5)
 		  )
 		ORDER BY created_at DESC
 		LIMIT 1

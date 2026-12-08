@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { portalService, type PortalInforme } from "../services/portal.service";
+import { fetchPortalContent } from "../services/portal-content";
+import { toGatewayUrl } from "../../../shared/services/api";
 
 export interface UsePortalInformeRendimentosReturn {
   informes: PortalInforme[];
@@ -18,6 +20,7 @@ export function usePortalInformeRendimentos(): UsePortalInformeRendimentosReturn
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [yearFilter, setYearFilter] = useState<number | "">("");
+  const [reloadTick, setReloadTick] = useState(0);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const availableYears = useMemo(() => {
@@ -51,17 +54,13 @@ export function usePortalInformeRendimentos(): UsePortalInformeRendimentosReturn
     return () => {
       cancelled = true;
     };
-  }, [yearFilter]);
+  }, [yearFilter, reloadTick]);
 
   const handleDownload = async (informe: PortalInforme): Promise<void> => {
     setDownloadingId(informe.id);
     try {
-      const url = portalService.getMyInformePdfUrl(informe.id);
-      const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) {
-        throw new Error("HTTP " + String(res.status));
-      }
-      const blob = await res.blob();
+      const url = toGatewayUrl(portalService.getMyInformePdfUrl(informe.id));
+      const { blob } = await fetchPortalContent(url);
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
@@ -82,7 +81,7 @@ export function usePortalInformeRendimentos(): UsePortalInformeRendimentosReturn
   const retry = () => {
     setError(null);
     setLoading(true);
-    setYearFilter((y) => y);
+    setReloadTick((n) => n + 1);
   };
 
   return {

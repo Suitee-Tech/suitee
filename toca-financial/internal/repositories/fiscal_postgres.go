@@ -31,7 +31,7 @@ func (r *fiscalPostgresRepository) CreateNfse(ctx context.Context, n *fiscal.Nfs
 func (r *fiscalPostgresRepository) UpdateNfse(ctx context.Context, n *fiscal.Nfse) error {
 	n.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(n)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.nfse SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), n.ID, n.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.nfse SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), n.ID, n.TenantID)
 	return err
 }
 
@@ -100,7 +100,7 @@ func (r *fiscalPostgresRepository) CreateDimob(ctx context.Context, d *fiscal.Di
 
 func (r *fiscalPostgresRepository) UpdateDimob(ctx context.Context, d *fiscal.DimobReport) error {
 	metadata, _ := json.Marshal(d)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.dimob SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), d.ID, d.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.dimob SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), d.ID, d.TenantID)
 	return err
 }
 
@@ -136,7 +136,7 @@ func (r *fiscalPostgresRepository) ListDimob(ctx context.Context, tenantID strin
 
 func (r *fiscalPostgresRepository) GetDimobByID(ctx context.Context, tenantID, id string) (*fiscal.DimobReport, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.dimob WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.dimob WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("dimob not found: %w", err)
 	}
@@ -154,7 +154,7 @@ func (r *fiscalPostgresRepository) CreateInforme(ctx context.Context, i *fiscal.
 
 func (r *fiscalPostgresRepository) UpdateInforme(ctx context.Context, i *fiscal.Informe) error {
 	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.informes SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), i.ID, i.TenantID)
+	_, err := r.db.ExecContext(ctx, "UPDATE financial.informes SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
 	return err
 }
 
@@ -197,7 +197,7 @@ func (r *fiscalPostgresRepository) ListInformes(ctx context.Context, tenantID st
 
 func (r *fiscalPostgresRepository) GetInformeByID(ctx context.Context, tenantID, id string) (*fiscal.Informe, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.informes WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.informes WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("informe not found: %w", err)
 	}

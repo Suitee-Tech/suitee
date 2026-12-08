@@ -31,11 +31,26 @@ func p0Signature(body, secret string) string {
 }
 
 // newP0WebhookEngine monta só a rota pública (sem JWT), igual ao router real.
-func newP0WebhookEngine(t *testing.T, integRepo *fakeIntegrationRepo, leadRepo *fakeLeadRepo) *gin.Engine {
+func newP0WebhookEngine(t *testing.T, integRepo *fakeIntegrationRepo, leadRepo *fakeLeadRepo, crmStatus ...int) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	p0InitValidation(t)
-	svc := service.NewWebhookService(leadRepo, integRepo, nil, "", "test-internal-key")
+	statusCode := http.StatusCreated
+	if len(crmStatus) > 0 && crmStatus[0] != 0 {
+		statusCode = crmStatus[0]
+	}
+	crmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(statusCode)
+		if statusCode == http.StatusCreated || statusCode == http.StatusOK {
+			_, _ = w.Write([]byte(`{"data":{"id":"crm-lead-1"}}`))
+		} else {
+			_, _ = w.Write([]byte(`{"error":"crm down"}`))
+		}
+	}))
+	t.Cleanup(crmSrv.Close)
+
+	svc := service.NewWebhookService(leadRepo, integRepo, nil, crmSrv.URL, "test-internal-key")
 	h := NewWebhookHandler(svc)
 	r := gin.New()
 	r.POST("/api/v1/portals/webhook/:integrationID", h.ReceiveLead)
@@ -197,5 +212,18 @@ func TestWebhook_RejectsOversizedBodyWith413(t *testing.T) {
 
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 Request Entity Too Large, got %d (body=%s)", w.Code, w.Body.String())
+	}
+}
+
+func TestWebhook_CRMUpstreamFailureReturns502SoProviderRetries(t *testing.T) {
+	integRepo := newFakeIntegrationRepo()
+	leadRepo := newFakeLeadRepo()
+	integRepo.seed(p0ActiveIntegration("integ-crm-down", "tenant-vitima", "segredo-real"))
+
+	engine := newP0WebhookEngine(t, integRepo, leadRepo, http.StatusServiceUnavailable)
+	w := p0PostWebhook(t, engine, "integ-crm-down", p0WebhookBody, p0Signature(p0WebhookBody, "segredo-real"))
+
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("CRM upstream failure must return 502 Bad Gateway (not 2xx), got %d (body=%s)", w.Code, w.Body.String())
 	}
 }

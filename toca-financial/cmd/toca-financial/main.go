@@ -332,6 +332,7 @@ func main() {
 	// motor avisa quando as parcelas fecham, para o acordo virar FULFILLED.
 	agreementRepo := repository.NewCollectionAgreementPostgresRepository(pgDB)
 	collectionService := service.NewCollectionService(collectionRepo).
+		WithDB(pgDB).
 		WithChargeRepository(chargeRepo).
 		WithAgreementRepository(agreementRepo).
 		WithChargeService(chargeService).

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/database"
 	valueobjects "github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -74,6 +76,21 @@ type CollectionService struct {
 	// caso deixa de estar aberto (a razão da retenção desapareceu). Injetado como
 	// função para o serviço de cobrança não depender do serviço de repasse.
 	transferHoldReleaser func(ctx context.Context, tenantID, contractID, reason string) (int, error)
+	db                   *database.PostgresDB
+}
+
+func (s *CollectionService) WithDB(db *database.PostgresDB) *CollectionService {
+	s.db = db
+	return s
+}
+
+func (s *CollectionService) runTx(ctx context.Context, fn func(context.Context) error) error {
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			return fn(database.WithTx(ctx, tx))
+		})
+	}
+	return fn(ctx)
 }
 
 // WithTransferHoldReleaser injeta quem libera a retenção de repasse do contrato.

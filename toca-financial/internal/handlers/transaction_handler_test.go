@@ -110,6 +110,7 @@ func transactionHandlerRouter(repo *transactionHandlerRepo) *gin.Engine {
 		c.Next()
 	})
 	router.POST("/transactions/batch", handler.CreateBatch)
+	router.PUT("/transactions/:id", handler.Update)
 	router.POST("/transactions/:id/settle", handler.Settle)
 	return router
 }
@@ -210,5 +211,41 @@ func TestTransactionHandler_SettleUnknownIDReturnsNotFound(t *testing.T) {
 
 	if responseRecorder.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d: %s", responseRecorder.Code, responseRecorder.Body.String())
+	}
+}
+
+func TestTransactionHandler_UpdatePaidRejectsFinancialEditAndPreservesPaymentDate(t *testing.T) {
+	repo := newTransactionHandlerRepo()
+	paidAt := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	entry := transaction.New("contract-1", transaction.TypeReceita, "Aluguel Pago", 1500, paidAt, "tenant-1")
+	entry.Status = transaction.StatusPaid
+	entry.PaymentDate = &paidAt
+	entry.PaymentMethod = "PIX"
+	repo.byID[entry.ID] = entry
+	router := transactionHandlerRouter(repo)
+
+	for _, body := range []string{
+		`{"value":2000}`,
+		`{"payment_method":"TED"}`,
+		`{"status":"PENDING"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPut, "/transactions/"+entry.ID, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("body=%s: expected 409, got %d: %s", body, w.Code, w.Body.String())
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/transactions/"+entry.ID, bytes.NewBufferString(`{"description":"Aluguel Pago Ref Dez"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for description-only update on paid tx, got %d: %s", w.Code, w.Body.String())
+	}
+	if repo.byID[entry.ID].PaymentDate == nil || !repo.byID[entry.ID].PaymentDate.Equal(paidAt) {
+		t.Fatalf("PaymentDate foi apagada ao atualizar descrição: %+v", repo.byID[entry.ID].PaymentDate)
 	}
 }

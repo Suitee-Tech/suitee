@@ -31,7 +31,10 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 )
 
-const documentBucket = "toca-documents"
+const (
+	documentBucket    = "toca-documents"
+	maxRemotePDFBytes = 50 << 20 // 50 MiB
+)
 
 // presignedURLTTL is the validity window for download URLs handed out
 // by GetDownloadURL / GetSignedFileURL / checklist downloads. Set via
@@ -92,6 +95,7 @@ type DocumentService struct {
 	// virusScanner varre TODO byte antes do storage (P1-13). Fail-closed:
 	// nil = upload recusado; o router injeta o clamd conforme CLAMAV_URL.
 	virusScanner virusscan.Scanner
+	httpClient   *http.Client
 }
 
 type internalStorageURLResolver interface {
@@ -110,6 +114,38 @@ func NewDocumentService(repo document.RepositoryInterface, storageService storag
 func (s *DocumentService) WithVirusScanner(scanner virusscan.Scanner) *DocumentService {
 	s.virusScanner = scanner
 	return s
+}
+
+// WithHTTPClient overrides the HTTP client used for remote document fetches in tests.
+func (s *DocumentService) WithHTTPClient(client *http.Client) *DocumentService {
+	s.httpClient = client
+	return s
+}
+
+func (s *DocumentService) downloadHTTPClient(timeout time.Duration, allowInternal bool) *http.Client {
+	if s.httpClient != nil {
+		return &http.Client{
+			Timeout:       timeout,
+			Transport:     s.httpClient.Transport,
+			CheckRedirect: s.httpClient.CheckRedirect,
+		}
+	}
+	if allowInternal {
+		return &http.Client{
+			Timeout: timeout,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 5 {
+					return fmt.Errorf("%w: too many redirects", clients.ErrSSRFBlocked)
+				}
+				if isSignatureInternalURL(req.URL.String()) {
+					return nil
+				}
+				_, err := clients.ValidateExternalURL(req.URL.String())
+				return err
+			},
+		}
+	}
+	return clients.NewSafeHTTPClient(timeout)
 }
 
 // SetEventBus attaches the event bus so PublishUploaded can emit
@@ -605,11 +641,18 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 		return doc, nil, fmt.Errorf("document has no downloadable URL")
 	}
 
+	trustedInternalURL := doc.StorageKey != "" || isSignatureInternalURL(remoteURL)
+	if !trustedInternalURL && s.httpClient == nil {
+		if _, err := clients.ValidateExternalURL(remoteURL); err != nil {
+			return doc, nil, fmt.Errorf("fetch document: %w", err)
+		}
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, remoteURL, nil)
 	if err != nil {
 		return doc, nil, fmt.Errorf("build request: %w", err)
 	}
-	httpClient := &http.Client{Timeout: 10 * time.Second}
+	httpClient := s.downloadHTTPClient(10*time.Second, trustedInternalURL)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return doc, nil, fmt.Errorf("fetch document: %w", err)
@@ -618,7 +661,7 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 	if resp.StatusCode != http.StatusOK {
 		return doc, nil, fmt.Errorf("fetch document: status %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := clients.ReadBodyLimited(resp.Body, maxRemotePDFBytes)
 	if err != nil {
 		return doc, nil, fmt.Errorf("read body: %w", err)
 	}
@@ -955,17 +998,23 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	// observed pinning the deal-side pool when running against a sandbox
 	// that couldn't reach the Clicksign signed-PDF host.
 	downloadURL := withSignatureContractID(sourceURL, contractID)
+	internalSignature := isSignatureInternalURL(downloadURL)
+	if !internalSignature && s.httpClient == nil {
+		if _, err := clients.ValidateExternalURL(downloadURL); err != nil {
+			return s.markPersistFailed(ctx, d, "request", fmt.Errorf("invalid signed PDF URL: %w", err))
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return s.markPersistFailed(ctx, d, "request", fmt.Errorf("build request for signed PDF: %w", err))
 	}
 	attachSignatureInternalAuth(ctx, req, tenantID)
 	downloadTimeout := 15 * time.Second
-	if isSignatureInternalURL(downloadURL) {
+	if internalSignature {
 		// Internal Documenso PDF certification can invoke Gotenberg Chromium.
 		downloadTimeout = 120 * time.Second
 	}
-	client := &http.Client{Timeout: downloadTimeout}
+	client := s.downloadHTTPClient(downloadTimeout, internalSignature)
 	resp, err := client.Do(req)
 	if err != nil {
 		return s.markPersistFailed(ctx, d, "download", fmt.Errorf("download signed PDF: %w", err))
@@ -979,11 +1028,9 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 		contentType = "application/pdf"
 	}
 
-	// Read the body fully so we can validate structure *before* writing
-	// to durable storage. PDFs from Clicksign are typically <2MB so the
-	// memory cost is bounded; reading-then-uploading also lets us emit
-	// a meaningful error if the bytes aren't actually a PDF.
-	body, err := io.ReadAll(resp.Body)
+	// Read the body with an explicit byte ceiling so we validate structure
+	// *before* writing to durable storage without risking unbounded OOM.
+	body, err := clients.ReadBodyLimited(resp.Body, maxRemotePDFBytes)
 	if err != nil {
 		return s.markPersistFailed(ctx, d, "read", fmt.Errorf("read signed PDF body: %w", err))
 	}

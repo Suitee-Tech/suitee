@@ -14,8 +14,7 @@ import {
   type PortalAttachment,
   type UIMessage,
 } from './usePortalChannels';
-import { getPortalAccessToken } from '../services/portal-api';
-import { withGatewayToken } from '../../../shared/services/api';
+import { toGatewayUrl } from '../../../shared/services/api';
 import {
   buildPortalMessageTimeline,
   filterPortalMessages,
@@ -303,7 +302,7 @@ export function usePortalMessages() {
         rawUrl = '/api/v1/channels/' + activeChannel.id + '/messages/attachments/' + encodeURIComponent(filename) + '/download';
       }
     }
-    return withGatewayToken(rawUrl, getPortalAccessToken());
+    return toGatewayUrl(rawUrl);
   };
 
   // Handlers inline que o componente usaria como lambdas

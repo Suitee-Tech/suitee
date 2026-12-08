@@ -39,7 +39,7 @@ import {
 } from "../../../../shared/utils/docx";
 import { classifyContractTemplate, sortTemplatesByPriority } from "../../../../shared/utils/contractTemplateMeta";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
-import { formatISODateBR } from "../../../../shared/utils/format";
+import { formatDateISOBRT, formatISODateBR } from "../../../../shared/utils/format";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
@@ -203,7 +203,7 @@ export function ContractTab({
     refreshBillingDraft();
   }, [refreshBillingDraft]);
   const tenantId = auth?.user?.current_company_id ?? dealDetails?.tenant_id ?? "no-tenant";
-  const todayDate = new Date().toISOString().split("T")[0];
+  const todayDate = formatDateISOBRT();
   const rentalPlanCacheKey = useMemo(
     () => buildRentalPlanCacheKey(dealDetails?.id, tenantId),
     [dealDetails?.id, tenantId],

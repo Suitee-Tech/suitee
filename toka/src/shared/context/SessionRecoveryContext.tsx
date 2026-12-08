@@ -89,6 +89,7 @@ export function SessionRecoveryProvider({
   const [isRecovering, setIsRecovering] = useState(false);
   const [lastRecoveredAt, setLastRecoveredAt] = useState(0);
   const inFlight = useRef<Promise<boolean> | null>(null);
+  const recoveryLoopActiveRef = useRef(false);
   const lastActivityRef = useRef(Date.now());
   const mountedRef = useRef(true);
 
@@ -103,9 +104,9 @@ export function SessionRecoveryProvider({
   // httpClient depois de um 401 — deixa a UI em "carregando" em vez de erro:
   // é o instante em que as consultas da página falharam e vão ser refeitas.
   useEffect(() => {
-    if (isRefreshActive()) setIsRecovering(true);
+    if (isRefreshActive() || recoveryLoopActiveRef.current) setIsRecovering(true);
     return subscribeRefresh((isActive) => {
-      if (mountedRef.current) setIsRecovering(isActive);
+      if (mountedRef.current) setIsRecovering(isActive || recoveryLoopActiveRef.current);
     });
   }, [isRefreshActive, subscribeRefresh]);
 
@@ -124,6 +125,7 @@ export function SessionRecoveryProvider({
     if (inFlight.current) return inFlight.current;
 
     const run = (async () => {
+      recoveryLoopActiveRef.current = true;
       setIsRecovering(true);
       try {
         for (let attempt = 0; attempt < MAX_RECOVERY_ATTEMPTS; attempt += 1) {
@@ -147,10 +149,12 @@ export function SessionRecoveryProvider({
             const status = (error as { response?: { status?: number } })?.response?.status;
             const canRetry = attempt < MAX_RECOVERY_ATTEMPTS - 1 && isRecoverableStatus(status);
             if (!canRetry) {
-              // Refresh recusado de verdade (cookie expirado/revogado): o
-              // usuário precisa logar de novo. `onRefreshFailure` do httpClient
-              // cuida do redirecionamento quando a falha vem de uma requisição.
-              onRestoreFailed();
+              // Refresh recusado de verdade (cookie expirado/revogado) ou
+              // rejeição 401/400/403: marca falha definitiva. Erro transitório
+              // (502/503/timeout/rede) não invalida o hint de sessão.
+              if (!isRecoverableStatus(status) || status === 401) {
+                onRestoreFailed();
+              }
               return false;
             }
             await new Promise((resolve) => setTimeout(resolve, recoveryRetryDelay(attempt)));
@@ -158,7 +162,8 @@ export function SessionRecoveryProvider({
         }
         return false;
       } finally {
-        if (mountedRef.current) setIsRecovering(false);
+        recoveryLoopActiveRef.current = false;
+        if (mountedRef.current) setIsRecovering(isRefreshActive());
       }
     })();
 
@@ -168,7 +173,7 @@ export function SessionRecoveryProvider({
     } finally {
       inFlight.current = null;
     }
-  }, [refreshAccessToken, checkHint, readToken, onRestoreFailed]);
+  }, [refreshAccessToken, checkHint, readToken, onRestoreFailed, isRefreshActive]);
 
   // Volta do foco/reconexão depois de tempo parado: renova antes de a página
   // disparar a primeira consulta.

@@ -176,6 +176,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 	// never arrived" when debugging.
 	webhookID, err := s.repo.AppendWebhookEvent(ctx, auditEnvelopeID, eventName, deliveryID, rawBody, sigHeader, sourceIP)
 	if err != nil {
+		if errors.Is(err, envelope.ErrDuplicateWebhookDelivery) {
+			return nil
+		}
 		return fmt.Errorf("persist webhook event: %w", err)
 	}
 
@@ -242,6 +245,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 
 	switch eventName {
 	case "sign":
+		if env.IsTerminal() {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
+		}
 		if payload.Signer == nil {
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "sign event without signer")
 		}
@@ -278,6 +284,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		}
 
 	case "auto_close":
+		if env.IsTerminal() && env.Status != envelope.StatusFinished {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
+		}
 		// auto_close fires after every signer has signed. If we somehow
 		// missed individual `sign` events, force the envelope to FINISHED
 		// AND retroactively mark each pending signer as SIGNED — otherwise
@@ -309,6 +318,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		recordEnvelopeAudit(ctx, "signature.envelope_finished", env, map[string]any{"source": "webhook", "event": "auto_close"})
 
 	case "refusal":
+		if env.IsTerminal() {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
+		}
 		signerKey := ""
 		reason := ""
 		if payload.Signer != nil {
@@ -332,6 +344,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		})
 
 	case "cancel":
+		if env.IsTerminal() {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
+		}
 		env.MarkCanceled()
 		// Treat cancel as refused-with-no-signer so toca-deal can release
 		// the lock with the same handler.
@@ -343,6 +358,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		recordEnvelopeAudit(ctx, "signature.envelope_canceled", env, map[string]any{"source": "webhook"})
 
 	case "deadline", "expired":
+		if env.IsTerminal() {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
+		}
 		// Both events terminate the envelope as EXPIRED. A dedicated
 		// SignatureExpiredEvent makes the distinction observable downstream
 		// (metrics by termination reason) while toca-deal applies the same
@@ -372,6 +390,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		recordEnvelopeAudit(ctx, "signature.envelope_started", env, map[string]any{"source": "webhook"})
 
 	case "view":
+		if env.IsTerminal() {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
+		}
 		// Signer opened the signing link. Useful UX signal (admin sees
 		// "Visualizado", portal cliente can drop reminders). Only updates
 		// the signer; envelope status stays untouched.

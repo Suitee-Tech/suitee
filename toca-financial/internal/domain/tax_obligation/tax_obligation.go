@@ -58,7 +58,8 @@ var (
 	// ErrAlreadySettled: o tributo já foi recolhido e o desconto que o originou
 	// não pode mais ser removido — o dinheiro saiu. Estorno é o caminho, não a
 	// edição.
-	ErrAlreadySettled = errors.New("tax obligation was already settled; reverse it instead of removing the deduction")
+	ErrAlreadySettled         = errors.New("tax obligation was already settled; reverse it instead of removing the deduction")
+	ErrConcurrentModification = errors.New("tax obligation was modified concurrently")
 )
 
 // Item liga a obrigação à origem: a comissão e o desconto que a produziram.

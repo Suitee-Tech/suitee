@@ -3,13 +3,17 @@ package services
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
+	"net/http"
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/pdf"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
@@ -117,11 +121,17 @@ func BuildLaudoHTML(insp *inspection.Inspection) string {
 
 		if len(f.Photos) > 0 {
 			b.WriteString(`<div class="photos">`)
+			renderedPhotos := 0
 			for _, p := range f.Photos {
-				if strings.TrimSpace(p) == "" {
+				safeSrc := sanitizeLaudoPhotoSrc(p)
+				if safeSrc == "" {
 					continue
 				}
-				b.WriteString(`<img src="` + html.EscapeString(p) + `" alt="foto">`)
+				b.WriteString(`<img src="` + html.EscapeString(safeSrc) + `" alt="foto">`)
+				renderedPhotos++
+			}
+			if renderedPhotos == 0 {
+				b.WriteString(`<div class="no-photos">Sem fotos anexadas.</div>`)
 			}
 			b.WriteString(`</div>`)
 		} else {
@@ -153,6 +163,96 @@ func orEmDash(s string) string {
 
 var ErrPDFRendererUnavailable = errors.New("pdf renderer not available (GOTENBERG_URL unset)")
 
+const maxLaudoPhotoBytes = 10 << 20 // 10 MiB
+
+func sanitizeLaudoPhotoSrc(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	for _, prefix := range []string{
+		"data:image/jpeg;base64,",
+		"data:image/png;base64,",
+		"data:image/webp;base64,",
+		"data:image/gif;base64,",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return trimmed
+		}
+	}
+	if _, err := clients.ValidateExternalURL(trimmed); err != nil {
+		return ""
+	}
+	return trimmed
+}
+
+func (s *InspectionService) resolveInspectionForLaudo(ctx context.Context, insp *inspection.Inspection) *inspection.Inspection {
+	if insp == nil || s.storage == nil {
+		return insp
+	}
+	downloader, ok := s.storage.(storage.DownloadService)
+	if !ok {
+		return insp
+	}
+	cp := *insp
+	cp.Findings = make([]inspection.Finding, len(insp.Findings))
+	for i, f := range insp.Findings {
+		cf := f
+		if len(f.Photos) > 0 {
+			cf.Photos = make([]string, 0, len(f.Photos))
+			for _, raw := range f.Photos {
+				trimmed := strings.TrimSpace(raw)
+				if trimmed == "" {
+					continue
+				}
+				key := ""
+				if k, matched := storage.ExtractStorageObjectKey(InspectionBucket, trimmed); matched {
+					key = k
+				} else if !strings.Contains(trimmed, "://") && !strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+					key = trimmed
+				}
+				if key != "" {
+					if dataURI, err := downloadPhotoAsDataURI(ctx, downloader, key); err == nil && dataURI != "" {
+						cf.Photos = append(cf.Photos, dataURI)
+						continue
+					}
+				}
+				if safe := sanitizeLaudoPhotoSrc(trimmed); safe != "" {
+					cf.Photos = append(cf.Photos, safe)
+				}
+			}
+		}
+		cp.Findings[i] = cf
+	}
+	return &cp
+}
+
+func downloadPhotoAsDataURI(ctx context.Context, downloader storage.DownloadService, key string) (string, error) {
+	rc, contentType, _, err := downloader.Download(ctx, InspectionBucket, key)
+	if err != nil {
+		return "", err
+	}
+	defer rc.Close()
+	raw, err := clients.ReadBodyLimited(rc, maxLaudoPhotoBytes)
+	if err != nil || len(raw) == 0 {
+		return "", fmt.Errorf("read photo: %w", err)
+	}
+	ct := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+	switch ct {
+	case "image/jpeg", "image/png", "image/webp", "image/gif":
+	default:
+		detected := strings.ToLower(http.DetectContentType(raw))
+		switch detected {
+		case "image/jpeg", "image/png", "image/webp", "image/gif":
+			ct = detected
+		default:
+			return "", fmt.Errorf("unsupported photo content-type %q", detected)
+		}
+	}
+	return "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(raw), nil
+}
+
 // GenerateLaudoPDF carrega a vistoria *antes* de checar renderer/storage: o
 // portão de tenant não pode depender da configuração do ambiente, e um id de
 // outro tenant precisa responder 404 mesmo com o renderer desligado.
@@ -168,7 +268,8 @@ func (s *InspectionService) GenerateLaudoPDF(ctx context.Context, tenantID, insp
 		return "", errors.New("storage service not configured")
 	}
 
-	htmlDoc := BuildLaudoHTML(insp)
+	resolved := s.resolveInspectionForLaudo(ctx, insp)
+	htmlDoc := BuildLaudoHTML(resolved)
 	pdfBytes, err := s.pdfRenderer.RenderHTML(ctx, "laudo-"+insp.ID, htmlDoc)
 	if err != nil {
 		return "", fmt.Errorf("render laudo pdf: %w", err)

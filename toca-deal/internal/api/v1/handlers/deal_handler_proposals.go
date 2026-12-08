@@ -7,6 +7,7 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
@@ -79,11 +80,7 @@ func (h *DealHandler) AcceptMyDealProposal(c *gin.Context) {
 
 	d, err := h.service.AcceptMyDealProposal(c.Request.Context(), accountID, email, id, proposalID)
 	if err != nil {
-		if err.Error() == "party not found" || err.Error() == "only primary parties can accept proposals" || err.Error() == "party role cannot accept proposals" {
-			response.Forbidden(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondPortalProposalError(c, err)
 		return
 	}
 
@@ -108,11 +105,31 @@ func (h *DealHandler) RejectMyDealProposal(c *gin.Context) {
 
 	d, err := h.service.RejectMyDealProposal(c.Request.Context(), accountID, email, id, proposalID, req.Reason, req.CounterValue)
 	if err != nil {
-		response.InternalError(c, err)
+		respondPortalProposalError(c, err)
 		return
 	}
 
 	response.Success(c, "Proposal rejected successfully", d)
+}
+
+func respondPortalProposalError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrPortalAccessDenied),
+		errors.Is(err, service.ErrPortalProposalForbidden),
+		err.Error() == "party not found",
+		err.Error() == "only primary parties can accept proposals",
+		err.Error() == "party role cannot accept proposals":
+		response.Forbidden(c, err.Error())
+	case err.Error() == "proposal not found":
+		response.NotFound(c, err.Error())
+	case errors.Is(err, service.ErrInvalidCounterValue):
+		response.ValidationError(c, err.Error())
+	case errors.Is(err, service.ErrInvalidProposalState),
+		errors.Is(err, deal.ErrConcurrentModification):
+		response.Conflict(c, err.Error())
+	default:
+		response.InternalError(c, err)
+	}
 }
 
 // AcceptCounterOfferRequest é o body do endpoint admin para aceitar
@@ -164,7 +181,8 @@ func (h *DealHandler) AcceptCounterOffer(c *gin.Context) {
 	if err != nil {
 		msg := err.Error()
 		switch {
-		case errors.Is(err, service.ErrProposalNotInCounterOffer):
+		case errors.Is(err, service.ErrProposalNotInCounterOffer),
+			errors.Is(err, deal.ErrConcurrentModification):
 			response.Conflict(c, msg)
 			return
 		case msg == "deal not found" || msg == "proposal not found":

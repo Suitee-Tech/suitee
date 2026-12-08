@@ -124,3 +124,34 @@ func TestPublicEngineAllowsIdempotencyKeyInPreflight(t *testing.T) {
 		t.Fatalf("Access-Control-Allow-Headers = %q, quero idempotency-key (o browser bloqueia a requisição antes de sair)", allow)
 	}
 }
+
+func TestPublicEngineDisablesCredentialsForPublicSiteWildcardCORS(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := testConfig()
+	cfg.CORSAllowedOrigins = "https://app.suitee.com.br"
+	cfg.PublicSiteCORSOrigin = "https://*.imoveis.suitee.com.br"
+	engine := buildPublicEngine(cfg, proxy.New(), nil)
+
+	// Explicit panel origin retains credentials
+	reqPanel := httptest.NewRequest(http.MethodOptions, "/api/v1/auth/me", nil)
+	reqPanel.Header.Set("Origin", "https://app.suitee.com.br")
+	reqPanel.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	wPanel := httptest.NewRecorder()
+	engine.ServeHTTP(wPanel, reqPanel)
+	if got := wPanel.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Fatalf("panel origin Allow-Credentials = %q, want true", got)
+	}
+
+	// Storefront wildcard origin must never receive credentials
+	reqSite := httptest.NewRequest(http.MethodOptions, "/api/v1/public/sites/resolve", nil)
+	reqSite.Header.Set("Origin", "https://acme.imoveis.suitee.com.br")
+	reqSite.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	wSite := httptest.NewRecorder()
+	engine.ServeHTTP(wSite, reqSite)
+	if got := wSite.Header().Get("Access-Control-Allow-Origin"); got != "https://acme.imoveis.suitee.com.br" {
+		t.Fatalf("site origin Allow-Origin = %q, want storefront origin", got)
+	}
+	if got := wSite.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("site wildcard origin must not send Allow-Credentials, got %q", got)
+	}
+}

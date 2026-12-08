@@ -20,9 +20,12 @@ func NewTenantSettingsPostgresRepository(db *database.PostgresDB) *tenantSetting
 	return &tenantSettingsPostgresRepository{db: db}
 }
 
+// GetByTenantID, GetDefaultRole, and GetAccessProfileBaseRole run via the service pool
+// because SwitchContext and AcceptInvitation resolve target company policies while the
+// incoming JWT still holds personal-scope claims (or none). Real database errors propagate.
 func (r *tenantSettingsPostgresRepository) GetByTenantID(ctx context.Context, tenantID string) (map[string]interface{}, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryServiceRow(ctx, `
 		SELECT metadata
 		FROM toca_auth.tenant_settings
 		WHERE tenant_id = $1 AND deleted_at IS NULL
@@ -33,7 +36,7 @@ func (r *tenantSettingsPostgresRepository) GetByTenantID(ctx context.Context, te
 		if database.IsNoRows(err) {
 			return map[string]interface{}{}, nil
 		}
-		return map[string]interface{}{}, nil
+		return nil, fmt.Errorf("get tenant settings: %w", err)
 	}
 
 	var out map[string]interface{}
@@ -48,7 +51,7 @@ func (r *tenantSettingsPostgresRepository) GetByTenantID(ctx context.Context, te
 
 func (r *tenantSettingsPostgresRepository) GetDefaultRole(ctx context.Context, tenantID string) (string, error) {
 	var role sql.NullString
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryServiceRow(ctx, `
 		SELECT COALESCE(metadata->>'defaultRole', metadata->>'default_role')
 		FROM core.role_permissions
 		WHERE tenant_id = $1
@@ -58,7 +61,7 @@ func (r *tenantSettingsPostgresRepository) GetDefaultRole(ctx context.Context, t
 		if database.IsNoRows(err) {
 			return defaultFallbackRole, nil
 		}
-		return defaultFallbackRole, nil
+		return "", fmt.Errorf("get default role: %w", err)
 	}
 	if !role.Valid || role.String == "" {
 		return defaultFallbackRole, nil
@@ -81,7 +84,7 @@ func (r *tenantSettingsPostgresRepository) GetAccessProfileBaseRole(ctx context.
 		return "", nil
 	}
 	var base sql.NullString
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryServiceRow(ctx, `
 		SELECT COALESCE(profile->>'baseRole', profile->>'base_role')
 		FROM core.role_permissions rp
 		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(rp.metadata->'customRoles', '[]'::jsonb)) AS profile
@@ -92,7 +95,7 @@ func (r *tenantSettingsPostgresRepository) GetAccessProfileBaseRole(ctx context.
 		if database.IsNoRows(err) {
 			return "", nil
 		}
-		return "", nil
+		return "", fmt.Errorf("get access profile base role: %w", err)
 	}
 	if !base.Valid {
 		return "", nil

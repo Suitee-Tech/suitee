@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { resolveSiteAssetUrl } from '@/lib/format'
 import { useFavorites } from './useFavorites'
 import { ArrowIcon, HeartIcon, PinIcon } from './icons'
 
@@ -37,11 +38,13 @@ export function FavoritesList({ tenant }: { tenant: string }) {
           </div>
         ) : (
           <div className="favorites-grid">
-            {items.map((item) => (
+            {items.map((item) => {
+              const safeImageUrl = resolveSiteAssetUrl(item.imageUrl, '')
+              return (
               <article className="favorite-card" key={item.id}>
                 <Link href={`/imoveis/${item.slug}`} className="favorite-card__media">
-                  {item.imageUrl ? (
-                    <img src={item.imageUrl} alt={item.title} loading="lazy" />
+                  {safeImageUrl ? (
+                    <img src={safeImageUrl} alt={item.title} loading="lazy" />
                   ) : (
                     <span aria-hidden="true">Imóvel</span>
                   )}
@@ -60,7 +63,8 @@ export function FavoritesList({ tenant }: { tenant: string }) {
                   </div>
                 </div>
               </article>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

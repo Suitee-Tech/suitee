@@ -175,3 +175,26 @@ func TestConditionBadgeColor(t *testing.T) {
 		t.Error("unknown should be gray")
 	}
 }
+
+func TestBuildLaudoHTML_FiltersSSRFAndUnsafePhotoURLs(t *testing.T) {
+	insp := sampleInspection()
+	insp.Findings[0].Photos = []string{
+		"http://169.254.169.254/latest/meta-data/",
+		"http://127.0.0.1:8080/internal.jpg",
+		"file:///etc/passwd",
+		"javascript:alert(1)",
+		"data:text/html,<script>alert(1)</script>",
+		"data:image/png;base64,iVBORw0KGgo=",
+		"https://cdn.example.com/safe.jpg",
+	}
+
+	h := BuildLaudoHTML(insp)
+	for _, blocked := range []string{"169.254.169.254", "127.0.0.1", "file:///etc/passwd", "javascript:", "data:text/html"} {
+		if strings.Contains(h, blocked) {
+			t.Errorf("unsafe photo URL %q leaked into rendered laudo HTML", blocked)
+		}
+	}
+	if !strings.Contains(h, "data:image/png;base64,iVBORw0KGgo=") || !strings.Contains(h, "https://cdn.example.com/safe.jpg") {
+		t.Errorf("expected safe data:image and public HTTPS photo URLs to remain")
+	}
+}

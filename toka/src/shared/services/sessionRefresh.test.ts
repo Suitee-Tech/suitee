@@ -80,3 +80,30 @@ describe("isTransientRefreshError", () => {
     expect(isTransientRefreshError(new Error("No access token"))).toBe(false);
   });
 });
+
+describe("concorrência entre refreshAdminAccessToken e refreshTokenRequest", () => {
+  it("compartilha uma única chamada /auth/refresh e preserva os tipos de retorno esperados", async () => {
+    const [{ default: api, getAccessToken, refreshAdminAccessToken }, { refreshTokenRequest }] =
+      await Promise.all([import("./api"), import("./auth.service")]);
+
+    const postSpy = vi.spyOn(api, "post").mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { data: { data: { access_token: "token-unificado-123" } } };
+    });
+
+    try {
+      const [tokenStr, loginObj] = await Promise.all([
+        refreshAdminAccessToken(),
+        refreshTokenRequest(),
+      ]);
+
+      expect(postSpy).toHaveBeenCalledTimes(1);
+      expect(tokenStr).toBe("token-unificado-123");
+      expect(typeof tokenStr).toBe("string");
+      expect(loginObj).toEqual({ access_token: "token-unificado-123" });
+      expect(getAccessToken()).toBe("token-unificado-123");
+    } finally {
+      postSpy.mockRestore();
+    }
+  });
+});

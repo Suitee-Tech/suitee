@@ -75,6 +75,7 @@ func (r *collectionAgreementPostgresRepository) GetActiveByCollection(ctx contex
 // Update grava o acordo com proteção de concorrência otimista por updated_at:
 // duas quebras simultâneas não podem gerar duas transições.
 func (r *collectionAgreementPostgresRepository) Update(ctx context.Context, a *collection.Agreement) error {
+	expectedUpdatedAt := a.UpdatedAt
 	a.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(a)
 	if err != nil {
@@ -82,8 +83,8 @@ func (r *collectionAgreementPostgresRepository) Update(ctx context.Context, a *c
 	}
 	query := `UPDATE financial.collection_agreements
 		SET metadata = $3, updated_at = $4
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`
-	tag, err := r.db.Exec(ctx, query, a.ID, a.TenantID, string(metadata), a.UpdatedAt)
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND updated_at = $5`
+	tag, err := r.db.Exec(ctx, query, a.ID, a.TenantID, string(metadata), a.UpdatedAt, expectedUpdatedAt)
 	if err != nil {
 		return err
 	}
@@ -92,6 +93,14 @@ func (r *collectionAgreementPostgresRepository) Update(ctx context.Context, a *c
 		return err
 	}
 	if afetadas == 0 {
+		var exists bool
+		_ = r.db.QueryRow(ctx,
+			"SELECT EXISTS(SELECT 1 FROM financial.collection_agreements WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL)",
+			a.ID, a.TenantID,
+		).Scan(&exists)
+		if exists {
+			return collection.ErrConcurrentModification
+		}
 		return collection.ErrAgreementNotFound
 	}
 	return nil

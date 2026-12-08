@@ -695,7 +695,7 @@ func cashFlowByDaySQL() string {
 			       receipt.cents
 			FROM financial.charges c
 			` + chargeReceiptLateralSQL("c") + `
-			WHERE c.tenant_id::text = $1::text
+			WHERE c.tenant_id = $1::uuid
 			  AND c.deleted_at IS NULL
 			  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 			  AND receipt.paid_at BETWEEN $2 AND $3
@@ -704,7 +704,7 @@ func cashFlowByDaySQL() string {
 			SELECT ` + dayBucketSQL("COALESCE(NULLIF(t.metadata->>'processed_at', '')::timestamptz, t.created_at)") + ` AS day,
 			       ABS(ROUND(COALESCE(NULLIF(t.metadata->>'net_amount', '')::numeric, 0) * 100))::bigint AS cents
 			FROM financial.transfers t
-			WHERE t.tenant_id::text = $1::text
+			WHERE t.tenant_id = $1::uuid
 			  AND t.deleted_at IS NULL
 			  AND ` + canonicalFinancialStatusSQL("t") + ` IN ('PROCESSED', 'PAID', 'COMPLETE')
 			  AND COALESCE(NULLIF(t.metadata->>'processed_at', '')::timestamptz, t.created_at) BETWEEN $2 AND $3
@@ -716,7 +716,7 @@ func cashFlowByDaySQL() string {
 			         w.created_at)`) + ` AS day,
 			       ABS(COALESCE(NULLIF(w.metadata->>'amount_cents', '')::bigint, 0)) AS cents
 			FROM financial.withdrawals w
-			WHERE w.tenant_id::text = $1::text
+			WHERE w.tenant_id = $1::uuid
 			  AND w.deleted_at IS NULL
 			  AND ` + canonicalFinancialStatusSQL("w") + ` IN ('COMPLETE', 'PAID')
 			  AND COALESCE(
@@ -728,7 +728,7 @@ func cashFlowByDaySQL() string {
 			SELECT ` + dayBucketSQL(transactionCashDateSQL("manual_tx")) + ` AS day,
 			       ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100)::bigint AS cents
 			FROM financial.transactions manual_tx
-			WHERE manual_tx.tenant_id::text = $1::text
+			WHERE manual_tx.tenant_id = $1::uuid
 			  AND manual_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("manual_tx") + ` = 'receita'
 			  AND ` + canonicalFinancialStatusSQL("manual_tx") + ` IN ('PAID', 'REVERSED')
@@ -742,7 +742,7 @@ func cashFlowByDaySQL() string {
 			SELECT ` + dayBucketSQL(transactionCashDateSQL("credit_tx")) + ` AS day,
 			       ABS(ROUND(COALESCE(NULLIF(credit_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
 			FROM financial.transactions credit_tx
-			WHERE credit_tx.tenant_id::text = $1::text
+			WHERE credit_tx.tenant_id = $1::uuid
 			  AND credit_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("credit_tx") + ` = 'estorno'
 			  AND ` + canonicalFinancialStatusSQL("credit_tx") + ` IN ('PAID', 'REVERSED')
@@ -760,7 +760,7 @@ func cashFlowByDaySQL() string {
 			  CASE WHEN jsonb_typeof(entry.metadata->'legs') = 'array'
 			    THEN entry.metadata->'legs' ELSE '[]'::jsonb END
 			) AS leg
-			WHERE entry.tenant_id::text = $1::text
+			WHERE entry.tenant_id = $1::uuid
 			  AND entry.deleted_at IS NULL
 			  AND NULLIF(entry.metadata->>'cash_flow_source', '') IS NOT NULL
 			  AND leg->>'account' = 'cash'
@@ -776,7 +776,7 @@ func cashFlowByDaySQL() string {
 			  CASE WHEN jsonb_typeof(entry.metadata->'legs') = 'array'
 			    THEN entry.metadata->'legs' ELSE '[]'::jsonb END
 			) AS leg
-			WHERE entry.tenant_id::text = $1::text
+			WHERE entry.tenant_id = $1::uuid
 			  AND entry.deleted_at IS NULL
 			  AND NULLIF(entry.metadata->>'cash_flow_source', '') IS NOT NULL
 			  AND leg->>'account' = 'cash'
@@ -792,7 +792,7 @@ func cashFlowByDaySQL() string {
 			  ON original_tx.tenant_id = reversal_tx.tenant_id
 			 AND original_tx.deleted_at IS NULL
 			 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
-			WHERE reversal_tx.tenant_id::text = $1::text
+			WHERE reversal_tx.tenant_id = $1::uuid
 			  AND reversal_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
 			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
@@ -804,7 +804,7 @@ func cashFlowByDaySQL() string {
 			SELECT ` + dayBucketSQL(transactionCashDateSQL("expense_tx")) + ` AS day,
 			       ` + transactionCashOutflowCentsSQL("expense_tx") + ` AS cents
 			FROM financial.transactions expense_tx
-			WHERE expense_tx.tenant_id::text = $1::text
+			WHERE expense_tx.tenant_id = $1::uuid
 			  AND expense_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'repasse', 'comissao')
 			  AND ` + canonicalFinancialStatusSQL("expense_tx") + ` IN ('PAID', 'REVERSED')
@@ -818,7 +818,7 @@ func cashFlowByDaySQL() string {
 			  ON original_tx.tenant_id = reversal_tx.tenant_id
 			 AND original_tx.deleted_at IS NULL
 			 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
-			WHERE reversal_tx.tenant_id::text = $1::text
+			WHERE reversal_tx.tenant_id = $1::uuid
 			  AND reversal_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
 			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'

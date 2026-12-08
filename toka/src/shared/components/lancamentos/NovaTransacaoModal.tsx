@@ -12,6 +12,7 @@ import { MoneyInput } from "../../ui/money-input";
 import { SearchableSelect } from "../../ui/searchable-select";
 import { transactionService, type PayerKind } from "../../services/transaction.service";
 import { NativeSelect } from "../../ui/native-select";
+import { formatDateISOBRT } from "../../utils/format";
 
 export type NovaTransacaoDirection = "entrada" | "saida";
 
@@ -56,7 +57,7 @@ const selectClassName =
   "h-9 w-full rounded-md border border-input bg-input-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20";
 
 function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return formatDateISOBRT();
 }
 
 export function NovaTransacaoModal({

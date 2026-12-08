@@ -47,6 +47,10 @@ func (s *attemptDealSpy) Update(ctx context.Context, d *deal.Deal) error {
 	return s.mockDealRepo.Update(ctx, d)
 }
 
+func (s *attemptDealSpy) UpdateIfUnchanged(ctx context.Context, d *deal.Deal, expected time.Time) error {
+	return s.Update(ctx, d)
+}
+
 func TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates(t *testing.T) {
 	for _, eventName := range []string{"signature.refused", "signature.expired"} {
 		for _, tc := range []struct {

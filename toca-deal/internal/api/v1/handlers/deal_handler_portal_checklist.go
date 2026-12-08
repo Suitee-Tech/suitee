@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // Portal checklist reads, downloads and direct/multipart upload flows.
@@ -284,7 +285,7 @@ func (h *DealHandler) GetMyChecklistItemUploadURL(c *gin.Context) {
 
 	out, err := h.service.GetMyChecklistItemUploadURL(c.Request.Context(), accountID, email, id, itemID, req.FileName, req.ContentType, req.FileSize)
 	if err != nil {
-		if err.Error() == "deal not found or access denied" {
+		if errors.Is(err, service.ErrPortalAccessDenied) || err.Error() == "deal not found or access denied" {
 			response.Forbidden(c, "access denied")
 			return
 		}

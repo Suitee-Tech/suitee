@@ -1216,6 +1216,9 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 	if err := transaction.ValidateStatusTransition(existing.Status, t.Status); err != nil {
 		return err
 	}
+	if transaction.CanonicalStatus(existing.Status) == transaction.StatusPaid && paidTransactionFinancialChanged(existing, t) {
+		return fmt.Errorf("%w: paid transactions cannot have financial amounts, dates, or payment details edited; reverse the transaction instead", transaction.ErrInvalidStatusTransition)
+	}
 	// Optimistic locking: prevents lost-update when two concurrent
 	// requests update the same transaction.
 	if !t.UpdatedAt.IsZero() && !existing.UpdatedAt.Equal(t.UpdatedAt) {
@@ -1239,6 +1242,35 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 		After:      audit.Snapshot(t),
 	})
 	return nil
+}
+
+func paidTransactionFinancialChanged(existing, updated *transaction.Transaction) bool {
+	return updated.Type != existing.Type ||
+		updated.Value != existing.Value ||
+		!equalFloatPtr(updated.GrossValue, existing.GrossValue) ||
+		!equalFloatPtr(updated.AdminFee, existing.AdminFee) ||
+		!equalFloatPtr(updated.MaintenanceDeductions, existing.MaintenanceDeductions) ||
+		!equalFloatPtr(updated.UtilityDeductions, existing.UtilityDeductions) ||
+		!updated.Date.Equal(existing.Date) ||
+		!equalTimePtr(updated.DueDate, existing.DueDate) ||
+		!equalTimePtr(updated.PaymentDate, existing.PaymentDate) ||
+		strings.TrimSpace(updated.PaymentMethod) != strings.TrimSpace(existing.PaymentMethod) ||
+		strings.TrimSpace(updated.PaymentPlan) != strings.TrimSpace(existing.PaymentPlan) ||
+		transaction.CanonicalStatus(updated.Status) != transaction.CanonicalStatus(existing.Status)
+}
+
+func equalFloatPtr(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func equalTimePtr(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
 }
 
 // Settle records a manual baixa on a transaction: marks it Pago with the given
