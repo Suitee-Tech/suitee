@@ -2,7 +2,7 @@ module toca-mcp
 
 go 1.26.0
 
-require github.com/mark3labs/mcp-go v0.57.0
+require github.com/mark3labs/mcp-go v1.7.0
 
 require github.com/gin-gonic/gin v1.12.0
 
