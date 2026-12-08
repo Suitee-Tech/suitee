@@ -108,4 +108,77 @@ func TestPublicVerifyByContract(t *testing.T) {
 			t.Fatalf("unexpected document hash: %+v", envelopeResp.Data.Documents)
 		}
 	})
+
+	t.Run("recovers %20 artifact prefix before contract UUID and supports envelope UUID fallback", func(t *testing.T) {
+		const envUUID = "5ba64ede-ea97-46ae-a966-83a87cd0847c"
+		repo.envByExternal["ext-env-uuid"] = &envelope.SignatureEnvelope{
+			ID:         envUUID,
+			TenantID:   "tenant-secret",
+			ContractID: "a1b2c3d4-0000-4000-8000-000000000001",
+			Kind:       envelope.EnvelopeKindContract,
+			Status:     envelope.StatusFinished,
+			CreatedAt:  signedAt.Add(-time.Hour),
+		}
+
+		for _, tc := range []struct {
+			name     string
+			path     string
+			wantCode int
+			wantID   string
+		}{
+			{
+				name:     "20 prefix before valid contract UUID",
+				path:     "/public/signature/verify/20" + contractUUID,
+				wantCode: http.StatusOK,
+				wantID:   contractUUID,
+			},
+			{
+				name:     "envelope UUID fallback",
+				path:     "/public/signature/verify/" + envUUID,
+				wantCode: http.StatusOK,
+				wantID:   "a1b2c3d4-0000-4000-8000-000000000001",
+			},
+			{
+				name:     "descriptive title fragment still rejected",
+				path:     "/public/signature/verify/-%20Apartamento%20Bosque%20da%20Sa%C3%BAde",
+				wantCode: http.StatusBadRequest,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+				r.ServeHTTP(w, req)
+				if w.Code != tc.wantCode {
+					t.Fatalf("status = %d, want %d; body=%s", w.Code, tc.wantCode, w.Body.String())
+				}
+				if tc.wantID != "" && !strings.Contains(w.Body.String(), tc.wantID) {
+					t.Fatalf("expected %q in response body %s", tc.wantID, w.Body.String())
+				}
+			})
+		}
+	})
+}
+
+func TestResolveDocumensoContractID(t *testing.T) {
+	const contractUUID = "b3a352d4-83dc-4209-92d0-fe70c684d2aa"
+	repo := &fakeRepo{
+		envByExternal: map[string]*envelope.SignatureEnvelope{
+			"envelope_zbiuabdmyvxuavvi": {
+				ID:                 "5ba64ede-ea97-46ae-a966-83a87cd0847c",
+				ExternalEnvelopeID: "envelope_zbiuabdmyvxuavvi",
+				ContractID:         contractUUID,
+			},
+		},
+	}
+
+	// Never treat descriptive titles like "Contrato - Apartamento ..." as a contract ID.
+	if got := handlers.ResolveDocumensoContractID(t.Context(), "", "missing-ext", "Contrato - Apartamento Bosque da Saúde", repo); got != "" {
+		t.Fatalf("got %q for descriptive title without UUID, want empty", got)
+	}
+	if got := handlers.ResolveDocumensoContractID(t.Context(), "", "envelope_zbiuabdmyvxuavvi", "Contrato - Apartamento Bosque da Saúde", repo); got != contractUUID {
+		t.Fatalf("repo lookup got %q, want %s", got, contractUUID)
+	}
+	if got := handlers.ResolveDocumensoContractID(t.Context(), "", "missing-ext", "Distrato "+contractUUID, repo); got != contractUUID {
+		t.Fatalf("title UUID extraction got %q, want %s", got, contractUUID)
+	}
 }

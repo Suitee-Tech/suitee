@@ -36,6 +36,44 @@ export class SignatureVerificationError extends Error {
   }
 }
 
+const UUID_EXACT_RE =
+  /^(?:20)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const UUID_EMBEDDED_RE =
+  /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i;
+
+/**
+ * Normaliza códigos colados de certificados ou URLs (`/verify/...`), incluindo
+ * o artefato `%20` sem `%` (`20<uuid>`) ou URLs completas coladas no campo.
+ */
+export function normalizeVerificationCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+
+  let candidate = trimmed;
+  try {
+    candidate = decodeURIComponent(candidate).trim();
+  } catch {
+    // Mantém entrada original se houver sequências `%` incompletas.
+  }
+
+  const verifyMatch = /\/verify\/([^/?#]+)/i.exec(candidate);
+  if (verifyMatch?.[1]) {
+    candidate = verifyMatch[1].trim();
+  }
+
+  const exact = UUID_EXACT_RE.exec(candidate);
+  if (exact?.[1]) {
+    return exact[1].toLowerCase();
+  }
+
+  const embedded = UUID_EMBEDDED_RE.exec(candidate);
+  if (embedded?.[1]) {
+    return embedded[1].toLowerCase();
+  }
+
+  return candidate;
+}
+
 /**
  * Consulta o endpoint público de verificação de autenticidade de assinatura
  * sem enviar token de sessão ou cookies cross-site.
@@ -44,9 +82,9 @@ export async function fetchPublicSignatureVerification(
   contractId: string,
   signal?: AbortSignal,
 ): Promise<PublicSignatureVerificationDTO> {
-  const trimmed = contractId.trim();
+  const normalized = normalizeVerificationCode(contractId);
   const res = await fetch(
-    `${API_URL}/public/signature/verify/${encodeURIComponent(trimmed)}`,
+    `${API_URL}/public/signature/verify/${encodeURIComponent(normalized)}`,
     {
       method: "GET",
       headers: { Accept: "application/json" },

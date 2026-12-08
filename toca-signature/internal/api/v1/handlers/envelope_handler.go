@@ -469,11 +469,37 @@ func maskEmailHint(email string) string {
 	return maskedLocal + "@" + domain[:2] + "***" + domain[dotIdx:]
 }
 
+// parseCanonicalUUID validates and normalizes a standard 36-char UUID.
+func parseCanonicalUUID(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	parsed, err := uuid.Parse(trimmed)
+	if err != nil {
+		return "", false
+	}
+	return parsed.String(), true
+}
+
+// normalizeVerifyUUID extracts a canonical UUID from public verification path
+// inputs, tolerating an accidental "20" prefix left over from "%20" whitespace.
+func normalizeVerifyUUID(raw string) (string, bool) {
+	if id, ok := parseCanonicalUUID(raw); ok {
+		return id, true
+	}
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) == 38 && strings.HasPrefix(trimmed, "20") {
+		return parseCanonicalUUID(trimmed[2:])
+	}
+	return "", false
+}
+
 // PublicVerifyByContract returns a privacy-safe certificate authenticity summary
-// for the contract identified by :contractId without requiring login.
+// for the contract (or envelope UUID) identified by :contractId without requiring login.
 func (h *EnvelopeHandler) PublicVerifyByContract(c *gin.Context) {
-	contractID := strings.TrimSpace(c.Param("contractId"))
-	if _, err := uuid.Parse(contractID); err != nil {
+	contractID, ok := normalizeVerifyUUID(c.Param("contractId"))
+	if !ok {
 		response.ValidationError(c, "invalid contractId format")
 		return
 	}
@@ -481,6 +507,13 @@ func (h *EnvelopeHandler) PublicVerifyByContract(c *gin.Context) {
 	if err != nil {
 		response.InternalError(c, err)
 		return
+	}
+	if env == nil {
+		env, err = h.repo.GetByIDService(c.Request.Context(), contractID)
+		if err != nil {
+			response.InternalError(c, err)
+			return
+		}
 	}
 	if env == nil {
 		response.NotFound(c, "signature envelope not found")
