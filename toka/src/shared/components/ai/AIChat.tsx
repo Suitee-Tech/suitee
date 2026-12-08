@@ -306,7 +306,12 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     if (!open || !showSuggestions || messages.length > 0 || history.isHydratingInitial) return;
     let cancelled = false;
     setIsLoadingSuggestions(true);
-    getSuggestions(contextLabel, location.pathname)
+    getSuggestions(
+      contextLabel,
+      location.pathname,
+      screenContext.entity || undefined,
+      screenContext.entity_id || undefined,
+    )
       .then((s) => {
         if (!cancelled) setSuggestions(s || []);
       })
@@ -319,7 +324,16 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     return () => {
       cancelled = true;
     };
-  }, [contextLabel, open, messages.length, showSuggestions, location.pathname, history.isHydratingInitial]);
+  }, [
+    contextLabel,
+    open,
+    messages.length,
+    showSuggestions,
+    location.pathname,
+    screenContext.entity,
+    screenContext.entity_id,
+    history.isHydratingInitial,
+  ]);
 
   const scrollContainerToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const el = scrollContainerRef.current;
@@ -348,7 +362,17 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   }, [messages, isTyping, open, scrollContainerToBottom]);
 
   const slashQuery = useMemo(() => (input.startsWith("/") ? input.slice(1) : ""), [input]);
-  const slashCommands = useMemo(() => (slashOpen ? filterSlashCommands(slashQuery) : []), [slashOpen, slashQuery]);
+  const slashCommands = useMemo(
+    () =>
+      slashOpen
+        ? filterSlashCommands(slashQuery, {
+            availableToolNames,
+            entity: screenContext.entity,
+            screenPath: screenContext.path,
+          })
+        : [],
+    [slashOpen, slashQuery, availableToolNames, screenContext.entity, screenContext.path],
+  );
 
   useEffect(() => {
     if (!slashOpen) return;
@@ -512,18 +536,31 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     (cmd: SlashCommand) => {
       setSlashOpen(false);
       setSlashActiveIndex(0);
-      setInput("");
       if (cmd.kind === "action" && cmd.action === "clear") {
+        setInput("");
         handleNewConversation();
         inputRef.current?.focus({ preventScroll: true });
         return;
       }
+      if (cmd.submitOnSelect === false && cmd.template) {
+        setInput(cmd.template);
+        inputRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      setInput("");
       if (cmd.expand) {
         void sendMessage(cmd.expand);
       }
     },
     [handleNewConversation, sendMessage],
   );
+
+  const handleSlashTabComplete = useCallback((cmd: SlashCommand) => {
+    setSlashOpen(false);
+    setSlashActiveIndex(0);
+    setInput(cmd.template ?? cmd.expand ?? `${cmd.label} `);
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const userName = useMemo(() => {
     const full = (user?.fullname || `${user?.firstname ?? ""} ${user?.lastname ?? ""}`).trim();
@@ -728,6 +765,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
           onSend={() => void sendMessage(input)}
           onAbort={abortStream}
           onSlashSelect={handleSlashSelect}
+          onSlashTabComplete={handleSlashTabComplete}
           onSlashIndexChange={setSlashActiveIndex}
           onSlashOpenChange={setSlashOpen}
         />
