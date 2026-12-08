@@ -147,3 +147,24 @@ func TestMaskText_IdempotentOnAlreadyMaskedValues(t *testing.T) {
 		t.Fatalf("MaskText was not idempotent:\ngot:  %q\nwant: %q", got, alreadyMasked)
 	}
 }
+
+func TestMaskAnyStrict_MasksClientKey(t *testing.T) {
+	payload := map[string]any{
+		"contracts": []any{
+			map[string]any{
+				"id":     "190101fe-e3c2-4d23-accb-a2bf643c074d",
+				"client": "Alice Santos",
+				"status": "signed",
+			},
+		},
+	}
+	out := MaskAnyStrict(payload).(map[string]any)
+	items := out["contracts"].([]any)
+	c0 := items[0].(map[string]any)
+	if c0["client"] == "Alice Santos" || c0["client"] != "A*** S***" {
+		t.Fatalf("expected client name masked, got: %#v", c0["client"])
+	}
+	if c0["status"] != "signed" || c0["id"] != "190101fe-e3c2-4d23-accb-a2bf643c074d" {
+		t.Fatalf("non-PII fields mutated: %#v", c0)
+	}
+}

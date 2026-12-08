@@ -94,3 +94,35 @@ func TestMCPMessagesRejectsOversizedBodyWith413(t *testing.T) {
 		t.Fatalf("expected 413 Request Entity Too Large, got %d", resp.StatusCode)
 	}
 }
+
+func TestRejectMaskedLeadArgsAndNormalizeCreateLeadArgs(t *testing.T) {
+	if msg := rejectMaskedLeadArgs(map[string]any{
+		"name":  "Eli Matias",
+		"email": "e***s@gmail.com",
+		"phone": "+5511920897539",
+	}, "name", "email", "phone"); !strings.Contains(msg, "invalid email") {
+		t.Fatalf("expected masked email rejection, got %q", msg)
+	}
+
+	if msg := rejectMaskedLeadArgs(map[string]any{
+		"name":  "Eli Matias",
+		"email": "elias@gmail.com",
+		"phone": "***7539",
+	}, "name", "email", "phone"); !strings.Contains(msg, "invalid phone") {
+		t.Fatalf("expected masked phone rejection, got %q", msg)
+	}
+
+	if msg := rejectMaskedLeadArgs(map[string]any{
+		"name":  "Eli Matias",
+		"email": "elias@gmail.com",
+		"phone": "+5511920897539",
+	}, "name", "email", "phone"); msg != "" {
+		t.Fatalf("expected clean values allowed, got %q", msg)
+	}
+
+	args := map[string]any{"name": "Eli Matias", "type": "inquilino"}
+	normalizeCreateLeadArgs(args)
+	if args["source"] != "MANUAL" || args["role"] != "tenant" {
+		t.Fatalf("unexpected normalized lead args: %#v", args)
+	}
+}

@@ -55,8 +55,8 @@ var toolWritePermissions = map[string]string{
 	"remove_deal_checklist_item":         "deals:write",
 
 	// imóveis
-	"create_property":           "properties:write",
-	"add_property_owner":        "properties:write",
+	"create_property":           "properties:capture",
+	"add_property_owner":        "properties:capture",
 	"link_lead_to_property":     "properties:write",
 	"unlink_lead_from_property": "properties:write",
 	"set_property_active_deal":  "properties:write",
@@ -73,23 +73,85 @@ var toolWritePermissions = map[string]string{
 	"update_inspection": "rentals:inspect",
 }
 
+// toolReadPermissions mapeia cada ferramenta de leitura do toca-mcp para a(s)
+// permissão(ões) HTTP equivalentes do catálogo (semântica RequireAny).
+// Fatia vazia indica recurso público ao tenant autenticado com ai:use (ex.:
+// lista de corretores, aparência da empresa, Central de Ajuda).
+var toolReadPermissions = map[string][]string{
+	// abertos ao membro autenticado com ai:use
+	"search_help":          {},
+	"get_help_topic":       {},
+	"get_company_settings": {},
+	"get_brokers":          {},
+	"search_brokers":       {},
+
+	// crm — corretores e leads
+	"get_broker_by_id":       {"brokers:read"},
+	"get_broker_performance": {"brokers:read"},
+	"search_leads":           {"leads:read"},
+	"get_lead_by_email":      {"leads:read"},
+	"get_lead_by_phone":      {"leads:read"},
+	"get_lead_by_display_id": {"leads:read"},
+	"get_lead_by_id":         {"leads:read"},
+
+	// imóveis
+	"search_properties":  {"properties:read"},
+	"get_property_by_id": {"properties:read"},
+
+	// esteira e agenda
+	"search_deals":        {"deals:read"},
+	"get_deal_by_id":      {"deals:read"},
+	"get_deals_pipeline":  {"deals:read"},
+	"get_calendar_events": {"deals:read"},
+	"search_appointments": {"deals:read"},
+	"get_appointment_by_id": {"deals:read"},
+
+	// contratos, modelos e documentos
+	"get_contracts":               {"contracts:read"},
+	"get_contract_by_id":          {"contracts:read"},
+	"list_contract_templates":     {"templates:read"},
+	"get_contract_template_by_id": {"templates:read"},
+	"get_documents":               {"documents:read"},
+
+	// financeiro e fiscal
+	"search_charges":             {"charges:read"},
+	"get_financial_charges":      {"charges:read"},
+	"search_transactions":        {"finance:read"},
+	"search_transfers":           {"finance:read"},
+	"search_invoices":            {"finance:read"},
+	"get_financial_transactions": {"finance:read"},
+	"get_financial_transfers":    {"finance:read"},
+	"get_financial_invoices":     {"finance:read"},
+	"get_financial_dashboard":    {"collections:read", "charges:read"},
+	"get_delinquency_aging":      {"collections:read", "charges:read"},
+	"get_fiscal_reports":         {"fiscal:read"},
+}
+
 // ToolWritePermission devolve a permissão exigida por uma tool de escrita.
 func ToolWritePermission(toolName string) (string, bool) {
 	perm, ok := toolWritePermissions[strings.TrimSpace(toolName)]
 	return perm, ok
 }
 
+// ToolReadPermissions devolve as permissões (semântica OU) associadas a uma tool de leitura conhecida.
+func ToolReadPermissions(toolName string) ([]string, bool) {
+	perms, ok := toolReadPermissions[strings.TrimSpace(toolName)]
+	return perms, ok
+}
+
 // authorizeToolCall decide se o chamador pode executar a tool.
 //
 // Fail-closed: tool de escrita sem permissão no mapa, sem provider configurado ou
-// sem papel identificado no contexto é NEGADA. Tool de leitura passa (guards do
-// destino), e uma tool desconhecida de escrita (não mapeada) também passa — com
-// log `ai.tool_unmapped` — porque o rank do MCP continua valendo; o teste de
-// cobertura do mapa é o que evita que isso vire buraco.
+// sem papel identificado no contexto é NEGADA. Tool de leitura passa aqui porque
+// os guards HTTP do destino decidem — mas tools conhecidas não emitem mais ruído
+// de `ai.tool_unmapped`, e FilterAuthorizedTools remove antecipadamente do catálogo
+// qualquer tool cujo papel não possua a permissão de domínio correspondente.
 func (s *ChatService) authorizeToolCall(ctx context.Context, toolName string) error {
 	perm, mapped := ToolWritePermission(toolName)
 	if !mapped {
-		logger.Info("ai.tool_unmapped", "event", "ai.tool_unmapped", "tool", toolName)
+		if _, isKnownRead := ToolReadPermissions(toolName); !isKnownRead {
+			logger.Info("ai.tool_unmapped", "event", "ai.tool_unmapped", "tool", toolName)
+		}
 		return nil
 	}
 
@@ -125,6 +187,71 @@ func (s *ChatService) authorizeToolCall(ctx context.Context, toolName string) er
 		"event", "ai.tool_permission_denied",
 		"tool", toolName, "permission", perm, "tenant_id", tenantID, "functional_role", role)
 	return ErrToolPermissionDenied
+}
+
+// FilterAuthorizedTools remove do catálogo ferramentas cujas permissões de escrita
+// ou leitura não estejam cobertas para o papel do chamador no tenant atual.
+// Evita expor chips na interface ou oferecer ao modelo ferramentas que falhariam
+// com 403 em tempo de execução.
+func (s *ChatService) FilterAuthorizedTools(ctx context.Context, tools []DeepseekTool) []DeepseekTool {
+	if len(tools) == 0 || s == nil || s.permissionProvider == nil {
+		return tools
+	}
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil || strings.TrimSpace(tenantID) == "" {
+		return tools
+	}
+	userPerm, _ := pkgcontext.GetUserPermission(ctx)
+	if pkgAuth.IsRootProfile(userPerm) {
+		return tools
+	}
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	role = strings.ToLower(strings.TrimSpace(role))
+
+	cache := make(map[string]bool)
+	hasPermission := func(perm string) bool {
+		if allowed, cached := cache[perm]; cached {
+			return allowed
+		}
+		roles, err := s.permissionProvider.GetRolesMap(ctx, tenantID, perm)
+		if err != nil {
+			cache[perm] = false
+			return false
+		}
+		allowed := role != "" && roles[role]
+		cache[perm] = allowed
+		return allowed
+	}
+
+	filtered := make([]DeepseekTool, 0, len(tools))
+	for _, t := range tools {
+		name := strings.TrimSpace(t.Function.Name)
+		if perm, isWrite := ToolWritePermission(name); isWrite {
+			if !hasPermission(perm) {
+				continue
+			}
+			filtered = append(filtered, t)
+			continue
+		}
+		if perms, isKnownRead := ToolReadPermissions(name); isKnownRead {
+			if len(perms) == 0 {
+				filtered = append(filtered, t)
+				continue
+			}
+			allowed := false
+			for _, perm := range perms {
+				if hasPermission(perm) {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				continue
+			}
+		}
+		filtered = append(filtered, t)
+	}
+	return filtered
 }
 
 // WithPermissionProvider habilita a autorização por tool.

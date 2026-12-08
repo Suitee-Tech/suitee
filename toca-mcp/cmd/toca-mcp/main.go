@@ -258,6 +258,63 @@ func doGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, 
 	return resp.StatusCode, b, nil
 }
 
+func rejectMaskedLeadArgs(args map[string]interface{}, keys ...string) string {
+	for _, k := range keys {
+		v := strings.TrimSpace(getStringArg(args, k))
+		if v == "" {
+			continue
+		}
+		if strings.Contains(v, "*") || strings.Contains(v, "•") || strings.Contains(v, "«PII:") ||
+			v == "<dado-protegido>" || v == "<redacted>" {
+			return fmt.Sprintf("invalid %s: masked placeholder cannot be persisted; provide the complete value", k)
+		}
+	}
+	return ""
+}
+
+func normalizeCreateLeadArgs(args map[string]interface{}) {
+	if args == nil {
+		return
+	}
+	src := strings.ToLower(strings.TrimSpace(getStringArg(args, "source")))
+	switch src {
+	case "", "manual", "cadastro manual":
+		args["source"] = "MANUAL"
+	case "website", "site":
+		args["source"] = "WEBSITE"
+	case "referral", "indicacao", "indicação":
+		args["source"] = "REFERRAL"
+	case "social", "redes sociais", "instagram", "facebook", "whatsapp":
+		args["source"] = "SOCIAL"
+	case "campaign", "campanha", "ads":
+		args["source"] = "CAMPAIGN"
+	case "zap", "zap_imoveis", "zap imoveis":
+		args["source"] = "ZAP_IMOVEIS"
+	case "olx", "olx_grupo_zap":
+		args["source"] = "OLX_GRUPO_ZAP"
+	case "vivareal", "viva real":
+		args["source"] = "VIVAREAL"
+	case "other", "outro":
+		args["source"] = "OTHER"
+	default:
+		args["source"] = strings.ToUpper(strings.TrimSpace(getStringArg(args, "source")))
+	}
+
+	if strings.TrimSpace(getStringArg(args, "role")) == "" {
+		t := strings.ToLower(strings.TrimSpace(getStringArg(args, "type")))
+		switch t {
+		case "buyer", "comprador":
+			args["role"] = "buyer"
+		case "tenant", "inquilino", "locatario", "locatário":
+			args["role"] = "tenant"
+		case "owner", "landlord", "seller", "proprietario", "proprietário", "vendedor":
+			args["role"] = "owner"
+		case "guarantor", "fiador":
+			args["role"] = "guarantor"
+		}
+	}
+}
+
 func applyDryRun(endpoint string, dryRun bool) string {
 	if !dryRun {
 		return endpoint
@@ -893,6 +950,9 @@ func main() {
 		mcp.WithString("lead_id", mcp.Required(), mcp.Description("Lead ID")),
 	), "crm", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := requestArgs(request)
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name"); maskedErr != "" {
+			return mcp.NewToolResultError(maskedErr), nil
+		}
 		leadID, errRes := requireStringArg(args, "lead_id")
 		if errRes != nil {
 			return errRes, nil
@@ -1521,15 +1581,21 @@ func main() {
 	s.AddTool(toolWithMeta(mcp.NewTool("create_lead",
 		mcp.WithDescription("Create a new lead/client in the CRM."),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Lead's full name")),
-		mcp.WithString("email", mcp.Description("Lead's email address")),
-		mcp.WithString("phone", mcp.Description("Lead's phone number")),
-		mcp.WithString("type", mcp.Description("Lead type (buyer, seller, tenant, landlord)")),
+		mcp.WithString("email", mcp.Description("Lead's complete email address")),
+		mcp.WithString("phone", mcp.Description("Lead's Brazilian phone number with DDD")),
+		mcp.WithString("source", mcp.Description("Lead source (MANUAL, WEBSITE, REFERRAL, SOCIAL, CAMPAIGN, OTHER, ZAP_IMOVEIS, OLX_GRUPO_ZAP, VIVAREAL). Defaults to MANUAL.")),
+		mcp.WithString("role", mcp.Description("Client role (buyer, tenant, owner, guarantor)")),
+		mcp.WithString("type", mcp.Description("Legacy alias for lead role (buyer, seller, tenant, landlord)")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
 	), "crm", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document"); maskedErr != "" {
+			return mcp.NewToolResultError(maskedErr), nil
+		}
+		normalizeCreateLeadArgs(args)
 		dryRun, _ := args["dry_run"].(bool)
 		delete(args, "dry_run")
 		body, _ := json.Marshal(args)
@@ -1546,6 +1612,9 @@ func main() {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name"); maskedErr != "" {
+			return mcp.NewToolResultError(maskedErr), nil
+		}
 		leadID, errRes := requireStringArg(args, "lead_id")
 		if errRes != nil {
 			return errRes, nil
@@ -1570,6 +1639,9 @@ func main() {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name"); maskedErr != "" {
+			return mcp.NewToolResultError(maskedErr), nil
+		}
 		leadID, errRes := requireStringArg(args, "lead_id")
 		if errRes != nil {
 			return mcp.NewToolResultError("missing lead_id"), nil
@@ -1596,12 +1668,16 @@ func main() {
 		mcp.WithString("captacao_property_id", mcp.Description("Link this lead as captação to a property (property ID)")),
 		mcp.WithString("owner_lead_id", mcp.Description("Link this lead as owner lead ID (lead ID)")),
 		mcp.WithString("qualification_json", mcp.Description("JSON object with qualification fields")),
+		mcp.WithString("property_interest_json", mcp.Description("JSON object with property_interest fields (type, preferred_location, price_range {min, max})")),
 		mcp.WithBoolean("dry_run", mcp.Description("When true, validates the action and returns a preview without persisting changes.")),
 	), "crm", "broker", false, true), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if err := requireMinRole(ctx, "broker"); err != nil {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name"); maskedErr != "" {
+			return mcp.NewToolResultError(maskedErr), nil
+		}
 		leadID, errRes := requireStringArg(args, "lead_id")
 		if errRes != nil {
 			return errRes, nil
@@ -1620,6 +1696,13 @@ func main() {
 				return mcp.NewToolResultError("invalid qualification_json"), nil
 			}
 			payload["qualification"] = q
+		}
+		if v := strings.TrimSpace(getStringArg(args, "property_interest_json")); v != "" {
+			var pi any
+			if err := json.Unmarshal([]byte(v), &pi); err != nil {
+				return mcp.NewToolResultError("invalid property_interest_json"), nil
+			}
+			payload["property_interest"] = pi
 		}
 
 		body, _ := json.Marshal(payload)
@@ -1782,6 +1865,9 @@ func main() {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name"); maskedErr != "" {
+			return mcp.NewToolResultError(maskedErr), nil
+		}
 		leadID, errRes := requireStringArg(args, "lead_id")
 		if errRes != nil {
 			return errRes, nil
