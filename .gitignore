@@ -90,6 +90,7 @@ graphify-out/.graphify_root
 graphify-out/.graphify_*.json*
 graphify-out/.vocab.txt
 graphify-out/graph.json
+graphify-out/graph.html
 graphify-out/GRAPH_TREE.html
 graphify-out/manifest.json
 graphify-out/financial-files-changed.json
