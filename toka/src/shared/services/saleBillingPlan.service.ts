@@ -1,4 +1,5 @@
 import api, { unwrapApiData } from "./api";
+import type { RetryableAxiosRequestConfig } from "./httpClient";
 
 export type SaleBillingPlanMode = "SINGLE" | "INSTALLMENTS";
 
@@ -93,6 +94,20 @@ export interface UpsertDraftInput {
   saldo_description?: string;
 }
 
+const OPTIONAL_404_CONFIG = {
+  _ignoreDiagnosticStatuses: [404],
+} as RetryableAxiosRequestConfig;
+
+async function getOrNullOnNotFound<T>(url: string): Promise<T | null> {
+  try {
+    const response = await api.get<any>(url, OPTIONAL_404_CONFIG);
+    return unwrapApiData<T>(response);
+  } catch (error: any) {
+    if (error?.response?.status === 404) return null;
+    throw error;
+  }
+}
+
 export const saleBillingPlanService = {
   create: async (contractId: string, input: CreateSaleBillingPlanInput): Promise<{ plan: SaleBillingPlan; charges_created: number }> => {
     const response = await api.post<any>(`/sale-billing-plans/contracts/${contractId}`, input);
@@ -103,28 +118,14 @@ export const saleBillingPlanService = {
     };
   },
 
-  getByContractId: async (contractId: string): Promise<SaleBillingPlan | null> => {
-    try {
-      const response = await api.get<any>(`/sale-billing-plans/contracts/${contractId}`);
-      return unwrapApiData<SaleBillingPlan>(response);
-    } catch (error: any) {
-      if (error?.response?.status === 404) return null;
-      throw error;
-    }
-  },
+  getByContractId: async (contractId: string): Promise<SaleBillingPlan | null> =>
+    getOrNullOnNotFound<SaleBillingPlan>(`/sale-billing-plans/contracts/${contractId}`),
 
   upsertDraft: async (dealId: string, input: UpsertDraftInput): Promise<SaleBillingPlanDraft> => {
     const response = await api.post<{ data: SaleBillingPlanDraft }>(`/sale-billing-plans/drafts/deals/${dealId}`, input);
     return unwrapApiData<SaleBillingPlanDraft>(response);
   },
 
-  getDraft: async (dealId: string): Promise<SaleBillingPlanDraft | null> => {
-    try {
-      const response = await api.get<{ data: SaleBillingPlanDraft }>(`/sale-billing-plans/drafts/deals/${dealId}`);
-      return unwrapApiData<SaleBillingPlanDraft>(response);
-    } catch (error: any) {
-      if (error?.response?.status === 404) return null;
-      throw error;
-    }
-  },
+  getDraft: async (dealId: string): Promise<SaleBillingPlanDraft | null> =>
+    getOrNullOnNotFound<SaleBillingPlanDraft>(`/sale-billing-plans/drafts/deals/${dealId}`),
 };

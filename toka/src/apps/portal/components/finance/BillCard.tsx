@@ -11,6 +11,7 @@ import type { PortalCharge } from "../../services/portal.service";
 import { Button } from "../../../../shared/ui/button";
 import { PDFDownloadButton } from "../PDFDownloadButton";
 import { PortalChargeBreakdown, shouldShowChargeBreakdown } from "../PortalChargeBreakdown";
+import { openSafeExternalUrl } from "../../../../shared/utils/sanitizeHtmlUrl";
 
 function formatCurrencyBRL(value: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -18,7 +19,7 @@ function formatCurrencyBRL(value: number): string {
 }
 
 function openPayment(paymentUrl: string): void {
-  window.open(paymentUrl, "_blank", "noopener,noreferrer");
+  openSafeExternalUrl(paymentUrl, { allowRelative: false });
 }
 
 const STATUS_LABEL: Record<string, string> = {

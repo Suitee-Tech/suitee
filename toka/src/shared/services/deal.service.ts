@@ -680,20 +680,6 @@ class DealService {
     });
   }
 
-  // ── Portal (public, no auth) ──
-
-  async getPortalDeal(token: string) {
-    return api.get<{ data: DealDTO }>(`/portal/${token}`);
-  }
-
-  async getPortalChecklist(token: string) {
-    return api.get<{ data: ChecklistItemDTO[] }>(`/portal/${token}/checklist`);
-  }
-
-  async portalUploadItem(token: string, itemId: string) {
-    return api.patch<{ data: DealDTO }>(`/portal/${token}/checklist/${itemId}/upload`, {});
-  }
-
   /**
    * Fetch the canonical checklist templates from the backend. Cache for
    * the lifetime of the page since templates change rarely and the

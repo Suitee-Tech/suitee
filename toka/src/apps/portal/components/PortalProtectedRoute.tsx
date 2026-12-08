@@ -7,10 +7,12 @@ export function PortalProtectedRoute() {
   const { isRecovering } = useSessionRecovery();
   const location = useLocation();
 
-  // T-03: durante a renovação proativa da sessão (volta do foco depois de
-  // inatividade) a rota segura a renderização — a página não monta, então
-  // não existe erro para piscar enquanto o refresh termina.
-  if (isLoading || isRecovering) {
+  // T-03: durante a renovação proativa da sessão antes de o usuário entrar
+  // (boot/retorno de aba ainda não autenticado), a rota segura a renderização.
+  // Quando já está autenticado, renovações em segundo plano não devem desmontar
+  // formulários nem modais abertos no portal.
+  const holdForRecovery = isRecovering && !isAuthenticated;
+  if (isLoading || holdForRecovery) {
     return (
       <div className="flex h-screen items-center justify-center bg-muted">
         <div role="status" aria-label="Carregando" className="flex flex-col items-center">

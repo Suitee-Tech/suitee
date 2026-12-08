@@ -97,13 +97,12 @@ export function ContractDetails() {
   const { user } = useAuth();
   const tenantId = user?.current_company_id;
   const { focusMode } = useFocusMode();
-  const { can, profile, isLoading: permissionsLoading } = usePermissionsContext();
+  const { can, isLoading: permissionsLoading } = usePermissionsContext();
   const { hasFeature } = useSubscriptionAccess();
   const canUseSignature = hasFeature("electronic_signature");
-  const hasLoadedPermissions = profile !== null || !permissionsLoading;
-  const canReadDocs = !hasLoadedPermissions || can("documents:read");
-  const canWriteDocs = !hasLoadedPermissions || can("documents:write");
-  const canDeleteDocs = !hasLoadedPermissions || can("documents:delete");
+  const canReadDocs = !permissionsLoading && can("documents:read");
+  const canWriteDocs = !permissionsLoading && can("documents:write");
+  const canDeleteDocs = !permissionsLoading && can("documents:delete");
 
   const [contract, setContract] = useState<Contract | null>(null);
   // O PDF assinado é sempre pedido na hora do clique: o campo

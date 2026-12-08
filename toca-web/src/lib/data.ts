@@ -10,25 +10,21 @@ import {
   sitePagesCacheTag,
 } from './cache'
 import { LISTING_COLLECTIONS, type ListingCollectionDefinition, collectionFilters } from './collections'
+import {
+  parseListingFilters,
+  parsePrice,
+  type ListingFilters,
+  type ListingType,
+  type PropertyType,
+} from './listing-filters'
 import { getPayloadClient } from './payload'
 import type { SiteContext } from './site'
+
+export { parseListingFilters, parsePrice, type ListingFilters, type ListingType, type PropertyType }
 
 export const LISTINGS_PER_PAGE = 9
 const SITEMAP_BATCH_SIZE = 500
 const SITEMAP_MAX_LISTINGS = 20_000
-
-export type ListingType = Listing['listingType']
-export type PropertyType = Listing['propertyType']
-
-export interface ListingFilters {
-  page: number
-  listingType?: ListingType
-  propertyType?: PropertyType
-  city?: string
-  q?: string
-  minPrice?: number
-  maxPrice?: number
-}
 
 export interface ListingSearchResult {
   docs: Listing[]
@@ -42,58 +38,6 @@ export interface ListingSearchResult {
 export interface SitemapListing {
   seoSlug: string
   updatedAt: string
-}
-
-const LISTING_TYPES: readonly ListingType[] = ['sale', 'rent']
-const PROPERTY_TYPES: readonly PropertyType[] = ['apartment', 'house', 'land', 'commercial']
-
-function single(value: string | string[] | undefined): string | undefined {
-  if (Array.isArray(value)) {
-    return value[0]
-  }
-
-  return value
-}
-
-function parsePositiveInteger(value: string | undefined, fallback: number): number {
-  if (!value || !/^\d+$/.test(value)) {
-    return fallback
-  }
-
-  const parsed = Number.parseInt(value, 10)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
-}
-
-function parsePrice(value: string | undefined): number | undefined {
-  if (!value) {
-    return undefined
-  }
-
-  const normalized = value.replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')
-  const parsed = Number.parseFloat(normalized)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
-}
-
-export function parseListingFilters(
-  searchParams: Record<string, string | string[] | undefined>,
-): ListingFilters {
-  const rawType = single(searchParams.listingType)
-  const rawPropertyType = single(searchParams.propertyType)
-  const city = single(searchParams.city)?.trim().slice(0, 120)
-  const q = single(searchParams.q)?.trim().slice(0, 120)
-  const minPrice = parsePrice(single(searchParams.minPrice))
-  const maxPrice = parsePrice(single(searchParams.maxPrice))
-
-  return {
-    page: parsePositiveInteger(single(searchParams.page), 1),
-    listingType: LISTING_TYPES.find((value) => value === rawType),
-    propertyType: PROPERTY_TYPES.find((value) => value === rawPropertyType),
-    city: city || undefined,
-    q: q || undefined,
-    minPrice,
-    maxPrice:
-      minPrice !== undefined && maxPrice !== undefined && maxPrice < minPrice ? minPrice : maxPrice,
-  }
 }
 
 function priceConstraint(filters: ListingFilters, fieldName: 'salePrice' | 'rentPrice'): Where {

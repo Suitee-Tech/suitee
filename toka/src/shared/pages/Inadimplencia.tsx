@@ -52,7 +52,11 @@ export function Inadimplencia() {
   const { focusMode } = useFocusMode();
   const isMobile = useIsMobile();
   const canReadCharges = usePermission('charges:read');
-  const canWrite = usePermission('charges:write');
+  const canWriteCollections = usePermission('collections:write');
+  const canWriteCharges = usePermission('charges:write');
+  const canRunDelinquency = usePermission('delinquency:run');
+  const canWrite = canWriteCollections || canWriteCharges;
+  const canProcess = canRunDelinquency || canWriteCharges;
   const canTerminate = usePermission('contracts:write');
 
   const [tab, setTab] = useState<DelinquencyTab>('inadimplentes');
@@ -141,13 +145,13 @@ export function Inadimplencia() {
           title="Inadimplência"
           description="Cobranças, garantias e processos judiciais com dados do servidor"
         >
-          {canWrite ? (
+          {canProcess ? (
             <Button onClick={handleProcess} loading={processing} loadingText="Processando...">
               Processar Inadimplência
             </Button>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Seu perfil não tem <strong>charges:write</strong>: a tela está em modo somente leitura.
+              Seu perfil não tem <strong>delinquency:run</strong>: a tela está em modo somente leitura.
             </p>
           )}
         </PageHeader>

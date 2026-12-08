@@ -53,6 +53,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { formatLocalDateISO } from "../utils/format";
 import { PageHeader } from "../ui/page-header";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useCalendarContext } from "../context/CalendarContext";
@@ -798,7 +799,7 @@ function WeekView({
                 {String(h).padStart(2, "0")}:00
               </div>
               {days.map((d) => {
-                const ds = d.toISOString().split("T")[0];
+                const ds = formatLocalDateISO(d);
                 const slots = getAppointmentsForDate(d).filter((a) => a.time.startsWith(String(h).padStart(2, "0")));
                 return (
                   <div

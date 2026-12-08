@@ -5,6 +5,8 @@ import { queryKeyMatchesResources, subscribeToDataChanges } from "../shared/lib/
 import { isRecoverableStatus, recoveryRetryDelay } from "../shared/lib/sessionRecovery";
 
 export function resetQueriesForTenant(client: QueryClient) {
+  void client.cancelQueries();
+  client.clear();
   return client.resetQueries(undefined, { cancelRefetch: true });
 }
 

@@ -7,7 +7,7 @@ export function RequirePermission({
   loadingFallback,
   accessDeniedFallback,
 }: {
-  permission: string;
+  permission: string | string[];
   children: ReactNode;
   loadingFallback?: ReactNode;
   accessDeniedFallback?: ReactNode;
@@ -18,7 +18,11 @@ export function RequirePermission({
     return loadingFallback ? <>{loadingFallback}</> : <div className="p-8 text-center text-muted-foreground">Carregando acessos...</div>;
   }
 
-  if (!can(permission)) {
+  const allowed = Array.isArray(permission)
+    ? permission.some((p) => can(p))
+    : can(permission);
+
+  if (!allowed) {
     return accessDeniedFallback ? <>{accessDeniedFallback}</> : <div className="p-8 text-center text-muted-foreground">Acesso negado.</div>;
   }
 

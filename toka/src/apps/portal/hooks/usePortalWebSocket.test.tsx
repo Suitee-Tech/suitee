@@ -6,8 +6,19 @@ import {
   usePortalWebSocket,
 } from "./usePortalWebSocket";
 
+const portalMock = vi.hoisted(() => ({
+  token: "portal-token" as string | null,
+  listeners: new Set<(t: string | null) => void>(),
+}));
+
 vi.mock("../services/portal-api", () => ({
-  getPortalAccessToken: () => "portal-token",
+  getPortalAccessToken: () => portalMock.token,
+  subscribePortalToken: (listener: (t: string | null) => void) => {
+    portalMock.listeners.add(listener);
+    return () => {
+      portalMock.listeners.delete(listener);
+    };
+  },
 }));
 
 vi.mock("../../../shared/services/api", () => ({
@@ -153,5 +164,26 @@ describe("usePortalWebSocket", () => {
 
     expect(MockWebSocket.instances).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("connects active consumer automatically when OTP login supplies portal access token", () => {
+    portalMock.token = null;
+    try {
+      const view = renderHook(() => usePortalWebSocket());
+      expect(MockWebSocket.instances).toHaveLength(0);
+
+      act(() => {
+        portalMock.token = "otp-fresh-jwt";
+        for (const fn of portalMock.listeners) fn("otp-fresh-jwt");
+      });
+
+      expect(MockWebSocket.instances).toHaveLength(1);
+      expect(MockWebSocket.instances[0].url).toBe(
+        "ws://localhost:8080/api/v1/ws?token=otp-fresh-jwt",
+      );
+      view.unmount();
+    } finally {
+      portalMock.token = "portal-token";
+    }
   });
 });

@@ -103,6 +103,53 @@ export const formatTimestampBR = (date: string | null | undefined): string => {
   return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(d);
 };
 
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** Formata a data de calendário local (YYYY-MM-DD) sem deslocamento UTC de `.toISOString()`. */
+export const formatLocalDateISO = (date: Date): string =>
+  `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+
+/**
+ * Formata uma data no calendário civil de Brasília (`America/Sao_Paulo`, YYYY-MM-DD).
+ * Evita que eventos/defaults após 21:00 BRT mudem para o dia seguinte em UTC.
+ */
+export const formatDateISOBRT = (date: Date = new Date()): string => {
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback to browser local calendar date if Intl timeZone is unavailable.
+  }
+  return formatLocalDateISO(date);
+};
+
+/** Mês corrente no calendário civil de Brasília (`YYYY-MM`). */
+export const formatMonthISOBRT = (date: Date = new Date()): string =>
+  formatDateISOBRT(date).slice(0, 7);
+
+/** Primeiro dia do mês (BRT) deslocado por `monthsBack` meses atrás (`YYYY-MM-DD`). */
+export const monthStartISOBRT = (monthsBack = 0, referenceDate: Date = new Date()): string => {
+  const [y, m] = formatDateISOBRT(referenceDate).split('-').map(Number);
+  if (!y || !m) return '';
+  const target = new Date(Date.UTC(y, m - 1 - monthsBack, 1));
+  return `${target.getUTCFullYear()}-${pad2(target.getUTCMonth() + 1)}-01`;
+};
+
+/** Primeiro dia do ano corrente em Brasília (`YYYY-01-01`). */
+export const yearStartISOBRT = (referenceDate: Date = new Date()): string => {
+  const y = formatDateISOBRT(referenceDate).slice(0, 4);
+  return y ? `${y}-01-01` : '';
+};
+
 export const getDayFromISODate = (date: string | null | undefined): string => {
   const d = date ? toUTCDate(date) : null;
   if (!d) return '';

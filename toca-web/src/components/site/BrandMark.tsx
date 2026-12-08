@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { Tenant } from '@/payload-types'
 import {
   isSuiteeLogoUrl,
+  resolveSiteAssetUrl,
   tenantDisplayName,
   tenantTagline,
 } from '@/lib/format'
@@ -25,8 +26,9 @@ export function BrandMark({
   const tagline = tenantTagline(tenant)
   const [failed, setFailed] = useState(false)
   const [fallbackFailed, setFallbackFailed] = useState(false)
-  const fallback = fallbackLogoUrl || '/suitee-logo.png'
-  const source = failed ? fallback : logoUrl
+  const fallback = resolveSiteAssetUrl(fallbackLogoUrl || '/suitee-logo.png', '')
+  const safeLogoUrl = resolveSiteAssetUrl(logoUrl, '')
+  const source = failed ? fallback : safeLogoUrl ?? fallback
   const suiteeFallback = isSuiteeLogoUrl(source)
   const initial = name.charAt(0).toUpperCase() || 'S'
 

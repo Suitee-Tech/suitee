@@ -9,7 +9,8 @@ import {
 import { clsx } from "clsx";
 import type { Message, Attachment } from "../../../services/message.service";
 import { getMediaUrl } from "../../../media";
-import { getImgproxyUrl } from "../../../services/imgproxy";
+import { fetchPrivateContent } from "../../../services/api";
+import { PrivateAttachmentImage } from "../../../components/PrivateAttachmentImage";
 import { Avatar, AvatarImage, AvatarFallback } from "../../../ui/avatar";
 import { QUICK_REACTIONS, avatarColor, formatMessageTime, formatFileSize, getInitials } from "../presentation";
 
@@ -126,8 +127,9 @@ export function MessageBubble({
                       }}
                       className="block rounded-lg overflow-hidden"
                     >
-                      <img
-                        src={getImgproxyUrl(resolveAttachmentUrl(att), { width: 280, height: 200 })}
+                      <PrivateAttachmentImage
+                        src={resolveAttachmentUrl(att)}
+                        fetchContent={fetchPrivateContent}
                         alt={att.name}
                         className="rounded-lg max-w-[280px] max-h-[200px] object-cover"
                         loading="lazy"
