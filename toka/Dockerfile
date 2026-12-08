@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1.7
+
 # Build stage
 FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS builder
 
@@ -12,7 +14,10 @@ COPY patches ./patches
 # air-gapped / NAT-restricted build environments). Version is kept in sync
 # with the "packageManager" field in package.json.
 RUN npm install -g pnpm@10.15.0 --prefer-offline 2>/dev/null || npm install -g pnpm@10.15.0
-RUN pnpm install --frozen-lockfile
+# Keep pnpm's content-addressed store between builds so unchanged packages
+# do not need to be downloaded again. The lockfile still controls resolution.
+RUN --mount=type=cache,id=toka-pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --prefer-offline
 
 # Build-time env
 ARG VITE_APP_VERSION=unknown

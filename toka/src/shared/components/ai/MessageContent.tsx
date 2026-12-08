@@ -49,8 +49,7 @@ function isJsonArray(str: string): boolean {
 function escapeMaskedStarsOutsideCode(segment: string): string {
   return segment
     .replace(/\*{4}/g, '\\*\\*\\*\\*')
-    .replace(/\*{3}/g, '\\*\\*\\*')
-    .replace(/(\*\*)([.)\s-])/g, '\\*\\*$2');
+    .replace(/\*{3}/g, '\\*\\*\\*');
 }
 
 function protectMaskedPiiForMarkdown(markdown: string, revealablePii?: RevealablePII[]): string {

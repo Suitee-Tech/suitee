@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/oginoino/toca/pkg/pii"
 )
@@ -174,27 +175,149 @@ func (s *Session) DetokenizeStringBestEffort(text string) string {
 }
 
 // PreserveOrDetokenizeArgs resolves args submitted from a user confirmation form:
-// if the user left a masked preview untouched (matching vaultEntry.Masked), keep the
-// original session token from toolCallArgs so the MCP call executes with real data.
+// if the user left a masked preview untouched (either matching baseArgs token «PII:...»
+// or uniquely matching vaultEntry.Masked in persisted prose actions), keep/restore the
+// original session token so the MCP call executes with real data.
 func (s *Session) PreserveOrDetokenizeArgs(baseArgs map[string]any, submitted map[string]any) (map[string]any, error) {
-	merged := make(map[string]any, len(baseArgs)+len(submitted))
-	for k, v := range baseArgs {
-		merged[k] = v
+	if baseArgs == nil {
+		baseArgs = map[string]any{}
+	}
+	if submitted == nil {
+		submitted = map[string]any{}
 	}
 	s.mu.Lock()
-	for k, subVal := range submitted {
-		if subStr, ok := subVal.(string); ok {
-			if origStr, okOrig := baseArgs[k].(string); okOrig && strings.HasPrefix(origStr, TokenPrefix) {
-				if entry, exists := s.state.ByToken[origStr]; exists && strings.TrimSpace(subStr) == entry.Masked {
-					merged[k] = origStr
-					continue
+	merged := s.preserveOrRecoverMapLocked(baseArgs, submitted)
+	s.mu.Unlock()
+	return s.DetokenizeMap(merged)
+}
+
+// RegisterPendingActionInputs binds the pre-persistence tokenized inputs_default of a
+// pending suitee_action to the encrypted session vault so later confirmation can
+// detokenize the exact «PII:...» tokens without exposing tokens in DB or UI, even when
+// multiple contacts share identical masked suffixes (e.g. "***0346").
+func (s *Session) RegisterPendingActionInputs(actionID string, inputs map[string]any) {
+	id := strings.TrimSpace(actionID)
+	if id == "" || len(inputs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ensureVaultMaps(s.state)
+	if cloned, ok := cloneAnyValue(inputs).(map[string]any); ok {
+		s.state.PendingActions[id] = cloned
+		s.changed = true
+	}
+}
+
+// ResolvePendingActionInputs merges vaulted «PII:...» tokens recorded for actionID back into
+// fallbackArgs when Postgres/UI persisted only masked previews.
+func (s *Session) ResolvePendingActionInputs(actionID string, fallbackArgs map[string]any) map[string]any {
+	id := strings.TrimSpace(actionID)
+	out := make(map[string]any, len(fallbackArgs))
+	for k, v := range fallbackArgs {
+		out[k] = v
+	}
+	if id == "" {
+		return out
+	}
+	s.mu.Lock()
+	stored, ok := s.state.PendingActions[id]
+	s.mu.Unlock()
+	if !ok || len(stored) == 0 {
+		return out
+	}
+	return mergeTokenizedDefaults(stored, out)
+}
+
+func mergeTokenizedDefaults(stored, fallback map[string]any) map[string]any {
+	out := make(map[string]any, len(stored)+len(fallback))
+	for k, fv := range fallback {
+		out[k] = fv
+	}
+	for k, sv := range stored {
+		if svMap, ok := sv.(map[string]any); ok {
+			fbMap, _ := out[k].(map[string]any)
+			out[k] = mergeTokenizedDefaults(svMap, fbMap)
+			continue
+		}
+		if svStr, ok := sv.(string); ok && strings.Contains(svStr, TokenPrefix) {
+			out[k] = svStr
+			continue
+		}
+		if _, exists := out[k]; !exists {
+			out[k] = sv
+		}
+	}
+	return out
+}
+
+// RecoverAndDetokenizeArgs restores any unambiguous session vault tokens referenced by
+// masked preview strings on PII-keyed fields before detokenizing tool call arguments.
+func (s *Session) RecoverAndDetokenizeArgs(args map[string]any) (map[string]any, error) {
+	if args == nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	recovered := s.preserveOrRecoverMapLocked(args, args)
+	s.mu.Unlock()
+	return s.DetokenizeMap(recovered)
+}
+
+func (s *Session) preserveOrRecoverMapLocked(baseMap, subMap map[string]any) map[string]any {
+	merged := make(map[string]any, len(baseMap)+len(subMap))
+	for k, baseVal := range baseMap {
+		if _, present := subMap[k]; !present {
+			merged[k] = s.preserveOrRecoverNodeLocked(k, baseVal, baseVal)
+		}
+	}
+	for k, subVal := range subMap {
+		merged[k] = s.preserveOrRecoverNodeLocked(k, baseMap[k], subVal)
+	}
+	return merged
+}
+
+func (s *Session) preserveOrRecoverNodeLocked(key string, baseNode, subNode any) any {
+	switch subVal := subNode.(type) {
+	case map[string]any:
+		baseMap, _ := baseNode.(map[string]any)
+		return s.preserveOrRecoverMapLocked(baseMap, subVal)
+	case []any:
+		baseSlice, _ := baseNode.([]any)
+		out := make([]any, len(subVal))
+		for i, item := range subVal {
+			var baseItem any
+			if i < len(baseSlice) {
+				baseItem = baseSlice[i]
+			}
+			out[i] = s.preserveOrRecoverNodeLocked(key, baseItem, item)
+		}
+		return out
+	case string:
+		trimmedSub := strings.TrimSpace(subVal)
+		if trimmedSub == "" {
+			return subVal
+		}
+		origStr, okOrig := baseNode.(string)
+		if okOrig && strings.HasPrefix(origStr, TokenPrefix) {
+			if entry, exists := s.state.ByToken[origStr]; exists {
+				if trimmedSub == origStr ||
+					trimmedSub == entry.Masked ||
+					(entry.Kind == pii.KindEmail && strings.EqualFold(trimmedSub, entry.Masked)) {
+					return origStr
 				}
 			}
 		}
-		merged[k] = subVal
+		kindHint, hasPIIKey := pii.InferKindFromKey(key)
+		unchangedFromBase := okOrig && strings.TrimSpace(origStr) == trimmedSub
+		if unchangedFromBase || hasPIIKey {
+			if entry, ok := s.matchUniqueMaskedLocked(trimmedSub, kindHint); ok {
+				return entry.Token
+			}
+		}
+		return subVal
+	default:
+		return subNode
 	}
-	s.mu.Unlock()
-	return s.DetokenizeMap(merged)
 }
 
 // MaskArgsForPersistence converts tool arguments into an irreversibly masked map for
@@ -383,6 +506,213 @@ func (s *Session) FormatSummaryForPersistence(text string, maxRunes int) string 
 	return string(runes[:maxRunes])
 }
 
+// RestoreTokensFromMaskedForLLM re-hydrates unambiguous masked PII values in historical
+// messages back to their session «PII:...» tokens before sending context to the LLM.
+// This keeps raw PII hidden from the LLM while preventing masked strings (e.g. e***s@gmail.com)
+// from leaking into multi-turn retry arguments.
+func (s *Session) RestoreTokensFromMaskedForLLM(text string) string {
+	if text == "" {
+		return ""
+	}
+	s.mu.Lock()
+	candidates := s.uniqueMaskPairsLocked()
+	s.mu.Unlock()
+	if len(candidates) == 0 {
+		return text
+	}
+	out := text
+	for _, pair := range candidates {
+		out = replaceMaskedBoundarySafe(out, pair.masked, pair.token)
+	}
+	return out
+}
+
+// MatchRevealableByMasked returns active TierRevealable metadata when masked uniquely matches
+// a session vault entry (used when linking revealable metadata to display text).
+func (s *Session) MatchRevealableByMasked(masked string) (RevealableToken, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.matchUniqueMaskedLocked(masked, "")
+	if !ok || entry.Tier != TierRevealable {
+		return RevealableToken{}, false
+	}
+	return RevealableToken{
+		Token:        entry.Token,
+		Kind:         entry.Kind,
+		Masked:       entry.Masked,
+		TargetEntity: entry.TargetEntity,
+		TargetID:     entry.TargetID,
+	}, true
+}
+
+type maskedTokenPair struct {
+	masked string
+	token  string
+}
+
+func (s *Session) uniqueMaskPairsLocked() []maskedTokenPair {
+	counts := make(map[string]int, len(s.state.ByToken))
+	entriesByMask := make(map[string]VaultEntry, len(s.state.ByToken))
+	for _, entry := range s.state.ByToken {
+		m := strings.TrimSpace(entry.Masked)
+		if !isSafeRecoverableMask(m) {
+			continue
+		}
+		// Never guess single-word name initials (e.g. "B***") inside prose history.
+		if entry.Kind == pii.KindName && !strings.Contains(m, " ") {
+			continue
+		}
+		key := m
+		if entry.Kind == pii.KindEmail {
+			key = strings.ToLower(m)
+		}
+		counts[key]++
+		entriesByMask[key] = entry
+	}
+	out := make([]maskedTokenPair, 0, len(entriesByMask))
+	for key, entry := range entriesByMask {
+		if counts[key] == 1 {
+			out = append(out, maskedTokenPair{masked: entry.Masked, token: entry.Token})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i].masked) != len(out[j].masked) {
+			return len(out[i].masked) > len(out[j].masked)
+		}
+		return out[i].masked < out[j].masked
+	})
+	return out
+}
+
+func (s *Session) matchUniqueMaskedLocked(masked string, kindHint pii.Kind) (VaultEntry, bool) {
+	trimmed := strings.TrimSpace(masked)
+	if !isSafeRecoverableMask(trimmed) {
+		return VaultEntry{}, false
+	}
+	var allMatches []VaultEntry
+	var hintedMatches []VaultEntry
+	for _, entry := range s.state.ByToken {
+		m := strings.TrimSpace(entry.Masked)
+		matched := m == trimmed || (entry.Kind == pii.KindEmail && strings.EqualFold(m, trimmed))
+		if !matched {
+			continue
+		}
+		allMatches = append(allMatches, entry)
+		if kindHint != "" && entryMatchesKindHint(entry.Kind, kindHint) {
+			hintedMatches = append(hintedMatches, entry)
+		}
+	}
+	if len(allMatches) == 1 {
+		return allMatches[0], true
+	}
+	if len(allMatches) > 1 {
+		if allShareCanonicalValue(allMatches) {
+			return allMatches[0], true
+		}
+		if kindHint != "" {
+			if len(hintedMatches) == 1 || (len(hintedMatches) > 1 && allShareCanonicalValue(hintedMatches)) {
+				return hintedMatches[0], true
+			}
+		}
+	}
+	return VaultEntry{}, false
+}
+
+func allShareCanonicalValue(entries []VaultEntry) bool {
+	if len(entries) == 0 {
+		return false
+	}
+	base := string(entries[0].Kind) + "|" + canonicalValueKey(entries[0].Kind, entries[0].Raw)
+	for _, e := range entries[1:] {
+		if string(e.Kind)+"|"+canonicalValueKey(e.Kind, e.Raw) != base {
+			return false
+		}
+	}
+	return true
+}
+
+func entryMatchesKindHint(entryKind, hint pii.Kind) bool {
+	if entryKind == hint {
+		return true
+	}
+	if hint == pii.KindDocument {
+		return entryKind == pii.KindCPF || entryKind == pii.KindCNPJ || entryKind == pii.KindDocument
+	}
+	return false
+}
+
+func isSafeRecoverableMask(masked string) bool {
+	if len(masked) < 5 {
+		return false
+	}
+	switch masked {
+	case "<dado-protegido>", "<redacted>", "<address-redacted>", "<birth-date-redacted>", "R$ ••••", "[credenciais removidas]":
+		return false
+	}
+	if !strings.Contains(masked, "***") && !strings.Contains(masked, "••••") && !strings.Contains(masked, "**/**/") {
+		return false
+	}
+	alnum := 0
+	for _, r := range masked {
+		if isWordRune(r) {
+			alnum++
+		}
+	}
+	return alnum >= 2
+}
+
+func replaceMaskedBoundarySafe(text, target, replacement string) string {
+	if target == "" || text == "" {
+		return text
+	}
+	var b strings.Builder
+	searchStart := 0
+	for searchStart < len(text) {
+		idx := strings.Index(text[searchStart:], target)
+		if idx < 0 {
+			b.WriteString(text[searchStart:])
+			break
+		}
+		absIdx := searchStart + idx
+		endIdx := absIdx + len(target)
+
+		validLeft := true
+		if absIdx > 0 {
+			prevRune, _ := utf8.DecodeLastRuneInString(text[:absIdx])
+			firstTarget, _ := utf8.DecodeRuneInString(target)
+			if prevRune == '*' || prevRune == '•' {
+				validLeft = false
+			} else if isWordRune(firstTarget) && isWordRune(prevRune) {
+				validLeft = false
+			}
+		}
+		validRight := true
+		if endIdx < len(text) {
+			nextRune, _ := utf8.DecodeRuneInString(text[endIdx:])
+			lastTarget, _ := utf8.DecodeLastRuneInString(target)
+			if nextRune == '*' || nextRune == '•' {
+				validRight = false
+			} else if isWordRune(lastTarget) && isWordRune(nextRune) {
+				validRight = false
+			}
+		}
+
+		if validLeft && validRight {
+			b.WriteString(text[searchStart:absIdx])
+			b.WriteString(replacement)
+			searchStart = endIdx
+		} else {
+			b.WriteString(text[searchStart : absIdx+1])
+			searchStart = absIdx + 1
+		}
+	}
+	return b.String()
+}
+
+func isWordRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
+}
+
 // ActiveRevealableTokens returns metadata for all TierRevealable entries currently
 // present in this conversation vault (used when loading recent history).
 func (s *Session) ActiveRevealableTokens() []RevealableToken {
@@ -525,7 +855,23 @@ func escapeForgedMarkers(s string) string {
 func canonicalValueKey(kind pii.Kind, raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	switch kind {
-	case pii.KindCPF, pii.KindCNPJ, pii.KindPhone:
+	case pii.KindPhone:
+		var b strings.Builder
+		for _, r := range trimmed {
+			if r >= '0' && r <= '9' {
+				b.WriteRune(r)
+			}
+		}
+		d := b.String()
+		// Normalize +55 / 55 BR country prefix so "(11) 93425-0346" and "+5511934250346"
+		// share the exact same vault token instead of creating colliding "***0346" masks.
+		if strings.HasPrefix(d, "55") && (len(d) == 12 || len(d) == 13) {
+			d = d[2:]
+		}
+		if d != "" {
+			return d
+		}
+	case pii.KindCPF, pii.KindCNPJ:
 		var b strings.Builder
 		for _, r := range trimmed {
 			if r >= '0' && r <= '9' {

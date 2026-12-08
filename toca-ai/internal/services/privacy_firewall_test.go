@@ -398,3 +398,303 @@ func TestChatService_PIIFirewallEndToEndChatAndConfirmation(t *testing.T) {
 		}
 	}
 }
+
+func TestChatService_ProseActionDetokenizesFromVaultAndWriteGuardBlocksUnrecoverableMasks(t *testing.T) {
+	var capturedCreateArgs []map[string]any
+	var capturedUpdateArgs []map[string]any
+	mcpSrv := server.NewMCPServer("test-mcp-write-guard", "1.0.0")
+	mcpSrv.AddTool(mcp.NewTool("create_lead",
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithString("name"),
+		mcp.WithString("email"),
+		mcp.WithString("phone"),
+		mcp.WithString("source"),
+	), func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := req.GetArguments()
+		capturedCreateArgs = append(capturedCreateArgs, args)
+		return mcp.NewToolResultText(`{"id":"lead-new-1","status":"NEW"}`), nil
+	})
+	mcpSrv.AddTool(mcp.NewTool("update_lead",
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithString("lead_id"),
+		mcp.WithString("email"),
+		mcp.WithString("status"),
+	), func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := req.GetArguments()
+		capturedUpdateArgs = append(capturedUpdateArgs, args)
+		return mcp.NewToolResultText(`{"id":"lead-1","status":"QUALIFIED"}`), nil
+	})
+	mcpSrv.AddTool(mcp.NewTool("add_lead_note",
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithString("lead_id"),
+		mcp.WithString("content"),
+	), func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return mcp.NewToolResultText(`{"ok":true}`), nil
+	})
+
+	sseMCP := server.NewSSEServer(mcpSrv, server.WithMessageEndpoint("/mcp/messages"))
+	mux := http.NewServeMux()
+	mux.Handle("/mcp/sse", sseMCP.SSEHandler())
+	mux.Handle("/mcp/messages", sseMCP.MessageHandler())
+	mcpHTTP := httptest.NewServer(mux)
+	defer mcpHTTP.Close()
+
+	var dsRequests []string
+	dsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		rawBody := string(b)
+		dsRequests = append(dsRequests, rawBody)
+		var bodyMap struct {
+			Stream   bool              `json:"stream"`
+			Messages []DeepseekMessage `json:"messages"`
+		}
+		_ = json.Unmarshal(b, &bodyMap)
+
+		if !bodyMap.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{
+					"message": map[string]any{
+						"role":    "assistant",
+						"content": "Ação processada.",
+					},
+				}},
+			})
+			return
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		lastUser := ""
+		for _, m := range bodyMap.Messages {
+			if m.Role == "user" {
+				lastUser = m.Content
+			}
+		}
+		reply := "Use o cartão abaixo:\n```suitee_action\n" +
+			`{"action_id":"create-eli-prose","tool_name":"create_lead","title":"Criar lead","inputs_schema":{"type":"object","properties":{"name":{"type":"string"},"email":{"type":"string"},"phone":{"type":"string"},"source":{"type":"string"}}},"inputs_default":{"name":"Eli Matias","email":"«PII:EMAIL:1»","phone":"«PII:FONE:1»","source":"MANUAL"}}` +
+			"\n```"
+		if strings.Contains(lastUser, "Confirmar manualmente") {
+			reply = "ok"
+		}
+		chunk, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{"content": reply}}},
+		})
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", string(chunk))
+	}))
+	defer dsSrv.Close()
+
+	repo := &memConvRepo{}
+	invRepo := &memToolInvRepo{}
+	vault := privacy.NewMemoryVaultStore()
+	chatSvc := NewChatService(
+		NewDeepseekClient("k", dsSrv.URL, "", 10*time.Second),
+		NewMCPClient(mcpHTTP.URL),
+		NewPromptBuilder(),
+		repo,
+		invRepo,
+		5,
+		1024,
+	).WithPermissionProvider(allowWritePermProvider{}).WithPrivacyStore(vault)
+
+	ctx := appCtx.WithTenantID(context.Background(), "tenant-1")
+	ctx = appCtx.WithAccountID(ctx, "acc-1")
+	ctx = appCtx.WithFunctionalRole(ctx, "corretor")
+	session, err := chatSvc.mcp.Connect(ctx, "tenant-1", "tok-1")
+	if err != nil {
+		t.Fatalf("MCP Connect: %v", err)
+	}
+	defer session.Close()
+
+	// 1. User enters real email & phone; LLM only gets «PII:...» and emits prose suitee_action.
+	if err := chatSvc.HandleChat(ctx, session, domain.ChatRequest{
+		Message: "Cadastrar Eli Matias, elias@gmail.com, (11) 92089-7539",
+	}, nil); err != nil {
+		t.Fatalf("Turn 1 failed: %v", err)
+	}
+	convID := repo.convs[0].ID
+
+	// Persisted assistant message contains masked "e***s@gmail.com", NOT raw email or token.
+	lastMsg := repo.msgs[len(repo.msgs)-1]
+	if strings.Contains(lastMsg.Content, "elias@gmail.com") || !strings.Contains(lastMsg.Content, "e***s@gmail.com") {
+		t.Fatalf("expected persisted prose suitee_action to keep masked preview, got %s", lastMsg.Content)
+	}
+
+	// 2. User confirms the persisted prose action leaving masked email/phone untouched.
+	if err := chatSvc.HandleChat(ctx, session, domain.ChatRequest{
+		ConversationID: convID,
+		Confirm: &domain.ActionConfirmRequest{
+			ConversationID: convID,
+			ActionID:       "create-eli-prose",
+			Inputs: map[string]any{
+				"name":   "Eli Matias",
+				"email":  "e***s@gmail.com",
+				"phone":  "***7539",
+				"source": "MANUAL",
+			},
+		},
+	}, nil); err != nil {
+		t.Fatalf("Turn 2 Confirm failed: %v", err)
+	}
+	if len(capturedCreateArgs) != 1 || capturedCreateArgs[0]["email"] != "elias@gmail.com" || capturedCreateArgs[0]["phone"] != "(11) 92089-7539" {
+		t.Fatalf("prose suitee_action did not detokenize real PII for MCP: %#v", capturedCreateArgs)
+	}
+	for _, rawDS := range dsRequests {
+		if strings.Contains(rawDS, "elias@gmail.com") || strings.Contains(rawDS, "92089-7539") {
+			t.Fatalf("DeepSeek payload leaked raw PII: %s", rawDS)
+		}
+	}
+
+	// 3. Guard unit check when vault does NOT contain a masked string (expired/unrecoverable):
+	shield := privacy.NewEphemeralSession()
+	// 3a. create_lead with masked email fails closed before MCP.
+	outCreate, hasErr := chatSvc.executeMCPTool(ctx, session, shield, "tenant-1", "acc-1", convID, "create_lead", "c-block", map[string]any{
+		"name":   "Eli Matias",
+		"email":  "e***s@gmail.com",
+		"phone":  "+5511920897539",
+		"source": "MANUAL",
+	}, nil, nil)
+	if !hasErr || !strings.Contains(strings.ToLower(outCreate), "mascarad") || len(capturedCreateArgs) != 1 {
+		t.Fatalf("expected create_lead with masked email to fail closed without calling MCP, got out=%q err=%v calls=%d", outCreate, hasErr, len(capturedCreateArgs))
+	}
+
+	// 3b. update_lead with masked email alongside real status change strips masked email so DB isn't corrupted.
+	_, hasErr = chatSvc.executeMCPTool(ctx, session, shield, "tenant-1", "acc-1", convID, "update_lead", "u-strip", map[string]any{
+		"lead_id": "lead-1",
+		"email":   "e***s@gmail.com",
+		"status":  "QUALIFIED",
+	}, map[string]any{
+		"lead_id": "lead-1",
+		"email":   "e***s@gmail.com",
+		"status":  "QUALIFIED",
+	}, nil)
+	if hasErr || len(capturedUpdateArgs) != 1 || capturedUpdateArgs[0]["email"] != nil || capturedUpdateArgs[0]["status"] != "QUALIFIED" {
+		t.Fatalf("expected update_lead to strip unedited masked email and preserve status update, got err=%v args=%#v", hasErr, capturedUpdateArgs)
+	}
+
+	// 3c. add_lead_note with Markdown bold formatting should NOT be flagged as masked PII.
+	_, hasErr = chatSvc.executeMCPTool(ctx, session, shield, "tenant-1", "acc-1", convID, "add_lead_note", "n-ok", map[string]any{
+		"lead_id": "lead-1",
+		"content": "**Prioridade alta** — aguardando retorno.",
+	}, nil, nil)
+	if hasErr {
+		t.Fatalf("legitimate Markdown note unexpectedly blocked")
+	}
+}
+
+func TestChatService_NativeConfirmWithScreenContextPreservesToolResultForLLM(t *testing.T) {
+	mcpSrv := server.NewMCPServer("test-mcp-confirm-order", "1.0.0")
+	mcpSrv.AddTool(mcp.NewTool("create_lead",
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithString("name"),
+		mcp.WithString("phone"),
+		mcp.WithString("email"),
+	), func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := req.GetArguments()
+		if args["phone"] != "+5511988880346" || args["email"] != "amanda@email.com" {
+			return mcp.NewToolResultError("missing detokenized pii"), nil
+		}
+		return mcp.NewToolResultText(`{"id":"540b7f4a-0000-0000-0000-000000000001","name":"Amanda Teste","status":"NEW"}`), nil
+	})
+
+	sseMCP := server.NewSSEServer(mcpSrv, server.WithMessageEndpoint("/mcp/messages"))
+	mux := http.NewServeMux()
+	mux.Handle("/mcp/sse", sseMCP.SSEHandler())
+	mux.Handle("/mcp/messages", sseMCP.MessageHandler())
+	mcpHTTP := httptest.NewServer(mux)
+	defer mcpHTTP.Close()
+
+	var dsRequests []string
+	dsHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		dsRequests = append(dsRequests, string(body))
+		var bodyMap struct {
+			Stream bool `json:"stream"`
+		}
+		_ = json.Unmarshal(body, &bodyMap)
+		if !bodyMap.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{
+					"message": map[string]any{
+						"role":    "assistant",
+						"content": "Lead Amanda Teste cadastrado com sucesso.",
+					},
+				}},
+			})
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{
+				"delta": map[string]any{
+					"tool_calls": []map[string]any{{
+						"index": 0,
+						"id":    "call_confirm_native_1",
+						"type":  "function",
+						"function": map[string]any{
+							"name":      "create_lead",
+							"arguments": `{"name":"Amanda Teste","phone":"«PII:FONE:1»","email":"«PII:EMAIL:1»"}`,
+						},
+					}},
+				},
+			}},
+		})
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", string(chunk))
+	}))
+	defer dsHTTP.Close()
+
+	repo := &memConvRepo{}
+	invRepo := &memToolInvRepo{}
+	vault := privacy.NewMemoryVaultStore()
+	chatSvc := NewChatService(
+		NewDeepseekClient("k", dsHTTP.URL, "", 10*time.Second),
+		NewMCPClient(mcpHTTP.URL),
+		NewPromptBuilder(),
+		repo,
+		invRepo,
+		5,
+		1024,
+	).WithPermissionProvider(allowWritePermProvider{}).WithPrivacyStore(vault)
+
+	ctx := appCtx.WithTenantID(context.Background(), "tenant-1")
+	ctx = appCtx.WithAccountID(ctx, "acc-1")
+	ctx = appCtx.WithFunctionalRole(ctx, "corretor")
+	session, err := chatSvc.mcp.Connect(ctx, "tenant-1", "tok-1")
+	if err != nil {
+		t.Fatalf("MCP Connect: %v", err)
+	}
+	defer session.Close()
+
+	screenCtx := map[string]any{"screen": "Leads", "path": "/leads"}
+
+	if err := chatSvc.HandleChat(ctx, session, domain.ChatRequest{
+		Message:       "Cadastre Amanda Teste, telefone +5511988880346, email amanda@email.com",
+		ScreenContext: screenCtx,
+	}, nil); err != nil {
+		t.Fatalf("turn 1 failed: %v", err)
+	}
+	convID := repo.convs[0].ID
+
+	if err := chatSvc.HandleChat(ctx, session, domain.ChatRequest{
+		ConversationID: convID,
+		Message:        "Confirmar",
+		ScreenContext:  screenCtx,
+		Confirm: &domain.ActionConfirmRequest{
+			ActionID: "call_confirm_native_1",
+			Inputs:   map[string]any{"name": "Amanda Teste", "phone": "***0346", "email": "a***a@email.com"},
+		},
+	}, nil); err != nil {
+		t.Fatalf("confirm turn failed: %v", err)
+	}
+
+	if len(dsRequests) < 2 {
+		t.Fatalf("expected 2 DeepSeek calls, got %d", len(dsRequests))
+	}
+	confirmPayload := dsRequests[1]
+	if !strings.Contains(confirmPayload, `"tool_call_id":"call_confirm_native_1"`) || !strings.Contains(confirmPayload, "540b7f4a-0000-0000-0000-000000000001") {
+		t.Fatalf("expected confirmation ChatNoTools request to retain matched tool_call_id and MCP result despite screenContext, got: %s", confirmPayload)
+	}
+	if strings.Contains(confirmPayload, "[PII:") || !strings.Contains(confirmPayload, "«PII:FONE:1»") {
+		t.Fatalf("expected intact «PII:...» session tokens (not mutilated [PII:...) in confirmation history, got: %s", confirmPayload)
+	}
+}

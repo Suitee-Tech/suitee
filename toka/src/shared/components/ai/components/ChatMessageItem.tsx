@@ -63,6 +63,7 @@ interface ChatMessageItemProps {
   userName: string;
   avatarUrl?: string;
   executingActionId: string | null;
+  executedActionIds?: Set<string>;
   a2uiEnabled?: boolean;
   onSendMessage: (prompt: string) => void;
   onExecuteAction: (action: SuiteeAction, inputs: Record<string, unknown>) => void;
@@ -79,6 +80,7 @@ export const ChatMessageItem = memo(function ChatMessageItem({
   userName,
   avatarUrl,
   executingActionId,
+  executedActionIds,
   a2uiEnabled = true,
   onSendMessage,
   onExecuteAction,
@@ -213,7 +215,9 @@ export const ChatMessageItem = memo(function ChatMessageItem({
           />
         </div>
       ) : (
-        <SuiteeIntelligenceMark size="md" pulse="hover" overlay className="shadow-sm" />
+        <div className="shrink-0 pt-0.5">
+          <SuiteeIntelligenceMark size="md" className="shadow-sm" />
+        </div>
       )}
       <div
         className={`max-w-[92%] sm:max-w-[85%] text-sm leading-relaxed ${
@@ -362,18 +366,23 @@ export const ChatMessageItem = memo(function ChatMessageItem({
               />
             ))}
 
-            {actionsParsed.actions.map((a, idx) => (
-              <ActionCard
-                key={`${msg.id}_${idx}`}
-                action={a}
-                isLoading={executingActionId === (a.action_id || a.id || "")}
-                onPrimary={(action, inputs) => onExecuteAction(action, inputs)}
-                onSecondary={(action) => {
-                  onSetInput(action.prefill || "");
-                  onFocusInput();
-                }}
-              />
-            ))}
+            {actionsParsed.actions.map((a, idx) => {
+              const aid = (a.action_id || a.id || "").trim();
+              return (
+                <ActionCard
+                  key={`${msg.id}_${idx}`}
+                  action={a}
+                  revealablePii={msg.revealablePii}
+                  wasExecuted={Boolean(aid && executedActionIds?.has(aid))}
+                  isLoading={executingActionId === aid && aid !== ""}
+                  onPrimary={(action, inputs) => onExecuteAction(action, inputs)}
+                  onSecondary={(action) => {
+                    onSetInput(action.prefill || "");
+                    onFocusInput();
+                  }}
+                />
+              );
+            })}
 
             {!msg.streaming && !isError && !isInterrupted && (cardsParsed.cleaned || timeLabel) && (
               <div className="flex items-center gap-2 pt-0.5 opacity-80 transition-opacity group-hover:opacity-100">

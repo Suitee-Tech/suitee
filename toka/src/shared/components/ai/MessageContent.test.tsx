@@ -80,4 +80,16 @@ describe("MessageContent links", () => {
 
     expect(screen.getByRole("link", { name: "Abrir imóvel" })).toHaveAttribute("href", "/imoveis/abc-123");
   });
+
+  it("renderiza negrito Markdown junto a telefones mascarados com asteriscos", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <MessageContent content={"**Composição do repasse (venda):** **R$ 2.538.000,00** em **1 repasse**. Tel ***5432"} />
+      </MemoryRouter>,
+    );
+
+    const strongs = Array.from(container.querySelectorAll("strong")).map((el) => el.textContent);
+    expect(strongs).toEqual(["Composição do repasse (venda):", "R$ 2.538.000,00", "1 repasse"]);
+    expect(screen.getByText(/\*\*\*5432/)).toBeInTheDocument();
+  });
 });

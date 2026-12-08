@@ -138,7 +138,7 @@ func (s *RedisVaultStore) Load(ctx context.Context, scope Scope) (*VaultState, e
 }
 
 func (s *RedisVaultStore) Save(ctx context.Context, scope Scope, state *VaultState) error {
-	if state == nil || len(state.ByToken) == 0 || scope.TenantID == "" || scope.AccountID == "" || scope.ConversationID == "" {
+	if state == nil || (len(state.ByToken) == 0 && len(state.PendingActions) == 0) || scope.TenantID == "" || scope.AccountID == "" || scope.ConversationID == "" {
 		return nil
 	}
 	ensureVaultMaps(state)
@@ -219,7 +219,7 @@ func (m *MemoryVaultStore) Load(_ context.Context, scope Scope) (*VaultState, er
 }
 
 func (m *MemoryVaultStore) Save(_ context.Context, scope Scope, state *VaultState) error {
-	if state == nil || len(state.ByToken) == 0 {
+	if state == nil || (len(state.ByToken) == 0 && len(state.PendingActions) == 0) {
 		return nil
 	}
 	m.mu.Lock()
@@ -285,6 +285,9 @@ func ensureVaultMaps(st *VaultState) {
 	if st.ByValueKey == nil {
 		st.ByValueKey = make(map[string]string)
 	}
+	if st.PendingActions == nil {
+		st.PendingActions = make(map[string]map[string]any)
+	}
 }
 
 func cloneVaultState(src *VaultState) *VaultState {
@@ -301,5 +304,29 @@ func cloneVaultState(src *VaultState) *VaultState {
 	for k, v := range src.ByValueKey {
 		dst.ByValueKey[k] = v
 	}
+	for k, v := range src.PendingActions {
+		if cloned, ok := cloneAnyValue(v).(map[string]any); ok {
+			dst.PendingActions[k] = cloned
+		}
+	}
 	return dst
+}
+
+func cloneAnyValue(node any) any {
+	switch v := node.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, child := range v {
+			out[k] = cloneAnyValue(child)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, child := range v {
+			out[i] = cloneAnyValue(child)
+		}
+		return out
+	default:
+		return node
+	}
 }

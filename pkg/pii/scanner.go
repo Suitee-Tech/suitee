@@ -26,7 +26,7 @@ var (
 	reCPFFormatted  = regexp.MustCompile(`\b\d{3}\.\d{3}\.\d{3}-\d{2}\b`)
 	reCPFLabeled    = regexp.MustCompile(`(?i)\bcpf\s*[:#\-]?\s*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b`)
 	reCPFDigits     = regexp.MustCompile(`\b\d{11}\b`)
-	rePhoneBR       = regexp.MustCompile(`(?:\+?55[\s-]?)?(?:\(\d{2}\)|\b\d{2})[\s-]?9?\d{4}[-\s]?\d{4}\b`)
+	rePhoneBR       = regexp.MustCompile(`(?:(?:\+55|\b55)[\s-]?(?:\(\d{2}\)|\d{2})|(?:\(\d{2}\)|\b\d{2}))[\s-]?9?\d{4}[-\s]?\d{4}\b`)
 	reRGLabeled     = regexp.MustCompile(`(?i)\b(?:rg|identidade|cnh)\s*[:#\-]?\s*([0-9]{1,2}\.?[0-9]{3}\.?[0-9]{3}(?:-?[0-9Xx])?|[0-9]{9,11})\b`)
 	reCEPLabeled    = regexp.MustCompile(`(?i)\bcep\s*[:#\-]?\s*([0-9]{5}-?[0-9]{3})\b`)
 	rePIXLabeled    = regexp.MustCompile(`(?i)\b(?:chave\s+pix|pix_key|pix)\s*[:#\-=]\s*([^\s,;"'}\]]+)`)
@@ -220,7 +220,7 @@ func InferKindFromKey(key string) (Kind, bool) {
 		norm == "lastname" || norm == "holdername" || norm == "payername" ||
 		norm == "debtorname" || norm == "ownername" || norm == "recipientname" ||
 		norm == "declarantenome" || norm == "inspectorname" || norm == "sendername" ||
-		norm == "actorlabel" || norm == "agentname" || norm == "clientname":
+		norm == "actorlabel" || norm == "agentname" || norm == "clientname" || norm == "client":
 		return KindName, true
 	case norm == "signedip" || norm == "evidence" || norm == "evidenceurl" ||
 		norm == "authevidenceurl" || norm == "widgeteventlogurl" || norm == "proofurl":

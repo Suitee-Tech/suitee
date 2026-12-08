@@ -28,13 +28,24 @@ export function formatConversationTime(iso: string): string {
   return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-function sanitizeConversationPreview(raw: string): string {
-  const stripped = maskPiiText(
-    raw
-      .replace(/```suitee_(cards|action|a2ui)[\s\S]*?```/g, "")
-      .replace(/\s+/g, " ")
-      .trim(),
-  );
+export function sanitizeConversationPreview(raw: string): string {
+  const starPlaceholder = "PIISTARSPLACEHOLDER";
+  const cleaned = raw
+    .replace(/```suitee_(cards|action|a2ui)[\s\S]*?```/g, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/```[\s\S]*$/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/(^|\s)#{1,6}(?=\s|$)/gm, "$1")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*\|?[\s:-]+(?:\|[\s:-]+)+\|?\s*$/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/\*{3,}/g, starPlaceholder)
+    .replace(/^\s*[-*•]\s+/gm, "")
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(new RegExp(starPlaceholder, "g"), "***")
+    .replace(/\s+/g, " ")
+    .trim();
+  const stripped = maskPiiText(cleaned);
   if (stripped.length <= 140) return stripped;
   return `${stripped.slice(0, 140).trim()}…`;
 }
@@ -68,9 +79,17 @@ function readCachedHistory(storageKey: string): {
       conversations?: Conversation[];
       previews?: Record<string, string>;
     };
+    const safePreviews: Record<string, string> = {};
+    if (parsed.previews && typeof parsed.previews === "object") {
+      for (const [k, v] of Object.entries(parsed.previews)) {
+        if (typeof v === "string") {
+          safePreviews[k] = sanitizeConversationPreview(v);
+        }
+      }
+    }
     return {
       conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
-      previews: parsed.previews && typeof parsed.previews === "object" ? parsed.previews : {},
+      previews: safePreviews,
     };
   } catch {
     return { conversations: [], previews: {} };

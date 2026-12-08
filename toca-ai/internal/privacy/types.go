@@ -64,16 +64,18 @@ type RevealableToken struct {
 // VaultState is serialized as a single JSON document and encrypted with AES-256-GCM
 // before storage in Redis.
 type VaultState struct {
-	NextSeq    map[string]int        `json:"next_seq"`
-	ByToken    map[string]VaultEntry `json:"by_token"`
-	ByValueKey map[string]string     `json:"by_value_key"`
+	NextSeq        map[string]int            `json:"next_seq"`
+	ByToken        map[string]VaultEntry     `json:"by_token"`
+	ByValueKey     map[string]string         `json:"by_value_key"`
+	PendingActions map[string]map[string]any `json:"pending_actions,omitempty"`
 }
 
 func newVaultState() *VaultState {
 	return &VaultState{
-		NextSeq:    make(map[string]int),
-		ByToken:    make(map[string]VaultEntry),
-		ByValueKey: make(map[string]string),
+		NextSeq:        make(map[string]int),
+		ByToken:        make(map[string]VaultEntry),
+		ByValueKey:     make(map[string]string),
+		PendingActions: make(map[string]map[string]any),
 	}
 }
 

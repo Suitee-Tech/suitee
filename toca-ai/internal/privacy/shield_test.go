@@ -245,6 +245,122 @@ func TestTokenizeDocumentText_ProtectsOCRMarkdownAndDetokenizes(t *testing.T) {
 	}
 }
 
+func TestPreserveOrDetokenizeAndLLMHistoryRehydration(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryVaultStore()
+	scope := Scope{TenantID: "t-1", AccountID: "u-1", ConversationID: "conv-prose"}
+
+	sess, err := NewSession(ctx, store, scope)
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	userLLM := sess.TokenizeText("Cadastrar Eli Matias, (11) 92089-7539, elias@gmail.com", "chat", "")
+	if strings.Contains(userLLM, "elias@gmail.com") || strings.Contains(userLLM, "92089-7539") {
+		t.Fatalf("user prompt leaked PII: %s", userLLM)
+	}
+	persistedHistory := sess.FormatForPersistence(userLLM)
+	if !strings.Contains(persistedHistory, "e***s@gmail.com") || !strings.Contains(persistedHistory, "***7539") {
+		t.Fatalf("expected masked persistence format, got %q", persistedHistory)
+	}
+	if err := sess.Save(ctx); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	reloaded, err := NewSession(ctx, store, scope)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+
+	// Re-hydrating persisted masked DB history restores «PII:...» tokens for LLM without exposing raw PII.
+	rehydrated := reloaded.RestoreTokensFromMaskedForLLM(persistedHistory)
+	if strings.Contains(rehydrated, "elias@gmail.com") || strings.Contains(rehydrated, "92089-7539") {
+		t.Fatalf("rehydrated LLM history leaked raw PII: %s", rehydrated)
+	}
+	if strings.Contains(rehydrated, "e***s@gmail.com") || !strings.Contains(rehydrated, "«PII:EMAIL:1»") || !strings.Contains(rehydrated, "«PII:FONE:1»") {
+		t.Fatalf("expected masked values restored to vault tokens for LLM, got %q", rehydrated)
+	}
+
+	// Persisted prose suitee_action defaults contain masked values ("e***s@gmail.com", "***7539")
+	// after FormatForPersistence; PreserveOrDetokenizeArgs must detokenize unambiguously for MCP.
+	detok, err := reloaded.PreserveOrDetokenizeArgs(
+		map[string]any{"name": "Eli Matias", "email": "e***s@gmail.com", "phone": "***7539"},
+		map[string]any{"name": "Eli Matias", "email": "e***s@gmail.com", "phone": "***7539"},
+	)
+	if err != nil {
+		t.Fatalf("PreserveOrDetokenizeArgs failed: %v", err)
+	}
+	if detok["email"] != "elias@gmail.com" || detok["phone"] != "(11) 92089-7539" {
+		t.Fatalf("expected detokenized real values for MCP, got %#v", detok)
+	}
+
+	// Ambiguous mask collision (two different emails masking identically to "e***s@gmail.com")
+	// must NOT guess either record.
+	_ = reloaded.TokenizeText("Segundo contato esdras@gmail.com", "chat", "")
+	ambigDetok, err := reloaded.PreserveOrDetokenizeArgs(
+		map[string]any{"email": "e***s@gmail.com"},
+		map[string]any{"email": "e***s@gmail.com"},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error on ambiguous mask: %v", err)
+	}
+	if ambigDetok["email"] != "e***s@gmail.com" {
+		t.Fatalf("ambiguous mask must not guess an arbitrary email, got %#v", ambigDetok["email"])
+	}
+}
+
+func TestPendingActionVaultBindingDisambiguatesCollidingMasksAndBRPhonePrefix(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryVaultStore()
+	scope := Scope{TenantID: "t-1", AccountID: "u-1", ConversationID: "conv-amanda"}
+
+	sess, err := NewSession(ctx, store, scope)
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+
+	// Same BR phone with and without +55 country prefix reuses one token.
+	firstTok := sess.TokenizeText("Marcelo: (11) 93425-0346", "lead", "m-1")
+	sameTok := sess.TokenizeText("Repetido: +5511934250346", "lead", "m-1")
+	if firstTok != "Marcelo: «PII:FONE:1»" || sameTok != "Repetido: «PII:FONE:1»" {
+		t.Fatalf("expected +55 and local phone to unify into «PII:FONE:1», got first=%q same=%q", firstTok, sameTok)
+	}
+
+	// A second DIFFERENT phone with the same last 4 digits mints «PII:FONE:2» with identical mask "***0346".
+	secondTok := sess.TokenizeText("Amanda: (11) 98888-0346", "lead", "a-1")
+	if secondTok != "Amanda: «PII:FONE:2»" {
+		t.Fatalf("expected second distinct phone to mint «PII:FONE:2», got %q", secondTok)
+	}
+
+	// Register pending prose suitee_action inputs before DB masking strips tokens.
+	sess.RegisterPendingActionInputs("create-lead-amanda", map[string]any{
+		"name":  "Amanda Aquino",
+		"phone": "«PII:FONE:2»",
+	})
+	if err := sess.Save(ctx); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	reloaded, err := NewSession(ctx, store, scope)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	// Postgres ai.messages only stored masked "***0346" in inputs_default.
+	resolvedBase := reloaded.ResolvePendingActionInputs("create-lead-amanda", map[string]any{
+		"name":  "Amanda Aquino",
+		"phone": "***0346",
+	})
+	detok, err := reloaded.PreserveOrDetokenizeArgs(resolvedBase, map[string]any{
+		"name":  "Amanda Aquino",
+		"phone": "***0346",
+	})
+	if err != nil {
+		t.Fatalf("PreserveOrDetokenizeArgs: %v", err)
+	}
+	if detok["phone"] != "(11) 98888-0346" {
+		t.Fatalf("expected exact bound Amanda phone despite ***0346 collision, got %#v", detok)
+	}
+}
+
 type stubRedisKV struct {
 	data    map[string]string
 	counts  map[string]int64
