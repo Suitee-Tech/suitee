@@ -62,7 +62,7 @@ GOLANGCI_LINT_STAMP := $(GOLANGCI_LINT_DIR)/.go-version
 .PHONY: \
 	help tools ensure-golangci-lint doctor config build up down status ps logs restart deploy reset clean \
 	check check-compose check-shell check-rls check-function-search-path ci \
-	test test-go test-backend lint-go lint-backend test-stack test-e2e test-e2e-isolated \
+	test test-go test-backend lint-go lint-backend test-stack test-e2e test-e2e-isolated test-e2e-journey \
 	test-release test-release-rolling test-migration-gate test-deployment-pipeline test-deploy-wrapper test-smoke-production test-docker-guard test-deployment \
 	frontend frontend-install frontend-lint frontend-test frontend-build frontend-check \
 	frontend-playwright-install frontend-e2e-ci \
@@ -88,6 +88,7 @@ help:
 	@printf '  ci                 checks + coverage + frontend-check + deployment\n'
 	@printf '  frontend-check     install + lint + testes + build do frontend\n'
 	@printf '  frontend-e2e-ci    Playwright determinístico do CI\n'
+	@printf '  test-e2e-journey   bateria E2E full-stack usuário→empresa→equipe→financeiro\n'
 	@printf '  test-stack         stack Docker efêmera e smoke de readiness\n'
 	@printf '  test-go MODULE=x   testes e coverage de um módulo Go\n'
 	@printf '  lint-go MODULE=x   golangci-lint de um módulo Go\n'
@@ -381,6 +382,12 @@ test-e2e: frontend-e2e-ci
 # deterministic Playwright journeys, so old callers do not silently lose UI
 # coverage.
 test-e2e-isolated: test-stack frontend-e2e-ci
+
+# End-to-end full-stack journey against the running local stack (or explicit
+# E2E_BASE_URL/E2E_API_URL): user signup -> company -> invite/add users ->
+# deal/contract -> rent/sale charges, transfers, payouts & accounting reports.
+test-e2e-journey: frontend-install
+	cd toka && pnpm test:e2e:journey
 
 test: test-backend frontend-test test-deployment
 
