@@ -23,6 +23,7 @@ type CompanyMemberLike = {
   functional_role?: string;
   profile?: string;
   avatar_url?: string;
+  is_active?: boolean;
 };
 
 type AgentsContextValue = {
@@ -56,6 +57,7 @@ export function AgentsProvider({
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
   const refreshPromiseRef = useRef<{ scope: string; promise: Promise<void> } | null>(null);
+  const syncPromiseRef = useRef<{ scope: string; promise: Promise<void> } | null>(null);
   const agentsMutationRef = useRef<Promise<unknown> | null>(null);
   const agentsVersionRef = useRef(0);
   const agentsCooldownUntilRef = useRef<number>(0);
@@ -94,23 +96,24 @@ export function AgentsProvider({
           const existingBroker = initialBrokers.find((b) => b.id === m.account_id || b.email === m.email);
           try {
             if (existingBroker) {
-              const incomingRole = m.functional_role || m.profile;
-              const expectedActive = m.profile !== "removed";
+              const incomingRole = m.functional_role || m.profile || "corretor";
+              const incomingName = m.name || m.email;
+              const expectedActive = m.profile !== "removed" && m.is_active !== false;
               if (
                 existingBroker.role !== incomingRole ||
-                existingBroker.name !== (m.name || m.email) ||
+                existingBroker.name !== incomingName ||
                 existingBroker.active !== expectedActive ||
-                existingBroker.avatar !== m.avatar_url
+                (existingBroker.avatar ?? "") !== (m.avatar_url ?? "")
               ) {
                 await brokerService.update(existingBroker.id, {
-                  name: m.name || m.email,
+                  name: incomingName,
                   role: incomingRole,
                   active: expectedActive,
                   avatar: m.avatar_url,
                 });
                 needsRefetch = true;
               }
-            } else if (m.profile !== "removed") {
+            } else if (m.profile !== "removed" && m.is_active !== false) {
               await brokerService.create({
                 id: m.account_id,
                 name: m.name || m.email,
@@ -220,22 +223,36 @@ export function AgentsProvider({
     return promise;
   }, [beginScopedRequest, companyId, isAuthenticated, mapBrokersToAgents]);
 
-  const syncBrokers = useCallback(async () => {
+  const syncBrokers = useCallback(() => {
     if (!isAuthenticated || !companyId || !canWriteBrokers || !listCompanyMembers) {
-      return;
+      return Promise.resolve();
     }
+    const scope = `${isAuthenticated}:${companyId}`;
+    const existing = syncPromiseRef.current;
+    if (existing?.scope === scope) return existing.promise;
+
     const isCurrent = beginScopedRequest();
-    try {
-      const response = await brokerService.getAll();
-      if (!isCurrent()) return;
-      const brokersData = response.data?.data || [];
-      await syncBrokersWithMembers(companyId, brokersData);
-    } catch (error) {
-      if (!isCurrent()) return;
-      if (!isAbortedError(error as any)) {
-        console.warn("[brokers] sincronização explícita falhou", error);
+    let promise: Promise<void>;
+    promise = (async () => {
+      try {
+        const response = await brokerService.getAll();
+        if (!isCurrent()) return;
+        const brokersData = response.data?.data || [];
+        await syncBrokersWithMembers(companyId, brokersData);
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (!isAbortedError(error as any)) {
+          console.warn("[brokers] sincronização explícita falhou", error);
+        }
       }
-    }
+    })().finally(() => {
+      if (syncPromiseRef.current?.promise === promise) {
+        syncPromiseRef.current = null;
+      }
+    });
+
+    syncPromiseRef.current = { scope, promise };
+    return promise;
   }, [beginScopedRequest, canWriteBrokers, companyId, isAuthenticated, listCompanyMembers, syncBrokersWithMembers]);
 
   useEffect(() => {

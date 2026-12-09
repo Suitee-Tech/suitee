@@ -47,7 +47,9 @@ interface Props {
 
 export function TeamSection({ companyId, user, teamMembers, invitations, groups, canManageGroupMembers, onReload }: Props) {
   const { confirmAction, confirmationDialog } = useConfirmAction();
-  const { refreshBrokers } = useAgentsContext();
+  const { refreshBrokers, syncBrokers } = useAgentsContext();
+  const refreshAndSyncBrokers = () =>
+    (syncBrokers ? syncBrokers().then(() => refreshBrokers()) : refreshBrokers()).catch(() => {});
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
@@ -95,7 +97,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       toast.success(`Convite enviado para ${inviteEmail}`);
       const inviteUrl = created?.token ? `${window.location.origin}/invite?token=${created.token}` : null;
       await onReload();
-      refreshBrokers().catch(() => {});
+      void refreshAndSyncBrokers();
       if (inviteUrl) {
         setCreatedInviteUrl(inviteUrl);
         setCopiedInviteUrl(false);
@@ -147,7 +149,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
         await settingsService.removeCompanyMember(companyId, memberId);
         toast.success("Membro removido com sucesso!");
         await Promise.resolve().then(onReload).catch(() => { toast.error("A alteração foi salva, mas a lista não atualizou. Recarregue a página."); });
-        void refreshBrokers().catch(() => {});
+        void refreshAndSyncBrokers();
       } catch (error: any) {
         notifyApiError(error, { context: "Remover membro" });
         throw error;
@@ -163,7 +165,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
         await settingsService.updateCompanyMember(companyId, member.account_id, { is_active: !willSuspend });
         toast.success(willSuspend ? "Acesso suspenso!" : "Acesso reativado!");
         await Promise.resolve().then(onReload).catch(() => { toast.error("A alteração foi salva, mas a lista não atualizou. Recarregue a página."); });
-        void refreshBrokers().catch(() => {});
+        void refreshAndSyncBrokers();
       } catch (error: any) {
         notifyApiError(error, { context: "Alterar acesso do membro" });
         throw error;
@@ -184,6 +186,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       setMovingMemberId(null);
       setTargetGroupId("");
       await onReload();
+      void refreshAndSyncBrokers();
     } catch (error: any) {
       notifyApiError(error, { context: "Mover membro" });
     }

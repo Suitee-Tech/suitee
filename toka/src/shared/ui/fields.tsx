@@ -1,5 +1,8 @@
 import * as React from "react";
 import type { Control, FieldPath, FieldValues } from "react-hook-form";
+import { Loader2 } from "lucide-react";
+
+import { useCepTrigger } from "../hooks/useCepAutocomplete";
 
 import {
   FormControl,
@@ -233,25 +236,40 @@ export function CepField<T extends FieldValues>({
   disabled,
   inputClassName,
   onCep,
-}: BaseFieldProps<T> & InputExtras & { onCep?: (cep: string) => void }) {
+  loading = false,
+}: BaseFieldProps<T> & InputExtras & { onCep?: (cep: string) => void; loading?: boolean }) {
+  const { handleChange, handleBlur } = useCepTrigger(onCep);
+  const renderedLabel =
+    label != null && label !== "" && loading ? (
+      <>
+        {label}
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+      </>
+    ) : (
+      label
+    );
+
   return (
     <FormField
       control={control}
       name={name}
       render={({ field }) => (
-        <Frame label={label} required={required} description={description} className={className}>
+        <Frame label={renderedLabel} required={required} description={description} className={className}>
           <CepInput
             placeholder={placeholder}
             disabled={disabled ?? field.disabled}
+            aria-busy={loading || undefined}
             className={cn(inputClassNames, inputClassName)}
             name={field.name}
             ref={field.ref}
             value={field.value as string | undefined}
-            onChange={field.onChange}
+            onChange={(value) => {
+              field.onChange(value);
+              handleChange(value);
+            }}
             onBlur={() => {
               field.onBlur();
-              const cep = String(field.value || "");
-              if (onCep && cep.length === 8) onCep(cep);
+              handleBlur(field.value as string | undefined);
             }}
           />
         </Frame>
@@ -422,7 +440,7 @@ export function SelectField<T extends FieldValues>({
             </FormControl>
           ) : (
             <Select
-              value={(field.value as string | undefined) || undefined}
+              value={(field.value as string | undefined) ?? ""}
               onValueChange={field.onChange}
               disabled={disabled ?? field.disabled}
             >

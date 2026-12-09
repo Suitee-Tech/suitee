@@ -7,6 +7,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { usePermissionsContext } from "../../context/PermissionsContext";
 import { Button } from "../../ui/button";
 import { useAuth } from "../../context/AuthContext";
+import { useCepLookup } from "../../hooks/useCepAutocomplete";
 import { settingsService } from "../../services/settings.service";
 import { leadService, type BusinessHours } from "../../services/lead.service";
 import suiteeLogo from "../../../assets/logo.png";
@@ -136,11 +137,19 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     logoPreview: undefined,
   });
 
+  const hydratedCompanyIdRef = useRef<string | null>(null);
+  const hydratedCepRef = useRef<string | null>(null);
+  const { cepLoading, fetchCep } = useCepLookup();
+
   useEffect(() => {
     let active = true;
     if (user && companies.length > 0 && active) {
       const cc = companies.find((c) => c.id === user.current_company_id) || companies[0];
       if (cc) {
+        if (hydratedCompanyIdRef.current !== cc.id) {
+          hydratedCompanyIdRef.current = cc.id;
+          hydratedCepRef.current = parseCep(cc.address?.zip_code || "");
+        }
         setCompany((prev) => {
           const razaoSocial = cc.legal_name || cc.name;
           const nomeFantasia = cc.name;
@@ -355,10 +364,38 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   };
 
   const update = <K extends keyof CompanyFormState>(key: K, value: CompanyFormState[K]) => {
+    if (key === "cep") {
+      hydratedCepRef.current = null;
+    }
     setCompany((prev) => ({ ...prev, [key]: value }));
     setTouched((prev) => ({ ...prev, [key]: true }));
     onChange();
   };
+
+  const handleCompanyCep = useCallback(
+    async (cep: string) => {
+      // Evita sobrescrever endereço salvo se o operador apenas entrou e saiu do CEP inicial.
+      if (cep === hydratedCepRef.current) return;
+      const result = await fetchCep(cep);
+      if (!result) return;
+      setCompany((prev) => ({
+        ...prev,
+        endereco: result.street || prev.endereco,
+        bairro: result.neighborhood || prev.bairro,
+        cidade: result.city || prev.cidade,
+        estado: result.stateCode || prev.estado,
+      }));
+      setTouched((prev) => ({
+        ...prev,
+        ...(result.street ? { endereco: true } : {}),
+        ...(result.neighborhood ? { bairro: true } : {}),
+        ...(result.city ? { cidade: true } : {}),
+        ...(result.stateCode ? { estado: true } : {}),
+      }));
+      onChange();
+    },
+    [fetchCep, onChange],
+  );
 
   const logoInputRef = useRef<HTMLInputElement>(null);
 
@@ -576,7 +613,16 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CEP <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput ariaLabel="CEP" required value={company.cep} onChange={(v) => update("cep", v)} type="cep" error={shouldShowError("cep")} />
+              <SettingsInput
+                ariaLabel="CEP"
+                required
+                value={company.cep}
+                onChange={(v) => update("cep", v)}
+                onCep={handleCompanyCep}
+                loading={cepLoading}
+                type="cep"
+                error={shouldShowError("cep")}
+              />
             </div>
           </div>
         </div>

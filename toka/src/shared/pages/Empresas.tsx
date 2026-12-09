@@ -26,6 +26,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { useFormCepAutocomplete } from "../hooks/useCepAutocomplete";
 import { CompanyLogo } from "../components/CompanyLogo";
 import { createCompany } from "../services/auth.service";
 import { formatCep, formatCnpj } from "../utils/masks";
@@ -91,6 +92,12 @@ export function Empresas() {
     resolver: zodResolver(companySchema),
     mode: "onTouched",
     defaultValues: { ...emptyForm, email: user?.email || "" },
+  });
+  const { cepLoading, handleCepLookup } = useFormCepAutocomplete(form, {
+    street: "address.street",
+    neighborhood: "address.district",
+    city: "address.city",
+    stateCode: "address.state",
   });
   const sizeValue = form.watch("size");
 
@@ -504,7 +511,14 @@ export function Empresas() {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <CepField control={form.control} name="address.zip_code" label="CEP" required />
+                      <CepField
+                        control={form.control}
+                        name="address.zip_code"
+                        label="CEP"
+                        required
+                        onCep={handleCepLookup}
+                        loading={cepLoading}
+                      />
                       <TextField
                         control={form.control}
                         name="address.street"

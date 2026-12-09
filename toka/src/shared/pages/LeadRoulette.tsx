@@ -37,6 +37,7 @@ import { resolvePropertyDisplay } from "../data";
 import { formatISODateBR } from "../utils/format";
 import { LiveMonitorTab } from "./LeadRoulette/components/LiveMonitorTab";
 import { BrokersQueueTab } from "./LeadRoulette/components/BrokersQueueTab";
+import { AddBrokerToRouletteDialog } from "./LeadRoulette/components/AddBrokerToRouletteDialog";
 import { ConfigTab } from "./LeadRoulette/components/ConfigTab";
 import { HistoryTab } from "./LeadRoulette/components/HistoryTab";
 import { SimulationTab } from "./LeadRoulette/components/SimulationTab";
@@ -71,11 +72,13 @@ export function LeadRoulette() {
     togglingAgents,
     leads,
   } = useLeadsContext();
-  const { agents, refreshBrokers } = useAgentsContext();
+  const { agents, refreshBrokers, syncBrokers } = useAgentsContext();
   const { properties } = usePropertiesContext();
   const { focusMode } = useFocusMode();
   const [activeTab, setActiveTab] = useState<TabState>("aovivo");
   const [configTab, setConfigTab] = useState<"regras" | "pools">("regras");
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [syncingBrokers, setSyncingBrokers] = useState(false);
   const [brokersQuery, setBrokersQuery] = useState("");
   const [brokersStatusFilter, setBrokersStatusFilter] = useState<"all" | "online" | "paused" | "slaPaused">("all");
   const [brokersRoleFilter, setBrokersRoleFilter] = useState<string>("all");
@@ -175,6 +178,7 @@ export function LeadRoulette() {
   const canViewAudit = can("system:view_audit_trail");
   const canConfigureRoulette = can("leads:configure_roulette");
   const canViewRoulette = can("leads:view_roulette") || canConfigureRoulette;
+  const canWriteBrokers = can("brokers:write");
 
   useEffect(() => {
     const allowed: Record<TabState, boolean> = {
@@ -374,9 +378,49 @@ export function LeadRoulette() {
     return list;
   }, [brokers, brokersQuery, brokersRoleFilter, brokersSort, brokersStatusFilter]);
 
+  const loadBrokerDetails = useCallback(async () => {
+    try {
+      const res = await brokerService.getAll();
+      const all = res.data?.data ?? [];
+      const map: Record<string, any> = {};
+      for (const b of all) map[b.id] = b;
+      setBrokerDetails(map);
+    } catch {
+      setBrokerDetails({});
+    }
+  }, []);
+
+  const handleSyncTeamBrokers = useCallback(async () => {
+    setSyncingBrokers(true);
+    try {
+      await syncBrokers?.();
+      await loadBrokerDetails();
+    } finally {
+      setSyncingBrokers(false);
+    }
+  }, [loadBrokerDetails, syncBrokers]);
+
   useEffect(() => {
-    refreshBrokers();
-  }, [refreshBrokers]);
+    let active = true;
+    const bootstrapBrokers = async () => {
+      await refreshBrokers();
+      await syncBrokers?.();
+      if (active) {
+        await loadBrokerDetails();
+      }
+    };
+    void bootstrapBrokers();
+    return () => {
+      active = false;
+    };
+  }, [loadBrokerDetails, refreshBrokers, syncBrokers]);
+
+  const agentIdsKey = useMemo(() => agents.map((a) => a.id).join("|"), [agents]);
+
+  useEffect(() => {
+    if (!agentIdsKey) return;
+    void loadBrokerDetails();
+  }, [agentIdsKey, loadBrokerDetails]);
 
   useEffect(() => {
     leadService
@@ -451,22 +495,6 @@ export function LeadRoulette() {
       setQueueStage(next);
     }
   }, [activeRouletteAgents, queueStage, stageBrokerPoolsMap, stageLastIndexMap]);
-
-  const loadBrokerDetails = useCallback(async () => {
-    try {
-      const res = await brokerService.getAll();
-      const all = res.data?.data ?? [];
-      const map: Record<string, any> = {};
-      for (const b of all) map[b.id] = b;
-      setBrokerDetails(map);
-    } catch {
-      setBrokerDetails({});
-    }
-  }, []);
-
-  useEffect(() => {
-    loadBrokerDetails();
-  }, [loadBrokerDetails]);
 
   useEffect(() => {
     if (activeTab !== "config" || configTab !== "pools") return;
@@ -653,6 +681,20 @@ export function LeadRoulette() {
     });
   };
 
+  const handleAddBrokersToRoulette = useCallback(
+    (brokerIds: string[]) => {
+      if (brokerIds.length === 0) return;
+      setActiveRouletteAgents((prev) => {
+        const next = [...prev];
+        for (const id of brokerIds) {
+          if (!next.includes(id)) next.push(id);
+        }
+        return next;
+      });
+    },
+    [setActiveRouletteAgents],
+  );
+
   const onlineBrokersCount = brokers.filter((b) => b.status === "online").length;
   const activeBrokersCount = brokers.length;
 
@@ -835,6 +877,21 @@ export function LeadRoulette() {
               refreshBrokers();
             }}
           />
+          <AddBrokerToRouletteDialog
+            open={addDialogOpen}
+            onClose={() => setAddDialogOpen(false)}
+            brokers={brokers}
+            roleLabel={roleLabel}
+            canSyncBrokers={canWriteBrokers}
+            syncingBrokers={syncingBrokers}
+            onSyncBrokers={handleSyncTeamBrokers}
+            onAddBrokers={handleAddBrokersToRoulette}
+            onConfigureBroker={(id) => {
+              setCapBrokerId(id);
+              setCapDialogOpen(true);
+            }}
+            onManageTeam={() => navigate("/configuracoes?section=team")}
+          />
         </PageHeader>
 
         <div role="tablist" aria-label="Seções da roleta" className="flex items-center gap-6 mt-8 border-b border-border overflow-x-auto no-scrollbar">
@@ -980,13 +1037,7 @@ export function LeadRoulette() {
                 setCapDialogOpen(true);
               }}
               onAddBrokerToRoulette={() => {
-                const paused = brokers.find((b) => b.status === "paused");
-                if (paused) {
-                  setCapBrokerId(paused.id);
-                  setCapDialogOpen(true);
-                  return;
-                }
-                navigate("/configuracoes?section=team");
+                setAddDialogOpen(true);
               }}
             />
           )}
