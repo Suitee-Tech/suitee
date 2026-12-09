@@ -3,8 +3,10 @@ import React, { createContext, useContext, useId } from "react";
 type FieldContextValue = { label?: string; descriptionId?: string; required?: boolean };
 const FieldLabelContext = createContext<FieldContextValue>({});
 import { motion } from "motion/react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
+
+import { useCepTrigger } from "../../hooks/useCepAutocomplete";
 
 import { DocumentInput, type DocumentMode } from "../../ui/document-input";
 import { PhoneInput } from "../../ui/phone-input";
@@ -81,6 +83,8 @@ export function FieldRow({
 export function SettingsInput({
   value,
   onChange,
+  onCep,
+  loading = false,
   placeholder,
   type = "text",
   className = "",
@@ -94,6 +98,8 @@ export function SettingsInput({
 }: {
   value: string;
   onChange: (v: string) => void;
+  onCep?: (cep: string) => void;
+  loading?: boolean;
   placeholder?: string;
   type?: string;
   className?: string;
@@ -107,6 +113,7 @@ export function SettingsInput({
 }) {
   const field = useContext(FieldLabelContext);
   const errorId = useId();
+  const { handleChange: handleCepChange, handleBlur: handleCepBlur } = useCepTrigger(onCep);
   const describedBy = [field.descriptionId, error ? errorId : undefined].filter(Boolean).join(" ") || undefined;
   const requiredAttr = required ?? field.required;
   const a11y = {
@@ -121,6 +128,7 @@ export function SettingsInput({
       ? "border-status-critical/60 focus:ring-status-critical/20 focus:border-status-critical bg-status-critical-soft/30"
       : "border-border focus:ring-primary-500/20 focus:border-primary-400",
     icon && "pl-9",
+    loading && "pr-9",
     mono && "font-mono text-xs",
     className,
   );
@@ -144,7 +152,20 @@ export function SettingsInput({
         {type === "phone" ? (
           <PhoneInput id={id} {...a11y} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : type === "cep" ? (
-          <CepInput id={id} {...a11y} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <CepInput
+            id={id}
+            {...a11y}
+            value={value}
+            onChange={(nextValue) => {
+              onChange(nextValue);
+              handleCepChange(nextValue);
+            }}
+            onBlur={() => handleCepBlur(value)}
+            aria-busy={loading || undefined}
+            placeholder={placeholder}
+            disabled={disabled}
+            className={inputClassName}
+          />
         ) : docMode ? (
           <DocumentInput id={id} {...a11y} mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : (
@@ -158,6 +179,11 @@ export function SettingsInput({
             {...a11y}
             className={inputClassName}
           />
+        )}
+        {loading && (
+          <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden="true">
+            <Loader2 className="w-4 h-4 animate-spin" />
+          </div>
         )}
       </div>
       {error && (

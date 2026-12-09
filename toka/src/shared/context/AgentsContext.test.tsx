@@ -83,4 +83,44 @@ describe("AgentsProvider read/write separation", () => {
     expect(mocks.listCompanyMembers).toHaveBeenCalledWith("comp-1");
     expect(mocks.create).toHaveBeenCalledTimes(1);
   });
+
+  it("marks suspended members (is_active === false) as inactive without spurious avatar updates", async () => {
+    mocks.getAll.mockResolvedValue({
+      data: {
+        data: [
+          { id: "u-1", name: "Bruno", role: "admin", email: "bruno@cariri.com.br", avatar: "", active: true },
+          { id: "u-2", name: "Suspenso", role: "corretor", email: "susp@cariri.com.br", avatar: "", active: true },
+        ],
+      },
+    });
+    mocks.listCompanyMembers.mockResolvedValue([
+      { account_id: "u-1", email: "bruno@cariri.com.br", name: "Bruno", profile: "owner", functional_role: "admin", is_active: true },
+      { account_id: "u-2", email: "susp@cariri.com.br", name: "Suspenso", profile: "member", functional_role: "corretor", is_active: false },
+    ]);
+
+    const { result } = renderHook(() => useAgentsContext(), { wrapper: makeWrapper(true) });
+    await waitFor(() => expect(mocks.getAll).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await result.current.syncBrokers();
+    });
+
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    expect(mocks.update).toHaveBeenCalledWith("u-2", {
+      name: "Suspenso",
+      role: "corretor",
+      active: false,
+      avatar: undefined,
+    });
+  });
+
+  it("deduplicates concurrent syncBrokers calls within the same scope", async () => {
+    const { result } = renderHook(() => useAgentsContext(), { wrapper: makeWrapper(true) });
+    await waitFor(() => expect(mocks.getAll).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await Promise.all([result.current.syncBrokers(), result.current.syncBrokers()]);
+    });
+    expect(mocks.listCompanyMembers).toHaveBeenCalledTimes(1);
+  });
 });

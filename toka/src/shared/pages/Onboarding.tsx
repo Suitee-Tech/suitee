@@ -8,6 +8,7 @@ import { ArrowRight, ArrowLeft, MapPin, Users, CheckCircle, AlertCircle } from "
 import { clsx } from "clsx";
 import { createCompany } from "../services/auth.service";
 import { useAuth } from "../context/AuthContext";
+import { useFormCepAutocomplete } from "../hooks/useCepAutocomplete";
 import { formatCep } from "../utils/masks";
 import { Form } from "../ui/form";
 import { CepField, DocumentField, PhoneField, SelectField, TextField } from "../ui/fields";
@@ -92,6 +93,13 @@ export function Onboarding() {
       size: "1-10",
       type: "imobiliaria",
     },
+  });
+
+  const { cepLoading, handleCepLookup } = useFormCepAutocomplete(form, {
+    street: "address.street",
+    neighborhood: "address.district",
+    city: "address.city",
+    stateCode: "address.state",
   });
 
   const handleSair = async () => {
@@ -282,7 +290,15 @@ export function Onboarding() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <CepField control={form.control} name="address.zip_code" label="CEP" required className="col-span-1" />
+                    <CepField
+                      control={form.control}
+                      name="address.zip_code"
+                      label="CEP"
+                      required
+                      onCep={handleCepLookup}
+                      loading={cepLoading}
+                      className="col-span-1"
+                    />
                     <TextField
                       control={form.control}
                       name="address.street"

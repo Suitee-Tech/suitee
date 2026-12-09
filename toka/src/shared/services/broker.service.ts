@@ -59,7 +59,29 @@ class BrokerService {
   private readonly baseUrl = "/brokers";
 
   async getAll() {
-    return api.get<{ data: BrokerDTO[] }>(this.baseUrl);
+    const pageLimit = 200;
+    const firstRes = await api.get<{ data: BrokerDTO[]; meta?: { total?: number } }>(this.baseUrl, {
+      params: { limit: pageLimit, offset: 0 },
+    });
+    const items = [...(firstRes.data?.data ?? [])];
+    const total = typeof firstRes.data?.meta?.total === "number" ? firstRes.data.meta.total : items.length;
+    let offset = items.length;
+    while (offset < total && offset < 2000) {
+      const nextRes = await api.get<{ data: BrokerDTO[] }>(this.baseUrl, {
+        params: { limit: pageLimit, offset },
+      });
+      const nextItems = nextRes.data?.data ?? [];
+      if (nextItems.length === 0) break;
+      items.push(...nextItems);
+      offset += nextItems.length;
+    }
+    return {
+      ...firstRes,
+      data: {
+        ...firstRes.data,
+        data: items,
+      },
+    };
   }
 
   async getById(id: string) {

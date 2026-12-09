@@ -23,7 +23,9 @@ import { notifyApiError } from "../../services/errorToast";
 
 export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const isMobile = useIsMobile();
-  const { refreshBrokers } = useAgentsContext();
+  const { refreshBrokers, syncBrokers } = useAgentsContext();
+  const refreshAndSyncBrokers = () =>
+    (syncBrokers ? syncBrokers().then(() => refreshBrokers()) : refreshBrokers()).catch(() => {});
   const [permissions, setPermissions] = useState<Record<string, Record<FunctionalRole, boolean>>>(DEFAULT_MATRIX);
   const [defaultRole, setDefaultRole] = useState<string>("corretor");
   const [mobileRole, setMobileRole] = useState<FunctionalRole>("corretor");
@@ -121,7 +123,7 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
           roles: permissions[p.id],
         })),
       });
-      refreshBrokers().catch(() => {});
+      void refreshAndSyncBrokers();
     },
   }));
 
@@ -183,6 +185,7 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
       );
       setDeleteProfile(null);
       await loadUsage();
+      void refreshAndSyncBrokers();
       onChange();
     } catch (error: any) {
       notifyApiError(error, { context: "Excluir perfil" });
