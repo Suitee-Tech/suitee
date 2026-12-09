@@ -155,13 +155,24 @@ func (s *S3Storage) signerClient() *minio.Client {
 	return s.client
 }
 
-func (s *S3Storage) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+func (s *S3Storage) presignGetObject(ctx context.Context, client *minio.Client, bucket, filename string, expiry time.Duration) (string, error) {
 	reqParams := make(map[string][]string)
-	u, err := s.signerClient().PresignedGetObject(ctx, bucket, filename, expiry, reqParams)
+	u, err := client.PresignedGetObject(ctx, bucket, filename, expiry, reqParams)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate presigned URL: %w", err)
 	}
 	return u.String(), nil
+}
+
+func (s *S3Storage) GetPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+	return s.presignGetObject(ctx, s.signerClient(), bucket, filename, expiry)
+}
+
+// GetInternalPresignedURL returns a signed URL bound to the internal S3 endpoint
+// (e.g. minio:4566 inside Docker) so internal workers such as OCR fetch objects
+// with a matching SigV4 Host header while browsers keep PublicEndpoint.
+func (s *S3Storage) GetInternalPresignedURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
+	return s.presignGetObject(ctx, s.client, bucket, filename, expiry)
 }
 
 func (s *S3Storage) Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {

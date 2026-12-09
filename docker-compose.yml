@@ -1067,16 +1067,19 @@ services:
         # 1 = imagem sem os modelos do Docling (dev local com o volume
         # docling_app_models já populado). O build normal baixa e embute os modelos.
         SKIP_MODEL_DOWNLOAD: ${SKIP_MODEL_DOWNLOAD:-0}
-    # A base do Dockerfile é pinada por digest em linux/amd64 (ver comentário no
-    # toca-ocr/Dockerfile), então em Apple Silicon esta imagem roda por
-    # emulação e o Docker emite o aviso "requested image's platform ... does not
-    # match the host platform". O aviso é esperado e não impede o boot — não
+    # A base do Dockerfile é pinada por digest multi-arch (linux/amd64 + linux/arm64)
+    # para rodar nativamente tanto em produção/CI quanto em Apple Silicon — não
     # declare `platform:` aqui: no Docker Desktop com image store do containerd
     # isso faz o `up --no-build` tentar baixar a imagem do registry e falhar.
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - CLAMAV_URL=${CLAMAV_URL:-clamav:3310}
+      - S3_ENDPOINT=${S3_ENDPOINT:-minio:4566}
+      - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
+      - OCR_ALLOWED_SOURCE_HOSTS=${OCR_ALLOWED_SOURCE_HOSTS:-}
     volumes:
       - docling_app_models:/home/app/.cache
     mem_limit: ${OCR_MEMORY_LIMIT:-4g}

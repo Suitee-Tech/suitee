@@ -18,18 +18,21 @@ import { dealService } from "../services/deal.service";
 import type { DocumentDTO, ExtractedDocumentDTO, ExtractedFieldDTO } from "../services/document.service";
 import { DocumentInlinePreview } from "./review/DocumentInlinePreview";
 import {
+  acceptedHighConfidenceDecision,
   currentPartyValue,
   describeExtractionError,
   fieldDiverges,
   fieldFormat,
   formatFieldValue,
+  initialReviewDecision,
   isFieldInvalid,
   parseFieldInput,
   toDateInputValue,
+  type ReviewDecision,
 } from "./review/review-utils";
 import { NativeSelect } from "../ui/native-select";
 
-type Decision = "pending" | "apply" | "keep" | "ignore";
+type Decision = ReviewDecision;
 type RowState = { decision: Decision; value: string };
 type ReviewFilter = "all" | "divergences" | "low" | "high" | "missing";
 
@@ -113,18 +116,9 @@ export function ReviewExtractedDataDialog({
     if (!open) return;
     const initial: Record<string, RowState> = {};
     for (const field of fields) {
-      const value = field.value ?? "";
-      const current = currentPartyValue(party, field).trim();
-      const invalid = isFieldInvalid(field, value);
-      const diverges = fieldDiverges(party, field, value);
-      const autoApply = field.tier === "high" && !invalid && !diverges && value.trim() !== "";
-      // Extração vazia + valor atual existente: o padrão é MANTER o atual, não
-      // deixar "Pendente". Sem valor extraído e sem atual, o campo é "Não
-      // identificado" e só vira Aplicar se o operador digitar.
-      const keepCurrent = value.trim() === "" && current !== "" && !invalid;
       initial[field.name] = {
-        decision: autoApply ? "apply" : keepCurrent ? "keep" : "pending",
-        value,
+        decision: initialReviewDecision(party, field),
+        value: field.value ?? "",
       };
     }
     setRows(initial);
@@ -244,7 +238,10 @@ export function ReviewExtractedDataDialog({
       const next = { ...prev };
       for (const field of high) {
         const current = next[field.name] ?? { decision: "pending" as Decision, value: field.value ?? "" };
-        next[field.name] = { ...current, decision: "apply" };
+        next[field.name] = {
+          ...current,
+          decision: acceptedHighConfidenceDecision(party, field, current.value),
+        };
       }
       return next;
     });
@@ -531,6 +528,10 @@ export function ReviewExtractedDataDialog({
   ];
 
   const showHigh = filter === "high" || highExpanded;
+  const highKeptCount = high.filter((field) => rowFor(field).decision === "keep").length;
+  const highApplyCount = high.filter((field) => rowFor(field).decision === "apply").length;
+  const canApproveDirectly =
+    selected.length === 0 && pending === 0 && !!onApprove && !!item && !noExtraction && selectedInvalid.length === 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -811,7 +812,9 @@ export function ReviewExtractedDataDialog({
                         <div className="space-y-2">{high.map((field) => renderField(field))}</div>
                       ) : (
                         <p className="rounded-lg border border-border bg-card px-3 py-2 text-caption text-muted-foreground">
-                          {high.length} campos sem divergência e com validação válida. Todos já vêm selecionados; use “Ver campos” para conferir.
+                          {highKeptCount > 0
+                            ? `${high.length} campos válidos sem divergência (${highKeptCount} já equivalentes em “Manter atual”${highApplyCount > 0 ? `, ${highApplyCount} para aplicar` : ""}). Use “Ver campos” para conferir.`
+                            : `${high.length} campos sem divergência e com validação válida. Todos já vêm selecionados; use “Ver campos” para conferir.`}
                         </p>
                       )}
                     </section>
@@ -949,9 +952,14 @@ export function ReviewExtractedDataDialog({
                     {pending > 0 && (
                       <p className="text-micro text-status-warning">{pending} campo(s) ainda sem decisão</p>
                     )}
-                    {missing.length > 0 && pending === 0 && selected.length === 0 && (
+                    {missing.length > 0 && pending === 0 && selected.length === 0 && !canApproveDirectly && (
                       <p className="text-micro text-muted-foreground">
                         Nenhum valor para aplicar. Preencha manualmente ou ignore os não identificados.
+                      </p>
+                    )}
+                    {canApproveDirectly && (
+                      <p className="text-micro text-muted-foreground">
+                        Todos os valores extraídos já correspondem à parte ou foram mantidos.
                       </p>
                     )}
                     {selectedInvalid.length > 0 && (
@@ -972,12 +980,18 @@ export function ReviewExtractedDataDialog({
                         Solicitar correção
                       </Button>
                     )}
-                    <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={saving}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={saving || approving}>
                       Cancelar
                     </Button>
-                    <Button type="button" size="sm" disabled={!canApply} onClick={() => void apply()}>
-                      {saving ? "Aplicando..." : `Aplicar ${selected.length} ${selected.length === 1 ? "campo" : "campos"}`}
-                    </Button>
+                    {canApproveDirectly ? (
+                      <Button type="button" size="sm" onClick={() => void approve()} disabled={approving}>
+                        {approving ? "Aprovando..." : "Aprovar documento"}
+                      </Button>
+                    ) : (
+                      <Button type="button" size="sm" disabled={!canApply} onClick={() => void apply()}>
+                        {saving ? "Aplicando..." : `Aplicar ${selected.length} ${selected.length === 1 ? "campo" : "campos"}`}
+                      </Button>
+                    )}
                   </div>
                 </>
               )}

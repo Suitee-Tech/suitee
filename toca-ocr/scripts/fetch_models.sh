@@ -53,7 +53,7 @@ mkdir -p "$DOCLING_CACHE_DIR"
 
 # 1) Conjunto padrão do docling (layout, tableformer, OCR artifacts...).
 retry "docling download_models" \
-  python -c "from docling.utils.model_downloader import download_models; download_models()"
+  env DOCLING_CACHE_DIR="$DOCLING_CACHE_DIR" python -c "import os; from pathlib import Path; from docling.utils.model_downloader import download_models; download_models(output_dir=Path(os.environ['DOCLING_CACHE_DIR']), with_layout=True, with_tableformer=True, with_rapidocr=True, with_form_field_classifier=False, with_code_formula=False, with_picture_classifier=False)"
 
 # 2) Artefatos que o download_models() não garante por si só.
 retry "layout tableformer" \

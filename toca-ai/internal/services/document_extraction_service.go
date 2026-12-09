@@ -33,7 +33,7 @@ func NewExtractionService(ocr *OCRClient, deepseek *DeepseekClient, prompts *Ext
 		prompts:  prompts,
 		model:    model,
 		maxTok:   2000,
-		timeout:  100 * time.Second,
+		timeout:  240 * time.Second,
 	}
 }
 

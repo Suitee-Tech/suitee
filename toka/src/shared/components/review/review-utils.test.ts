@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { PartyDTO } from "../../services/deal.service";
 import type { ExtractedDocumentDTO, ExtractedFieldDTO } from "../../services/document.service";
 import {
+  acceptedHighConfidenceDecision,
   currentPartyValue,
   describeExtractionError,
   fieldDiverges,
   fieldFormat,
   formatFieldValue,
+  initialReviewDecision,
   isFieldInvalid,
   parseFieldInput,
   summarizeExtraction,
@@ -122,5 +124,47 @@ describe("review-utils", () => {
       "indisponível",
     );
     expect(describeExtractionError("").message).toContain("dados legíveis");
+  });
+
+  it("ignora diferença de maiúsculas, minúsculas e espaços extras na comparação de texto", () => {
+    const p = party({ name: "Amaranta Juvenil", custom_fields: { cidade: "Vila Exemplo" } });
+    const upperName = field({ name: "name", label: "Nome completo", target: "party.name", value: "AMARANTA JUVENIL" });
+    const spacedCity = field({ name: "cidade", label: "Cidade", target: "party.custom_fields.cidade", value: "  vila   exemplo " });
+    const wrongName = field({ name: "name", label: "Nome completo", target: "party.name", value: "AMARANTA JUVENIL SILVA" });
+    const accentName = field({ name: "name", label: "Nome completo", target: "party.name", value: "ÁMARANTA JUVENIL" });
+
+    expect(fieldDiverges(p, upperName, upperName.value)).toBe(false);
+    expect(fieldDiverges(p, spacedCity, spacedCity.value)).toBe(false);
+    expect(fieldDiverges(p, wrongName, wrongName.value)).toBe(true);
+    expect(fieldDiverges(p, accentName, accentName.value)).toBe(true);
+
+    const summary = summarizeExtraction(
+      {
+        status: "completed",
+        overall_confidence: 0.95,
+        extracted_at: "2026-12-09T00:00:00Z",
+        fields: [upperName, spacedCity],
+      } as ExtractedDocumentDTO,
+      p,
+    );
+    expect(summary).toMatchObject({ total: 2, divergences: 0, low: 0, high: 2, missing: 0 });
+  });
+
+  it("mantém valor existente equivalente em vez de sobrescrever com caixa alta no auto-apply", () => {
+    const p = party({ name: "Amaranta Juvenil", document: "68420573108", birth_date: "" });
+    const upperName = field({ name: "name", target: "party.name", value: "AMARANTA JUVENIL", tier: "high" });
+    const sameCpf = field({ name: "document", target: "party.document", value: "684.205.731-08", tier: "high" });
+    const emptyBirth = field({ name: "birth_date", target: "party.birth_date", value: "2024-05-12", tier: "high" });
+    const missingPhone = field({ name: "phone", target: "party.phone", value: "", tier: "high" });
+    const divergentName = field({ name: "name", target: "party.name", value: "Outra Pessoa", tier: "high" });
+
+    expect(initialReviewDecision(p, upperName)).toBe("keep");
+    expect(initialReviewDecision(p, sameCpf)).toBe("keep");
+    expect(initialReviewDecision(p, emptyBirth)).toBe("apply");
+    expect(initialReviewDecision(p, missingPhone)).toBe("keep");
+    expect(initialReviewDecision(p, divergentName)).toBe("pending");
+
+    expect(acceptedHighConfidenceDecision(p, upperName, upperName.value)).toBe("keep");
+    expect(acceptedHighConfidenceDecision(p, emptyBirth, emptyBirth.value)).toBe("apply");
   });
 });
