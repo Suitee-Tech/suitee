@@ -32,6 +32,7 @@ import re
 import socket
 import struct
 import tempfile
+import threading
 import weakref
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -48,6 +49,7 @@ logger = logging.getLogger("toca-ocr")
 # Singleton do conversor: o carregamento dos modelos acontece uma única vez.
 _converter: Any = None
 _converter_error: Optional[str] = None
+_converter_lock = threading.Lock()
 
 
 _CACHE_ENV_DEFAULTS: dict[str, str] = {
@@ -106,13 +108,56 @@ def _ensure_writable_cache_dirs(fallback_root: Optional[Path] = None) -> dict[st
     return resolved
 
 
+def _docling_artifacts_ready(artifacts_dir: Path) -> bool:
+    """Retorna True se os checkpoints de RapidOCR e layout existirem localmente."""
+    rapid_dir = artifacts_dir / "RapidOcr"
+    if not rapid_dir.is_dir():
+        return False
+    has_rapid = any(p.is_file() for ext in ("*.pth", "*.onnx") for p in rapid_dir.rglob(ext))
+    if not has_rapid:
+        return False
+    return any(p.is_dir() and "layout" in p.name.lower() for p in artifacts_dir.iterdir())
+
+
+def _ensure_docling_artifacts(artifacts_dir: Path) -> None:
+    """Baixa modelos mínimos do Docling/RapidOCR quando ausentes em artifacts_dir.
+
+    Builds locais com SKIP_MODEL_DOWNLOAD=1 ou volumes antigos deixam o diretório
+    vazio/incompleto, fazendo o StandardPdfPipeline falhar na primeira conversão.
+    """
+    if _docling_artifacts_ready(artifacts_dir):
+        return
+    logger.info("artefatos Docling ausentes em %s; baixando modelos necessários", artifacts_dir)
+    from docling.utils.model_downloader import download_models
+
+    download_models(
+        output_dir=artifacts_dir,
+        with_layout=True,
+        with_tableformer=True,
+        with_rapidocr=True,
+        with_form_field_classifier=False,
+        with_code_formula=False,
+        with_picture_classifier=False,
+    )
+
+
 def get_converter() -> Any:
     global _converter
-    if _converter is None:
-        _ensure_writable_cache_dirs()
-        from docling.document_converter import DocumentConverter
+    if _converter is not None:
+        return _converter
+    with _converter_lock:
+        if _converter is None:
+            resolved = _ensure_writable_cache_dirs()
+            artifacts_dir = Path(resolved["DOCLING_ARTIFACTS_PATH"])
+            _ensure_docling_artifacts(artifacts_dir)
+            from docling.datamodel.base_models import InputFormat
+            from docling.document_converter import DocumentConverter
 
-        _converter = DocumentConverter()
+            converter = DocumentConverter()
+            # Pré-carrega o pipeline de imagem/PDF (usado inclusive por páginas rasterizadas).
+            if hasattr(converter, "initialize_pipeline"):
+                converter.initialize_pipeline(InputFormat.IMAGE)
+            _converter = converter
     return _converter
 
 
@@ -142,8 +187,8 @@ app = FastAPI(title="toca-ocr", version="1.0.0", lifespan=lifespan)
 
 MAX_DOCUMENT_BYTES = int(os.getenv("OCR_MAX_DOCUMENT_BYTES", str(50 * 1024 * 1024)))
 MAX_PDF_PAGES = max(1, int(os.getenv("OCR_MAX_PDF_PAGES", "30")))
-OCR_CONVERSION_TIMEOUT_SECONDS = float(os.getenv("OCR_CONVERSION_TIMEOUT_SECONDS", "120"))
-OCR_MAX_CONCURRENT = max(1, int(os.getenv("OCR_MAX_CONCURRENT", "2")))
+OCR_CONVERSION_TIMEOUT_SECONDS = float(os.getenv("OCR_CONVERSION_TIMEOUT_SECONDS", "180"))
+OCR_MAX_CONCURRENT = max(1, int(os.getenv("OCR_MAX_CONCURRENT", "1")))
 _ocr_loop_semaphores: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
     weakref.WeakKeyDictionary()
 )
@@ -213,20 +258,40 @@ def _is_release_env() -> bool:
     return env in {"prod", "production", "beta"} or mode == "release"
 
 
+_SOURCE_HOST_ENV_KEYS = (
+    "S3_ENDPOINT",
+    "S3_PUBLIC_ENDPOINT",
+    "MINIO_ENDPOINT",
+    "MINIO_PUBLIC_URL",
+    "SUPABASE_URL",
+    "SUPABASE_PUBLIC_URL",
+    "STORAGE_PUBLIC_URL",
+)
+
+
+def _normalize_host(raw: str) -> Optional[str]:
+    candidate = raw.strip()
+    if not candidate:
+        return None
+    if "://" not in candidate and ":" in candidate and candidate.count(":") > 1 and not candidate.startswith("["):
+        candidate = f"[{candidate}]"
+    parsed = urlparse(candidate if "://" in candidate else f"http://{candidate}")
+    if not parsed.hostname:
+        return None
+    return parsed.hostname.lower()
+
+
 def _allowed_source_hosts() -> set[str]:
     hosts: set[str] = set()
     raw_list = os.getenv("OCR_ALLOWED_SOURCE_HOSTS", "")
     for item in raw_list.split(","):
-        candidate = item.strip().lower()
-        if candidate:
-            hosts.add(candidate)
-    for env_key in ("MINIO_ENDPOINT", "MINIO_PUBLIC_URL", "SUPABASE_URL", "STORAGE_PUBLIC_URL"):
-        val = os.getenv(env_key, "").strip()
-        if not val:
-            continue
-        parsed = urlparse(val if "://" in val else f"http://{val}")
-        if parsed.hostname:
-            hosts.add(parsed.hostname.lower())
+        host = _normalize_host(item)
+        if host:
+            hosts.add(host)
+    for env_key in _SOURCE_HOST_ENV_KEYS:
+        host = _normalize_host(os.getenv(env_key, ""))
+        if host:
+            hosts.add(host)
     return hosts
 
 

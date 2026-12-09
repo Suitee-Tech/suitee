@@ -5,6 +5,7 @@ import {
   buildFormReviewFields,
   currentPartyValueForKey,
   formCorrections,
+  formFieldDiverges,
   formFieldTarget,
   missingRequiredCorrections,
   sameFormValue,
@@ -65,10 +66,13 @@ describe("form-review-utils", () => {
     expect(currentPartyValueForKey(party(), "profissao")).toBe("Engenheiro");
   });
 
-  it("compara CPF por dígitos e texto por trim", () => {
+  it("compara CPF por dígitos e ignora caixa alta na detecção de divergência", () => {
     expect(sameFormValue("cpf", "123.456.789-00", "12345678900")).toBe(true);
     expect(sameFormValue("cpf", "123.456.789-00", "123.456.789-01")).toBe(false);
     expect(sameFormValue("phone", " 11999999999 ", "11999999999")).toBe(true);
+    expect(formFieldDiverges("full_name", "FERNANDO PESSOA", "Fernando Pessoa")).toBe(false);
+    expect(formFieldDiverges("full_name", "  fernando   pessoa ", "Fernando Pessoa")).toBe(false);
+    expect(formFieldDiverges("full_name", "FERNANDO SILVA", "Fernando Pessoa")).toBe(true);
   });
 
   it("constrói campos a partir do snapshot, não do valor atual", () => {
@@ -78,16 +82,16 @@ describe("form-review-utils", () => {
     expect(fields[1]).toMatchObject({ key: "cpf", submitted: "123.456.789-00", current: "12345678900" });
   });
 
-  it("gera correções apenas para valores alterados", () => {
-    const fields = buildFormReviewFields(item(), party());
+  it("gera correções apenas para valores alterados e preserva ajuste de capitalização", () => {
+    const fields = buildFormReviewFields(item(), party({ name: "FERNANDO PESSOA" }));
     const corrections = {
-      full_name: "Fernando P.",
+      full_name: "Fernando Pessoa",
       cpf: "12345678900",
       profissao: "Engenheiro",
     };
     const payload = formCorrections(fields, corrections);
     expect(payload).toEqual([
-      { name: "full_name", target: "party.name", value: "Fernando P.", confidence: 1 },
+      { name: "full_name", target: "party.name", value: "Fernando Pessoa", confidence: 1 },
     ]);
   });
 

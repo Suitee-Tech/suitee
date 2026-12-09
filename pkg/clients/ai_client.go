@@ -76,9 +76,9 @@ type AIClient struct {
 
 func NewAIClient() *AIClient {
 	bc := NewBaseClient(os.Getenv("AI_SERVICE_URL"))
-	// OCR (docling) + LLM podem levar dezenas de segundos; o timeout interno
-	// padrão (5s) é curto demais.
-	bc.HTTPClient.Timeout = 90 * time.Second
+	// OCR (docling) + LLM podem levar >120s; fica acima de ExtractionService (240s)
+	// e abaixo do timeout de entrega do RabbitMQ (5 min).
+	bc.HTTPClient.Timeout = 260 * time.Second
 	return &AIClient{BaseClient: bc}
 }
 

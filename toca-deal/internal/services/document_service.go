@@ -626,14 +626,21 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 		if s.storage == nil {
 			return doc, nil, fmt.Errorf("document storage is not configured")
 		}
-		remoteURL, err = s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, presignedURLTTL)
-		if err != nil {
-			return doc, nil, fmt.Errorf("sign document URL: %w", err)
-		}
-		if resolver, ok := s.storage.(internalStorageURLResolver); ok {
-			remoteURL, err = resolver.ResolveInternalURL(remoteURL)
+		if internalSvc, ok := s.storage.(storage.InternalPresignedService); ok {
+			remoteURL, err = internalSvc.GetInternalPresignedURL(ctx, documentBucket, doc.StorageKey, presignedURLTTL)
 			if err != nil {
-				return doc, nil, fmt.Errorf("resolve internal document URL: %w", err)
+				return doc, nil, fmt.Errorf("sign internal document URL: %w", err)
+			}
+		} else {
+			remoteURL, err = s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, presignedURLTTL)
+			if err != nil {
+				return doc, nil, fmt.Errorf("sign document URL: %w", err)
+			}
+			if resolver, ok := s.storage.(internalStorageURLResolver); ok {
+				remoteURL, err = resolver.ResolveInternalURL(remoteURL)
+				if err != nil {
+					return doc, nil, fmt.Errorf("resolve internal document URL: %w", err)
+				}
 			}
 		}
 	}

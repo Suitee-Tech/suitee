@@ -131,6 +131,10 @@ export function isCpfCnpjField(field: ExtractedFieldDTO): boolean {
   return field.name === "document" || field.target === "party.document";
 }
 
+export function normalizeComparableText(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
 function comparableValue(field: ExtractedFieldDTO, value: string): string {
   switch (fieldFormat(field)) {
     case "cpf":
@@ -144,7 +148,7 @@ function comparableValue(field: ExtractedFieldDTO, value: string): string {
     case "uf":
       return value.toUpperCase().trim();
     default:
-      return value.trim();
+      return normalizeComparableText(value);
   }
 }
 
@@ -156,6 +160,42 @@ export function fieldDiverges(
   const current = currentPartyValue(party, field);
   if (!current.trim() || !value.trim()) return false;
   return comparableValue(field, current) !== comparableValue(field, value);
+}
+
+export type ReviewDecision = "pending" | "apply" | "keep" | "ignore";
+
+/**
+ * Decisão inicial do campo na fila de revisão de OCR.
+ *
+ * Campos equivalentes ao valor já preenchido na parte (incluindo diferença
+ * apenas de maiúsculas/minúsculas ou espaços) mantêm o valor cadastrado para
+ * evitar ruído e sobrescrita acidental de Title Case por CAIXA ALTA de documentos.
+ */
+export function initialReviewDecision(party: PartyDTO | null, field: ExtractedFieldDTO): ReviewDecision {
+  const value = field.value ?? "";
+  const current = currentPartyValue(party, field).trim();
+  const invalid = isFieldInvalid(field, value);
+  const diverges = fieldDiverges(party, field, value);
+  if (!invalid && !diverges && current !== "") {
+    return "keep";
+  }
+  if (field.tier === "high" && !invalid && !diverges && value.trim() !== "") {
+    return "apply";
+  }
+  return "pending";
+}
+
+/** Decisão aplicada pelo botão "Aceitar todos" em Alta confiança, preservando valores já equivalentes. */
+export function acceptedHighConfidenceDecision(
+  party: PartyDTO | null,
+  field: ExtractedFieldDTO,
+  rowValue: string,
+): ReviewDecision {
+  const current = currentPartyValue(party, field).trim();
+  if (current !== "" && !fieldDiverges(party, field, rowValue)) {
+    return "keep";
+  }
+  return "apply";
 }
 
 export function isFieldInvalid(field: ExtractedFieldDTO, value: string): boolean {

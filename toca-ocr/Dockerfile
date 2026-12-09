@@ -1,5 +1,5 @@
-# P1-16: base pinada por digest (resolvida em linux/amd64, 2026-10-03).
-FROM python:3.12-slim@sha256:6b1f85a08c199d29d5b6d71ab9c27bd5b3b393492e01216a15758ff69c4be8b8
+# P1-16: base pinada por digest multi-arch (index OCI linux/amd64 + linux/arm64).
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

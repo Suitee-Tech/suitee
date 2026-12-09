@@ -48,9 +48,9 @@ func NewOCRClient(baseURL string) *OCRClient {
 	if shared := strings.TrimSpace(os.Getenv("INTERNAL_API_KEY")); shared != "" {
 		bc.InternalAPIKey = shared
 	}
-	// OCR (docling) pode levar dezenas de segundos; o timeout interno padrão (5s)
-	// é agressivo demais — espelha o bump do signature_client.
-	bc.HTTPClient.Timeout = 90 * time.Second
+	// OCR (docling) pode levar mais de 100s em PDFs/emulação CPU; fica acima
+	// de OCR_CONVERSION_TIMEOUT_SECONDS (180s) e abaixo de ExtractionService (240s).
+	bc.HTTPClient.Timeout = 200 * time.Second
 	return &OCRClient{base: bc}
 }
 

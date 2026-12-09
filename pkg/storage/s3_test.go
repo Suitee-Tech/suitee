@@ -75,4 +75,27 @@ func TestS3PresignedURLsSignWithPublicEndpointHost(t *testing.T) {
 	if parsedPut.Host != "public-s3.invalid:9000" {
 		t.Fatalf("GetPresignedPutURL host = %q, want public-s3.invalid:9000", parsedPut.Host)
 	}
+
+	var _ InternalPresignedService = s
+	internalGetURL, err := s.GetInternalPresignedURL(context.Background(), "toca-documents", "tenant-1/contrato/doc.pdf", 15*time.Minute)
+	if err != nil {
+		t.Fatalf("GetInternalPresignedURL: %v", err)
+	}
+	parsedInternalGet, err := url.Parse(internalGetURL)
+	if err != nil {
+		t.Fatalf("parse internalGetURL: %v", err)
+	}
+	if parsedInternalGet.Scheme != "http" || parsedInternalGet.Host != internalParsed.Host {
+		t.Fatalf("GetInternalPresignedURL host = %s://%s, want http://%s", parsedInternalGet.Scheme, parsedInternalGet.Host, internalParsed.Host)
+	}
+	if parsedInternalGet.Query().Get("X-Amz-Signature") == "" {
+		t.Fatalf("expected X-Amz-Signature in internal presigned GET URL: %s", internalGetURL)
+	}
+	expectedInternalGet, err := s.client.PresignedGetObject(context.Background(), "toca-documents", "tenant-1/contrato/doc.pdf", 15*time.Minute, map[string][]string{})
+	if err != nil {
+		t.Fatalf("expected internal PresignedGetObject: %v", err)
+	}
+	if parsedInternalGet.Query().Get("X-Amz-Signature") != expectedInternalGet.Query().Get("X-Amz-Signature") {
+		t.Fatalf("internal signature mismatch: got %q, want %q", parsedInternalGet.Query().Get("X-Amz-Signature"), expectedInternalGet.Query().Get("X-Amz-Signature"))
+	}
 }

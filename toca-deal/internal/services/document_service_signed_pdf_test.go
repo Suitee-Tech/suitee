@@ -656,6 +656,64 @@ func TestGetDownloadURL_PropagatesSigningFailureAfterTenantCheck(t *testing.T) {
 	}
 }
 
+type fakeInternalStorage struct {
+	*fakeStorage
+	internalPresignedURL string
+	internalPresignCalls int
+}
+
+func (s *fakeInternalStorage) GetInternalPresignedURL(_ context.Context, _, _ string, _ time.Duration) (string, error) {
+	s.internalPresignCalls++
+	return s.internalPresignedURL, nil
+}
+
+func TestInternalPresignedURLUsedForOCRAndInternalDownload(t *testing.T) {
+	const fileBody = "%PDF-1.4\nprivate doc\n%%EOF"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write([]byte(fileBody))
+	}))
+	defer server.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-s3-internal",
+			TenantID:   "tenant-1",
+			StorageKey: "tenant-1/juridico/certidao.pdf",
+			FileType:   "application/pdf",
+		}},
+	}
+	stor := &fakeInternalStorage{
+		fakeStorage:          &fakeStorage{presignedURL: "http://localhost:9000/toca-documents/certidao.pdf?sig=pub"},
+		internalPresignedURL: server.URL + "/toca-documents/certidao.pdf?sig=int",
+	}
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true})
+
+	publicURL, err := svc.GetDownloadURL(context.Background(), "doc-s3-internal", "tenant-1")
+	if err != nil {
+		t.Fatalf("GetDownloadURL() error = %v", err)
+	}
+	if publicURL != stor.presignedURL || stor.presignCalls != 1 || stor.internalPresignCalls != 0 {
+		t.Fatalf("GetDownloadURL() = %q (presignCalls=%d, internalCalls=%d)", publicURL, stor.presignCalls, stor.internalPresignCalls)
+	}
+
+	internalURL, err := svc.GetInternalDownloadURL(context.Background(), "doc-s3-internal", "tenant-1")
+	if err != nil {
+		t.Fatalf("GetInternalDownloadURL() error = %v", err)
+	}
+	if internalURL != stor.internalPresignedURL || stor.internalPresignCalls != 1 {
+		t.Fatalf("GetInternalDownloadURL() = %q (internalCalls=%d)", internalURL, stor.internalPresignCalls)
+	}
+
+	_, content, err := svc.GetFileContent(pkgcontext.WithTenantID(context.Background(), "tenant-1"), "doc-s3-internal")
+	if err != nil {
+		t.Fatalf("GetFileContent() error = %v", err)
+	}
+	if string(content) != fileBody || stor.internalPresignCalls != 2 || stor.presignCalls != 1 {
+		t.Fatalf("GetFileContent() unexpected body or calls (internalCalls=%d, presignCalls=%d)", stor.internalPresignCalls, stor.presignCalls)
+	}
+}
+
 func TestGetSignedFileURL_EmptyWhenStillDocxDraft(t *testing.T) {
 	// Before PersistSignedContractPDF runs, the contract Document still holds
 	// the editable DOCX draft. GetSignedFileURL must NOT hand that back as the

@@ -315,3 +315,129 @@ def test_source_url_rejects_ipv4_mapped_and_pins_resolved_ip(client, monkeypatch
     assert captured["url"] == "https://93.184.216.34/contrato.pdf"
     assert captured["headers"] == {"Host": "docs.example.com"}
     assert captured["extensions"] == {"sni_hostname": "docs.example.com"}
+
+
+def test_source_url_allows_configured_s3_and_supabase_hosts(client, monkeypatch):
+    headers = {"X-Internal-Key": "test-internal-secret"}
+    monkeypatch.setenv("S3_ENDPOINT", "minio:4566")
+    monkeypatch.setenv("S3_PUBLIC_ENDPOINT", "http://localhost:9000")
+    monkeypatch.setenv("SUPABASE_URL", "http://host.docker.internal:54321")
+    monkeypatch.setenv("SUPABASE_PUBLIC_URL", "https://storage.example.test:8443")
+    monkeypatch.setenv("OCR_ALLOWED_SOURCE_HOSTS", "internal-minio:4566, http://[::1]:9000")
+
+    allowed = ocr_main._allowed_source_hosts()
+    assert {"minio", "localhost", "host.docker.internal", "storage.example.test", "internal-minio", "::1"} <= allowed
+
+    captured_urls = []
+
+    class _FakeStreamResp:
+        status_code = 200
+        headers = {"content-length": "9"}
+
+        def raise_for_status(self):
+            return None
+
+        async def aiter_bytes(self):
+            yield b"%PDF-1.4\n"
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+    class _FakeAsyncClient:
+        def __init__(self, **_k):
+            pass
+
+        def stream(self, _method, url, **_k):
+            captured_urls.append(url)
+            return _FakeStreamResp()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_a):
+            return False
+
+    monkeypatch.setattr(ocr_main.httpx, "AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr(
+        ocr_main,
+        "_convert_bytes",
+        lambda *_a, **_k: {"markdown": "ok", "text": "ok", "pages": [], "ocr_confidence": 0.9, "provider": "docling"},
+    )
+    monkeypatch.setenv("APP_MODE", "release")
+
+    target_url = "http://minio:4566/toca-documents/tenant/doc.pdf?X-Amz-Signature=deadbeef"
+    resp = client.post("/ocr/parse", headers=headers, json={"source_url": target_url})
+    assert resp.status_code == 200
+    assert captured_urls == [target_url]
+
+    # Non-allowlisted loopback/internal hosts stay blocked.
+    resp_blocked = client.post("/ocr/parse", headers=headers, json={"source_url": "http://127.0.0.1:9000/secret.pdf"})
+    assert resp_blocked.status_code == 400
+
+
+def test_docling_artifacts_ready_and_bootstrap(tmp_path, monkeypatch):
+    import types
+
+    artifacts_dir = tmp_path / "docling"
+    artifacts_dir.mkdir()
+    assert not ocr_main._docling_artifacts_ready(artifacts_dir)
+
+    rapid_dir = artifacts_dir / "RapidOcr"
+    rapid_dir.mkdir()
+    assert not ocr_main._docling_artifacts_ready(artifacts_dir)
+
+    (rapid_dir / "PP-OCRv6_det_small.pth").write_bytes(b"weights")
+    assert not ocr_main._docling_artifacts_ready(artifacts_dir)
+
+    download_calls = []
+
+    def _fake_download_models(**kwargs):
+        download_calls.append(kwargs)
+        (kwargs["output_dir"] / "docling-project--docling-layout-heron").mkdir(exist_ok=True)
+
+    fake_downloader = types.ModuleType("docling.utils.model_downloader")
+    fake_downloader.download_models = _fake_download_models
+    fake_docling = types.ModuleType("docling")
+    fake_utils = types.ModuleType("docling.utils")
+    fake_datamodel = types.ModuleType("docling.datamodel")
+    fake_base_models = types.ModuleType("docling.datamodel.base_models")
+    fake_base_models.InputFormat = SimpleNamespace(IMAGE="IMAGE")
+    initialized_formats = []
+
+    class _FakeConverter:
+        def initialize_pipeline(self, fmt):
+            initialized_formats.append(fmt)
+
+    fake_conv_mod = types.ModuleType("docling.document_converter")
+    fake_conv_mod.DocumentConverter = _FakeConverter
+
+    for mod_name, mod in (
+        ("docling", fake_docling),
+        ("docling.utils", fake_utils),
+        ("docling.utils.model_downloader", fake_downloader),
+        ("docling.datamodel", fake_datamodel),
+        ("docling.datamodel.base_models", fake_base_models),
+        ("docling.document_converter", fake_conv_mod),
+    ):
+        monkeypatch.setitem(sys.modules, mod_name, mod)
+
+    monkeypatch.setenv("DOCLING_ARTIFACTS_PATH", str(artifacts_dir))
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
+    monkeypatch.setenv("EASYOCR_MODULE_PATH", str(tmp_path / "easyocr"))
+    monkeypatch.setattr(ocr_main, "_converter", None)
+
+    conv = ocr_main.get_converter()
+    assert isinstance(conv, _FakeConverter)
+    assert len(download_calls) == 1
+    assert download_calls[0]["output_dir"] == artifacts_dir
+    assert download_calls[0]["with_rapidocr"] is True
+    assert initialized_formats == ["IMAGE"]
+    assert ocr_main._docling_artifacts_ready(artifacts_dir)
+
+    # Second warm call with populated cache skips model download.
+    monkeypatch.setattr(ocr_main, "_converter", None)
+    ocr_main.get_converter()
+    assert len(download_calls) == 1

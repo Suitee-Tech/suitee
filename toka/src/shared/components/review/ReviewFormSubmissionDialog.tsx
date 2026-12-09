@@ -11,6 +11,7 @@ import { formatCpfCnpj, parseCpfCnpj } from "../../utils/masks";
 import {
   buildFormReviewFields,
   formCorrections,
+  formFieldDiverges,
   missingRequiredCorrections,
   sameFormValue,
   type FormReviewField,
@@ -99,7 +100,7 @@ export function ReviewFormSubmissionDialog({
 
   const correctionsList = formCorrections(fields, corrections);
   const missing = missingRequiredCorrections(fields, corrections);
-  const divergences = fields.filter((field) => !sameFormValue(field.key, field.submitted, field.current));
+  const divergences = fields.filter((field) => formFieldDiverges(field.key, field.submitted, field.current));
   const changedCount = correctionsList.length;
   const canApprove = !!party && !readOnly && missing.length === 0 && !saving;
 
@@ -281,7 +282,7 @@ export function ReviewFormSubmissionDialog({
               ) : (
                 <div className="space-y-2">
                   {fields.map((field) => {
-                    const diverges = !sameFormValue(field.key, field.submitted, field.current);
+                    const diverges = formFieldDiverges(field.key, field.submitted, field.current);
                     const correction = corrections[field.key] ?? field.current;
                     const changed = !sameFormValue(field.key, correction, field.current);
                     return (

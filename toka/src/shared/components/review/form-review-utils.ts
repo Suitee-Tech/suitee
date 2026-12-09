@@ -1,6 +1,7 @@
 import type { DocumentChecklistItem } from "../../data";
 import type { PartyDTO } from "../../services/deal.service";
 import { parseCpfCnpj } from "../../utils/masks";
+import { normalizeComparableText } from "./review-utils";
 
 export type FormReviewField = {
   key: string;
@@ -46,10 +47,16 @@ export function currentPartyValueForKey(party: PartyDTO | null, key: string): st
   }
 }
 
-/** Compara CPF/CNPJ por dígitos; os demais campos por texto aparado. */
+/** Compara CPF/CNPJ por dígitos; os demais campos por texto aparado exato (para salvar ajustes de capitalização). */
 export function sameFormValue(key: string, a: string, b: string): boolean {
   if (key === "cpf") return parseCpfCnpj(a) === parseCpfCnpj(b);
   return a.trim() === b.trim();
+}
+
+/** Compara se o valor submetido diverge do cadastro atual ignorando maiúsculas/minúsculas e espaços extras. */
+export function formFieldDiverges(key: string, submitted: string, current: string): boolean {
+  if (key === "cpf") return parseCpfCnpj(submitted) !== parseCpfCnpj(current);
+  return normalizeComparableText(submitted) !== normalizeComparableText(current);
 }
 
 export function buildFormReviewFields(
