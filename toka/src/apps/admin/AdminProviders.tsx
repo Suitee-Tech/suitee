@@ -86,8 +86,10 @@ function AdminDomainProviders({
   }, []);
 
   const canReadSharedContent = can("shared_content:read");
-  const shouldFetchProperties =
-    can("properties:read") || can("deals:read") || can("deals:write") || canReadSharedContent;
+  // GET /properties exige `properties:read` no toca-core: perfis como
+  // `financeiro` e `auditor` têm `deals:read` sem `properties:read`, então
+  // incluir `deals:read` aqui disparava 403 em toda troca de tela.
+  const shouldFetchProperties = can("properties:read");
 
   return (
     <SharedLeadsProvider

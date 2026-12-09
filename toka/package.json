@@ -22,6 +22,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:ci": "node scripts/check-e2e-classification.mjs && CI=1 playwright test --config=playwright.ci.config.ts",
+    "test:e2e:journey": "node scripts/check-e2e-classification.mjs && playwright test --config=playwright.fullstack.config.ts",
     "lint:quality": "node scripts/check-code-quality.mjs",
     "lint:design": "node scripts/check-design-system.mjs",
     "test:tooling": "node --test scripts/*.test.mjs",

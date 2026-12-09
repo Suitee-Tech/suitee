@@ -70,7 +70,7 @@ export function Dashboard() {
   const { user, companies, isLoading } = useAuth();
   const { theme } = useTheme();
   const { focusMode } = useFocusMode();
-  const { can } = usePermissionsContext();
+  const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
   const [leadStats, setLeadStats] = useState({ total: 0, conversion_rate: 0 });
   const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
@@ -93,7 +93,9 @@ export function Dashboard() {
   }, [user, companies, isLoading, navigate]);
 
   useEffect(() => {
-    if (user?.current_company_id) {
+    if (permissionsLoading || !user?.current_company_id) return;
+
+    if (can("leads:read")) {
       leadService
         .getStats()
         .then((stats) => {
@@ -103,39 +105,39 @@ export function Dashboard() {
           });
         })
         .catch(console.error);
-
-      if (can("finance:read")) {
-        commissionService
-          .list()
-          .then((res) => {
-            const total = (res.data || []).reduce((sum, c) => sum + c.amount, 0);
-            setCommissionValue(total);
-          })
-          .catch(() => setCommissionValue(0));
-      }
-
-      if (user?.permission === "corretor" || user?.permission === "broker") {
-        brokerService
-          .getPerformance(user.id)
-          .then((response) => {
-            if (response.data) {
-              setDealStats({ monthly_sales: response.data.data.sales_volume || 0 });
-              setLeadStats((prev) => ({ ...prev, conversion_rate: response.data.data.conversion_rate || 0 }));
-            }
-          })
-          .catch(console.error);
-      } else {
-        dealService
-          .getStats()
-          .then((response) => {
-            if (response.data) {
-              setDealStats({ monthly_sales: response.data.data.monthly_sales || 0 });
-            }
-          })
-          .catch(console.error);
-      }
     }
-  }, [user?.current_company_id]);
+
+    if (can("finance:read")) {
+      commissionService
+        .list()
+        .then((res) => {
+          const total = (res.data || []).reduce((sum, c) => sum + c.amount, 0);
+          setCommissionValue(total);
+        })
+        .catch(() => setCommissionValue(0));
+    }
+
+    if (user?.permission === "corretor" || user?.permission === "broker") {
+      brokerService
+        .getPerformance(user.id)
+        .then((response) => {
+          if (response.data) {
+            setDealStats({ monthly_sales: response.data.data.sales_volume || 0 });
+            setLeadStats((prev) => ({ ...prev, conversion_rate: response.data.data.conversion_rate || 0 }));
+          }
+        })
+        .catch(console.error);
+    } else if (can("deals:read")) {
+      dealService
+        .getStats()
+        .then((response) => {
+          if (response.data) {
+            setDealStats({ monthly_sales: response.data.data.monthly_sales || 0 });
+          }
+        })
+        .catch(console.error);
+    }
+  }, [can, permissionsLoading, user?.current_company_id, user?.id, user?.permission]);
 
   const todayRaw = new Intl.DateTimeFormat("pt-BR", {
     weekday: "long",

@@ -8,6 +8,7 @@ import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
+import { usePermissionsContext } from "../../../shared/context/PermissionsContext";
 import { useAgentsContext } from "../../../shared/context/AgentsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
@@ -49,6 +50,8 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const { leads } = useLeadsContext();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { can, isLoading: permissionsLoading } = usePermissionsContext();
+  const canReadContracts = !permissionsLoading && can("contracts:read");
   const { agents } = useAgentsContext();
   const tenantId = getActiveCompanyId(user);
 
@@ -114,7 +117,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const contractsQuery = useQuery({
     queryKey: contractsKeys.byDeal(contract.id, tenantId),
     queryFn: () => fetchContractsByDeal(contract.id),
-    enabled: isPersistedDeal,
+    enabled: Boolean(isPersistedDeal && tenantId && canReadContracts),
   });
   const latestContract = useMemo(() => {
     const list = contractsQuery.data ?? [];
@@ -132,7 +135,9 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
     if (!contract.id) return;
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: dealQueryKey(contract.id, tenantId) }),
-      queryClient.invalidateQueries({ queryKey: contractsKeys.byDeal(contract.id, tenantId) }),
+      ...(canReadContracts
+        ? [queryClient.invalidateQueries({ queryKey: contractsKeys.byDeal(contract.id, tenantId) })]
+        : []),
     ]);
   };
 

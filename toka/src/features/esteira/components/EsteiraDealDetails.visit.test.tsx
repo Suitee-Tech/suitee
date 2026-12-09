@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   deleteAppointment: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  canReadContracts: true,
 }));
 
 vi.mock("sonner", () => ({
@@ -25,6 +26,13 @@ vi.mock("sonner", () => ({
 
 vi.mock("../../../shared/context/AuthContext", () => ({
   useAuth: () => ({ user: { id: "user-1", current_company_id: "tenant-1" } }),
+}));
+
+vi.mock("../../../shared/context/PermissionsContext", () => ({
+  usePermissionsContext: () => ({
+    can: (perm: string) => perm !== "contracts:read" || mocks.canReadContracts,
+    isLoading: false,
+  }),
 }));
 
 vi.mock("../../../shared/context/DealChecklistsContext", () => ({
@@ -102,6 +110,7 @@ beforeAll(() => {
 beforeEach(() => {
   mocks.getById.mockReset();
   mocks.getContractsByDeal.mockReset();
+  mocks.canReadContracts = true;
   mocks.addAppointment.mockReset();
   mocks.updateAppointment.mockReset();
   mocks.deleteAppointment.mockReset();
@@ -261,5 +270,13 @@ describe("EsteiraDealDetails — Agendar visita no painel lateral", () => {
     expect(mocks.toastError).toHaveBeenCalledWith(
       "Campos obrigatórios: O fim precisa ser depois do início",
     );
+  });
+
+  it("does not fetch deal contracts when caller lacks contracts:read permission", async () => {
+    mocks.canReadContracts = false;
+    renderDetails();
+
+    await screen.findByRole("button", { name: /Agendar visita/i });
+    expect(mocks.getContractsByDeal).not.toHaveBeenCalled();
   });
 });

@@ -33,6 +33,7 @@
     "auth.spec.ts",
     "contract-financial.spec.ts",
     "deal-pipeline.spec.ts",
+    "full-lifecycle-financial.spec.ts",
     "health.spec.ts",
     "roulette-pipeline.spec.ts",
     "signup-step2.spec.ts",
