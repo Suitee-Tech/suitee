@@ -702,10 +702,10 @@ services:
       - CRM_SERVICE_URL=http://toca-crm:8084
       # OpenWA — canal WhatsApp bidirecional por tenant.
       # URL interna hardcoded (padrão do projeto: igual a COMM_SERVICE_URL, CORE_SERVICE_URL, etc.).
-      # API_KEY e WEBHOOK_SECRET lidos do .env local (gerados na primeira subida do container).
-      # Deixe-os vazios para desabilitar o canal sem remover o serviço.
+      # Defaults pré-configurados permitem uso imediato em dev local; em produção,
+      # defina valores fortes no .env ou deixe OPENWA_BASE_URL vazio para desabilitar.
       - OPENWA_BASE_URL=http://openwa:2785
-      - OPENWA_API_KEY=${OPENWA_API_KEY:-}
+      - OPENWA_API_KEY=${OPENWA_API_KEY:-local-dev-openwa-api-key-change-me-32}  # ATENÇÃO: apenas para dev; defina OPENWA_API_KEY forte (>= 32 chars) no .env em produção
       - OPENWA_WEBHOOK_SECRET=${OPENWA_WEBHOOK_SECRET:-dev-openwa-secret}  # ATENÇÃO: apenas para dev; defina OPENWA_WEBHOOK_SECRET no .env em produção
       - OPENWA_WEBHOOK_URL=http://toca-comm:8086/api/v1/webhooks/openwa
     depends_on:
@@ -1207,7 +1207,9 @@ services:
     ports:
       - "${OPENWA_PORT:-2785}:2785"
     environment:
-      - API_KEY=${OPENWA_API_KEY:-dev-openwa-key}
+      # OpenWA lê API_MASTER_KEY (>= 32 chars) na primeira subida (SQLite vazio)
+      # para semear a admin key padrão sem precisar copiar dos logs.
+      - API_MASTER_KEY=${OPENWA_API_KEY:-local-dev-openwa-api-key-change-me-32}  # ATENÇÃO: apenas para dev; defina OPENWA_API_KEY forte (>= 32 chars) no .env em produção
       # ENGINE_TYPE: baileys (WebSocket puro, sem Chromium) é o default para dev local.
       # Trocar para whatsapp-web.js quando precisar de funcionalidades exclusivas do WWebJS.
       # Baileys: QR em ~2s, sem auth timeout. WWebJS: requer Chromium, timeout pode ser 180s+.
