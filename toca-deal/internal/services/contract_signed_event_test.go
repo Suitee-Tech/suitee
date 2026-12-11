@@ -73,3 +73,39 @@ func TestBuildContractSignedEventFor_CarriesDealData(t *testing.T) {
 		t.Errorf("broker_participations = %+v", evt.Data.BrokerParticipations)
 	}
 }
+
+func TestBuildContractSignedEventFor_AmendmentCarriesAmendsIDAndAmendedValues(t *testing.T) {
+	c := &contract.Contract{
+		ID:               "amend-1",
+		AmendsContractID: "orig-1",
+		DealID:           "deal-1",
+		TenantID:         "tenant-1",
+		Value:            3200,
+		CommissionPct:    100,
+		StartDate:        time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	d := &deal.Deal{
+		ID:         "deal-1",
+		TenantID:   "tenant-1",
+		Type:       deal.TypeRent,
+		Value:      2800,
+		Commission: 90,
+		CustomerID: "lead-tenant",
+		OwnerID:    "lead-owner",
+		PropertyID: "property-1",
+	}
+
+	evt, err := buildContractSignedEventFor(c, d, time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("buildContractSignedEventFor: %v", err)
+	}
+	if evt.Data.AmendsContractID != "orig-1" {
+		t.Errorf("AmendsContractID = %q, want orig-1", evt.Data.AmendsContractID)
+	}
+	if evt.Data.Value != 3200 {
+		t.Errorf("Value = %v, want 3200 (amended contract value)", evt.Data.Value)
+	}
+	if evt.Data.CommissionPct != 100 {
+		t.Errorf("CommissionPct = %v, want 100 (amended contract commission)", evt.Data.CommissionPct)
+	}
+}

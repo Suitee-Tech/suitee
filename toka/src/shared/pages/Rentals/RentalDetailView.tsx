@@ -43,6 +43,7 @@ import { motion } from "motion/react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { canAmendContractStatus } from "../../contracts/contractSelection";
 import { ContractStatus } from "../../contracts/types";
 import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import { DocumentsTab } from "../../components/DocumentsTab";
@@ -1144,8 +1145,7 @@ export function RentalDetailView({
  </Link>
  </Button>
  {perms.contractsWrite &&
- (selectedContract.status === ContractStatus.SIGNED || selectedContract.status === ContractStatus.ACTIVE) &&
- !selectedContract.amends_contract_id && (
+ canAmendContractStatus(selectedContract.status, selectedContract.type) && (
  <Button asChild variant="outline" className="flex-1 sm:flex-none">
  <Link to={`/contratos/${encodeURIComponent(selectedContract.id)}?aditivo=1&renovar=1`}>
  <FileSignature className="w-4 h-4 text-primary-600" /> <span className="hidden sm:inline">Aditivo / Renovar</span>

@@ -316,7 +316,7 @@ func main() {
 			} else {
 				logger.Info("Subscribed to contract.terminated")
 			}
-			readjustedHandler := service.NewContractReadjustedEventHandler(rentalConfigService)
+			readjustedHandler := service.NewContractReadjustedEventHandler(rentalConfigService, rentalRepo)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.readjusted", "contract.readjusted", readjustedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.readjusted events", "error", err)
 			} else {

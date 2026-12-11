@@ -4,6 +4,13 @@ import { useOptionalAuth } from "../../../../shared/context/AuthContext";
 import { AlertCircle, CheckCircle2, FileBarChart2, FileText, FolderCheck, Loader2, Paperclip, PenTool, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ANALYSIS_CRITERIA, PartyDueDiligenceCard, type AnalysisEvidenceByCriterion } from "../../../../shared/components/PartyDueDiligenceCard";
+import {
+  documentMatchesCriterion,
+  inferCriterionStatusFromValue,
+  isChecklistLinkedDocument,
+  isScopedAnalysisEvidenceForParties,
+  type CriterionOcrSuggestion,
+} from "../../../../shared/documents/analysisIntegration";
 import { ANALYSIS_CRITERION_LABELS, countFilledCriteriaForParty, criteriaForParty } from "../../../../shared/documents/types";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import type { DocumentChecklistItem } from "../../../../shared/data";
@@ -41,14 +48,6 @@ const CRITERION_UPLOAD_META: Record<
   income: { label: "Renda", category: "comprovante" },
 };
 
-function isScopedAnalysisDocument(document: DocumentDTO): boolean {
-  return Boolean(
-    document.analysis_party_id &&
-      document.analysis_criterion &&
-      ANALYSIS_CRITERIA.includes(document.analysis_criterion),
-  );
-}
-
 function evaluatePartyCriterion(
   party: PartyDTO,
   criterion: AnalysisCriterion,
@@ -64,10 +63,8 @@ function evaluatePartyCriterion(
           ? dd?.legal_opinion
           : dd?.monthly_income;
   const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
-  const evidenceCount = documents.filter(
-    (document) =>
-      document.analysis_party_id === party.id &&
-      document.analysis_criterion === criterion,
+  const evidenceCount = documents.filter((document) =>
+    documentMatchesCriterion(document, party.id, criterion),
   ).length;
   const reviewStatus: DueDiligenceCriterionStatus = dd?.criteria?.[criterion]?.status ?? "pending";
   const isWaived = reviewStatus === "waived";
@@ -132,8 +129,10 @@ export function MultiPartyAnalysis({
     [dealDetails.parties],
   );
   const [documents, setDocuments] = useState<DocumentDTO[]>([]);
+  const [dealDocuments, setDealDocuments] = useState<DocumentDTO[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [documentsError, setDocumentsError] = useState(false);
+  const [linkingKeys, setLinkingKeys] = useState<Set<string>>(() => new Set());
   const [showPending, setShowPending] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportSnapshotAt, setReportSnapshotAt] = useState<Date | null>(null);
@@ -167,13 +166,20 @@ export function MultiPartyAnalysis({
     setDocumentsLoading(true);
     setDocumentsError(false);
     try {
-      const response = await documentService.getByEntity(dealDetails.id, "analysis");
+      const [analysisRes, allRes] = await Promise.all([
+        documentService.getByEntity(dealDetails.id, "analysis"),
+        typeof documentService?.getAllByDeal === "function"
+          ? documentService.getAllByDeal(dealDetails.id).catch(() => ({ data: [] as DocumentDTO[] }))
+          : Promise.resolve({ data: [] as DocumentDTO[] }),
+      ]);
       if (!isCurrent()) return;
-      setDocuments(response?.data ?? []);
+      setDocuments(analysisRes?.data ?? []);
+      setDealDocuments(allRes?.data ?? []);
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Não foi possível carregar os documentos da análise", error);
       setDocuments([]);
+      setDealDocuments([]);
       setDocumentsError(true);
     } finally {
       if (isCurrent()) setDocumentsLoading(false);
@@ -183,7 +189,9 @@ export function MultiPartyAnalysis({
   useEffect(() => {
     uploadPending.current.clear();
     setUploadingKeys(new Set());
+    setLinkingKeys(new Set());
     setDeletingDocumentId(null);
+    setDealDocuments([]);
     setViewer(null);
     setShowPending(false);
     setReportOpen(false);
@@ -340,16 +348,130 @@ export function MultiPartyAnalysis({
     }
   };
 
-  const removeDocument = async (document: DocumentDTO) => {
+  const mergeDocumentIntoLists = (updated: DocumentDTO) => {
+    setDealDocuments((current) => [updated, ...current.filter((item) => item.id !== updated.id)]);
+    const stillInAnalysis =
+      updated.entity_type === "analysis" ||
+      Boolean(updated.analysis_party_id && updated.analysis_criterion) ||
+      (updated.analysis_links?.length ?? 0) > 0;
+    setDocuments((current) =>
+      stillInAnalysis
+        ? [updated, ...current.filter((item) => item.id !== updated.id)]
+        : current.filter((item) => item.id !== updated.id),
+    );
+  };
+
+  const applySuggestionToParty = async (
+    party: PartyDTO,
+    suggestion: CriterionOcrSuggestion,
+  ) => {
+    const dd = party.due_diligence;
+    const payload: UpdateDueDiligenceDTO = {
+      score_serasa:
+        suggestion.criterion === "score" && suggestion.numericValue !== undefined
+          ? suggestion.numericValue
+          : dd?.score_serasa,
+      cnd_status:
+        suggestion.criterion === "cnd" ? suggestion.rawValue : dd?.cnd_status,
+      legal_opinion: dd?.legal_opinion,
+      monthly_income:
+        suggestion.criterion === "income" && suggestion.numericValue !== undefined
+          ? suggestion.numericValue
+          : dd?.monthly_income,
+      status: (dd?.status ?? "PENDING").toUpperCase(),
+    };
+    await onUpdatePartyDueDiligence(dealDetails.id, party.id, payload);
+    const inferredStatus = inferCriterionStatusFromValue(suggestion.criterion, suggestion.rawValue);
+    if (inferredStatus && inferredStatus !== (dd?.criteria?.[suggestion.criterion]?.status ?? "pending")) {
+      await onUpdateCriterion(party.id, suggestion.criterion, inferredStatus);
+    }
+  };
+
+  const linkChecklistDocument = async (
+    party: PartyDTO,
+    criterion: AnalysisCriterion,
+    item: DocumentChecklistItem,
+    linkedDoc?: DocumentDTO,
+    ocrSuggestion?: CriterionOcrSuggestion | null,
+  ) => {
+    const key = `${party.id}:${criterion}:${item.id}`;
+    if (linkingKeys.has(key)) return;
+    const isCurrent = beginScopedRequest();
+    setLinkingKeys((current) => new Set(current).add(key));
+    try {
+      const response = await dealService.linkAnalysisEvidence(dealDetails.id, party.id, {
+        checklist_item_id: item.id,
+        document_id: linkedDoc?.id,
+        criterion,
+      });
+      if (!isCurrent()) return;
+      const updatedDoc = unwrapApiData<DocumentDTO>(response);
+      if (updatedDoc?.id) {
+        mergeDocumentIntoLists(updatedDoc);
+      } else {
+        await loadDocuments();
+      }
+      if (ocrSuggestion) {
+        await applySuggestionToParty(party, ocrSuggestion);
+      }
+      await Promise.all([
+        queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", analysisTenantId, dealDetails.id] }),
+        queryClient?.invalidateQueries({ queryKey: ["deal-extraction-docs", analysisTenantId, dealDetails.id] }),
+      ]);
+      toast.success(
+        ocrSuggestion
+          ? `${ANALYSIS_CRITERION_LABELS[criterion]} associado e preenchido via OCR (${ocrSuggestion.displayValue}).`
+          : `Documento associado ao critério ${ANALYSIS_CRITERION_LABELS[criterion]}.`,
+      );
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.error("Não foi possível associar o documento à análise", error);
+      toast.error("Não foi possível associar o documento ao critério.");
+    } finally {
+      if (isCurrent()) {
+        setLinkingKeys((current) => {
+          const next = new Set(current);
+          next.delete(key);
+          return next;
+        });
+      }
+    }
+  };
+
+  const removeDocument = async (
+    document: DocumentDTO,
+    scope?: { partyId: string; criterion: AnalysisCriterion },
+  ) => {
     if (deletingDocumentId) return;
     const isCurrent = beginScopedRequest();
     setDeletingDocumentId(document.id);
     try {
-      await documentService.delete(document.id);
-      if (!isCurrent()) return;
-      setDocuments((current) => current.filter((item) => item.id !== document.id));
-      await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", analysisTenantId, dealDetails.id] });
-      toast.success("Comprovante removido.");
+      if (isChecklistLinkedDocument(document) && scope) {
+        const response = await dealService.unlinkAnalysisEvidence(
+          dealDetails.id,
+          scope.partyId,
+          scope.criterion,
+          document.id,
+        );
+        if (!isCurrent()) return;
+        const updatedDoc = unwrapApiData<DocumentDTO>(response);
+        if (updatedDoc?.id) {
+          mergeDocumentIntoLists(updatedDoc);
+        } else {
+          setDocuments((current) => current.filter((item) => item.id !== document.id));
+        }
+        await Promise.all([
+          queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", analysisTenantId, dealDetails.id] }),
+          queryClient?.invalidateQueries({ queryKey: ["deal-extraction-docs", analysisTenantId, dealDetails.id] }),
+        ]);
+        toast.success("Vínculo removido da análise (arquivo preservado no checklist).");
+      } else {
+        await documentService.delete(document.id);
+        if (!isCurrent()) return;
+        setDocuments((current) => current.filter((item) => item.id !== document.id));
+        await queryClient?.invalidateQueries({ queryKey: ["deal-all-documents", analysisTenantId, dealDetails.id] });
+        toast.success("Comprovante removido.");
+      }
     } catch {
       if (isCurrent()) toast.error("Não foi possível remover o comprovante.");
     } finally {
@@ -367,7 +489,7 @@ export function MultiPartyAnalysis({
   const orderedRoles = [...roleOrder, ...Object.keys(partiesByRole).filter((role) => !roleOrder.includes(role))];
   const activePartyIds = new Set(relevantParties.map((party) => party.id));
   const generalDocuments = documents.filter(
-    (document) => !isScopedAnalysisDocument(document) || !activePartyIds.has(document.analysis_party_id ?? ""),
+    (document) => !isScopedAnalysisEvidenceForParties(document, activePartyIds),
   );
   const scopedDocumentsCount = documents.length - generalDocuments.length;
   const criterionEvaluations = relevantParties.flatMap((party) =>
@@ -726,9 +848,8 @@ export function MultiPartyAnalysis({
                 {roleParties.map((party) => {
                   const evidenceByCriterion = ANALYSIS_CRITERIA.reduce<AnalysisEvidenceByCriterion>(
                     (byCriterion, criterion) => {
-                      byCriterion[criterion] = documents.filter(
-                        (document) =>
-                          document.analysis_party_id === party.id && document.analysis_criterion === criterion,
+                      byCriterion[criterion] = documents.filter((document) =>
+                        documentMatchesCriterion(document, party.id, criterion),
                       );
                       return byCriterion;
                     },
@@ -738,11 +859,16 @@ export function MultiPartyAnalysis({
                   const partyChecklistDocs = checklistItems
                     .filter(
                       (item) =>
-                        item.file_url &&
+                        (item.file_url || item.storage_key) &&
                         (item.status === "UPLOADED" || item.status === "APPROVED") &&
                         (item.party_id === party.id || (!item.party_id && party.is_primary)),
                     )
                     .map(toChecklistDocumentView);
+
+                  const combinedDealDocs = [
+                    ...dealDocuments,
+                    ...documents.filter((d) => !dealDocuments.some((ddDoc) => ddDoc.id === d.id)),
+                  ];
 
                   return (
                     <div key={party.id} id={`analysis-party-${party.id}`}>
@@ -752,7 +878,25 @@ export function MultiPartyAnalysis({
                         dealType={dealDetails.type}
                         dealValue={dealDetails.value}
                         checklistDocuments={partyChecklistDocs}
+                        dealDocuments={combinedDealDocs}
                         onOpenChecklistDocument={openChecklistDocument}
+                        onLinkChecklistDocument={(criterion, item, linkedDoc, ocrSuggestion) =>
+                          linkChecklistDocument(party, criterion, item, linkedDoc, ocrSuggestion)
+                        }
+                        onApplyOcrSuggestion={async (suggestion) => {
+                          try {
+                            await applySuggestionToParty(party, suggestion);
+                            toast.success(
+                              `${ANALYSIS_CRITERION_LABELS[suggestion.criterion]} preenchido via OCR (${suggestion.displayValue}).`,
+                            );
+                          } catch (error) {
+                            console.error("Não foi possível aplicar a sugestão de OCR", error);
+                            toast.error("Não foi possível aplicar a sugestão de OCR.");
+                          }
+                        }}
+                        linkingCriterionKey={
+                          Array.from(linkingKeys).find((k) => k.startsWith(`${party.id}:`)) ?? null
+                        }
                         focusRequest={focusRequest}
                         open={openPartyId === party.id}
                         onOpenChange={(open) => setOpenPartyId(open ? party.id : null)}
@@ -775,7 +919,9 @@ export function MultiPartyAnalysis({
                           })
                         }
                         onOpenEvidence={(document) => void openDocument(document)}
-                        onRemoveEvidence={(document) => void removeDocument(document)}
+                        onRemoveEvidence={(document, criterion) =>
+                          void removeDocument(document, criterion ? { partyId: party.id, criterion } : undefined)
+                        }
                       />
                     </div>
                   );

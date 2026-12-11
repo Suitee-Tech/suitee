@@ -18,18 +18,19 @@ disputes, so silent re-labeling is not acceptable.
 | `DRAFT` | `rascunho` | `PENDING` / `DRAFT` | "Rascunho" |
 | `PENDING_SIGNATURE` | `pendente_assinatura` | `RUNNING` | "Aguardando Assinatura" |
 | `PARTIALLY_SIGNED` | `parcialmente_assinado` | `PARTIALLY_SIGNED` | "Parcialmente Assinado" |
-| `SIGNED` / `ACTIVE` | `assinado` | `FINISHED` | "Assinado" |
+| `SIGNED` / `ACTIVE` / `SUPERSEDED` | `assinado` | `FINISHED` | "Assinado" |
 | `EXPIRED` | `expirado` | `EXPIRED` | "Expirado" |
 | `TERMINATED` | `cancelado` | `CANCELED` / `REFUSED` / `ERROR` | "Cancelado" |
 | — (deprecated) | `pendente` | — | "Pendente" (normalized to "Aguardando Assinatura" by `normalizeBackendStatus`) |
 
 ### Notes
 
-- **`SIGNED` vs `ACTIVE`**: contract.Status splits "fully signed" and
-  "active in production" — both collapse to `assinado` for the document
-  layer because the UI doesn't care about the distinction. A signed
-  contract that hasn't yet been activated still surfaces as "Assinado"
-  in the Central de Documentos.
+- **`SIGNED` vs `ACTIVE` vs `SUPERSEDED`**: `contract.Status` splits
+  "fully signed", "active in production", and "superseded by an amendment" —
+  all three collapse to `assinado` for the document layer because the signed
+  instrument remains legally valid in the Central de Documentos (never marked
+  `expirado`). A signed contract that hasn't yet been activated still surfaces
+  as "Assinado" in the Central de Documentos.
 - **`PENDING_SIGNATURE` vs `RUNNING`**: the envelope runtime
   distinguishes "waiting for the first signer to open" from "in
   progress with at least one viewed/signed" — neither difference

@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 )
 
@@ -136,20 +137,28 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 		}
 		plan = &resolved
 	}
+	isAmendment := strings.TrimSpace(p.AmendsContractID) != ""
 	commissionCents := plan.TotalAmountCents
 	if p.Value > 0 && plan.CommissionPct > 0 && commissionCents > 0 && len(plan.Shares) > 0 {
 		// Snapshot já materializado pelo wizard (commit pré-assinatura): os
 		// payout_orders de assinatura já foram provisionados com o mesmo
 		// plan hash. Uma segunda execução (contract.signed após o wizard, ou
 		// re-run do materializer) não pode duplicar os orders por um EventID
-		// distinto. Royalties de franquia permanecem fora do guard (idp.).
-		payoutSnapshot, err := s.hasSigningPayoutSnapshot(ctx, p.TenantID, p.ContractID, p.DealID, plan.PlanHash)
+		// distinto. Em aditivos, qualquer payout de assinatura ativo no deal
+		// também bloqueia nova emissão mesmo se o valor foi reajustado.
+		payoutSnapshot, err := s.hasSigningPayoutSnapshot(ctx, p.TenantID, p.ContractID, p.DealID, plan.PlanHash, isAmendment)
 		if err != nil {
 			return err
 		}
+		if !payoutSnapshot && isAmendment {
+			payoutSnapshot, err = s.hasAmendmentSupersededCommissions(ctx, p.TenantID, p.ContractID, p.DealID)
+			if err != nil {
+				return err
+			}
+		}
 		if payoutSnapshot {
-			log.Printf("[INFO] deal %s contract %s already has the materialized signing payouts (plan_hash=%s); skipping payout provisioning",
-				p.DealID, p.ContractID, plan.PlanHash)
+			log.Printf("[INFO] deal %s contract %s already has the materialized signing payouts (plan_hash=%s, is_amendment=%v); skipping payout provisioning",
+				p.DealID, p.ContractID, plan.PlanHash, isAmendment)
 		} else {
 			for _, share := range plan.Shares {
 				if share.BrokerID == "" || share.Percentage <= 0 {
@@ -167,13 +176,13 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 				)
 				if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
 					payout_order.RecipientBroker, share.BrokerID, label, amount, share.Percentage,
-					sourceEventID, linkRole, plan.PlanHash); err != nil {
+					sourceEventID, linkRole, plan.PlanHash, isAmendment); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	if settlement := in.CrossCompany; settlement != nil && settlement.RecipientTenant != "" && settlement.OwnerAmountCents > 0 {
+	if settlement := in.CrossCompany; !isAmendment && settlement != nil && settlement.RecipientTenant != "" && settlement.OwnerAmountCents > 0 {
 		amount := settlement.OwnerAmountCents
 		label := fmt.Sprintf("Comissão parceria (%.1f%%)", settlement.OwnerPercentage)
 		sourceEventID := events.DeriveNotificationID(
@@ -182,7 +191,7 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 		)
 		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
 			payout_order.RecipientPartnerTenant, settlement.RecipientTenant, label, amount, settlement.OwnerPercentage,
-			sourceEventID, "", plan.PlanHash); err != nil {
+			sourceEventID, "", plan.PlanHash, isAmendment); err != nil {
 			return err
 		}
 	}
@@ -191,6 +200,9 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	// for this contract by the cross-company step (which runs before this in the
 	// chain). This leg is independent of broker commission: royalties based on
 	// deal value remain payable even when the contract commission is zero.
+	if isAmendment {
+		return nil
+	}
 	return s.provisionRoyaltiesAtSigning(ctx, in)
 }
 
@@ -205,7 +217,7 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 // quando o mesmo negócio era assinado de novo por um aditivo, e cada aditivo
 // provisionava uma segunda ordem de pagamento ao mesmo corretor — dobrando um
 // valor a pagar. O mesmo defeito existia na guarda de comissões.
-func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string) (bool, error) {
+func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string, isAmendment bool) (bool, error) {
 	if s == nil || s.repo == nil || strings.TrimSpace(dealID) == "" || strings.TrimSpace(planHash) == "" {
 		return false, nil
 	}
@@ -219,7 +231,7 @@ func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Contex
 		return false, fmt.Errorf("list signing payouts for materialization guard: %w", err)
 	}
 	for _, order := range orders {
-		if order == nil {
+		if order == nil || order.Status == payout_order.StatusCancelled {
 			continue
 		}
 		if ref, ok := order.SourceRef["deal_id"].(string); !ok || ref != dealID {
@@ -228,16 +240,40 @@ func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Contex
 		if ref, ok := order.SourceRef["trigger"].(string); !ok || ref != "contract.signed" {
 			continue
 		}
-		if ref, ok := order.SourceRef["plan_hash"].(string); !ok || ref != planHash {
+		refPlanHash, _ := order.SourceRef["plan_hash"].(string)
+		if refPlanHash != planHash && !isAmendment {
 			continue
 		}
 		if order.ContractID != contractID {
 			log.Printf("[INFO] signing payouts for plan_hash=%s already materialized by contract %s; contract %s (deal %s) reuses them",
-				planHash, order.ContractID, contractID, dealID)
+				refPlanHash, order.ContractID, contractID, dealID)
 		}
 		return true, nil
 	}
 	return false, nil
+}
+
+func (s *PayoutOrchestrationService) hasAmendmentSupersededCommissions(ctx context.Context, tenantID, contractID, dealID string) (bool, error) {
+	if s == nil || s.commissionService == nil || strings.TrimSpace(dealID) == "" {
+		return false, nil
+	}
+	commissions, err := s.commissionService.ListByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		return false, fmt.Errorf("list deal commissions for amendment payout guard: %w", err)
+	}
+	hasContractCommission := false
+	hasPriorDealCommission := false
+	for _, c := range commissions {
+		if c == nil || c.Status == commission.StatusCancelled || c.Status == commission.StatusReversed {
+			continue
+		}
+		if c.ContractID == contractID {
+			hasContractCommission = true
+		} else {
+			hasPriorDealCommission = true
+		}
+	}
+	return !hasContractCommission && hasPriorDealCommission, nil
 }
 
 func (s *PayoutOrchestrationService) createSigningPayout(
@@ -248,6 +284,7 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	amountCents int64,
 	splitPct float64,
 	sourceEventID, linkRole, planHash string,
+	isAmendment bool,
 ) error {
 	if recipientType == payout_order.RecipientPartnerTenant {
 		orders, total, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{DealID: dealID, RecipientType: string(recipientType), RecipientID: recipientID, Limit: 1000})
@@ -261,6 +298,9 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 		for _, old := range orders {
 			if old == nil || old.SourceRef["trigger"] != "contract.signed" {
 				continue
+			}
+			if isAmendment {
+				return nil
 			}
 			if old.AmountCents != amountCents {
 				return fmt.Errorf("comissão de parceria divergente: reconcilie o histórico antes de provisionar")

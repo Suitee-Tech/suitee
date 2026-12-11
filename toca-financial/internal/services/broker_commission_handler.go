@@ -172,20 +172,21 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	// do materializer não pode duplicar ledger/comissões/payouts do mesmo
 	// plan hash. A composição econômica da charge já foi congelada e é
 	// idempotente (ApplySaleEconomicComposition valida match).
-	materialized, err := h.hasMaterializedSnapshot(ctx, p.TenantID, p.ContractID, p.DealID, plan.PlanHash)
+	isAmendment := strings.TrimSpace(p.AmendsContractID) != ""
+	materialized, err := h.hasMaterializedSnapshot(ctx, p.TenantID, p.ContractID, p.DealID, plan.PlanHash, isAmendment)
 	if err != nil {
 		return err
-	}
-	if materialized {
-		log.Printf("[INFO] deal %s contract %s already has the materialized commission snapshot (plan_hash=%s); skipping broker step",
-			p.DealID, p.ContractID, plan.PlanHash)
-		return nil
 	}
 	if err := h.freezeSaleComposition(ctx, in, plan); err != nil {
 		return err
 	}
 	if err := h.freezeRentalIntermediation(ctx, in, plan); err != nil {
 		return err
+	}
+	if materialized {
+		log.Printf("[INFO] deal %s contract %s already has the materialized commission snapshot (plan_hash=%s, is_amendment=%v); skipping broker step",
+			p.DealID, p.ContractID, plan.PlanHash, isAmendment)
+		return nil
 	}
 	shares := plan.Shares
 	commissionAmount := float64(plan.TotalAmountCents) / 100.0
@@ -237,6 +238,9 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 }
 
 func (h *BrokerCommissionHandler) freezeRentalIntermediation(ctx context.Context, in ContractFinancialsInput, plan ResolvedCommissionPlan) error {
+	if strings.TrimSpace(in.Payload.AmendsContractID) != "" {
+		return nil
+	}
 	if !isRentalDealType(in.Payload.Type) || plan.TotalAmountCents <= 0 {
 		return nil
 	}
@@ -367,7 +371,7 @@ func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput
 // par de comissões PENDING em 14/09, ao assinar o aditivo, dobrando o valor a
 // pagar. Duas parcelas do mesmo plano (papéis distintos) continuam sendo
 // materializadas: cada uma tem seu próprio plan hash.
-func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string) (bool, error) {
+func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string, isAmendment bool) (bool, error) {
 	if h.commissionService == nil || strings.TrimSpace(dealID) == "" || strings.TrimSpace(planHash) == "" {
 		return false, nil
 	}
@@ -376,10 +380,15 @@ func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, t
 		return false, fmt.Errorf("list commissions for materialization guard: %w", err)
 	}
 	for _, c := range all {
-		if c == nil || c.PlanHash != planHash {
+		if c == nil {
 			continue
 		}
 		if c.Status == commission.StatusCancelled || c.Status == commission.StatusReversed {
+			continue
+		}
+		// On amendments, an existing active commission on the same deal blocks
+		// duplicate signing commissions even if the amended contract changed value/hash.
+		if c.PlanHash != planHash && !isAmendment {
 			continue
 		}
 		if c.ContractID != contractID {
@@ -387,7 +396,7 @@ func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, t
 			// (aditivo). Registra o contrato que materializou para a operação
 			// conseguir distinguir isso de um plano que nunca foi pago.
 			log.Printf("[INFO] commission snapshot for plan_hash=%s already materialized by contract %s; contract %s (deal %s) reuses it",
-				planHash, c.ContractID, contractID, dealID)
+				c.PlanHash, c.ContractID, contractID, dealID)
 		}
 		return true, nil
 	}

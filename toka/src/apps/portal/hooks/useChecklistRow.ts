@@ -166,12 +166,19 @@ export function useChecklistRow({ item, onUpdatePartyFields, dealParties }: UseC
     if (Object.keys(errs).length > 0) return false;
     setIsSavingFields(true);
     try {
+      const requestedCustomValues: Record<string, string> = {};
+      for (const f of customFields) {
+        const key = (f.key ?? "").trim();
+        if (key && customValues[key] !== undefined) {
+          requestedCustomValues[key] = customValues[key];
+        }
+      }
       await onUpdatePartyFields(item.id, {
-        name: fullName.trim() || undefined,
-        document: parseCpfCnpj(cpf) || undefined,
-        birth_date: birthDate.trim() || undefined,
-        phone: phone.trim() || undefined,
-        custom_fields: customValues,
+        ...(fullNameField ? { name: fullName.trim() || undefined } : {}),
+        ...(cpfField ? { document: parseCpfCnpj(cpf) || undefined } : {}),
+        ...(birthField ? { birth_date: birthDate.trim() || undefined } : {}),
+        ...(phoneField ? { phone: phone.trim() || undefined } : {}),
+        ...(Object.keys(requestedCustomValues).length > 0 ? { custom_fields: requestedCustomValues } : {}),
       });
       toast.success(
         isFormOnly
@@ -191,6 +198,11 @@ export function useChecklistRow({ item, onUpdatePartyFields, dealParties }: UseC
     item.id,
     validateForm,
     onUpdatePartyFields,
+    fullNameField,
+    cpfField,
+    birthField,
+    phoneField,
+    customFields,
     fullName,
     cpf,
     birthDate,

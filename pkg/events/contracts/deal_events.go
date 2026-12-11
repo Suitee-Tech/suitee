@@ -21,6 +21,7 @@ type PartyPayload struct {
 type ContractSignedEventPayload struct {
 	DealID               string                `json:"deal_id"`
 	ContractID           string                `json:"contract_id"`
+	AmendsContractID     string                `json:"amends_contract_id,omitempty"`
 	TenantID             string                `json:"tenant_id"`
 	SignedAt             string                `json:"signed_at"`
 	StartDate            string                `json:"start_date,omitempty"`

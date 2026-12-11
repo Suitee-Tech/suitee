@@ -737,6 +737,7 @@ func TestContractHandler_Mutations_EnforceBrokerScope(t *testing.T) {
 		{"Delete", http.MethodDelete, "/contracts/ct-owned-by-b1", ``, (*ContractHandler).Delete},
 		{"SendForSignature", http.MethodPost, "/contracts/ct-owned-by-b1/send-for-signature", `{"signer_auth":{}}`, (*ContractHandler).SendForSignature},
 		{"Terminate", http.MethodPost, "/contracts/ct-owned-by-b1/terminate", `{"reason":"distrato"}`, (*ContractHandler).Terminate},
+		{"SendDistratoForSignature", http.MethodPost, "/contracts/ct-owned-by-b1/distrato/send-for-signature", `{}`, (*ContractHandler).SendDistratoForSignature},
 		{"Amend", http.MethodPost, "/contracts/ct-owned-by-b1/amend", `{"reason":"prorrogacao"}`, (*ContractHandler).Amend},
 		{"Readjust", http.MethodPost, "/contracts/ct-owned-by-b1/readjust", `{"new_value":3200}`, (*ContractHandler).Readjust},
 	}
@@ -824,3 +825,56 @@ var errContractNotFound = contractNotFoundErr{}
 type contractNotFoundErr struct{}
 
 func (contractNotFoundErr) Error() string { return "contract not found" }
+
+func TestContractHandler_SendDistratoForSignature_StatusAndValidation(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	t.Run("missing_tenant_returns_403", func(t *testing.T) {
+		h := NewContractHandler(service.NewContractService(&fakeContractRepo{}, &fakeDealByIDRepo{}, &fakeEventBus{}, nil))
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: "ct-1"}}
+		c.Request = httptest.NewRequest(http.MethodPost, "/contracts/ct-1/distrato/send-for-signature", nil)
+		h.SendDistratoForSignature(c)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", w.Code)
+		}
+	})
+
+	t.Run("non_terminated_returns_400", func(t *testing.T) {
+		cRepo := &fakeContractRepo{
+			c: &contract.Contract{
+				ID:       "ct-1",
+				TenantID: "tenant-1",
+				DealID:   "deal-1",
+				Status:   contract.StatusActive,
+			},
+		}
+		h := NewContractHandler(service.NewContractService(cRepo, &fakeDealByIDRepo{}, &fakeEventBus{}, nil))
+		c, w := contractCtx(http.MethodPost, "/contracts/ct-1/distrato/send-for-signature", "tenant-1", "actor-1", nil)
+		c.Params = gin.Params{{Key: "id", Value: "ct-1"}}
+		h.SendDistratoForSignature(c)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400, got %d (%s)", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("get_distrato_signed_file_without_termination_returns_404", func(t *testing.T) {
+		cRepo := &fakeContractRepo{
+			c: &contract.Contract{
+				ID:       "ct-1",
+				TenantID: "tenant-1",
+				DealID:   "deal-1",
+				Status:   contract.StatusActive,
+			},
+		}
+		h := NewContractHandler(service.NewContractService(cRepo, &fakeDealByIDRepo{}, &fakeEventBus{}, nil))
+		c, w := contractCtx(http.MethodGet, "/contracts/ct-1/distrato/signed-file", "tenant-1", "actor-1", nil)
+		c.Params = gin.Params{{Key: "id", Value: "ct-1"}}
+		h.GetDistratoSignedFile(c)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d", w.Code)
+		}
+	})
+}

@@ -36,6 +36,7 @@ import { moveDealErrorMessage } from "../utils/moveDealError";
 import { buildDealBrokerParticipations } from "../utils/dealBrokerParticipations";
 import { commissionRulesService } from "../../../shared/services/commissionRules.service";
 import type { CreateDealDTO, CreatePartyDTO, DealDTO } from "../../../shared/services/deal.service";
+import { leadSourceToApiLeadSource } from "../../../shared/lib/leads/mappers";
 import { getPropertyPriceEntries, resolvePropertyPricing } from "../../../shared/utils/listingPrice";
 
 interface EsteiraDealModalProps {
@@ -503,10 +504,12 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     customer_email: client.email,
     customer_account_id: client.accountId,
     customer_role: client.role === "buyer" ? "comprador" : client.role === "tenant" ? "locatario" : undefined,
+    customer_lead_source: client.source ? (leadSourceToApiLeadSource[client.source] ?? client.source) : undefined,
     owner_name: ownerLead?.name || undefined,
     owner_email: ownerLead?.email || undefined,
     owner_phone: ownerLead?.phone || undefined,
     owner_account_id: ownerLead?.accountId || undefined,
+    owner_lead_source: ownerLead?.source ? (leadSourceToApiLeadSource[ownerLead.source] ?? ownerLead.source) : undefined,
     broker_participations: brokerParticipations.length > 0 ? brokerParticipations : undefined,
    };
 
@@ -515,6 +518,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
       const lead = leads.find((l) => l.id === sp.leadId);
       return {
        lead_id: sp.leadId,
+       lead_source: lead?.source ? (leadSourceToApiLeadSource[lead.source] ?? lead.source) : undefined,
        account_id: lead?.accountId,
        name: lead?.name,
        email: lead?.email,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -161,11 +162,12 @@ func (s *ExtractionService) buildField(spec domain.FieldSpec, lf extLLMField, oc
 // --------------------------------------------------------------------------- //
 
 var (
-	extFenceRe  = regexp.MustCompile("```(?:json)?")
-	extDigitsRe = regexp.MustCompile(`\D+`)
-	extDMYRe    = regexp.MustCompile(`^(\d{2})[/-](\d{2})[/-](\d{4})`)
-	extISORe    = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
-	extEmailRe  = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	extFenceRe    = regexp.MustCompile("```(?:json)?")
+	extDigitsRe   = regexp.MustCompile(`\D+`)
+	extDMYRe      = regexp.MustCompile(`^(\d{2})[/-](\d{2})[/-](\d{4})`)
+	extISORe      = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
+	extEmailRe    = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	extFirstIntRe = regexp.MustCompile(`\d+`)
 )
 
 func extParseFields(content string) ([]extLLMField, error) {
@@ -190,6 +192,10 @@ func extNormalizeValue(typ, v string) string {
 	switch typ {
 	case "cpf_cnpj", "cep", "phone":
 		return extDigitsRe.ReplaceAllString(v, "")
+	case "currency", "money":
+		return extNormalizeCurrency(v)
+	case "score":
+		return extFirstIntRe.FindString(v)
 	case "date":
 		return extNormalizeDate(v)
 	case "email":
@@ -199,6 +205,14 @@ func extNormalizeValue(typ, v string) string {
 	default:
 		return strings.Join(strings.Fields(v), " ")
 	}
+}
+
+func extNormalizeCurrency(v string) string {
+	n, ok := validation.ParseCurrencyBRLInt(v)
+	if !ok {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 func extNormalizeDate(v string) string {
@@ -253,6 +267,18 @@ func extValidateField(typ, normalized string, llmConf float64) (float64, string,
 			return max(llmConf, 0.85), domain.ValidationValid, ""
 		}
 		return min(llmConf, 0.40), domain.ValidationInvalid, "UF inválida"
+	case "currency", "money":
+		n, err := strconv.Atoi(normalized)
+		if err == nil && n >= 1 && n <= 10_000_000 {
+			return llmConf, domain.ValidationValid, ""
+		}
+		return min(llmConf, 0.30), domain.ValidationInvalid, "Valor de renda inválido"
+	case "score":
+		n, err := strconv.Atoi(normalized)
+		if err == nil && n >= 0 && n <= 1000 {
+			return llmConf, domain.ValidationValid, ""
+		}
+		return min(llmConf, 0.30), domain.ValidationInvalid, "Score deve estar entre 0 e 1000"
 	default:
 		return llmConf, domain.ValidationUnchecked, ""
 	}

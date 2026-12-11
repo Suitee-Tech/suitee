@@ -106,6 +106,42 @@ func TestContractSignedInspectionHandler_AcceptsMapPayload(t *testing.T) {
 	assert.NotNil(t, stored)
 }
 
+func TestContractSignedInspectionHandler_SkipsAmendment(t *testing.T) {
+	repo := newInMemoryInspectionRepo()
+	bus := &captureEventBus{}
+	svc := services.NewInspectionService(repo, bus)
+	handler := services.NewContractSignedInspectionHandler(svc)
+
+	structEvt := contracts.ContractSignedEvent{
+		EventIDVal: "evt-amend-1",
+		Data: contracts.ContractSignedEventPayload{
+			DealID:           "deal-1",
+			ContractID:       "amend-1",
+			AmendsContractID: "orig-1",
+			TenantID:         "tenant-1",
+			PropertyID:       "prop-1",
+			Type:             "locacao",
+			StartDate:        "2026-06-15T00:00:00Z",
+		},
+	}
+	assert.NoError(t, handler(context.Background(), structEvt))
+
+	mapEvt := mockEvent{
+		name: "deal.contract.signed",
+		payload: map[string]interface{}{
+			"deal_id":            "deal-1",
+			"contract_id":        "amend-2",
+			"amends_contract_id": "amend-1",
+			"tenant_id":          "tenant-1",
+			"property_id":        "prop-1",
+			"type":               "locacao",
+			"start_date":         "2026-06-15T00:00:00Z",
+		},
+	}
+	assert.NoError(t, handler(context.Background(), mapEvt))
+	assert.Empty(t, bus.byName("inspection.scheduled"))
+}
+
 type mockEvent struct {
 	name    string
 	payload interface{}

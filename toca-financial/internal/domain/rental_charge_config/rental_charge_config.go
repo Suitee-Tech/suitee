@@ -120,6 +120,7 @@ type IntermediationPlan struct {
 type RentalChargeConfig struct {
 	ID              string          `json:"id"`
 	TenantID        string          `json:"tenant_id"`
+	DealID          string          `json:"deal_id,omitempty"`
 	PropertyID      string          `json:"property_id"`
 	ContractID      string          `json:"contract_id"`
 	TenantPartyID   string          `json:"tenant_party_id"`
@@ -472,21 +473,37 @@ func (c *RentalChargeConfig) MonthlyAmountFor(asOf time.Time) int64 {
 	if amount <= 0 {
 		amount = c.MonthlyAmount
 	}
+	loc := asOf.Location()
+	if c.StartDate.Location() != nil && !c.StartDate.IsZero() {
+		loc = c.StartDate.Location()
+	}
+	asOfDay := truncateCalendarDay(asOf, loc)
 	var selected *RentAdjustment
+	var selectedDay time.Time
 	for i := range c.Adjustments {
 		adj := &c.Adjustments[i]
-		if asOf.Before(adj.EffectiveFrom) {
+		adjDay := truncateCalendarDay(adj.EffectiveFrom, loc)
+		if asOfDay.Before(adjDay) {
 			continue
 		}
-		if selected == nil || adj.EffectiveFrom.After(selected.EffectiveFrom) ||
-			(adj.EffectiveFrom.Equal(selected.EffectiveFrom) && adj.OccurredAt.After(selected.OccurredAt)) {
+		if selected == nil || adjDay.After(selectedDay) ||
+			(adjDay.Equal(selectedDay) && adj.OccurredAt.After(selected.OccurredAt)) {
 			selected = adj
+			selectedDay = adjDay
 		}
 	}
 	if selected != nil {
 		amount = selected.MonthlyAmount
 	}
 	return amount
+}
+
+func truncateCalendarDay(t time.Time, loc *time.Location) time.Time {
+	if loc == nil {
+		loc = time.UTC
+	}
+	inLoc := t.In(loc)
+	return time.Date(inLoc.Year(), inLoc.Month(), inLoc.Day(), 0, 0, 0, 0, loc)
 }
 
 func (c *RentalChargeConfig) TotalMonthlyCentsFor(asOf time.Time) int64 {

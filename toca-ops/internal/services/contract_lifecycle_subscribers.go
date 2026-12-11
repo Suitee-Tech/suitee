@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -19,6 +20,10 @@ func NewContractSignedInspectionHandler(inspectionService *InspectionService) ev
 		}
 		if payload.ContractID == "" || payload.TenantID == "" || payload.PropertyID == "" {
 			return fmt.Errorf("invalid contract.signed payload: missing contract/tenant/property")
+		}
+		if strings.TrimSpace(payload.AmendsContractID) != "" {
+			log.Printf("[AUDIT] contract.signed: skipping ENTRY inspection for amendment contract=%s amends=%s", payload.ContractID, payload.AmendsContractID)
+			return nil
 		}
 		if payload.Type != "" && payload.Type != "locacao" {
 			return nil
@@ -56,16 +61,17 @@ func decodeContractSignedPayload(event events.Event) (contracts.ContractSignedEv
 		return raw.Data, nil
 	case map[string]interface{}:
 		out := contracts.ContractSignedEventPayload{
-			DealID:     getStr(raw, "deal_id"),
-			ContractID: getStr(raw, "contract_id"),
-			TenantID:   getStr(raw, "tenant_id"),
-			SignedAt:   getStr(raw, "signed_at"),
-			StartDate:  getStr(raw, "start_date"),
-			EndDate:    getStr(raw, "end_date"),
-			Type:       getStr(raw, "type"),
-			CustomerID: getStr(raw, "customer_id"),
-			OwnerID:    getStr(raw, "owner_id"),
-			PropertyID: getStr(raw, "property_id"),
+			DealID:           getStr(raw, "deal_id"),
+			ContractID:       getStr(raw, "contract_id"),
+			AmendsContractID: getStr(raw, "amends_contract_id"),
+			TenantID:         getStr(raw, "tenant_id"),
+			SignedAt:         getStr(raw, "signed_at"),
+			StartDate:        getStr(raw, "start_date"),
+			EndDate:          getStr(raw, "end_date"),
+			Type:             getStr(raw, "type"),
+			CustomerID:       getStr(raw, "customer_id"),
+			OwnerID:          getStr(raw, "owner_id"),
+			PropertyID:       getStr(raw, "property_id"),
 		}
 		return out, nil
 	default:

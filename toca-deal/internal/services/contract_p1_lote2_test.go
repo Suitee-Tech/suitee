@@ -25,7 +25,7 @@ func (r *casContractRepo) UpdateIfUnchanged(ctx context.Context, c *contract.Con
 }
 
 func TestUpdateContract_RejectsSignedTerminalAndArbitraryStatus(t *testing.T) {
-	for _, st := range []contract.Status{contract.StatusSigned, contract.StatusActive, contract.StatusExpired, contract.StatusTerminated} {
+	for _, st := range []contract.Status{contract.StatusSigned, contract.StatusActive, contract.StatusSuperseded, contract.StatusExpired, contract.StatusTerminated} {
 		c := sampleSignedContract()
 		c.Status = st
 		c.SignatureLockedAt = nil

@@ -32,6 +32,7 @@ import { CounterpartyLancamentosLink } from "../../../shared/components/lancamen
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
+import { selectPrimaryEsteiraContract } from "../../../shared/contracts/contractSelection";
 import { LAYER } from "../../../shared/ui/layers";
 
 interface EsteiraDealDetailsProps {
@@ -119,17 +120,10 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
     queryFn: () => fetchContractsByDeal(contract.id),
     enabled: Boolean(isPersistedDeal && tenantId && canReadContracts),
   });
-  const latestContract = useMemo(() => {
-    const list = contractsQuery.data ?? [];
-    if (list.length === 0) return null;
-    // Pick the latest contract (last created) — matches what ContractTab uses.
-    const sorted = [...list].sort((a, b) => {
-      const aTs = a.created_at ? new Date(a.created_at).getTime() : 0;
-      const bTs = b.created_at ? new Date(b.created_at).getTime() : 0;
-      return bTs - aTs;
-    });
-    return sorted[0] ?? null;
-  }, [contractsQuery.data]);
+  const latestContract = useMemo(
+    () => selectPrimaryEsteiraContract(contractsQuery.data ?? []),
+    [contractsQuery.data],
+  );
 
   const refreshDetails = async () => {
     if (!contract.id) return;

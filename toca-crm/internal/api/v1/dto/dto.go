@@ -58,6 +58,8 @@ type BrokerResponse struct {
 	Name           string                `json:"name"`
 	Role           string                `json:"role"`
 	Email          string                `json:"email,omitempty"`
+	Phone          string                `json:"phone,omitempty"`
+	CRECI          string                `json:"creci,omitempty"`
 	Avatar         string                `json:"avatar,omitempty"`
 	Active         bool                  `json:"active"`
 	MaxActiveLeads int                   `json:"max_active_leads,omitempty"`
@@ -214,6 +216,8 @@ func MapBrokerToDTO(b *broker.Broker) *BrokerResponse {
 		Name:           b.Name,
 		Role:           b.Role,
 		Email:          b.Email,
+		Phone:          b.Phone,
+		CRECI:          b.CRECI,
 		Avatar:         b.Avatar,
 		Active:         b.Active,
 		MaxActiveLeads: b.MaxActiveLeads,

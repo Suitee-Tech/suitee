@@ -1,4 +1,4 @@
-import { isContractDateVariable, parseContractDateVariable } from "./contractDateVariables";
+import { CONTRACT_DATE_BASE_KEYS, isContractDateVariable, parseContractDateVariable } from "./contractDateVariables";
 import { MAX_PARTIES_PER_ROLE, PARTY_QUALIFICATION_FIELDS } from "../utils/contractParties";
 
 export interface ContractVariableField {
@@ -213,6 +213,7 @@ const BASE_CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'broker_primary_id', label: 'Corretor Responsável (ID)', category: 'Negociação' },
  { key: 'broker_primary_name', label: 'Corretor Responsável (Nome)', category: 'Negociação' },
  { key: 'broker_primary_email', label: 'Corretor Responsável (Email)', category: 'Negociação' },
+ { key: 'broker_primary_phone', label: 'Corretor Responsável (Telefone)', category: 'Negociação' },
  { key: 'broker_participations_count', label: 'Participações de Corretores (Qtd)', category: 'Negociação' },
  { key: 'broker_participations_summary', label: 'Participações de Corretores (Resumo)', category: 'Negociação' },
  { key: 'broker_captador_name', label: 'Corretor Captador (Nome)', category: 'Negociação' },
@@ -239,14 +240,26 @@ const BASE_CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'rent_first_charge_type', label: 'Tipo do Primeiro Aluguel', category: 'Financeiro' },
  { key: 'rent_first_charge_type_label', label: 'Tipo do Primeiro Aluguel (Texto)', category: 'Financeiro' },
  { key: 'rent_standard_due_date', label: 'Próximo Vencimento Padrão (Data)', category: 'Financeiro' },
+ { key: 'rent_bundled_items_summary', label: 'Itens Embutidos no Aluguel (Resumo)', category: 'Financeiro' },
+ { key: 'rent_bundled_items_total', label: 'Total dos Itens Embutidos no Aluguel', category: 'Financeiro' },
+ { key: 'utility_accounts_summary', label: 'Contas de Consumo e Taxas (Resumo)', category: 'Financeiro' },
 
  // Contrato
  { key: 'company_name', label: 'Nome da Imobiliária', category: 'Contrato' },
  { key: 'company_legal_name', label: 'Razão Social da Imobiliária', category: 'Contrato' },
  { key: 'company_document', label: 'CNPJ da Imobiliária', category: 'Contrato' },
+ { key: 'company_creci', label: 'CRECI da Imobiliária', category: 'Contrato' },
  { key: 'company_email', label: 'Email da Imobiliária', category: 'Contrato' },
  { key: 'company_phone', label: 'Telefone da Imobiliária', category: 'Contrato' },
+ { key: 'company_website', label: 'Site da Imobiliária', category: 'Contrato' },
  { key: 'company_address', label: 'Endereço da Imobiliária', category: 'Contrato' },
+ { key: 'company_address_street', label: 'Logradouro da Imobiliária', category: 'Contrato' },
+ { key: 'company_address_number', label: 'Número da Imobiliária', category: 'Contrato' },
+ { key: 'company_address_complement', label: 'Complemento da Imobiliária', category: 'Contrato' },
+ { key: 'company_address_district', label: 'Bairro da Imobiliária', category: 'Contrato' },
+ { key: 'company_address_city', label: 'Cidade da Imobiliária', category: 'Contrato' },
+ { key: 'company_address_state', label: 'UF da Imobiliária', category: 'Contrato' },
+ { key: 'company_address_zip', label: 'CEP da Imobiliária', category: 'Contrato' },
 
  { key: 'contract_id', label: 'ID do Contrato', category: 'Contrato' },
  { key: 'contract_display_id', label: 'Código do Contrato', category: 'Contrato' },
@@ -261,6 +274,10 @@ const BASE_CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'contract_start_date_iso', label: 'Data Início (ISO)', category: 'Contrato' },
  { key: 'contract_end_date_iso', label: 'Data Término (ISO)', category: 'Contrato' },
  { key: 'contract_term_months', label: 'Prazo do Contrato (Meses)', category: 'Contrato' },
+ { key: 'inspection_entry_date', label: 'Data da Vistoria de Entrada', category: 'Contrato' },
+ { key: 'inspection_entry_inspector', label: 'Vistoriador de Entrada (Nome)', category: 'Contrato' },
+ { key: 'property_keys_count', label: 'Chaves do Imóvel (Quantidade)', category: 'Imóvel' },
+ { key: 'property_keys_codes', label: 'Chaves do Imóvel (Códigos)', category: 'Imóvel' },
 
  // Datas
  { key: 'current_date', label: 'Data Atual (DD/MM/AAAA)', category: 'Data' },
@@ -274,15 +291,16 @@ const PARTY_FIELD_LABELS: Record<string, string> = {
  id: "ID da parte", lead_id: "ID do cliente", account_id: "ID da conta", name: "Nome", document: "CPF/CNPJ",
  email: "Email", phone: "Telefone", role: "Papel", kind: "Pessoa física/jurídica", is_primary: "Parte principal",
  share_pct: "Participação (%)", signature_required: "Assinatura obrigatória", birth_date: "Data de nascimento",
- birth_date_iso: "Nascimento (ISO)", identity_document: "RG", nationality: "Nacionalidade", marital_status: "Estado civil",
- occupation: "Profissão", address: "Endereço completo", address_street: "Logradouro", address_number: "Número",
+ birth_date_iso: "Nascimento (ISO)", identity_document: "RG", rg_issuer: "Órgão expedidor do RG", nationality: "Nacionalidade",
+ marital_status: "Estado civil", marital_regime: "Regime de bens", birth_place: "Naturalidade", occupation: "Profissão",
+ address: "Endereço completo", address_street: "Logradouro", address_number: "Número",
  address_complement: "Complemento", address_neighborhood: "Bairro", address_city: "Cidade", address_state: "UF",
  address_postal_code: "CEP", company_legal_name: "Razão social", company_trade_name: "Nome fantasia",
  company_state_registration: "Inscrição estadual", spouse_name: "Nome do cônjuge", spouse_document: "Documento do cônjuge",
- spouse_email: "Email do cônjuge", spouse_of_party_id: "ID da parte vinculada ao cônjuge", no_spouse_declared: "Sem cônjuge declarado",
+ spouse_email: "Email do cônjuge", spouse_phone: "Telefone do cônjuge", spouse_of_party_id: "ID da parte vinculada ao cônjuge", no_spouse_declared: "Sem cônjuge declarado",
  representation_type: "Tipo de representação", representative_party_id: "ID do representante",
  representative_name: "Nome do representante", representative_document: "Documento do representante",
- representative_email: "Email do representante", represented_party_names_list: "Nomes das partes representadas",
+ representative_email: "Email do representante", representative_phone: "Telefone do representante", represented_party_names_list: "Nomes das partes representadas",
  requires_principal_signature: "Exige assinatura do representado", allow_representative_proposal: "Representante pode propor",
 };
 
@@ -305,7 +323,7 @@ const additionalVariables: ContractVariable[] = [
   { key: plural, label: `${label} (Lista)`, category: "Pessoas", kind: "list", fields: CONTRACT_PARTY_FIELDS,
     description: "Repete o trecho para cada parte cadastrada, sem limite de quantidade. Campos opcionais sem informação ficam vazios.",
     example: `{{#${plural}}}{{name}} — {{document}}, {{occupation}}, {{address}}{{/${plural}}}` },
-  ...["count", "primary_name", "names_list", "documents_list"].map((field): ContractVariable => ({
+  ...["count", "primary_name", "names_list", "documents_list", "emails_list", "phones_list"].map((field): ContractVariable => ({
    key: `${plural}_${field}`, label: `${label} (${field})`, category: "Partes", kind: field === "count" ? "number" : "text",
   })),
   ...PARTY_QUALIFICATION_FIELDS.map((field): ContractVariable => ({
@@ -347,33 +365,86 @@ const additionalVariables: ContractVariable[] = [
   ["property_bedrooms", "Quartos"], ["property_bathrooms", "Banheiros"], ["property_suites", "Suítes"],
   ["property_parking_spaces", "Vagas de garagem"], ["property_amenities_list", "Comodidades do imóvel"],
   ["property_capture_exclusivity", "Exclusividade da captação"], ["property_intermediation_contract_id", "ID do contrato de intermediação"],
+  ["property_notary_office", "Cartório de Registro"], ["property_deed_status", "Situação da Escritura"],
+  ["property_sale_price_written", "Preço de Venda por Extenso"], ["property_rent_price_written", "Preço de Locação por Extenso"],
+  ["property_condominium_fee_written", "Condomínio por Extenso"], ["property_property_tax_written", "IPTU por Extenso"],
  ].map(([key, label]): ContractVariable => ({ key, label, category: "Imóvel" })),
+ ...[
+  ["down_payment_written", "Valor de Entrada por Extenso"],
+  ["installment_value_written", "Valor da Parcela por Extenso"],
+  ["commission_value_written", "Valor da Comissão por Extenso"],
+ ].map(([key, label]): ContractVariable => ({ key, label, category: "Negócio" })),
  ...[
   ["deal_property_id", "ID do imóvel da negociação"], ["deal_customer_id", "ID do cliente da negociação"],
   ["deal_owner_id", "ID do proprietário da negociação"], ["deal_created_at", "Data de criação da negociação"],
   ["deal_updated_at", "Data de atualização da negociação"], ["proposal_id", "ID da proposta"], ["proposal_status", "Status da proposta"],
   ["proposal_counter_value", "Valor da contraproposta"], ["proposal_notes", "Observações da proposta"], ["proposal_created_at", "Data da proposta"],
+  ["proposal_value_written", "Valor da proposta por extenso"],
   ["broker_primary_registration", "CRECI do corretor responsável (captação)"],
+  ["broker_listing_pct", "Percentual do corretor captador (%)"],
+  ["broker_visiting_pct", "Percentual do corretor visitador (%)"],
+  ["broker_closing_pct", "Percentual do corretor de fechamento (%)"],
+  ["due_diligence_monthly_income", "Análise (Renda Mensal)"],
+  ["due_diligence_monthly_income_written", "Renda Mensal por Extenso"],
  ].map(([key, label]): ContractVariable => ({ key, label, category: "Negociação" })),
+ ...[
+  ["sale_payment_mode", "Modalidade de Pagamento (Venda)"],
+  ["sale_first_due_date", "Vencimento da 1ª Parcela (Venda)"],
+  ["sale_recurrence_interval_days", "Intervalo entre Parcelas (Dias)"],
+  ["sale_dacao_amount", "Valor em Dação em Pagamento"],
+  ["sale_dacao_amount_written", "Dação em Pagamento por Extenso"],
+  ["sale_dacao_description", "Descrição da Dação em Pagamento"],
+  ["sale_troca_amount", "Valor em Permuta / Troca"],
+  ["sale_troca_amount_written", "Permuta / Troca por Extenso"],
+  ["sale_troca_description", "Descrição da Permuta / Troca"],
+  ["sale_saldo_amount", "Saldo Remanescente (Venda)"],
+  ["sale_saldo_amount_written", "Saldo Remanescente por Extenso"],
+  ["sale_saldo_due_date", "Vencimento do Saldo Remanescente"],
+  ["sale_saldo_description", "Descrição do Saldo Remanescente"],
+ ].map(([key, label]): ContractVariable => ({ key, label, category: "Financeiro" })),
  ...(["listing", "visiting", "closing"] as const).flatMap((role) => {
   const roleLabel = role === "listing" ? "captador" : role === "visiting" ? "visitador" : "de fechamento";
-  return (["id", "name", "email"] as const).map((field): ContractVariable => {
-   const fieldLabel = field === "id" ? "ID" : field === "name" ? "Nome" : "Email";
+  return (["id", "name", "email", "phone", "registration"] as const).map((field): ContractVariable => {
+   const label =
+    field === "registration"
+     ? role === "listing"
+      ? "CRECI do corretor captador"
+      : `Corretor ${roleLabel}: CRECI`
+     : `Corretor ${roleLabel}: ${
+        field === "id" ? "ID" : field === "name" ? "Nome" : field === "email" ? "Email" : "Telefone"
+       }`;
    return {
     key: `broker_${role}_${field}`,
-    label: `Corretor ${roleLabel}: ${fieldLabel}`,
+    label,
     category: "Negociação",
    };
   });
  }),
  ...[
   ["contract_type", "Tipo do contrato"], ["contract_value_written", "Valor do contrato por extenso"],
+  ["contract_admin_fee_pct", "Taxa de Administração (%)"],
   ["contract_late_fee_pct", "Multa por atraso (%)"], ["contract_monthly_interest_pct", "Juros mensais (%)"],
   ["contract_security_deposit", "Caução"], ["contract_security_deposit_written", "Caução por extenso"],
   ["contract_created_at", "Data de criação do contrato"], ["contract_updated_at", "Data de atualização do contrato"],
   ["contract_signatories_count", "Quantidade de signatários do contrato"], ["contract_signature_provider", "Provedor de assinatura"],
  ].map(([key, label]): ContractVariable => ({ key, label, category: "Contrato" })),
- ...["current_date", "contract_start_date", "contract_end_date", "rent_first_charge_date", "rent_standard_due_date", "contract_next_adjustment", "due_diligence_updated_at"].flatMap((base) => ["iso", "written"].map((format): ContractVariable => ({
+ ...(
+  [
+   ["property_registry_number", "property_registration", "Matrícula do Imóvel", "Imóvel"],
+   ["property_cartorio_name", "property_notary_office", "Cartório de Registro", "Imóvel"],
+   ["deal_value_words", "deal_value_written", "Valor por Extenso", "Negócio"],
+   ["down_payment_amount", "down_payment", "Valor de Entrada", "Negócio"],
+   ["financed_amount", "financed_value", "Valor Financiado", "Financeiro"],
+   ["contract_duration_months", "contract_term_months", "Prazo do Contrato (Meses)", "Contrato"],
+  ] as const
+ ).map(([key, canonical, label, category]): ContractVariable => ({
+  key,
+  label,
+  category,
+  legacyAliasFor: canonical,
+  description: `Compatibilidade com modelos existentes. Prefira {{${canonical}}}.`,
+ })),
+ ...CONTRACT_DATE_BASE_KEYS.flatMap((base) => ["iso", "written"].map((format): ContractVariable => ({
   key: `${base}_${format}`, label: `${base} (${format === "iso" ? "AAAA-MM-DD" : "por extenso"})`, category: "Data",
  }))),
  { key: "current_month_name", label: "Nome do mês atual", category: "Data" },

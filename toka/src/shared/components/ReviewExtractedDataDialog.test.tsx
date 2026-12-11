@@ -188,4 +188,51 @@ describe("ReviewExtractedDataDialog", () => {
     });
     expect(mocks.applyExtractedFields).not.toHaveBeenCalled();
   });
+
+  it("permite associar automaticamente o documento ao critério sugerido da Análise ao aplicar/aprovar", async () => {
+    const onLinkToAnalysis = vi.fn().mockResolvedValue(undefined);
+    const extraction = {
+      status: "completed",
+      overall_confidence: 0.94,
+      extracted_at: "2026-12-10T00:00:00Z",
+      fields: [
+        {
+          name: "monthly_income",
+          label: "Renda mensal (R$)",
+          target: "party.due_diligence.monthly_income",
+          value: "4165",
+          confidence: 0.94,
+          tier: "high",
+          source: "ocr",
+          validation_status: "valid",
+        },
+      ],
+    } as ExtractedDocumentDTO;
+
+    render(
+      <ReviewExtractedDataDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        dealId="deal-1"
+        party={buildParty()}
+        document={docStub}
+        extraction={extraction}
+        item={{ ...itemStub, name: "Comprovante de Renda", category: "financeiro" }}
+        suggestedAnalysisCriterion="income"
+        onLinkToAnalysis={onLinkToAnalysis}
+      />,
+    );
+
+    const checkbox = screen.getByRole("checkbox", {
+      name: /Associar automaticamente este comprovante ao critério/i,
+    });
+    expect(checkbox).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar 1 campo" }));
+
+    await waitFor(() => {
+      expect(mocks.applyExtractedFields).toHaveBeenCalledTimes(1);
+      expect(onLinkToAnalysis).toHaveBeenCalledWith("income");
+    });
+  });
 });

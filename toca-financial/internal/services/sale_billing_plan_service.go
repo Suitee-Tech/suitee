@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -328,6 +329,7 @@ func (s *SaleBillingPlanService) buildCharges(plan *sale_billing_plan.SaleBillin
 		if ch == nil {
 			return
 		}
+		ch.DealID = plan.DealID
 		ch.SourceEventID = fmt.Sprintf("sale.%s.%s", plan.ID, eventSuffix)
 		out = append(out, ch)
 	}
@@ -375,6 +377,86 @@ func (s *SaleBillingPlanService) buildCharges(plan *sale_billing_plan.SaleBillin
 // (Jan 31 → Feb 28/29 → Mar 31). This is the defined monthly cadence for
 // SALE installments: a fixed 30-day interval would drift across short
 // months and push later vencimentos off their contracted month.
+// CancelSupersededPendingCharges cancels untouched PENDING SALE charges on
+// prior contracts replaced by an amended SaleBillingPlan while preserving PAID,
+// PARTIALLY_PAID, OVERDUE, and activeContractID rows.
+func (s *SaleBillingPlanService) CancelSupersededPendingCharges(ctx context.Context, tenantID, dealID, activeContractID, priorContractID string) (int, error) {
+	if s.chargeService == nil || s.chargeService.repo == nil {
+		return 0, nil
+	}
+	cancelled := 0
+	seen := make(map[string]bool)
+	cancelList := func(items []*charge.Charge) error {
+		for _, ch := range items {
+			if ch == nil || seen[ch.ID] {
+				continue
+			}
+			seen[ch.ID] = true
+			if ch.ContractID == activeContractID || ch.Type != charge.TypeSale || ch.Status != charge.StatusPending {
+				continue
+			}
+			expectedVersion := ch.UpdatedAt
+			if err := ch.Cancel(); err != nil {
+				continue
+			}
+			updated, err := updateChargeIfCurrent(ctx, s.chargeService.repo, ch, expectedVersion)
+			if err != nil {
+				return err
+			}
+			if !updated {
+				fresh, reloadErr := s.chargeService.repo.GetByID(ctx, tenantID, ch.ID)
+				if reloadErr != nil {
+					return fmt.Errorf("reload charge %s after concurrent update: %w", ch.ID, reloadErr)
+				}
+				if fresh != nil && fresh.Status == charge.StatusPending {
+					return fmt.Errorf("concurrent modification while cancelling superseded sale charge %s", ch.ID)
+				}
+				continue
+			}
+			cancelled++
+		}
+		return nil
+	}
+	if priorID := strings.TrimSpace(priorContractID); priorID != "" {
+		const pageLimit = int64(200)
+		for offset := int64(0); ; {
+			priorItems, total, err := s.chargeService.repo.List(ctx, tenantID, priorID, string(charge.StatusPending), "", pageLimit, offset)
+			if err != nil {
+				return cancelled, fmt.Errorf("list prior sale charges for contract %s: %w", priorContractID, err)
+			}
+			if err := cancelList(priorItems); err != nil {
+				return cancelled, err
+			}
+			offset += int64(len(priorItems))
+			if offset >= total || len(priorItems) == 0 {
+				break
+			}
+		}
+	}
+	if dID := strings.TrimSpace(dealID); dID != "" {
+		const pageLimit = int64(200)
+		for offset := int64(0); ; {
+			dealItems, total, err := s.chargeService.repo.Search(ctx, tenantID, charge.SearchFilter{
+				DealID: dID,
+				Status: string(charge.StatusPending),
+				Limit:  pageLimit,
+				Offset: offset,
+			})
+			if err != nil {
+				return cancelled, fmt.Errorf("search prior sale charges for deal %s: %w", dealID, err)
+			}
+			if err := cancelList(dealItems); err != nil {
+				return cancelled, err
+			}
+			offset += int64(len(dealItems))
+			if offset >= total || len(dealItems) == 0 {
+				break
+			}
+		}
+	}
+	return cancelled, nil
+}
+
 func addMonthsClamped(from time.Time, months int) time.Time {
 	return setDayOfMonth(from.Year(), from.Month()+time.Month(months), from.Day(), from.Location())
 }

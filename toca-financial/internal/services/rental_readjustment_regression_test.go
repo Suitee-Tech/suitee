@@ -328,3 +328,32 @@ func TestApplyReadjustmentRetryRepairsRowsAfterMidLoopFailure(t *testing.T) {
 		t.Fatalf("fully converged retry issued another write: before=%d after=%d", attemptsAfterRepair, chargeRepo.updateAttempts)
 	}
 }
+
+func TestApplyReadjustmentIncludesChargeDueOnSameCalendarDayWithTimezoneOffset(t *testing.T) {
+	cfg := readjustmentFixtureConfig()
+	august := readjustmentFixtureCharge(t, cfg, time.August, charge.StatusPending) // DueDate = 2026-08-10 00:00:00 UTC
+	configRepo := &readjustmentConfigRepo{cfg: cfg}
+	chargeRepo := &readjustmentChargeRepo{charges: []*charge.Charge{august}}
+	svc := NewRentalChargeConfigService(configRepo, chargeRepo, nil)
+
+	// Simulates midnight in UTC-3 arriving as 03:00:00Z on the exact due date day (Aug 5).
+	effectiveBRT := time.Date(2026, time.August, 5, 3, 0, 0, 0, time.UTC)
+	_, updated, err := svc.ApplyReadjustment(
+		context.Background(),
+		cfg.TenantID,
+		cfg.ContractID,
+		"readjustment-same-day-brt",
+		120000,
+		effectiveBRT,
+		effectiveBRT,
+	)
+	if err != nil {
+		t.Fatalf("ApplyReadjustment: %v", err)
+	}
+	if updated != 1 {
+		t.Fatalf("expected same-day charge to be updated despite 03:00Z offset, got updated=%d", updated)
+	}
+	if got := august.TotalAmount.Cents(); got != 120000 {
+		t.Fatalf("expected updated charge amount 120000, got %d", got)
+	}
+}

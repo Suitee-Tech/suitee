@@ -1,5 +1,6 @@
 import type { PartyDTO } from "../../services/deal.service";
 import type { ExtractedDocumentDTO, ExtractedFieldDTO } from "../../services/document.service";
+import { parseCurrencyIntBRL } from "../../documents/analysisIntegration";
 import {
   formatCep,
   formatCpfCnpj,
@@ -11,7 +12,7 @@ import {
   parsePhoneBR,
 } from "../../utils/masks";
 
-export type FieldFormat = "cpf" | "date" | "phone" | "cep" | "uf" | "text";
+export type FieldFormat = "cpf" | "date" | "phone" | "cep" | "uf" | "currency" | "score" | "text";
 
 /** Formato de apresentação/edição inferido pelo target/nome/rótulo do campo. */
 export function fieldFormat(field: ExtractedFieldDTO): FieldFormat {
@@ -32,6 +33,16 @@ export function fieldFormat(field: ExtractedFieldDTO): FieldFormat {
   if (target === "party.phone" || /telefone|celular|whatsapp|phone/.test(key)) return "phone";
   if (/\bcep\b/.test(key)) return "cep";
   if (name === "uf" || name === "estado" || target.endsWith(".uf") || label === "uf") return "uf";
+  if (
+    target === "party.due_diligence.monthly_income" ||
+    name === "monthly_income" ||
+    /renda mensal/.test(key)
+  ) {
+    return "currency";
+  }
+  if (target === "party.due_diligence.score_serasa" || name === "score_serasa") {
+    return "score";
+  }
   return "text";
 }
 
@@ -81,6 +92,20 @@ export function formatFieldValue(field: ExtractedFieldDTO, value: string): strin
       return formatCep(value);
     case "uf":
       return value.toUpperCase().slice(0, 2);
+    case "currency": {
+      const amount = parseCurrencyIntBRL(value);
+      return amount
+        ? amount.toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL",
+            maximumFractionDigits: 0,
+          })
+        : value;
+    }
+    case "score": {
+      const digits = onlyDigits(value);
+      return digits ? `${digits} pts` : value;
+    }
     default:
       return value;
   }
@@ -99,6 +124,12 @@ export function parseFieldInput(field: ExtractedFieldDTO, raw: string): string {
       return parseCep(raw);
     case "uf":
       return raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2);
+    case "currency": {
+      const amount = parseCurrencyIntBRL(raw);
+      return amount ? String(amount) : "";
+    }
+    case "score":
+      return onlyDigits(raw).slice(0, 4);
     default:
       return raw;
   }
@@ -119,6 +150,16 @@ export function currentPartyValue(party: PartyDTO | null, field: ExtractedFieldD
       return party.document ?? "";
     case "party.birth_date":
       return party.birth_date ?? "";
+    case "party.due_diligence.monthly_income":
+      return party.due_diligence?.monthly_income != null
+        ? String(party.due_diligence.monthly_income)
+        : "";
+    case "party.due_diligence.score_serasa":
+      return party.due_diligence?.score_serasa != null
+        ? String(party.due_diligence.score_serasa)
+        : "";
+    case "party.due_diligence.cnd_status":
+      return party.due_diligence?.cnd_status ?? "";
     default: {
       const prefix = "party.custom_fields.";
       if (target.startsWith(prefix)) return party.custom_fields?.[target.slice(prefix.length)] ?? "";
@@ -147,6 +188,12 @@ function comparableValue(field: ExtractedFieldDTO, value: string): string {
       return parseCep(value);
     case "uf":
       return value.toUpperCase().trim();
+    case "currency": {
+      const amount = parseCurrencyIntBRL(value);
+      return amount ? String(amount) : normalizeComparableText(value);
+    }
+    case "score":
+      return onlyDigits(value);
     default:
       return normalizeComparableText(value);
   }
@@ -216,6 +263,17 @@ export function isFieldInvalid(field: ExtractedFieldDTO, value: string): boolean
     case "uf":
       if (!/^[A-Z]{2}$/.test(value.trim().toUpperCase())) return true;
       break;
+    case "currency": {
+      const amount = parseCurrencyIntBRL(value);
+      if (!amount || amount < 1 || amount > 10_000_000) return true;
+      break;
+    }
+    case "score": {
+      const digits = onlyDigits(value);
+      const score = digits ? Number(digits) : Number.NaN;
+      if (!Number.isFinite(score) || score < 0 || score > 1000) return true;
+      break;
+    }
     default:
       break;
   }

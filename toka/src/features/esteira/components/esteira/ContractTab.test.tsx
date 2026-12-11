@@ -21,15 +21,31 @@ const financialMocks = vi.hoisted(() => ({
   getDraft: vi.fn(async () => ({ total_amount_cents: 100000, mode: "CASH", first_due_date: "2026-09-17", down_payment_cents: 0 })),
 }));
 
+const companyMocks = vi.hoisted(() => ({
+  getCompanySettings: vi.fn(async () => ({ creci: "CRECI-SP 042180-J", website: "https://horizonte.test" })),
+  company: null as Record<string, unknown> | null,
+}));
+
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), regenerate: vi.fn(), create: vi.fn(), send: vi.fn(), envelope: vi.fn(),
   notify: vi.fn(), success: vi.fn(), configCreate: vi.fn(),
+  configGetByContractId: vi.fn(async (): Promise<unknown> => null),
+  utilityList: vi.fn(async (): Promise<unknown[]> => []),
+  inspectionGetById: vi.fn(async (): Promise<unknown> => ({ data: null })),
+  inspectionGetAll: vi.fn(async (): Promise<{ data: unknown[] }> => ({ data: [] })),
+  keyGetAll: vi.fn(async (): Promise<{ data: unknown[] }> => ({ data: [] })),
   useRealTemplatePipeline: false, templateContent: "template",
   templatesList: vi.fn(), templateCreate: vi.fn(),
 }));
 vi.mock("../../../../shared/context/DealContractMutationsContext", () => ({ useDealContractMutationsContext: () => ({ createContractFromDeal: mocks.create }) }));
 vi.mock("../../../../shared/context/DealsContext", () => ({ useDealsContext: () => ({ inviteSigner: vi.fn() }) }));
 vi.mock("../../../../shared/context/AuthUserContext", () => ({ useAuthUser: () => ({ user: null }) }));
+vi.mock("../../../../shared/context/AuthContext", () => ({
+  useOptionalAuth: () => (companyMocks.company ? { companies: [companyMocks.company], user: { current_company_id: companyMocks.company.id } } : null),
+}));
+vi.mock("../../../../shared/services/settings.service", () => ({
+  settingsService: { getCompanySettings: companyMocks.getCompanySettings },
+}));
 vi.mock("../../../../shared/context/PermissionsContext", () => ({ usePermissionsContext: () => permissionMocks }));
 vi.mock("../../../../shared/context/DealChecklistsContext", () => ({ useDealChecklistsContext: () => ({ dealChecklists: {} }) }));
 vi.mock("../../../../shared/ws/useWsSubscription", () => ({ useWsSubscription: vi.fn() }));
@@ -76,7 +92,18 @@ vi.mock("../../../../shared/pages/ContractTemplates", () => ({
     ),
 }));
 vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: financialMocks.getDraft, upsertDraft: vi.fn() } }));
-vi.mock("../../../../shared/services/rentalChargeConfig.service", () => ({ rentalChargeConfigService: { create: mocks.configCreate } }));
+vi.mock("../../../../shared/services/rentalChargeConfig.service", () => ({
+  rentalChargeConfigService: { create: mocks.configCreate, getByContractId: mocks.configGetByContractId },
+}));
+vi.mock("../../../../shared/services/utilityAccount.service", () => ({
+  utilityAccountService: { list: mocks.utilityList },
+}));
+vi.mock("../../../../shared/services/inspection.service", () => ({
+  inspectionService: { getById: mocks.inspectionGetById, getAll: mocks.inspectionGetAll },
+}));
+vi.mock("../../../../shared/services/key.service", () => ({
+  keyService: { getAll: mocks.keyGetAll },
+}));
 vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: { get: financialMocks.getSettings, update: vi.fn() } }));
 vi.mock("../../../../shared/services/errorToast", () => ({ notifyApiError: mocks.notify }));
 vi.mock("../../../../shared/services/api", () => ({ unwrapApiData: (v: unknown) => v }));
@@ -151,6 +178,8 @@ async function prepare(user: ReturnType<typeof userEvent.setup>) {
 describe("ContractTab regeneration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    companyMocks.company = null;
+    companyMocks.getCompanySettings.mockResolvedValue({ creci: "CRECI-SP 042180-J", website: "https://horizonte.test" });
     // Perfil com acesso financeiro: os fluxos de recebimento/plano desta suíte
     // são exercitados por quem pode configurá-los.
     permissionMocks.can.mockReturnValue(true);
@@ -374,6 +403,11 @@ describe("ContractTab — acesso financeiro na assinatura", () => {
     expect(await screen.findByText("Plano financeiro restrito")).toBeInTheDocument();
     expect(financialMocks.getSettings).not.toHaveBeenCalled();
     expect(financialMocks.getDraft).not.toHaveBeenCalled();
+    expect(mocks.configGetByContractId).not.toHaveBeenCalled();
+    expect(mocks.utilityList).not.toHaveBeenCalled();
+    expect(mocks.inspectionGetById).not.toHaveBeenCalled();
+    expect(mocks.inspectionGetAll).not.toHaveBeenCalled();
+    expect(mocks.keyGetAll).not.toHaveBeenCalled();
   });
 
   it("mostra o plano para quem tem acesso a cobranças (Operações)", async () => {
@@ -620,5 +654,60 @@ describe("ContractTab — revisão de variáveis, edição de modelo e valores s
     await user.click(await screen.findByRole("button", { name: /Editar modelo/ }));
     const painel = await screen.findByRole("dialog", { name: "Editar modelo de contrato" });
     expect(await within(painel).findByText("Editor de modelos embutido:template-7")).toBeInTheDocument();
+  });
+
+  it("injeta company_creci, endereço estruturado, plano composto e taxa de administração no DOCX gerado", async () => {
+    companyMocks.company = {
+      id: "company-1",
+      name: "Horizonte Imóveis",
+      legal_name: "Horizonte Negócios Ltda.",
+      tax_id: "12345678000190",
+      email: "contato@horizonte.test",
+      phone: "1130459000",
+      type: "imobiliaria",
+      is_active: true,
+      address: {
+        street: "Av. Faria Lima",
+        number: "2100",
+        district: "Itaim",
+        city: "São Paulo",
+        state: "SP",
+        zip_code: "01451001",
+      },
+    };
+    financialMocks.getDraft.mockResolvedValueOnce({
+      mode: "INSTALLMENTS",
+      total_amount_cents: 100000,
+      down_payment_cents: 20000,
+      installment_amount_cents: 10000,
+      installment_count: 5,
+      first_due_date: "2026-10-15T00:00:00Z",
+      composite: {
+        dacao_amount_cents: 30000,
+        dacao_description: "Veículo em dação",
+      },
+    } as never);
+
+    const templateZip = new PizZip();
+    templateZip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    templateZip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    templateZip.file("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{{company_creci}} | {{company_address_city}} | {{sale_payment_mode}} | {{sale_dacao_amount}} | {{contract_admin_fee_pct}}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+    mocks.templatesList.mockResolvedValue([
+      { id: "template-1", name: "Modelo Venda", content: templateZip.generate({ type: "base64" }), variables: [] },
+    ]);
+
+    const user = userEvent.setup();
+    mount();
+
+    await user.click(await screen.findByRole("button", { name: "Pré-visualizar Contrato" }));
+    await waitFor(() => expect(document.getElementById("contract-variable-company_creci")).toHaveValue("CRECI-SP 042180-J"));
+    await user.click(screen.getByRole("button", { name: "Gerar Preview" }));
+    await user.click(screen.getByRole("button", { name: "Finalizar e Gerar Contrato" }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    const [, request] = mocks.create.mock.calls[0];
+    const savedZip = new PizZip(request.content.split(",").at(-1), { base64: true });
+    const savedXml = savedZip.file("word/document.xml")!.asText().replace(/\u00a0/g, " ");
+    expect(savedXml).toContain("CRECI-SP 042180-J | São Paulo | Parcelado | R$ 300,00 | 8");
   });
 });

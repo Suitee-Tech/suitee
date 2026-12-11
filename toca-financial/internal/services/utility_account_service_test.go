@@ -3,7 +3,10 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 	"github.com/oginoino/toca/toca-financial/internal/domain/utility_account"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -140,4 +143,62 @@ func TestUtilityAccountUpdateRejectsBundledModeWithoutItemKey(t *testing.T) {
 
 	require.EqualError(t, err, "bundled_item_key is required for BUNDLED billing mode")
 	assert.Zero(t, repo.updates)
+}
+
+type stubUtilityRentalRepo struct {
+	r *rental.Rental
+}
+
+func (s *stubUtilityRentalRepo) Create(context.Context, *rental.Rental) error { return nil }
+func (s *stubUtilityRentalRepo) CreateInTx(context.Context, *sqlx.Tx, *rental.Rental) error {
+	return nil
+}
+func (s *stubUtilityRentalRepo) GetByID(context.Context, string, string) (*rental.Rental, error) {
+	return s.r, nil
+}
+func (s *stubUtilityRentalRepo) GetByDealID(context.Context, string, string) (*rental.Rental, error) {
+	return s.r, nil
+}
+func (s *stubUtilityRentalRepo) GetByContractID(_ context.Context, tenantID, contractID string) (*rental.Rental, error) {
+	if s.r != nil && s.r.TenantID == tenantID && s.r.HasContractID(contractID) {
+		return s.r, nil
+	}
+	return nil, nil
+}
+func (s *stubUtilityRentalRepo) ListByLeadID(context.Context, string, string, rental.LeadRole) ([]*rental.Rental, error) {
+	return nil, nil
+}
+func (s *stubUtilityRentalRepo) ListForLeadIDs(context.Context, string, []string) ([]*rental.Rental, error) {
+	return nil, nil
+}
+func (s *stubUtilityRentalRepo) ListByPropertyID(context.Context, string, string) ([]*rental.Rental, error) {
+	return nil, nil
+}
+func (s *stubUtilityRentalRepo) Update(context.Context, *rental.Rental) error { return nil }
+
+func TestUtilityAccountListByContractTraversesPreviousContracts(t *testing.T) {
+	ctx := context.Background()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	r, err := rental.New("tenant-1", "deal-1", "orig-1", "property-1", "cust-1", "owner-1", "", start, end, 200000)
+	require.NoError(t, err)
+	r.ApplyAmendment("amend-1", start, end, 250000)
+
+	repo := newUtilityAccountMemoryRepo()
+	service := NewUtilityAccountService(repo).WithRentalRepo(&stubUtilityRentalRepo{r: r})
+
+	origIn := baseUtilityAccountInput()
+	origIn.ContractID = "orig-1"
+	_, err = service.Create(ctx, "tenant-1", origIn)
+	require.NoError(t, err)
+
+	amendIn := baseUtilityAccountInput()
+	amendIn.ContractID = "amend-1"
+	amendIn.Type = utility_account.TypeAgua
+	_, err = service.Create(ctx, "tenant-1", amendIn)
+	require.NoError(t, err)
+
+	list, err := service.ListByContract(ctx, "tenant-1", "amend-1")
+	require.NoError(t, err)
+	require.Len(t, list, 2)
 }

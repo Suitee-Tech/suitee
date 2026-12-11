@@ -31,6 +31,7 @@ import {
   fetchContractCharges,
   fetchContractTransfers,
   fetchContractsList,
+  matchContractTransfersQuery,
 } from "../contracts/queries";
 import { lancamentosKeys } from "../queries/lancamentos";
 import type { Contract } from "../contracts/types";
@@ -56,22 +57,28 @@ export function useContractsListQuery() {
   });
 }
 
-export function useContractChargesQuery(contractId: string | null | undefined) {
+export function useContractChargesQuery(contractId: string | null | undefined, dealId?: string | null) {
   const tenantId = useOptionalAuth()?.user?.current_company_id;
   return useQuery({
-    queryKey: contractsKeys.charges(contractId ?? "", tenantId),
-    queryFn: () => fetchContractCharges(contractId!),
+    queryKey: contractsKeys.charges(contractId ?? "", tenantId, dealId),
+    queryFn: () => fetchContractCharges(contractId!, dealId ?? undefined),
     enabled: Boolean(contractId),
     staleTime: 30_000,
   });
 }
 
-export function useContractTransfersQuery(contractId: string | null | undefined) {
+export function useContractTransfersQuery(contractIdOrIds: string | string[] | null | undefined) {
   const tenantId = useOptionalAuth()?.user?.current_company_id;
+  const ids = Array.isArray(contractIdOrIds)
+    ? contractIdOrIds.filter(Boolean)
+    : contractIdOrIds
+      ? [contractIdOrIds]
+      : [];
+  const keyArg = Array.isArray(contractIdOrIds) ? ids : (contractIdOrIds ?? "");
   return useQuery({
-    queryKey: contractsKeys.transfers(contractId ?? "", tenantId),
-    queryFn: () => fetchContractTransfers(contractId!),
-    enabled: Boolean(contractId),
+    queryKey: contractsKeys.transfers(keyArg, tenantId),
+    queryFn: () => fetchContractTransfers(Array.isArray(contractIdOrIds) ? ids : contractIdOrIds!),
+    enabled: ids.length > 0,
     staleTime: 30_000,
   });
 }
@@ -103,7 +110,7 @@ export function useMarkChargePaidMutation(contractId: string | null | undefined)
     onSuccess: () => {
       if (contractId) {
         qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
-        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
+        qc.invalidateQueries({ predicate: (query) => matchContractTransfersQuery(query.queryKey, contractId, tenantId) });
       }
       qc.invalidateQueries({ queryKey: lancamentosKeys.charges(tenantId) });
       qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
@@ -151,7 +158,7 @@ export function useRepairRentalAllocationsMutation(contractId: string | null | u
     onSuccess: (response) => {
       if (contractId) {
         qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
-        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
+        qc.invalidateQueries({ predicate: (query) => matchContractTransfersQuery(query.queryKey, contractId, tenantId) });
       }
       qc.invalidateQueries({ queryKey: lancamentosKeys.charges(tenantId) });
       qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
@@ -201,7 +208,7 @@ export function useCreateTransferMutation() {
   return useMutation({
     mutationFn: (data: CreateTransferDTO) => transferService.create(data),
     onSuccess: (_res, vars) => {
-      qc.invalidateQueries({ queryKey: contractsKeys.transfers(vars.contract_id, tenantId) });
+      qc.invalidateQueries({ predicate: (query) => matchContractTransfersQuery(query.queryKey, vars.contract_id, tenantId) });
       qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
       toast.success("Repasse gerado com sucesso");
     },
@@ -217,7 +224,7 @@ export function useApproveTransferMutation(contractId: string | null | undefined
   return useMutation({
     mutationFn: (transferId: string) => transferService.approve(transferId),
     onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
+      if (contractId) qc.invalidateQueries({ predicate: (query) => matchContractTransfersQuery(query.queryKey, contractId, tenantId) });
       qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
       toast.success("Repasse aprovado");
     },
@@ -244,7 +251,7 @@ export function useProcessTransferMutation(contractId: string | null | undefined
       return transferService.process(transferId, evidence);
     },
     onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId, tenantId) });
+      if (contractId) qc.invalidateQueries({ predicate: (query) => matchContractTransfersQuery(query.queryKey, contractId, tenantId) });
       qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
       toast.success("Repasse processado");
     },
@@ -517,9 +524,12 @@ export function useTerminateContractMutation() {
 }
 
 export interface AdjustContractInput {
-  value: number;
-  adjust_index: string;
+  index_name: string;
+  index_value?: number;
+  new_value?: number;
+  effective_from?: string;
   next_adjustment: string;
+  note?: string;
 }
 
 interface AdjustContractMutationContext {
@@ -537,30 +547,46 @@ export function useAdjustContractMutation() {
     AdjustContractMutationContext
   >({
     mutationFn: ({ id, data }) =>
-      contractService.update(
-        id,
-        {
-          value: data.value,
-          adjust_index: data.adjust_index,
-          next_adjustment: data.next_adjustment,
-        } as any,
-      ),
+      contractService.readjust(id, {
+        index_name: data.index_name,
+        index_value: data.index_value,
+        new_value: data.new_value,
+        effective_from: data.effective_from,
+        next_adjustment: data.next_adjustment,
+        note: data.note,
+      }),
     onMutate: async ({ id, data }) => {
       const queryKey = contractsKeys.list(tenantId);
       await qc.cancelQueries({ queryKey });
       const previous = qc.getQueryData<Contract[]>(queryKey);
       qc.setQueryData<Contract[]>(queryKey, (current = []) =>
-        current.map((contract) =>
-          contract.id === id ? { ...contract, ...data } : contract,
-        ),
+        current.map((contract) => {
+          if (contract.id !== id) return contract;
+          const nextValue =
+            data.new_value && data.new_value > 0
+              ? data.new_value
+              : data.index_value && data.index_value > 0
+                ? (contract.value || 0) * (1 + data.index_value / 100)
+                : contract.value;
+          return {
+            ...contract,
+            value: nextValue,
+            adjust_index: data.index_name,
+            next_adjustment: data.next_adjustment,
+          };
+        }),
       );
       return { previous, queryKey };
     },
-    onSuccess: (updated) => {
+    onSuccess: (updated, { id }) => {
       qc.setQueryData<Contract[]>(
         contractsKeys.list(tenantId),
         (current) => replaceById(current, updated),
       );
+      qc.invalidateQueries({ queryKey: contractsKeys.detail(id, tenantId) });
+      qc.invalidateQueries({ queryKey: ["contracts", tenantId ?? "no-tenant", id] });
+      qc.invalidateQueries({ queryKey: rentalChargeConfigKey(id, tenantId) });
+      qc.invalidateQueries({ queryKey: ["rentals", tenantId ?? "no-tenant"] });
       toast.success("Reajuste aplicado com sucesso");
     },
     onError: (error: any, _variables, context) => {

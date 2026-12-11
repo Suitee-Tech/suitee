@@ -21,6 +21,13 @@ export interface DocumentSignerDTO {
   signed_at?: string;
 }
 
+export interface AnalysisLinkDTO {
+  party_id: string;
+  criterion: AnalysisCriterion;
+  linked_by?: string;
+  linked_at?: string;
+}
+
 export interface DocumentDTO {
   id: string;
   tenant_id: string;
@@ -37,8 +44,12 @@ export interface DocumentDTO {
   status: DocumentStatus;
   entity_id?: string;
   entity_type?: EntityType;
+  party_id?: string;
+  checklist_item_id?: string;
   analysis_party_id?: string;
   analysis_criterion?: AnalysisCriterion;
+  analysis_deal_id?: string;
+  analysis_links?: AnalysisLinkDTO[];
   contract_id?: string;
   source: DocumentSource;
   uploaded_by: string;

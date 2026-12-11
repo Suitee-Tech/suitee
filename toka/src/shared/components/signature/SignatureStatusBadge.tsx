@@ -42,12 +42,14 @@ type ContractLikeStatus =
   | "PENDING_SIGNATURE"
   | "SIGNED"
   | "ACTIVE"
+  | "SUPERSEDED"
   | "TERMINATED";
 
 const CONTRACT_OVERRIDES: Partial<Record<ContractLikeStatus, StatusEntry>> = {
   PENDING_SIGNATURE: { label: "Aguardando assinatura", tone: "warning", Icon: Hourglass },
   SIGNED: { label: "Assinado", tone: "ok", Icon: CheckCircle2 },
   ACTIVE: { label: "Ativo", tone: "info", Icon: CheckCircle2 },
+  SUPERSEDED: { label: "Substituído", tone: "neutral", Icon: FileCheck },
   TERMINATED: { label: "Encerrado", tone: "neutral", Icon: Ban },
 };
 

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Clock,
   FileText,
+  Link2,
   MoreHorizontal,
   RefreshCw,
   Send,
@@ -25,6 +26,8 @@ import {
   DropdownMenuTrigger,
 } from "../../../../../shared/ui/dropdown-menu";
 import { CHECKLIST_CATEGORY_LABELS, type DocumentChecklistItem } from "../../../../../shared/data";
+import { getDocumentAnalysisLinks } from "../../../../../shared/documents/analysisIntegration";
+import { ANALYSIS_CRITERION_LABELS, type AnalysisCriterion } from "../../../../../shared/documents/types";
 import type { ChecklistStatsDTO, PartyDTO } from "../../../../../shared/services/deal.service";
 import { PARTY_ROLE_LABELS } from "../../../../../shared/deals/partyLabels";
 import type { DocumentDTO } from "../../../../../shared/services/document.service";
@@ -460,12 +463,14 @@ export function ChecklistItemRow({
   item,
   partyLabel,
   linkedDocument,
+  suggestedCriterion,
   extractionProcessing,
   extractionReady,
   canValidateDocuments,
   onOpenFile,
   onOpenReview,
   onOpenFormReview,
+  onLinkToAnalysis,
   onApprove,
   onReject,
   onSolicit,
@@ -474,12 +479,14 @@ export function ChecklistItemRow({
   item: DocumentChecklistItem;
   partyLabel: string | null;
   linkedDocument?: DocumentDTO;
+  suggestedCriterion?: AnalysisCriterion | null;
   extractionProcessing: boolean;
   extractionReady: boolean;
   canValidateDocuments: boolean;
   onOpenFile: () => void;
   onOpenReview: () => void;
   onOpenFormReview: () => void;
+  onLinkToAnalysis?: (criterion: AnalysisCriterion) => void;
   onApprove: () => void;
   onReject: () => void;
   onSolicit: () => void;
@@ -490,6 +497,12 @@ export function ChecklistItemRow({
   const isRejected = item.status === "rejected";
   const isPending = item.status === "pending";
   const requested = isPending && !!item.solicited;
+  const analysisLinks = linkedDocument && item.partyId
+    ? getDocumentAnalysisLinks(linkedDocument).filter((l) => l.party_id === item.partyId)
+    : [];
+  const canQuickLink =
+    Boolean(onLinkToAnalysis && suggestedCriterion && item.partyId && (isUploaded || isApproved) && item.requestMode !== "form" && item.fileUrl) &&
+    !analysisLinks.some((l) => l.criterion === suggestedCriterion);
 
   const statusIcon = isApproved ? (
     <CheckCircle className="h-4 w-4" />
@@ -549,6 +562,12 @@ export function ChecklistItemRow({
               </Badge>
             )}
             {item.requestMode === "form" && <Badge variant="info">Apenas preenchimento</Badge>}
+            {analysisLinks.map((link) => (
+              <Badge key={`${link.party_id}:${link.criterion}`} variant="success" className="gap-1">
+                <Link2 className="h-2.5 w-2.5" />
+                Análise: {ANALYSIS_CRITERION_LABELS[link.criterion]}
+              </Badge>
+            ))}
             {item.fileName && (
               <span className="max-w-[220px] truncate text-micro text-foreground/80" title={item.fileName}>
                 {item.fileName}
@@ -675,6 +694,11 @@ export function ChecklistItemRow({
             {item.fileUrl && (
               <DropdownMenuItem onSelect={onOpenFile}>
                 <FileText className="mr-2 h-4 w-4" /> Ver arquivo
+              </DropdownMenuItem>
+            )}
+            {canQuickLink && suggestedCriterion && onLinkToAnalysis && (
+              <DropdownMenuItem onSelect={() => onLinkToAnalysis(suggestedCriterion)}>
+                <Link2 className="mr-2 h-4 w-4" /> Associar à Análise ({ANALYSIS_CRITERION_LABELS[suggestedCriterion]})
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />

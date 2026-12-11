@@ -262,7 +262,8 @@ export const currencyToWordsBRL = (value: number): string => {
   const reais = Math.trunc(abs);
   const centavos = Math.round((abs - reais) * 100);
 
-  const realWord = reais === 1 ? 'real' : 'reais';
+  const needsPrepositionDe = reais >= 1_000_000 && reais % 1_000_000 === 0;
+  const realWord = reais === 1 ? 'real' : needsPrepositionDe ? 'de reais' : 'reais';
   const centWord = centavos === 1 ? 'centavo' : 'centavos';
 
   const reaisText = reais > 0 ? `${numberToWordsPTBR(reais)} ${realWord}` : '';

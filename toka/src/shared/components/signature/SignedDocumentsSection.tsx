@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Download, ExternalLink, FileCheck, FileText, Loader2, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
 import { signedContractFilename, useSignedContractDocument } from "./useSignedContractDocument";
 import { signatureService } from "../../services/signature.service";
 import type { Contract, SignatureEnvelope, SignatureEnvelopeDocument } from "../../contracts/types";
+import { canHaveSignedDocument } from "../../contracts/contractSelection";
 
 interface Props {
   contract: Contract | null;
@@ -23,13 +23,7 @@ export function SignedDocumentsSection({ contract, title = "Documentos assinados
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const signedDocument = useSignedContractDocument(contract?.id);
 
-  const status = (contract?.status ?? "").toString().toUpperCase();
-  const contractIsSigned =
-    status === "SIGNED" ||
-    status === "ACTIVE" ||
-    status === "EXPIRED" ||
-    status === "TERMINATED" ||
-    Boolean(contract?.signed_document_url);
+  const contractIsSigned = canHaveSignedDocument(contract?.status, contract?.signed_document_url);
 
   useEffect(() => {
     if (!contractIsSigned || !contract?.id) {

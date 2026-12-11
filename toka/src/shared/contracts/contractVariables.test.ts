@@ -59,5 +59,16 @@ describe("contract variable vocabulary", () => {
     expect(getVariableByKey("broker_captador_name")?.legacyAliasFor).toBe("broker_listing_name");
     expect(getVariableByKey("broker_visitador_name")?.legacyAliasFor).toBe("broker_visiting_name");
     expect(getVariableByKey("broker_fechamento_name")?.legacyAliasFor).toBe("broker_closing_name");
+    expect(getVariableByKey("property_registry_number")?.legacyAliasFor).toBe("property_registration");
+    expect(getVariableByKey("property_cartorio_name")?.legacyAliasFor).toBe("property_notary_office");
+    expect(getVariableByKey("deal_value_words")?.legacyAliasFor).toBe("deal_value_written");
+    expect(getVariableByKey("down_payment_amount")?.legacyAliasFor).toBe("down_payment");
+    expect(getVariableByKey("financed_amount")?.legacyAliasFor).toBe("financed_value");
+    expect(getVariableByKey("contract_duration_months")?.legacyAliasFor).toBe("contract_term_months");
+    expect(getVariableByKey("company_creci")?.category).toBe("Contrato");
+    expect(getVariableByKey("broker_listing_registration")?.category).toBe("Negociação");
+    expect(getVariableByKey("due_diligence_monthly_income")?.category).toBe("Negociação");
+    expect(getVariableByKey("sale_dacao_amount")?.category).toBe("Financeiro");
+    expect(getVariableByKey("sale_first_due_date_written")?.category).toBe("Data");
   });
 });

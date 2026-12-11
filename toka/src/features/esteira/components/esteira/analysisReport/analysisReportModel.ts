@@ -5,6 +5,7 @@ import {
 import { getStageMeta } from "../../../../../shared/deals/dealStages";
 import { partyRoleLabel } from "../../../../../shared/deals/partyLabels";
 import { ANALYSIS_CRITERIA, ANALYSIS_CRITERION_LABELS, criteriaForParty, isCompanyPartyLike } from "../../../../../shared/documents/types";
+import { documentMatchesCriterion, isScopedAnalysisEvidenceForParties } from "../../../../../shared/documents/analysisIntegration";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../../shared/lib/documents";
 import type {
   ChecklistItemDTO,
@@ -557,8 +558,8 @@ export function buildAnalysisReportData({
     const criteria: AnalysisReportCriterion[] = partyCriteria.map((criterion) => {
       const raw = criterionValueFor(dd, criterion);
       const filled = hasFilledValue(raw);
-      const evidencesRaw = documents.filter(
-        (doc) => doc.analysis_party_id === party.id && doc.analysis_criterion === criterion,
+      const evidencesRaw = documents.filter((doc) =>
+        documentMatchesCriterion(doc, party.id, criterion),
       );
       const evidences: AnalysisReportEvidence[] = evidencesRaw.map((doc) => {
         const upIso = doc.upload_date || doc.created_at;
@@ -761,13 +762,7 @@ export function buildAnalysisReportData({
   const filledPct = totalCriteria > 0 ? Math.round((filledCriteria / totalCriteria) * 100) : 0;
 
   const generalDocuments: AnalysisReportGeneralDoc[] = documents
-    .filter(
-      (doc) =>
-        !doc.analysis_party_id ||
-        !doc.analysis_criterion ||
-        !ANALYSIS_CRITERIA.includes(doc.analysis_criterion) ||
-        !activePartyIds.has(doc.analysis_party_id),
-    )
+    .filter((doc) => !isScopedAnalysisEvidenceForParties(doc, activePartyIds))
     .map((doc) => ({
       id: doc.id,
       name: doc.name,

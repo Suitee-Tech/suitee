@@ -46,6 +46,34 @@ func TestExtNormalizeValue(t *testing.T) {
 	if got := extNormalizeValue("uf", "sp"); got != "SP" {
 		t.Fatalf("uf normalize: got %q", got)
 	}
+	if got := extNormalizeValue("currency", "R$ 4.165,00"); got != "4165" {
+		t.Fatalf("currency BR normalize: got %q", got)
+	}
+	if got := extNormalizeValue("currency", "4165.80"); got != "4166" {
+		t.Fatalf("currency dot decimal normalize: got %q", got)
+	}
+	if got := extNormalizeValue("score", "Score: 890 pts"); got != "890" {
+		t.Fatalf("score normalize: got %q", got)
+	}
+}
+
+func TestExtValidateField_CurrencyAndScorePreserveLLMConfidence(t *testing.T) {
+	base, status, _ := extValidateField("currency", "4165", 0.72)
+	if status != domain.ValidationValid || base != 0.72 {
+		t.Fatalf("valid currency: base=%v status=%s, want 0.72 valid", base, status)
+	}
+	low, invStatus, _ := extValidateField("currency", "0", 0.9)
+	if invStatus != domain.ValidationInvalid || low > 0.30 {
+		t.Fatalf("zero currency must be invalid: low=%v status=%s", low, invStatus)
+	}
+	sBase, sStatus, _ := extValidateField("score", "890", 0.88)
+	if sStatus != domain.ValidationValid || sBase != 0.88 {
+		t.Fatalf("valid score: base=%v status=%s", sBase, sStatus)
+	}
+	_, sInv, _ := extValidateField("score", "1500", 0.9)
+	if sInv != domain.ValidationInvalid {
+		t.Fatalf("score > 1000 must be invalid, got %s", sInv)
+	}
 }
 
 func TestExtTierThresholds(t *testing.T) {

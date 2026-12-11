@@ -167,4 +167,31 @@ describe("review-utils", () => {
     expect(acceptedHighConfidenceDecision(p, upperName, upperName.value)).toBe("keep");
     expect(acceptedHighConfidenceDecision(p, emptyBirth, emptyBirth.value)).toBe("apply");
   });
+
+  it("reads, formats and compares monthly_income without divergence noise between BRL and plain digits", () => {
+    const p = party({
+      due_diligence: {
+        cnd_status: "",
+        monthly_income: 4165,
+        status: "PENDING",
+        updated_at: "2026-12-10T00:00:00Z",
+      },
+    });
+    const incomeField = field({
+      name: "monthly_income",
+      label: "Renda mensal (R$)",
+      target: "party.due_diligence.monthly_income",
+      value: "4165",
+      tier: "high",
+    });
+
+    expect(fieldFormat(incomeField)).toBe("currency");
+    expect(currentPartyValue(p, incomeField)).toBe("4165");
+    expect(formatFieldValue(incomeField, "4165")).toContain("4.165");
+    expect(fieldDiverges(p, incomeField, "R$ 4.165,00")).toBe(false);
+    expect(fieldDiverges(p, incomeField, "5500")).toBe(true);
+    expect(parseFieldInput(incomeField, "R$ 4.165,00")).toBe("4165");
+    expect(isFieldInvalid(incomeField, "4165")).toBe(false);
+    expect(isFieldInvalid(incomeField, "0")).toBe(true);
+  });
 });

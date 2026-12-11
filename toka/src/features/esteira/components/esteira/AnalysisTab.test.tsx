@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   getDealById: vi.fn(),
   getAuditLog: vi.fn(),
   updateCriterion: vi.fn(),
+  linkAnalysisEvidence: vi.fn(),
+  unlinkAnalysisEvidence: vi.fn(),
   listCompanyMembers: vi.fn(),
 }));
 
@@ -27,6 +29,8 @@ vi.mock("../../../../shared/services/deal.service", () => ({
     getById: mocks.getDealById,
     getAuditLog: mocks.getAuditLog,
     updatePartyDueDiligenceCriterion: mocks.updateCriterion,
+    linkAnalysisEvidence: mocks.linkAnalysisEvidence,
+    unlinkAnalysisEvidence: mocks.unlinkAnalysisEvidence,
   },
 }));
 
@@ -438,5 +442,48 @@ describe("AnalysisTab async state", () => {
     await waitFor(() => {
       expect(mocks.getDealById).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("contabiliza documentos do checklist associados via analysis_links fora de Documentos de apoio", async () => {
+    mocks.getAnalysisDocuments.mockResolvedValueOnce({
+      data: [
+        {
+          id: "doc-renda-portal",
+          name: "Comprovante de Renda — holerite.pdf",
+          category: "comprovante",
+          status: "pendente",
+          entity_type: "deal",
+          entity_id: "deal-1",
+          analysis_links: [{ party_id: "party-1", criterion: "income" }],
+        },
+        {
+          id: "doc-geral",
+          name: "politica-analise.pdf",
+          category: "comprovante",
+          status: "pendente",
+          entity_type: "analysis",
+          entity_id: "deal-1",
+        },
+      ],
+    });
+
+    const deal = makeDeal(true);
+    deal.parties![0].due_diligence = {
+      status: "PENDING",
+      score_serasa: 750,
+      cnd_status: "OK",
+      legal_opinion: "Aprovado",
+      monthly_income: 4165,
+      updated_at: "2026-12-10T00:00:00.000Z",
+    };
+
+    render(<AnalysisTab dealDetails={deal} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("politica-analise.pdf")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Comprovante de Renda — holerite.pdf")).not.toBeInTheDocument();
+    expect(screen.getByText("Comprovantes anexados")).toBeInTheDocument();
+    expect(screen.getByText("1/4")).toBeInTheDocument();
   });
 });

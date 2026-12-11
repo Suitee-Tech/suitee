@@ -93,7 +93,22 @@ describe("buildContractPlanRows", () => {
     });
 
     expect(rows.map((row) => row.label)).toEqual(["1/2", "2/2"]);
-    expect(rows[1].status).toBe("PAID");
+  });
+
+  it("prioriza cobranças do SaleBillingPlan no plano de venda quando presentes", () => {
+    const rows = buildContractPlanRows({
+      source: "sale",
+      charges: [
+        makeCharge({ id: "s-2", type: "SALE", description: "Parcela 1/2", due_date: "2026-10-10", amount: 50000, total_amount: 50000 }),
+        makeCharge({ id: "s-1", type: "SALE", description: "Sinal / Entrada", due_date: "2026-09-10", amount: 100000, total_amount: 100000, status: "PAID" }),
+      ],
+      invoices: [makeInvoice({ id: "legacy-inv" })],
+    });
+
+    expect(rows.map((row) => row.id)).toEqual(["s-1", "s-2"]);
+    expect(rows[0].label).toBe("Sinal / Entrada");
+    expect(rows[0].status).toBe("PAID");
+    expect(rows[1].label).toBe("Parcela 1/2");
   });
 });
 

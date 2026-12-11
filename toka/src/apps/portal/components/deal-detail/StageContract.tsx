@@ -31,10 +31,15 @@ export function StageContract({
   const totalSigners = signatureView?.total_count ?? deal.signers?.length ?? 0;
   const signedSigners =
     signatureView?.signed_count ?? deal.signers?.filter((s) => s.status === "SIGNED").length ?? 0;
+  const isAmendment = Boolean(signatureView?.is_amendment);
   const allSigned = totalSigners > 0 && signedSigners >= totalSigners;
   const contractSummary = allSigned
-    ? "Todas as assinaturas deste contrato foram concluídas."
-    : "O contrato está pronto para assinatura digital.";
+    ? isAmendment
+      ? "Todas as assinaturas deste aditivo foram concluídas."
+      : "Todas as assinaturas deste contrato foram concluídas."
+    : isAmendment
+      ? "O aditivo contratual está pronto para assinatura digital."
+      : "O contrato está pronto para assinatura digital.";
 
   return (
     <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl space-y-4">

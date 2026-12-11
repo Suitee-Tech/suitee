@@ -19,6 +19,19 @@ export interface ReadjustContractRequest {
   note?: string;
 }
 
+export interface ReadjustIndexQuote {
+  index_name: string;
+  supported: boolean;
+  available: boolean;
+  series_code?: number;
+  accumulated_12m_pct?: number;
+  reference_start?: string;
+  reference_end?: string;
+  months?: number;
+  source: "BCB_SGS" | "MANUAL" | string;
+  message?: string;
+}
+
 export interface AmendContractRequest {
   reason: string;
   start_date?: string;
@@ -49,6 +62,16 @@ export interface TerminationFeeBreakdown {
   fraction_remaining: number;
   cap_applied: boolean;
   reason?: string;
+}
+
+async function fetchSignedFileResponse(endpoint: string): Promise<SignedFileResponse | null> {
+  try {
+    const response = await api.get<any>(endpoint);
+    return unwrapApiData<SignedFileResponse>(response);
+  } catch (err: any) {
+    if (err?.response?.status === 404) return null;
+    throw err;
+  }
 }
 
 export const contractService = {
@@ -97,13 +120,19 @@ export const contractService = {
   },
 
   getSignedFileUrl: async (id: string): Promise<SignedFileResponse | null> => {
-    try {
-      const response = await api.get<any>(`/contracts/${id}/signed-file`);
-      return unwrapApiData<SignedFileResponse>(response);
-    } catch (err: any) {
-      if (err?.response?.status === 404) return null;
-      throw err;
-    }
+    return fetchSignedFileResponse(`/contracts/${id}/signed-file`);
+  },
+
+  sendDistratoForSignature: async (
+    id: string,
+    data?: { document_url?: string; content_html?: string; locale?: string },
+  ): Promise<Contract> => {
+    const response = await api.post<any>(`/contracts/${id}/distrato/send-for-signature`, data ?? {});
+    return unwrapApiData<Contract>(response);
+  },
+
+  getDistratoSignedFileUrl: async (id: string): Promise<SignedFileResponse | null> => {
+    return fetchSignedFileResponse(`/contracts/${id}/distrato/signed-file`);
   },
 
   terminate: async (id: string, data: TerminateContractRequest): Promise<Contract> => {
@@ -120,6 +149,13 @@ export const contractService = {
   readjust: async (id: string, data: ReadjustContractRequest): Promise<Contract> => {
     const response = await api.post<any>(`/contracts/${id}/readjust`, data);
     return unwrapApiData<Contract>(response);
+  },
+
+  getReadjustIndexQuote: async (id: string, index?: string): Promise<ReadjustIndexQuote> => {
+    const response = await api.get<any>(`/contracts/${id}/readjust-index-quote`, {
+      params: index ? { index } : undefined,
+    });
+    return unwrapApiData<ReadjustIndexQuote>(response);
   },
 
   amend: async (id: string, data: AmendContractRequest): Promise<Contract> => {

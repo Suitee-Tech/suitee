@@ -10,6 +10,8 @@ export interface BrokerDTO {
   name: string;
   role: string;
   email?: string;
+  phone?: string;
+  creci?: string;
   avatar?: string;
   active: boolean;
   max_active_leads?: number;
@@ -29,6 +31,8 @@ export interface CreateBrokerDTO {
   name: string;
   role: string;
   email?: string;
+  phone?: string;
+  creci?: string;
   avatar?: string;
   active?: boolean;
   max_active_leads?: number;
@@ -44,6 +48,8 @@ export interface UpdateBrokerDTO {
   name?: string;
   role?: string;
   email?: string;
+  phone?: string;
+  creci?: string;
   avatar?: string;
   active?: boolean;
   max_active_leads?: number;
@@ -88,6 +94,10 @@ class BrokerService {
     return api.get<{ data: BrokerDTO }>(`${this.baseUrl}/${id}`);
   }
 
+  async getMyBroker() {
+    return api.get<{ data: BrokerDTO }>(`${this.baseUrl}/me`);
+  }
+
   async getPerformance(id: string) {
     return api.get<{ data: { sales_volume: number; active_leads: number; conversion_rate: number } }>(
       `${this.baseUrl}/${id}/performance`,
@@ -102,7 +112,9 @@ class BrokerService {
     return api.put<{ data: BrokerDTO }>(`${this.baseUrl}/${id}`, data);
   }
 
-  async updateMyQualification(data: Pick<UpdateBrokerDTO, "specialties" | "regions" | "business_hours">) {
+  async updateMyQualification(
+    data: Pick<UpdateBrokerDTO, "phone" | "creci" | "specialties" | "regions" | "business_hours">,
+  ) {
     return api.patch<{ data: BrokerDTO }>(`${this.baseUrl}/me/qualification`, data);
   }
 

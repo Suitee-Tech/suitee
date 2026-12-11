@@ -1,4 +1,4 @@
-import { useParams, useNavigate, useSearchParams } from "react-router";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router";
 import { openSafeExternalUrl } from "../utils/sanitizeHtmlUrl";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../ui/breadcrumb";
 import { motion, AnimatePresence } from "motion/react";
@@ -80,14 +80,10 @@ import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ResponsiveTable } from "../ui/responsive-table";
 
+import { canAmendContractStatus, canHaveSignedDocument, isRentalContractType } from "../contracts/contractSelection";
+
 function canHaveSignedFile(contract: Pick<Contract, "status" | "signed_document_url">): boolean {
-  return (
-    contract.status === ContractStatus.SIGNED ||
-    contract.status === ContractStatus.ACTIVE ||
-    contract.status === ContractStatus.EXPIRED ||
-    contract.status === ContractStatus.TERMINATED ||
-    Boolean(contract.signed_document_url)
-  );
+  return canHaveSignedDocument(contract.status, contract.signed_document_url);
 }
 
 export function ContractDetails() {
@@ -131,13 +127,14 @@ export function ContractDetails() {
   const [showEditDocument, setShowEditDocument] = useState(false);
   const [showAmend, setShowAmend] = useState(false);
   const [defaultAmendPreset, setDefaultAmendPreset] = useState<"amend" | "renew">("amend");
+  const [sendingDistrato, setSendingDistrato] = useState(false);
+  const [downloadingDistrato, setDownloadingDistrato] = useState(false);
 
   useEffect(() => {
     if (
       contract &&
       searchParams.get("aditivo") === "1" &&
-      (contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) &&
-      !contract.amends_contract_id
+      canAmendContractStatus(contract.status, contract.type)
     ) {
       setDefaultAmendPreset(searchParams.get("renovar") === "1" ? "renew" : "amend");
       setShowAmend(true);
@@ -210,20 +207,15 @@ export function ContractDetails() {
       // Locação é cobrada por `charges` vinculadas ao contrato — não por
       // invoices do negócio. Sem esta leitura o plano financeiro da locação
       // aparecia vazio mesmo com cobranças emitidas e pagas.
-      const rental = (data.type || "").toLowerCase() === "locacao";
-      if (rental) {
-        setPlanLoading(true);
-        chargeService
-          .getAll({ contract_id: contractId, limit: 200 })
-          .then((res) => setCharges(((res as { data?: Charge[] })?.data ?? []) as Charge[]))
-          .catch((error) => {
-            console.error("Falha ao carregar as cobranças da locação", error);
-            setCharges([]);
-          })
-          .finally(() => setPlanLoading(false));
-      } else {
-        setCharges([]);
-      }
+      setPlanLoading(true);
+      chargeService
+        .getAll(data.deal_id ? { deal_id: data.deal_id, limit: 200 } : { contract_id: contractId, limit: 200 })
+        .then((res) => setCharges(((res as { data?: Charge[] })?.data ?? []) as Charge[]))
+        .catch((error) => {
+          console.error("Falha ao carregar as cobranças do contrato", error);
+          setCharges([]);
+        })
+        .finally(() => setPlanLoading(false));
 
       await refreshContractDocuments(contractId);
     } catch (error) {
@@ -277,6 +269,16 @@ export function ContractDetails() {
       if (timer !== undefined) window.clearTimeout(timer);
       window.clearInterval(interval);
     };
+  }, [contract, loadContract]);
+
+  useEffect(() => {
+    if (!contract || contract.status !== ContractStatus.TERMINATED || contract.termination?.distrato_status !== "PENDING") {
+      return;
+    }
+    const interval = window.setInterval(() => {
+      void loadContract(contract.id);
+    }, 15000);
+    return () => window.clearInterval(interval);
   }, [contract, loadContract]);
 
   const invalidateDocumentsQueries = async () => {
@@ -392,7 +394,7 @@ export function ContractDetails() {
 
   // Derivados do contrato precisam ficar antes dos returns condicionais:
   // um hook depois de um `return` muda a ordem das chamadas entre renders.
-  const isRentalContract = (contract?.type || "").toLowerCase() === "locacao";
+  const isRentalContract = isRentalContractType(contract?.type);
   // Locação lê `charges` do contrato; venda lê `invoices` do negócio.
   const planRows = useMemo<ContractPlanRow[]>(
     () =>
@@ -456,12 +458,142 @@ export function ContractDetails() {
     }
   };
 
+  const handleSendDistratoForSignature = async () => {
+    setSendingDistrato(true);
+    try {
+      const updated = await contractService.sendDistratoForSignature(contract.id, { locale: "pt-BR" });
+      setContract(updated);
+      toast.success("Termo de Distrato enviado para assinatura das partes.");
+    } catch (err) {
+      notifyApiError(err, { context: "Enviar Termo de Distrato para assinatura" });
+    } finally {
+      setSendingDistrato(false);
+    }
+  };
+
+  const handleDownloadDistratoSignedPdf = async () => {
+    setDownloadingDistrato(true);
+    try {
+      const signed = await contractService.getDistratoSignedFileUrl(contract.id);
+      if (!signed?.url) {
+        toast.error("O PDF assinado do distrato ainda está sendo processado. Tente novamente em instantes.");
+        return;
+      }
+      openSafeExternalUrl(signed.url, { allowBlob: true });
+    } catch {
+      toast.error("Não foi possível baixar o Termo de Distrato assinado.");
+    } finally {
+      setDownloadingDistrato(false);
+    }
+  };
+
+  const renderTerminationCard = () => {
+    if (!contract.termination) return null;
+    const dStatus = contract.termination.distrato_status;
+    const distratoLabel =
+      dStatus === "SIGNED"
+        ? "Distrato assinado"
+        : dStatus === "PENDING"
+          ? "Distrato em assinatura"
+          : dStatus === "REFUSED"
+            ? "Distrato recusado"
+            : dStatus === "EXPIRED"
+              ? "Distrato expirado"
+              : "Distrato não enviado";
+    const distratoTone =
+      dStatus === "SIGNED"
+        ? "bg-status-success-soft text-status-success border-status-success/30"
+        : dStatus === "PENDING"
+          ? "bg-status-warning-soft text-status-warning border-status-warning/30"
+          : dStatus === "REFUSED" || dStatus === "EXPIRED"
+            ? "bg-status-critical-soft text-status-critical border-status-critical/30"
+            : "bg-muted text-muted-foreground border-border";
+    const canSendDistrato =
+      contract.status === ContractStatus.TERMINATED &&
+      dStatus !== "PENDING" &&
+      dStatus !== "SIGNED" &&
+      (contract.signatories?.length ?? 0) > 0;
+
+    return (
+      <div className="rounded-xl border border-status-critical/30 bg-status-critical-soft p-5">
+        <div className="flex items-start gap-3">
+          <ShieldAlert className="w-5 h-5 text-status-critical mt-0.5 flex-shrink-0" />
+          <div className="flex-1 min-w-0 space-y-2 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-status-critical">
+                Contrato encerrado em {formatISODateBR(contract.termination.terminated_at)}
+              </p>
+              <span className={clsx("inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border", distratoTone)}>
+                {distratoLabel}
+              </span>
+            </div>
+            {contract.termination.reason && <p className="text-foreground">Motivo: {contract.termination.reason}</p>}
+            {contract.termination.distrato_failure_reason && (dStatus === "REFUSED" || dStatus === "EXPIRED") && (
+              <p className="text-xs text-status-critical">
+                Motivo do retorno do distrato: {contract.termination.distrato_failure_reason}
+              </p>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
+              {(contract.termination.early_termination_fee || 0) > 0 && (
+                <div>
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider">Multa</p>
+                  <p className="font-bold text-foreground">{formatCurrency(contract.termination.early_termination_fee || 0)}</p>
+                </div>
+              )}
+              {(contract.termination.security_deposit_return || 0) > 0 && (
+                <div>
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider">Caução devolvida</p>
+                  <p className="font-bold text-foreground">{formatCurrency(contract.termination.security_deposit_return || 0)}</p>
+                </div>
+              )}
+              {(contract.termination.security_deposit_deductions || 0) > 0 && (
+                <div>
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider">Descontos</p>
+                  <p className="font-bold text-foreground">{formatCurrency(contract.termination.security_deposit_deductions || 0)}</p>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {canSendDistrato && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={sendingDistrato}
+                  onClick={() => void handleSendDistratoForSignature()}
+                >
+                  {sendingDistrato ? <Spinner className="w-3.5 h-3.5" /> : <FileSignature className="w-3.5 h-3.5" />}
+                  {dStatus === "REFUSED" || dStatus === "EXPIRED"
+                    ? "Reenviar Termo de Distrato"
+                    : "Enviar Termo de Distrato para Assinatura"}
+                </Button>
+              )}
+              {dStatus === "SIGNED" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={downloadingDistrato}
+                  onClick={() => void handleDownloadDistratoSignedPdf()}
+                >
+                  {downloadingDistrato ? <Spinner className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                  Baixar Distrato Assinado
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const StatusBadge = ({ status }: { status: string }) => {
     const isSendError =
       envelope?.status === "ERROR" &&
       (status === ContractStatus.PENDING_SIGNATURE || status === ContractStatus.PARTIALLY_SIGNED);
     const isAtivo = !isSendError && (status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED);
-    const isEncerrado = status === ContractStatus.TERMINATED || status === ContractStatus.EXPIRED;
+    const isEncerrado =
+      status === ContractStatus.TERMINATED ||
+      status === ContractStatus.EXPIRED ||
+      status === ContractStatus.SUPERSEDED;
     const isParcial = !isSendError && status === ContractStatus.PARTIALLY_SIGNED;
 
     let colorClass = "bg-status-warning-soft text-status-warning border-status-warning/30";
@@ -473,6 +605,7 @@ export function ContractDetails() {
       PARTIALLY_SIGNED: "Parcialmente assinado",
       SIGNED: "Assinado",
       ACTIVE: "Vigente",
+      SUPERSEDED: "Substituído",
       EXPIRED: "Expirado",
       TERMINATED: "Encerrado",
       ERROR: "Erro no envio",
@@ -545,15 +678,26 @@ export function ContractDetails() {
                 {contract.amends_contract_id && (
                   <>
                     {" · "}
-                    <a
-                      href={`/contratos/${contract.amends_contract_id}`}
+                    <Link
+                      to={`/contratos/${contract.amends_contract_id}`}
                       className="text-primary-600 hover:text-primary-700 underline"
                     >
-                      Ver contrato original
-                    </a>
+                      Ver contrato anterior
+                    </Link>
                   </>
                 )}
               </p>
+              {contract.status === ContractStatus.SUPERSEDED && contract.amendments && contract.amendments.length > 0 && (
+                <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5 flex-wrap">
+                  <span>Substituído por aditivo:</span>
+                  <Link
+                    to={`/contratos/${contract.amendments[contract.amendments.length - 1].new_contract_id}`}
+                    className="font-semibold text-primary-600 hover:text-primary-700 underline"
+                  >
+                    Abrir aditivo vigente
+                  </Link>
+                </p>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -588,7 +732,7 @@ export function ContractDetails() {
                     Reajustar
                   </Button>
                 )}
-                {!contract.amends_contract_id && (
+                {canAmendContractStatus(contract.status, contract.type) && (
                   <>
                     {isRentalContract && (
                       <Button
@@ -721,6 +865,7 @@ export function ContractDetails() {
           {activeTab === "geral" && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 space-y-6">
+                {renderTerminationCard()}
                 <div className="bg-card rounded-xl border border-border p-6 shadow-sm">
                   <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
                     <FileText className="w-5 h-5 text-primary-600" />
@@ -735,7 +880,14 @@ export function ContractDetails() {
                     {signedFileLoading ? (
                       <p className="p-4 text-sm text-muted-foreground">Carregando documento assinado...</p>
                     ) : signedFileUrl ? (
-                      <iframe src={signedFileUrl} title="Contrato assinado" className="w-full h-full" />
+                      <iframe
+                        src={signedFileUrl}
+                        title="Contrato assinado"
+                        className={clsx(
+                          "w-full h-full",
+                          (showAmend || showEditDocument || showReadjust || showTerminate || showSendModal || showBillingPlanWizard) && "hidden",
+                        )}
+                      />
                     ) : contractPreviewFile ? (
                       <SuperDocEditor
                         key={`${contract.id}-${contractPreviewFile.size}`}
@@ -885,6 +1037,27 @@ export function ContractDetails() {
                           </div>
                         </div>
                       ))}
+                    {(contract.amendments ?? []).map((entry) => (
+                      <div key={entry.new_contract_id} className="relative pl-6 border-l-2 border-border last:border-transparent">
+                        <div className={clsx("absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 border-card", entry.superseded_at ? "bg-status-info" : "bg-status-warning")} />
+                        <div className="-mt-1.5 space-y-1">
+                          <p className="text-sm font-medium text-foreground">
+                            {entry.superseded_at ? "Aditivo assinado (substituiu este contrato)" : "Aditivo criado"}
+                          </p>
+                          {entry.reason && <p className="text-xs text-muted-foreground">{entry.reason}</p>}
+                          <p className="text-xs text-muted-foreground flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {new Date(entry.superseded_at ?? entry.created_at).toLocaleString("pt-BR")}
+                          </p>
+                          <Link
+                            to={`/contratos/${entry.new_contract_id}`}
+                            className="inline-block text-xs font-semibold text-primary-600 hover:text-primary-700 underline"
+                          >
+                            Ver aditivo
+                          </Link>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -895,39 +1068,7 @@ export function ContractDetails() {
 
           {activeTab === "financeiro" && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-              {contract.termination && (
-                <div className="rounded-xl border border-status-critical/30 bg-status-critical-soft p-5">
-                  <div className="flex items-start gap-3">
-                    <ShieldAlert className="w-5 h-5 text-status-critical mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 min-w-0 space-y-1 text-sm">
-                      <p className="font-bold text-status-critical">
-                        Contrato encerrado em {formatISODateBR(contract.termination.terminated_at)}
-                      </p>
-                      {contract.termination.reason && <p className="text-foreground">Motivo: {contract.termination.reason}</p>}
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
-                        {(contract.termination.early_termination_fee || 0) > 0 && (
-                          <div>
-                            <p className="text-xs text-muted-foreground uppercase tracking-wider">Multa</p>
-                            <p className="font-bold text-foreground">{formatCurrency(contract.termination.early_termination_fee || 0)}</p>
-                          </div>
-                        )}
-                        {(contract.termination.security_deposit_return || 0) > 0 && (
-                          <div>
-                            <p className="text-xs text-muted-foreground uppercase tracking-wider">Caução devolvida</p>
-                            <p className="font-bold text-foreground">{formatCurrency(contract.termination.security_deposit_return || 0)}</p>
-                          </div>
-                        )}
-                        {(contract.termination.security_deposit_deductions || 0) > 0 && (
-                          <div>
-                            <p className="text-xs text-muted-foreground uppercase tracking-wider">Descontos</p>
-                            <p className="font-bold text-foreground">{formatCurrency(contract.termination.security_deposit_deductions || 0)}</p>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
+              {renderTerminationCard()}
 
               <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-border bg-muted flex items-center justify-between gap-3">
@@ -950,7 +1091,7 @@ export function ContractDetails() {
                     </Button>
                   </div>
                 </div>
-                {isRentalContract && charges.length > 0 && <RentalPlanSummary charges={charges} />}
+                {charges.length > 0 && <RentalPlanSummary charges={charges} />}
 
                 {planRows.length === 0 ? (
                   planLoading ? (
@@ -1020,13 +1161,16 @@ export function ContractDetails() {
           )}
 
           {activeTab === "assinatura" && contract && (
-            <ContractSignaturePanel
-              contract={contract}
-              envelope={envelope}
-              onEnvelopeChange={setEnvelope}
-              onContractChange={setContract}
-              onRefresh={() => loadContract(contract.id)}
-            />
+            <div className="space-y-6">
+              {renderTerminationCard()}
+              <ContractSignaturePanel
+                contract={contract}
+                envelope={envelope}
+                onEnvelopeChange={setEnvelope}
+                onContractChange={setContract}
+                onRefresh={() => loadContract(contract.id)}
+              />
+            </div>
           )}
 
           {activeTab === "documentos" && (
@@ -1080,7 +1224,12 @@ export function ContractDetails() {
           open={showReadjust}
           onClose={() => setShowReadjust(false)}
           contract={contract}
-          onCompleted={(updated) => setContract(updated)}
+          onCompleted={(updated) => {
+            setContract(updated);
+            void loadContract(updated.id);
+            void queryClient.invalidateQueries({ queryKey: ["contracts", tenantId ?? "no-tenant"] });
+            void queryClient.invalidateQueries({ queryKey: ["rentals", tenantId ?? "no-tenant"] });
+          }}
         />
       )}
       {contract && (
@@ -1106,13 +1255,17 @@ export function ContractDetails() {
         <BillingPlanWizard
           contractId={contract.id}
           contractType={isRentalContract ? "RENT" : "SALE"}
+          mode={!isRentalContract && contract.status === ContractStatus.DRAFT && contract.deal_id ? "draft" : "commit"}
           // O negócio vinculado alimenta a composição econômica da venda
           // (repasse ao proprietário + comissões) nas cobranças geradas.
           dealId={contract.deal_id || undefined}
           defaultMonthlyAmount={isRentalContract ? contract.value : undefined}
           defaultTotalAmount={!isRentalContract ? contract.value : undefined}
           onClose={() => setShowBillingPlanWizard(false)}
-          onSaved={() => {}}
+          onSaved={() => {
+            setShowBillingPlanWizard(false);
+            void loadContract(contract.id);
+          }}
         />
       )}
     </div>

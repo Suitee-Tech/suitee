@@ -7,6 +7,7 @@ export interface RentalDTO {
   tenant_id: string;
   deal_id: string;
   contract_id: string;
+  previous_contract_ids?: string[];
   property_id: string;
   tenant_lead_id: string;
   owner_lead_id: string;

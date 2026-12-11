@@ -1445,29 +1445,66 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 		return nil, errors.New("party not found")
 	}
 
-	if strings.TrimSpace(name) != "" {
-		d.Parties[partyIdx].Name = strings.TrimSpace(name)
-	}
-	if strings.TrimSpace(document) != "" {
-		d.Parties[partyIdx].Document = strings.TrimSpace(document)
-	}
-	if strings.TrimSpace(birthDate) != "" {
-		d.Parties[partyIdx].BirthDate = strings.TrimSpace(birthDate)
-	}
-	if strings.TrimSpace(phone) != "" {
-		d.Parties[partyIdx].Phone = strings.TrimSpace(phone)
-	}
-	if customFields != nil && len(customFields) > 0 {
-		if d.Parties[partyIdx].CustomFields == nil {
-			d.Parties[partyIdx].CustomFields = map[string]string{}
+	requestedSet := make(map[string]bool, len(item.RequestedFields))
+	for _, f := range item.RequestedFields {
+		switch strings.TrimSpace(f.Key) {
+		case "":
+			continue
+		case "full_name":
+			requestedSet["name"] = true
+		case "cpf":
+			requestedSet["document"] = true
+		default:
+			requestedSet[strings.TrimSpace(f.Key)] = true
 		}
+	}
+	allowsField := func(partyKey string) bool {
+		return len(requestedSet) == 0 || requestedSet[partyKey]
+	}
+
+	now := time.Now()
+	markClient := func(key string) {
+		if d.Parties[partyIdx].FieldProvenance == nil {
+			d.Parties[partyIdx].FieldProvenance = map[string]deal.FieldProvenance{}
+		}
+		d.Parties[partyIdx].FieldProvenance[key] = deal.FieldProvenance{
+			Source:    deal.ProvenanceClient,
+			UpdatedAt: now,
+		}
+	}
+	applyPortalField := func(key, incoming string, dst *string) {
+		trimmed := strings.TrimSpace(incoming)
+		if trimmed == "" || !allowsField(key) {
+			return
+		}
+		existing := strings.TrimSpace(*dst)
+		// Só grava proveniência "client" quando a parte preencheu um campo antes
+		// vazio ou alterou de fato o valor existente (ignora máscara de telefone/CPF).
+		if existing == "" || !sameNormalizedFieldValue(key, trimmed, existing) {
+			*dst = trimmed
+			markClient(key)
+		}
+	}
+
+	applyPortalField("name", name, &d.Parties[partyIdx].Name)
+	applyPortalField("document", document, &d.Parties[partyIdx].Document)
+	applyPortalField("birth_date", birthDate, &d.Parties[partyIdx].BirthDate)
+	applyPortalField("phone", phone, &d.Parties[partyIdx].Phone)
+	if len(customFields) > 0 {
 		for k, v := range customFields {
 			key := strings.TrimSpace(k)
 			val := strings.TrimSpace(v)
-			if key == "" {
+			if key == "" || val == "" || !allowsField(key) {
 				continue
 			}
-			d.Parties[partyIdx].CustomFields[key] = val
+			if d.Parties[partyIdx].CustomFields == nil {
+				d.Parties[partyIdx].CustomFields = map[string]string{}
+			}
+			existing := strings.TrimSpace(d.Parties[partyIdx].CustomFields[key])
+			if existing == "" || !sameNormalizedFieldValue(key, val, existing) {
+				d.Parties[partyIdx].CustomFields[key] = val
+				markClient(key)
+			}
 		}
 	}
 
@@ -1508,7 +1545,6 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 			}
 		}
 		if allFilled {
-			now := time.Now()
 			item.Status = deal.ChecklistUploaded
 			uploadedBy := email
 			if accountID != "" {
@@ -1524,32 +1560,6 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 				RequestedFields: append([]deal.ChecklistRequestedField(nil), item.RequestedFields...),
 				SubmittedBy:     uploadedBy,
 				SubmittedAt:     now,
-			}
-			if d.Parties[partyIdx].FieldProvenance == nil {
-				d.Parties[partyIdx].FieldProvenance = map[string]deal.FieldProvenance{}
-			}
-			markClient := func(key string) {
-				d.Parties[partyIdx].FieldProvenance[key] = deal.FieldProvenance{
-					Source:    deal.ProvenanceClient,
-					UpdatedAt: now,
-				}
-			}
-			if strings.TrimSpace(name) != "" {
-				markClient("name")
-			}
-			if strings.TrimSpace(document) != "" {
-				markClient("document")
-			}
-			if strings.TrimSpace(birthDate) != "" {
-				markClient("birth_date")
-			}
-			if strings.TrimSpace(phone) != "" {
-				markClient("phone")
-			}
-			for key := range customFields {
-				if clean := strings.TrimSpace(key); clean != "" {
-					markClient(clean)
-				}
 			}
 			d.AddHistory(d.Status, uploadedBy, "Checklist item submitted via form: "+item.Name)
 		}

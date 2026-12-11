@@ -24,7 +24,7 @@ func StatusFromContractStatus(s contract.Status) DocumentStatus {
 		return StatusPendenteAssinatura
 	case contract.StatusPartiallySigned:
 		return StatusParcialmenteAssinado
-	case contract.StatusSigned, contract.StatusActive:
+	case contract.StatusSigned, contract.StatusActive, contract.StatusSuperseded:
 		return StatusAssinado
 	case contract.StatusExpired:
 		return StatusExpirado

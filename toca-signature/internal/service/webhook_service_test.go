@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events"
+	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 	"github.com/oginoino/toca/toca-signature/internal/service"
@@ -660,4 +662,89 @@ type appendErrorRepo struct {
 
 func (r *appendErrorRepo) AppendWebhookEvent(_ context.Context, _, _, _ string, _ []byte, _, _ string) (string, error) {
 	return "", errors.New("db connection failed")
+}
+
+// TestWebhookProcess_DistratoPropagatesKind garante que envelopes de distrato
+// propaguem kind="distrato" em started, finished, refused e expired (#436).
+func TestWebhookProcess_DistratoPropagatesKind(t *testing.T) {
+	setupDistrato := func(status envelope.Status) (*fakeRepo, *envelope.SignatureEnvelope, *recordingBus, *service.WebhookService) {
+		repo := newFakeRepo()
+		env := newWebhookEnvelope(t, repo)
+		env.Kind = envelope.EnvelopeKindDistrato
+		env.Status = status
+		bus := &recordingBus{}
+		return repo, env, bus, webhookSvc(repo, bus)
+	}
+
+	t.Run("signature_started", func(t *testing.T) {
+		_, env, bus, svc := setupDistrato(envelope.StatusDraft)
+		err := svc.Process(context.Background(), clicksign.WebhookPayload{
+			Event:    clicksign.WebhookEvent{Name: "signature_started", OccurredAt: time.Now()},
+			Envelope: &clicksign.WebhookEnvelope{ID: env.ExternalEnvelopeID},
+		}, []byte(`{}`), "delivery-dist-started", "1.2.3.4", "sig")
+		require.NoError(t, err)
+		var found bool
+		for _, evt := range bus.published {
+			if started, ok := evt.(pkgevents.SignatureEnvelopeStartedEvent); ok {
+				assert.Equal(t, string(envelope.EnvelopeKindDistrato), started.Data.Kind)
+				found = true
+			}
+		}
+		assert.True(t, found)
+	})
+
+	t.Run("auto_close_finished", func(t *testing.T) {
+		_, env, bus, svc := setupDistrato(envelope.StatusRunning)
+		err := svc.Process(context.Background(), clicksign.WebhookPayload{
+			Event:    clicksign.WebhookEvent{Name: "auto_close", OccurredAt: time.Now()},
+			Envelope: &clicksign.WebhookEnvelope{ID: env.ExternalEnvelopeID},
+			Document: &clicksign.WebhookDocument{SignedFileURL: "https://cdn.example/distrato.pdf"},
+		}, []byte(`{}`), "delivery-dist-fin", "1.2.3.4", "sig")
+		require.NoError(t, err)
+		var found bool
+		for _, evt := range bus.published {
+			if fin, ok := evt.(pkgevents.SignatureEnvelopeFinishedEvent); ok {
+				assert.Equal(t, string(envelope.EnvelopeKindDistrato), fin.Data.Kind)
+				found = true
+			}
+		}
+		assert.True(t, found)
+	})
+
+	t.Run("refusal", func(t *testing.T) {
+		_, env, bus, svc := setupDistrato(envelope.StatusRunning)
+		err := svc.Process(context.Background(), clicksign.WebhookPayload{
+			Event:    clicksign.WebhookEvent{Name: "refusal", OccurredAt: time.Now()},
+			Envelope: &clicksign.WebhookEnvelope{ID: env.ExternalEnvelopeID},
+			Signer:   &clicksign.WebhookSigner{Key: "cs-key-signer-1", RefusedReason: "Divergência na multa"},
+		}, []byte(`{}`), "delivery-dist-ref", "1.2.3.4", "sig")
+		require.NoError(t, err)
+		var found bool
+		for _, evt := range bus.published {
+			if ref, ok := evt.(pkgevents.SignatureRefusedEvent); ok {
+				assert.Equal(t, string(envelope.EnvelopeKindDistrato), ref.Data.Kind)
+				found = true
+			}
+		}
+		assert.True(t, found)
+	})
+
+	t.Run("deadline_expired", func(t *testing.T) {
+		_, env, bus, svc := setupDistrato(envelope.StatusRunning)
+		err := svc.Process(context.Background(), clicksign.WebhookPayload{
+			Event:    clicksign.WebhookEvent{Name: "deadline", OccurredAt: time.Now()},
+			Envelope: &clicksign.WebhookEnvelope{ID: env.ExternalEnvelopeID},
+		}, []byte(`{}`), "delivery-dist-exp", "1.2.3.4", "sig")
+		require.NoError(t, err)
+		var found bool
+		for _, evt := range bus.published {
+			if exp, ok := evt.(pkgevents.SignatureExpiredEvent); ok {
+				assert.Equal(t, string(envelope.EnvelopeKindDistrato), exp.Data.Kind)
+				found = true
+			}
+		}
+		assert.True(t, found)
+	})
+
+	var _ events.Event = pkgevents.SignatureEnvelopeFinishedEvent{}
 }

@@ -114,10 +114,12 @@ type SignatureRefusedEventPayload struct {
 	ContractID         string `json:"contract_id"`
 	EnvelopeID         string `json:"envelope_id"`
 	ExternalEnvelopeID string `json:"external_envelope_id"`
-	SignerID           string `json:"signer_id,omitempty"`
-	Reason             string `json:"reason,omitempty"`
-	RefusedAt          string `json:"refused_at"`
-	Timestamp          string `json:"timestamp"`
+	// Kind — "contract" (default, quando vazio) ou "distrato" (#436).
+	Kind      string `json:"kind,omitempty"`
+	SignerID  string `json:"signer_id,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	RefusedAt string `json:"refused_at"`
+	Timestamp string `json:"timestamp"`
 }
 
 type SignatureRefusedEvent struct {
@@ -145,8 +147,10 @@ type SignatureExpiredEventPayload struct {
 	ContractID         string `json:"contract_id"`
 	EnvelopeID         string `json:"envelope_id"`
 	ExternalEnvelopeID string `json:"external_envelope_id"`
-	ExpiredAt          string `json:"expired_at"`
-	Timestamp          string `json:"timestamp"`
+	// Kind — "contract" (default, quando vazio) ou "distrato" (#436).
+	Kind      string `json:"kind,omitempty"`
+	ExpiredAt string `json:"expired_at"`
+	Timestamp string `json:"timestamp"`
 }
 
 type SignatureExpiredEvent struct {
@@ -175,8 +179,10 @@ type SignatureEnvelopeStartedEventPayload struct {
 	ContractID         string `json:"contract_id"`
 	EnvelopeID         string `json:"envelope_id"`
 	ExternalEnvelopeID string `json:"external_envelope_id"`
-	StartedAt          string `json:"started_at"`
-	Timestamp          string `json:"timestamp"`
+	// Kind — "contract" (default, quando vazio) ou "distrato" (#436).
+	Kind      string `json:"kind,omitempty"`
+	StartedAt string `json:"started_at"`
+	Timestamp string `json:"timestamp"`
 }
 
 type SignatureEnvelopeStartedEvent struct {

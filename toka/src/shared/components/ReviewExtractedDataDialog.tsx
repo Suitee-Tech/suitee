@@ -15,7 +15,9 @@ import { cn } from "../ui/utils";
 import type { PartyDTO } from "../services/deal.service";
 import type { DocumentChecklistItem } from "../data";
 import { dealService } from "../services/deal.service";
-import type { DocumentDTO, ExtractedDocumentDTO, ExtractedFieldDTO } from "../services/document.service";
+import type { AnalysisCriterion, DocumentDTO, ExtractedDocumentDTO, ExtractedFieldDTO } from "../services/document.service";
+import { documentMatchesCriterion } from "../documents/analysisIntegration";
+import { ANALYSIS_CRITERION_LABELS } from "../documents/types";
 import { DocumentInlinePreview } from "./review/DocumentInlinePreview";
 import {
   acceptedHighConfidenceDecision,
@@ -82,6 +84,8 @@ export function ReviewExtractedDataDialog({
   item,
   onApprove,
   onRequestCorrection,
+  suggestedAnalysisCriterion,
+  onLinkToAnalysis,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -94,6 +98,8 @@ export function ReviewExtractedDataDialog({
   item?: DocumentChecklistItem | null;
   onApprove?: () => void | Promise<void>;
   onRequestCorrection?: (reason: string) => void | Promise<void>;
+  suggestedAnalysisCriterion?: AnalysisCriterion | null;
+  onLinkToAnalysis?: (criterion: AnalysisCriterion) => Promise<void>;
 }) {
   const fields = useMemo(() => extraction?.fields ?? [], [extraction]);
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -111,6 +117,18 @@ export function ReviewExtractedDataDialog({
   const [correctionReason, setCorrectionReason] = useState("");
   const [correctionSending, setCorrectionSending] = useState(false);
   const [mobileView, setMobileView] = useState<"document" | "fields">("fields");
+  const [linkToAnalysisChecked, setLinkToAnalysisChecked] = useState(true);
+  const [linkedDuringSession, setLinkedDuringSession] = useState(false);
+
+  const alreadyLinkedToCriterion = Boolean(
+    party &&
+      document &&
+      suggestedAnalysisCriterion &&
+      documentMatchesCriterion(document, party.id, suggestedAnalysisCriterion),
+  );
+  const canOfferAnalysisLink = Boolean(
+    party && suggestedAnalysisCriterion && onLinkToAnalysis && !alreadyLinkedToCriterion && !linkedDuringSession,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -136,7 +154,9 @@ export function ReviewExtractedDataDialog({
     setCorrectionReason("");
     setCorrectionSending(false);
     setMobileView("fields");
-  }, [open, document?.id, fields, party]);
+    setLinkToAnalysisChecked(Boolean(suggestedAnalysisCriterion));
+    setLinkedDuringSession(false);
+  }, [open, document?.id, fields, party, suggestedAnalysisCriterion]);
 
   const updateRow = (name: string, patch: Partial<RowState>) => {
     setApplied(false);
@@ -247,6 +267,18 @@ export function ReviewExtractedDataDialog({
     });
   };
 
+  const syncSuggestedAnalysisLink = async () => {
+    if (!canOfferAnalysisLink || !linkToAnalysisChecked || !suggestedAnalysisCriterion || !onLinkToAnalysis) {
+      return;
+    }
+    try {
+      await onLinkToAnalysis(suggestedAnalysisCriterion);
+      setLinkedDuringSession(true);
+    } catch {
+      /* Link is best-effort alongside OCR apply/approve; caller can notify. */
+    }
+  };
+
   const apply = async () => {
     if (!party || selected.length === 0 || saving) return;
     setSaving(true);
@@ -261,6 +293,7 @@ export function ReviewExtractedDataDialog({
           confidence: field.confidence,
         })),
       });
+      await syncSuggestedAnalysisLink();
       onApplied?.();
       setApplied(true);
     } catch {
@@ -275,6 +308,7 @@ export function ReviewExtractedDataDialog({
     setApproving(true);
     setSaveError("");
     try {
+      await syncSuggestedAnalysisLink();
       await onApprove();
       onOpenChange(false);
     } catch {
@@ -897,6 +931,28 @@ export function ReviewExtractedDataDialog({
                     {correctionSending ? "Enviando..." : "Enviar correção"}
                   </Button>
                 </div>
+              </div>
+            )}
+
+            {canOfferAnalysisLink && suggestedAnalysisCriterion && (
+              <label className="flex flex-none cursor-pointer items-center gap-2 border-t border-border bg-primary/5 px-4 py-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={linkToAnalysisChecked}
+                  onChange={(event) => setLinkToAnalysisChecked(event.target.checked)}
+                />
+                <span>
+                  Associar automaticamente este comprovante ao critério{" "}
+                  <b>{ANALYSIS_CRITERION_LABELS[suggestedAnalysisCriterion]}</b> na etapa de Análise desta parte
+                </span>
+              </label>
+            )}
+
+            {alreadyLinkedToCriterion && suggestedAnalysisCriterion && (
+              <div className="flex flex-none items-center gap-2 border-t border-border bg-status-ok-soft/40 px-4 py-1.5 text-micro font-semibold text-status-ok">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                Já vinculado ao critério {ANALYSIS_CRITERION_LABELS[suggestedAnalysisCriterion]} na Análise desta parte
               </div>
             )}
 

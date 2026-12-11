@@ -291,6 +291,7 @@ describe("PartyDueDiligenceCard async state", () => {
         monthly_income: 5000,
       }),
     );
+    expect(updateCriterion).toHaveBeenCalledWith("cnd", "approved");
   });
 
   it("evita perder rascunho ao sair de ajuste inline para edição completa e sinaliza alterações não salvas", async () => {
@@ -378,5 +379,181 @@ describe("PartyDueDiligenceCard async state", () => {
 
     expect(screen.getByText("1/4 valores · 2/4 completos")).toBeInTheDocument();
     expect(screen.getByText("disp.")).toBeInTheDocument();
+  });
+
+  it("sugere e associa comprovante de renda do checklist com preenchimento de renda identificada pelo OCR", async () => {
+    const user = userEvent.setup();
+    const party = makeParty();
+    party.due_diligence = {
+      status: "PENDING",
+      score_serasa: 720,
+      cnd_status: "OK",
+      legal_opinion: "Sem ressalvas",
+      monthly_income: undefined,
+      updated_at: "2026-12-10T00:00:00.000Z",
+    };
+    const linkChecklist = vi.fn().mockResolvedValue(undefined);
+    const removeEvidence = vi.fn();
+
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={party}
+        onUpdatePartyDueDiligence={vi.fn()}
+        checklistDocuments={[
+          {
+            id: "chk-renda-1",
+            name: "Comprovante de Renda ou Declaração de IR",
+            category: "financeiro",
+            status: "approved",
+            required: true,
+            fileName: "holerite.pdf",
+            fileUrl: "/api/v1/deals/deal-1/checklist/chk-renda-1/download",
+          },
+        ]}
+        dealDocuments={[
+          {
+            id: "doc-chk-renda-1",
+            tenant_id: "tenant-1",
+            name: "Comprovante de Renda — holerite.pdf",
+            file_type: "application/pdf",
+            file_size: 2048,
+            category: "comprovante",
+            status: "pendente",
+            entity_id: "deal-1",
+            entity_type: "deal",
+            checklist_item_id: "chk-renda-1",
+            source: "portal",
+            uploaded_by: "cliente@example.com",
+            upload_date: "2026-12-10T10:00:00Z",
+            signers: [],
+            version: 1,
+            created_at: "2026-12-10T10:00:00Z",
+            updated_at: "2026-12-10T10:00:00Z",
+            extraction: {
+              status: "completed",
+              overall_confidence: 0.92,
+              extracted_at: "2026-12-10T10:01:00Z",
+              fields: [
+                {
+                  name: "monthly_income",
+                  label: "Renda mensal (R$)",
+                  target: "party.due_diligence.monthly_income",
+                  value: "4165",
+                  confidence: 0.92,
+                  tier: "high",
+                  source: "ocr",
+                  validation_status: "valid",
+                },
+              ],
+            },
+          },
+        ]}
+        evidenceByCriterion={{
+          cnd: [
+            {
+              id: "doc-cnd-chk",
+              tenant_id: "tenant-1",
+              name: "Certidão Negativa — cnd.pdf",
+              file_type: "application/pdf",
+              file_size: 1024,
+              category: "fiscal",
+              status: "pendente",
+              entity_id: "deal-1",
+              entity_type: "deal",
+              source: "portal",
+              uploaded_by: "cliente@example.com",
+              upload_date: "2026-12-10T10:00:00Z",
+              signers: [],
+              version: 1,
+              created_at: "2026-12-10T10:00:00Z",
+              updated_at: "2026-12-10T10:00:00Z",
+            },
+          ],
+        }}
+        onLinkChecklistDocument={linkChecklist}
+        onRemoveEvidence={removeEvidence}
+      />,
+    );
+
+    expect(screen.getByText("Sugestão do checklist desta parte")).toBeInTheDocument();
+    expect(screen.getByText(/OCR identificou:/i)).toBeInTheDocument();
+    expect(screen.getByText("Do checklist")).toBeInTheDocument();
+
+    const unlinkBtn = screen.getByRole("button", { name: "Desvincular Certidão Negativa — cnd.pdf de CND" });
+    await user.click(unlinkBtn);
+    expect(removeEvidence).toHaveBeenCalledWith(expect.objectContaining({ id: "doc-cnd-chk" }), "cnd");
+
+    const associateAndApply = screen.getByRole("button", { name: /Associar e aplicar/i });
+    await user.click(associateAndApply);
+
+    expect(linkChecklist).toHaveBeenCalledWith(
+      "income",
+      expect.objectContaining({ id: "chk-renda-1" }),
+      expect.objectContaining({ id: "doc-chk-renda-1" }),
+      expect.objectContaining({ criterion: "income", numericValue: 4165 }),
+    );
+  });
+
+  it("sincroniza automaticamente a revisão para Parecer aprovado e CND negativa/com efeito de negativa sem aprovar pendências", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn().mockResolvedValue(undefined);
+    const updateCriterion = vi.fn().mockResolvedValue(undefined);
+
+    const party: PartyDTO = {
+      ...makeParty("party-1"),
+      due_diligence: {
+        status: "PENDING",
+        score_serasa: 750,
+        cnd_status: "",
+        legal_opinion: "",
+        criteria: {
+          cnd: { status: "pending" },
+          legal_opinion: { status: "pending" },
+        },
+        updated_at: "2026-12-10T10:00:00.000Z",
+      },
+    };
+
+    render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={party}
+        onUpdatePartyDueDiligence={update}
+        onUpdateCriterion={updateCriterion}
+      />,
+    );
+
+    // Parecer: Aprovado com ressalvas deve inferir Revisão -> Aprovado
+    await user.click(screen.getByRole("button", { name: "Preencher Parecer" }));
+    await user.click(screen.getByRole("button", { name: "Aprovado com ressalvas" }));
+    expect(screen.getByText("Revisão ao salvar: Aprovado")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar Parecer" }));
+    expect(update).toHaveBeenCalledWith(
+      "deal-1",
+      "party-1",
+      expect.objectContaining({ legal_opinion: "Aprovado com ressalvas" }),
+    );
+    expect(updateCriterion).toHaveBeenCalledWith("legal_opinion", "approved");
+
+    updateCriterion.mockClear();
+
+    // CND: Positiva com efeito de negativa -> approved; Positiva (Com pendências) -> in_review
+    await user.click(screen.getByRole("button", { name: "Preencher CND" }));
+    await user.click(screen.getByRole("button", { name: "Positiva (Com pendências)" }));
+    expect(screen.getByText("Revisão ao salvar: Em análise")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Positiva com efeito de negativa" }));
+    expect(screen.getByText("Revisão ao salvar: Aprovado")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar CND" }));
+    expect(updateCriterion).toHaveBeenCalledWith("cnd", "approved");
+
+    updateCriterion.mockClear();
+
+    // Salvando CND com pendências não aprova automaticamente
+    await user.click(screen.getByRole("button", { name: "Preencher CND" }));
+    await user.click(screen.getByRole("button", { name: "Positiva (Com pendências)" }));
+    await user.click(screen.getByRole("button", { name: "Salvar CND" }));
+    expect(updateCriterion).toHaveBeenCalledWith("cnd", "in_review");
   });
 });

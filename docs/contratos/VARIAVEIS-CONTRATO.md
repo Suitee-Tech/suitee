@@ -1,7 +1,5 @@
 # Variáveis de contrato — referência
 
-# Variáveis de contrato
-
 Esta referência lista as variáveis que podem ser usadas nos modelos DOCX de
 contrato e explica como cada tipo funciona no painel do editor.
 
@@ -81,9 +79,10 @@ apenas sábados e domingos; feriados não são considerados.
 
 ## Empresa, partes e contrato
 
-- `{{company_name}}`, `{{company_legal_name}}`, `{{company_document}}`,
-  `{{company_email}}`, `{{company_phone}}` e `{{company_address}}` vêm da
-  empresa logada.
+- `{{company_name}}`, `{{company_legal_name}}`, `{{company_document}}`, `{{company_creci}}`,
+  `{{company_email}}`, `{{company_phone}}`, `{{company_website}}`, `{{company_address}}`
+  (e seus subcampos `{{company_address_street}}` … `{{company_address_zip}}`) vêm da
+  empresa logada e de suas configurações.
 - `{{sellers}}` e `{{landlords}}` repetem o trecho para cada parte do papel.
 - `{{signers}}` lista os signatários do envelope.
 - `{{contract_*}}` traz dados do contrato; quando o contrato ainda não foi
@@ -162,7 +161,7 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{guardian}}` | Tutor (Objeto) — Acesse os campos da parte principal com ponto. | `{{guardian.name}} — {{guardian.document}}, {{guardian.address}}` |
 | `{{curator}}` | Curador (Objeto) — Acesse os campos da parte principal com ponto. | `{{curator.name}} — {{curator.document}}, {{curator.address}}` |
 
-### Partes (568)
+### Partes (652)
 
 | Variável | O que entrega | Exemplo |
 |---|---|---|
@@ -254,11 +253,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{guarantor_3_phone}}` | Fiador 3 (Telefone) | — |
 | `{{guarantor_4_phone}}` | Fiador 4 (Telefone) | — |
 | `{{guarantor_5_phone}}` | Fiador 5 (Telefone) | — |
+| `{{buyers_emails_list}}` | Comprador (emails_list) | — |
+| `{{buyers_phones_list}}` | Comprador (phones_list) | — |
 | `{{buyer_birth_date}}` | Comprador: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_birth_date_iso}}` | Comprador: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_identity_document}}` | Comprador: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{buyer_rg_issuer}}` | Comprador: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_nationality}}` | Comprador: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_marital_status}}` | Comprador: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{buyer_marital_regime}}` | Comprador: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{buyer_birth_place}}` | Comprador: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_occupation}}` | Comprador: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_address_street}}` | Comprador: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_address_number}}` | Comprador: Número — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -273,16 +277,23 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{buyer_spouse_name}}` | Comprador: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_spouse_document}}` | Comprador: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_spouse_email}}` | Comprador: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{buyer_spouse_phone}}` | Comprador: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_representative_name}}` | Comprador: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_representative_document}}` | Comprador: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_representative_email}}` | Comprador: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{buyer_representative_phone}}` | Comprador: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_representation_type}}` | Comprador: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{buyer_represented_party_names_list}}` | Comprador: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{tenants_emails_list}}` | Inquilino (emails_list) | — |
+| `{{tenants_phones_list}}` | Inquilino (phones_list) | — |
 | `{{tenant_birth_date}}` | Inquilino: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_birth_date_iso}}` | Inquilino: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_identity_document}}` | Inquilino: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{tenant_rg_issuer}}` | Inquilino: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_nationality}}` | Inquilino: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_marital_status}}` | Inquilino: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{tenant_marital_regime}}` | Inquilino: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{tenant_birth_place}}` | Inquilino: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_occupation}}` | Inquilino: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_address_street}}` | Inquilino: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_address_number}}` | Inquilino: Número — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -297,16 +308,23 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{tenant_spouse_name}}` | Inquilino: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_spouse_document}}` | Inquilino: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_spouse_email}}` | Inquilino: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{tenant_spouse_phone}}` | Inquilino: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_representative_name}}` | Inquilino: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_representative_document}}` | Inquilino: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_representative_email}}` | Inquilino: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{tenant_representative_phone}}` | Inquilino: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_representation_type}}` | Inquilino: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{tenant_represented_party_names_list}}` | Inquilino: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{owners_emails_list}}` | Proprietário (emails_list) | — |
+| `{{owners_phones_list}}` | Proprietário (phones_list) | — |
 | `{{owner_birth_date}}` | Proprietário: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_birth_date_iso}}` | Proprietário: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_identity_document}}` | Proprietário: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{owner_rg_issuer}}` | Proprietário: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_nationality}}` | Proprietário: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_marital_status}}` | Proprietário: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{owner_marital_regime}}` | Proprietário: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{owner_birth_place}}` | Proprietário: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_occupation}}` | Proprietário: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_address}}` | Proprietário: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_address_street}}` | Proprietário: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -322,20 +340,27 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{owner_spouse_name}}` | Proprietário: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_spouse_document}}` | Proprietário: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_spouse_email}}` | Proprietário: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{owner_spouse_phone}}` | Proprietário: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_representative_name}}` | Proprietário: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_representative_document}}` | Proprietário: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_representative_email}}` | Proprietário: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{owner_representative_phone}}` | Proprietário: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_representation_type}}` | Proprietário: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{owner_represented_party_names_list}}` | Proprietário: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{sellers_count}}` | Vendedor (count) | — |
 | `{{sellers_primary_name}}` | Vendedor (primary_name) | — |
 | `{{sellers_names_list}}` | Vendedor (names_list) | — |
 | `{{sellers_documents_list}}` | Vendedor (documents_list) | — |
+| `{{sellers_emails_list}}` | Vendedor (emails_list) | — |
+| `{{sellers_phones_list}}` | Vendedor (phones_list) | — |
 | `{{seller_birth_date}}` | Vendedor: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_birth_date_iso}}` | Vendedor: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_identity_document}}` | Vendedor: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{seller_rg_issuer}}` | Vendedor: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_nationality}}` | Vendedor: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_marital_status}}` | Vendedor: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{seller_marital_regime}}` | Vendedor: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{seller_birth_place}}` | Vendedor: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_occupation}}` | Vendedor: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_address_street}}` | Vendedor: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_address_number}}` | Vendedor: Número — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -350,9 +375,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{seller_spouse_name}}` | Vendedor: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_spouse_document}}` | Vendedor: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_spouse_email}}` | Vendedor: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{seller_spouse_phone}}` | Vendedor: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_representative_name}}` | Vendedor: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_representative_document}}` | Vendedor: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_representative_email}}` | Vendedor: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{seller_representative_phone}}` | Vendedor: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_representation_type}}` | Vendedor: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_represented_party_names_list}}` | Vendedor: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{seller_2_name}}` | Vendedor 2: Nome | — |
@@ -375,11 +402,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{landlords_primary_name}}` | Locador (primary_name) | — |
 | `{{landlords_names_list}}` | Locador (names_list) | — |
 | `{{landlords_documents_list}}` | Locador (documents_list) | — |
+| `{{landlords_emails_list}}` | Locador (emails_list) | — |
+| `{{landlords_phones_list}}` | Locador (phones_list) | — |
 | `{{landlord_birth_date}}` | Locador: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_birth_date_iso}}` | Locador: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_identity_document}}` | Locador: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{landlord_rg_issuer}}` | Locador: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_nationality}}` | Locador: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_marital_status}}` | Locador: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{landlord_marital_regime}}` | Locador: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{landlord_birth_place}}` | Locador: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_occupation}}` | Locador: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_address_street}}` | Locador: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_address_number}}` | Locador: Número — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -394,9 +426,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{landlord_spouse_name}}` | Locador: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_spouse_document}}` | Locador: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_spouse_email}}` | Locador: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{landlord_spouse_phone}}` | Locador: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_representative_name}}` | Locador: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_representative_document}}` | Locador: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_representative_email}}` | Locador: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{landlord_representative_phone}}` | Locador: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_representation_type}}` | Locador: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_represented_party_names_list}}` | Locador: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{landlord_2_name}}` | Locador 2: Nome | — |
@@ -415,11 +449,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{landlord_5_document}}` | Locador 5: CPF/CNPJ | — |
 | `{{landlord_5_email}}` | Locador 5: Email | — |
 | `{{landlord_5_phone}}` | Locador 5: Telefone | — |
+| `{{guarantors_emails_list}}` | Fiador (emails_list) | — |
+| `{{guarantors_phones_list}}` | Fiador (phones_list) | — |
 | `{{guarantor_birth_date}}` | Fiador: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_birth_date_iso}}` | Fiador: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_identity_document}}` | Fiador: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guarantor_rg_issuer}}` | Fiador: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_nationality}}` | Fiador: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_marital_status}}` | Fiador: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guarantor_marital_regime}}` | Fiador: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guarantor_birth_place}}` | Fiador: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_occupation}}` | Fiador: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_address}}` | Fiador: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_address_street}}` | Fiador: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -435,20 +474,27 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{guarantor_spouse_name}}` | Fiador: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_spouse_document}}` | Fiador: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_spouse_email}}` | Fiador: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guarantor_spouse_phone}}` | Fiador: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_representative_name}}` | Fiador: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_representative_document}}` | Fiador: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_representative_email}}` | Fiador: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guarantor_representative_phone}}` | Fiador: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_representation_type}}` | Fiador: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guarantor_represented_party_names_list}}` | Fiador: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witnesses_count}}` | Testemunha (count) | — |
 | `{{witnesses_primary_name}}` | Testemunha (primary_name) | — |
 | `{{witnesses_names_list}}` | Testemunha (names_list) | — |
 | `{{witnesses_documents_list}}` | Testemunha (documents_list) | — |
+| `{{witnesses_emails_list}}` | Testemunha (emails_list) | — |
+| `{{witnesses_phones_list}}` | Testemunha (phones_list) | — |
 | `{{witness_birth_date}}` | Testemunha: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_birth_date_iso}}` | Testemunha: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_identity_document}}` | Testemunha: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{witness_rg_issuer}}` | Testemunha: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_nationality}}` | Testemunha: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_marital_status}}` | Testemunha: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{witness_marital_regime}}` | Testemunha: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{witness_birth_place}}` | Testemunha: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_occupation}}` | Testemunha: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_address}}` | Testemunha: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_address_street}}` | Testemunha: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -464,9 +510,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{witness_spouse_name}}` | Testemunha: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_spouse_document}}` | Testemunha: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_spouse_email}}` | Testemunha: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{witness_spouse_phone}}` | Testemunha: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_representative_name}}` | Testemunha: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_representative_document}}` | Testemunha: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_representative_email}}` | Testemunha: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{witness_representative_phone}}` | Testemunha: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_representation_type}}` | Testemunha: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_represented_party_names_list}}` | Testemunha: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{witness_name}}` | Testemunha 1: Nome | — |
@@ -493,11 +541,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{spouses_primary_name}}` | Cônjuge (primary_name) | — |
 | `{{spouses_names_list}}` | Cônjuge (names_list) | — |
 | `{{spouses_documents_list}}` | Cônjuge (documents_list) | — |
+| `{{spouses_emails_list}}` | Cônjuge (emails_list) | — |
+| `{{spouses_phones_list}}` | Cônjuge (phones_list) | — |
 | `{{spouse_birth_date}}` | Cônjuge: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_birth_date_iso}}` | Cônjuge: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_identity_document}}` | Cônjuge: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{spouse_rg_issuer}}` | Cônjuge: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_nationality}}` | Cônjuge: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_marital_status}}` | Cônjuge: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{spouse_marital_regime}}` | Cônjuge: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{spouse_birth_place}}` | Cônjuge: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_occupation}}` | Cônjuge: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_address}}` | Cônjuge: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_address_street}}` | Cônjuge: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -513,9 +566,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{spouse_spouse_name}}` | Cônjuge: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_spouse_document}}` | Cônjuge: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_spouse_email}}` | Cônjuge: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{spouse_spouse_phone}}` | Cônjuge: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_representative_name}}` | Cônjuge: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_representative_document}}` | Cônjuge: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_representative_email}}` | Cônjuge: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{spouse_representative_phone}}` | Cônjuge: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_representation_type}}` | Cônjuge: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_represented_party_names_list}}` | Cônjuge: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{spouse_name}}` | Cônjuge 1: Nome | — |
@@ -542,11 +597,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{attorneys_primary_name}}` | Procurador (primary_name) | — |
 | `{{attorneys_names_list}}` | Procurador (names_list) | — |
 | `{{attorneys_documents_list}}` | Procurador (documents_list) | — |
+| `{{attorneys_emails_list}}` | Procurador (emails_list) | — |
+| `{{attorneys_phones_list}}` | Procurador (phones_list) | — |
 | `{{attorney_birth_date}}` | Procurador: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_birth_date_iso}}` | Procurador: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_identity_document}}` | Procurador: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{attorney_rg_issuer}}` | Procurador: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_nationality}}` | Procurador: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_marital_status}}` | Procurador: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{attorney_marital_regime}}` | Procurador: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{attorney_birth_place}}` | Procurador: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_occupation}}` | Procurador: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_address}}` | Procurador: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_address_street}}` | Procurador: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -562,9 +622,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{attorney_spouse_name}}` | Procurador: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_spouse_document}}` | Procurador: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_spouse_email}}` | Procurador: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{attorney_spouse_phone}}` | Procurador: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_representative_name}}` | Procurador: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_representative_document}}` | Procurador: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_representative_email}}` | Procurador: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{attorney_representative_phone}}` | Procurador: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_representation_type}}` | Procurador: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_represented_party_names_list}}` | Procurador: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{attorney_name}}` | Procurador 1: Nome | — |
@@ -591,11 +653,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{legal_representatives_primary_name}}` | Representante legal (primary_name) | — |
 | `{{legal_representatives_names_list}}` | Representante legal (names_list) | — |
 | `{{legal_representatives_documents_list}}` | Representante legal (documents_list) | — |
+| `{{legal_representatives_emails_list}}` | Representante legal (emails_list) | — |
+| `{{legal_representatives_phones_list}}` | Representante legal (phones_list) | — |
 | `{{legal_representative_birth_date}}` | Representante legal: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_birth_date_iso}}` | Representante legal: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_identity_document}}` | Representante legal: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{legal_representative_rg_issuer}}` | Representante legal: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_nationality}}` | Representante legal: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_marital_status}}` | Representante legal: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{legal_representative_marital_regime}}` | Representante legal: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{legal_representative_birth_place}}` | Representante legal: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_occupation}}` | Representante legal: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_address}}` | Representante legal: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_address_street}}` | Representante legal: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -611,9 +678,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{legal_representative_spouse_name}}` | Representante legal: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_spouse_document}}` | Representante legal: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_spouse_email}}` | Representante legal: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{legal_representative_spouse_phone}}` | Representante legal: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_representative_name}}` | Representante legal: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_representative_document}}` | Representante legal: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_representative_email}}` | Representante legal: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{legal_representative_representative_phone}}` | Representante legal: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_representation_type}}` | Representante legal: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_represented_party_names_list}}` | Representante legal: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{legal_representative_name}}` | Representante legal 1: Nome | — |
@@ -640,11 +709,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{guardians_primary_name}}` | Tutor (primary_name) | — |
 | `{{guardians_names_list}}` | Tutor (names_list) | — |
 | `{{guardians_documents_list}}` | Tutor (documents_list) | — |
+| `{{guardians_emails_list}}` | Tutor (emails_list) | — |
+| `{{guardians_phones_list}}` | Tutor (phones_list) | — |
 | `{{guardian_birth_date}}` | Tutor: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_birth_date_iso}}` | Tutor: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_identity_document}}` | Tutor: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guardian_rg_issuer}}` | Tutor: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_nationality}}` | Tutor: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_marital_status}}` | Tutor: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guardian_marital_regime}}` | Tutor: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guardian_birth_place}}` | Tutor: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_occupation}}` | Tutor: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_address}}` | Tutor: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_address_street}}` | Tutor: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -660,9 +734,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{guardian_spouse_name}}` | Tutor: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_spouse_document}}` | Tutor: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_spouse_email}}` | Tutor: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guardian_spouse_phone}}` | Tutor: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_representative_name}}` | Tutor: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_representative_document}}` | Tutor: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_representative_email}}` | Tutor: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{guardian_representative_phone}}` | Tutor: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_representation_type}}` | Tutor: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_represented_party_names_list}}` | Tutor: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{guardian_name}}` | Tutor 1: Nome | — |
@@ -689,11 +765,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{curators_primary_name}}` | Curador (primary_name) | — |
 | `{{curators_names_list}}` | Curador (names_list) | — |
 | `{{curators_documents_list}}` | Curador (documents_list) | — |
+| `{{curators_emails_list}}` | Curador (emails_list) | — |
+| `{{curators_phones_list}}` | Curador (phones_list) | — |
 | `{{curator_birth_date}}` | Curador: Data de nascimento — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_birth_date_iso}}` | Curador: Nascimento (ISO) — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_identity_document}}` | Curador: RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{curator_rg_issuer}}` | Curador: Órgão expedidor do RG — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_nationality}}` | Curador: Nacionalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_marital_status}}` | Curador: Estado civil — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{curator_marital_regime}}` | Curador: Regime de bens — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{curator_birth_place}}` | Curador: Naturalidade — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_occupation}}` | Curador: Profissão — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_address}}` | Curador: Endereço completo — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_address_street}}` | Curador: Logradouro — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
@@ -709,9 +790,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{curator_spouse_name}}` | Curador: Nome do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_spouse_document}}` | Curador: Documento do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_spouse_email}}` | Curador: Email do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{curator_spouse_phone}}` | Curador: Telefone do cônjuge — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_representative_name}}` | Curador: Nome do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_representative_document}}` | Curador: Documento do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_representative_email}}` | Curador: Email do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
+| `{{curator_representative_phone}}` | Curador: Telefone do representante — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_representation_type}}` | Curador: Tipo de representação — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_represented_party_names_list}}` | Curador: Nomes das partes representadas — Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio. | — |
 | `{{curator_name}}` | Curador 1: Nome | — |
@@ -735,7 +818,7 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{curator_5_email}}` | Curador 5: Email | — |
 | `{{curator_5_phone}}` | Curador 5: Telefone | — |
 
-### Imóvel (42)
+### Imóvel (52)
 
 | Variável | O que entrega | Exemplo |
 |---|---|---|
@@ -763,6 +846,8 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{property_owner_names}}` | Nomes dos Proprietários | — |
 | `{{property_capturing_brokers_count}}` | Quantidade de Corretores (Captação) | — |
 | `{{property_capturing_brokers_summary}}` | Corretores de Captação (Resumo) | — |
+| `{{property_keys_count}}` | Chaves do Imóvel (Quantidade) | — |
+| `{{property_keys_codes}}` | Chaves do Imóvel (Códigos) | — |
 | `{{property_id}}` | ID do imóvel | — |
 | `{{property_description}}` | Descrição do imóvel | — |
 | `{{property_status}}` | Status do imóvel | — |
@@ -781,8 +866,16 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{property_amenities_list}}` | Comodidades do imóvel | — |
 | `{{property_capture_exclusivity}}` | Exclusividade da captação | — |
 | `{{property_intermediation_contract_id}}` | ID do contrato de intermediação | — |
+| `{{property_notary_office}}` | Cartório de Registro | — |
+| `{{property_deed_status}}` | Situação da Escritura | — |
+| `{{property_sale_price_written}}` | Preço de Venda por Extenso | — |
+| `{{property_rent_price_written}}` | Preço de Locação por Extenso | — |
+| `{{property_condominium_fee_written}}` | Condomínio por Extenso | — |
+| `{{property_property_tax_written}}` | IPTU por Extenso | — |
+| `{{property_registry_number}}` | Matrícula do Imóvel — Compatibilidade com modelos existentes. Prefira {{property_registration}}. | — |
+| `{{property_cartorio_name}}` | Cartório de Registro — Compatibilidade com modelos existentes. Prefira {{property_notary_office}}. | — |
 
-### Negócio (8)
+### Negócio (13)
 
 | Variável | O que entrega | Exemplo |
 |---|---|---|
@@ -794,8 +887,13 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{commission_value}}` | Valor da Comissão | — |
 | `{{commission_pct}}` | Porcentagem da Comissão | — |
 | `{{payment_method}}` | Forma de Pagamento | — |
+| `{{down_payment_written}}` | Valor de Entrada por Extenso | — |
+| `{{installment_value_written}}` | Valor da Parcela por Extenso | — |
+| `{{commission_value_written}}` | Valor da Comissão por Extenso | — |
+| `{{deal_value_words}}` | Valor por Extenso — Compatibilidade com modelos existentes. Prefira {{deal_value_written}}. | — |
+| `{{down_payment_amount}}` | Valor de Entrada — Compatibilidade com modelos existentes. Prefira {{down_payment}}. | — |
 
-### Negociação (50)
+### Negociação (63)
 
 | Variável | O que entrega | Exemplo |
 |---|---|---|
@@ -813,6 +911,7 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{broker_primary_id}}` | Corretor Responsável (ID) | — |
 | `{{broker_primary_name}}` | Corretor Responsável (Nome) | — |
 | `{{broker_primary_email}}` | Corretor Responsável (Email) | — |
+| `{{broker_primary_phone}}` | Corretor Responsável (Telefone) | — |
 | `{{broker_participations_count}}` | Participações de Corretores (Qtd) | — |
 | `{{broker_participations_summary}}` | Participações de Corretores (Resumo) | — |
 | `{{broker_captador_name}}` | Corretor Captador (Nome) — Compatibilidade com modelos existentes. Prefira {{broker_listing_name}}. | — |
@@ -839,18 +938,30 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{proposal_counter_value}}` | Valor da contraproposta | — |
 | `{{proposal_notes}}` | Observações da proposta | — |
 | `{{proposal_created_at}}` | Data da proposta | — |
+| `{{proposal_value_written}}` | Valor da proposta por extenso | — |
 | `{{broker_primary_registration}}` | CRECI do corretor responsável (captação) | — |
+| `{{broker_listing_pct}}` | Percentual do corretor captador (%) | — |
+| `{{broker_visiting_pct}}` | Percentual do corretor visitador (%) | — |
+| `{{broker_closing_pct}}` | Percentual do corretor de fechamento (%) | — |
+| `{{due_diligence_monthly_income}}` | Análise (Renda Mensal) | — |
+| `{{due_diligence_monthly_income_written}}` | Renda Mensal por Extenso | — |
 | `{{broker_listing_id}}` | Corretor captador: ID | — |
 | `{{broker_listing_name}}` | Corretor captador: Nome | — |
 | `{{broker_listing_email}}` | Corretor captador: Email | — |
+| `{{broker_listing_phone}}` | Corretor captador: Telefone | — |
+| `{{broker_listing_registration}}` | CRECI do corretor captador | — |
 | `{{broker_visiting_id}}` | Corretor visitador: ID | — |
 | `{{broker_visiting_name}}` | Corretor visitador: Nome | — |
 | `{{broker_visiting_email}}` | Corretor visitador: Email | — |
+| `{{broker_visiting_phone}}` | Corretor visitador: Telefone | — |
+| `{{broker_visiting_registration}}` | Corretor visitador: CRECI | — |
 | `{{broker_closing_id}}` | Corretor de fechamento: ID | — |
 | `{{broker_closing_name}}` | Corretor de fechamento: Nome | — |
 | `{{broker_closing_email}}` | Corretor de fechamento: Email | — |
+| `{{broker_closing_phone}}` | Corretor de fechamento: Telefone | — |
+| `{{broker_closing_registration}}` | Corretor de fechamento: CRECI | — |
 
-### Financeiro (9)
+### Financeiro (26)
 
 | Variável | O que entrega | Exemplo |
 |---|---|---|
@@ -863,17 +974,43 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{rent_first_charge_type}}` | Tipo do Primeiro Aluguel | — |
 | `{{rent_first_charge_type_label}}` | Tipo do Primeiro Aluguel (Texto) | — |
 | `{{rent_standard_due_date}}` | Próximo Vencimento Padrão (Data) | — |
+| `{{rent_bundled_items_summary}}` | Itens Embutidos no Aluguel (Resumo) | — |
+| `{{rent_bundled_items_total}}` | Total dos Itens Embutidos no Aluguel | — |
+| `{{utility_accounts_summary}}` | Contas de Consumo e Taxas (Resumo) | — |
+| `{{sale_payment_mode}}` | Modalidade de Pagamento (Venda) | — |
+| `{{sale_first_due_date}}` | Vencimento da 1ª Parcela (Venda) | — |
+| `{{sale_recurrence_interval_days}}` | Intervalo entre Parcelas (Dias) | — |
+| `{{sale_dacao_amount}}` | Valor em Dação em Pagamento | — |
+| `{{sale_dacao_amount_written}}` | Dação em Pagamento por Extenso | — |
+| `{{sale_dacao_description}}` | Descrição da Dação em Pagamento | — |
+| `{{sale_troca_amount}}` | Valor em Permuta / Troca | — |
+| `{{sale_troca_amount_written}}` | Permuta / Troca por Extenso | — |
+| `{{sale_troca_description}}` | Descrição da Permuta / Troca | — |
+| `{{sale_saldo_amount}}` | Saldo Remanescente (Venda) | — |
+| `{{sale_saldo_amount_written}}` | Saldo Remanescente por Extenso | — |
+| `{{sale_saldo_due_date}}` | Vencimento do Saldo Remanescente | — |
+| `{{sale_saldo_description}}` | Descrição do Saldo Remanescente | — |
+| `{{financed_amount}}` | Valor Financiado — Compatibilidade com modelos existentes. Prefira {{financed_value}}. | — |
 
-### Contrato (29)
+### Contrato (42)
 
 | Variável | O que entrega | Exemplo |
 |---|---|---|
 | `{{company_name}}` | Nome da Imobiliária | — |
 | `{{company_legal_name}}` | Razão Social da Imobiliária | — |
 | `{{company_document}}` | CNPJ da Imobiliária | — |
+| `{{company_creci}}` | CRECI da Imobiliária | — |
 | `{{company_email}}` | Email da Imobiliária | — |
 | `{{company_phone}}` | Telefone da Imobiliária | — |
+| `{{company_website}}` | Site da Imobiliária | — |
 | `{{company_address}}` | Endereço da Imobiliária | — |
+| `{{company_address_street}}` | Logradouro da Imobiliária | — |
+| `{{company_address_number}}` | Número da Imobiliária | — |
+| `{{company_address_complement}}` | Complemento da Imobiliária | — |
+| `{{company_address_district}}` | Bairro da Imobiliária | — |
+| `{{company_address_city}}` | Cidade da Imobiliária | — |
+| `{{company_address_state}}` | UF da Imobiliária | — |
+| `{{company_address_zip}}` | CEP da Imobiliária | — |
 | `{{contract_id}}` | ID do Contrato | — |
 | `{{contract_display_id}}` | Código do Contrato | — |
 | `{{contract_status}}` | Status do Contrato | — |
@@ -887,8 +1024,11 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{contract_start_date_iso}}` | Data Início (ISO) | — |
 | `{{contract_end_date_iso}}` | Data Término (ISO) | — |
 | `{{contract_term_months}}` | Prazo do Contrato (Meses) | — |
+| `{{inspection_entry_date}}` | Data da Vistoria de Entrada | — |
+| `{{inspection_entry_inspector}}` | Vistoriador de Entrada (Nome) | — |
 | `{{contract_type}}` | Tipo do contrato | — |
 | `{{contract_value_written}}` | Valor do contrato por extenso | — |
+| `{{contract_admin_fee_pct}}` | Taxa de Administração (%) | — |
 | `{{contract_late_fee_pct}}` | Multa por atraso (%) | — |
 | `{{contract_monthly_interest_pct}}` | Juros mensais (%) | — |
 | `{{contract_security_deposit}}` | Caução | — |
@@ -897,8 +1037,9 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{contract_updated_at}}` | Data de atualização do contrato | — |
 | `{{contract_signatories_count}}` | Quantidade de signatários do contrato | — |
 | `{{contract_signature_provider}}` | Provedor de assinatura | — |
+| `{{contract_duration_months}}` | Prazo do Contrato (Meses) — Compatibilidade com modelos existentes. Prefira {{contract_term_months}}. | — |
 
-### Data (22)
+### Data (34)
 
 | Variável | O que entrega | Exemplo |
 |---|---|---|
@@ -919,9 +1060,20 @@ Código entre `{{ }}`. Campos opcionais viram linha de preenchimento quando o da
 | `{{contract_next_adjustment_written}}` | contract_next_adjustment (por extenso) | — |
 | `{{due_diligence_updated_at_iso}}` | due_diligence_updated_at (AAAA-MM-DD) | — |
 | `{{due_diligence_updated_at_written}}` | due_diligence_updated_at (por extenso) | — |
+| `{{sale_first_due_date_iso}}` | sale_first_due_date (AAAA-MM-DD) | — |
+| `{{sale_first_due_date_written}}` | sale_first_due_date (por extenso) | — |
+| `{{sale_saldo_due_date_iso}}` | sale_saldo_due_date (AAAA-MM-DD) | — |
+| `{{sale_saldo_due_date_written}}` | sale_saldo_due_date (por extenso) | — |
+| `{{deal_created_at_iso}}` | deal_created_at (AAAA-MM-DD) | — |
+| `{{deal_created_at_written}}` | deal_created_at (por extenso) | — |
+| `{{proposal_created_at_iso}}` | proposal_created_at (AAAA-MM-DD) | — |
+| `{{proposal_created_at_written}}` | proposal_created_at (por extenso) | — |
+| `{{contract_created_at_iso}}` | contract_created_at (AAAA-MM-DD) | — |
+| `{{contract_created_at_written}}` | contract_created_at (por extenso) | — |
+| `{{inspection_entry_date_iso}}` | inspection_entry_date (AAAA-MM-DD) | — |
+| `{{inspection_entry_date_written}}` | inspection_entry_date (por extenso) | — |
 | `{{current_month_name}}` | Nome do mês atual | — |
 | `{{current_month_number}}` | Número do mês atual | — |
 | `{{current_date_plus_30_days}}` | Data atual + 30 dias — Troque 30 pelo prazo desejado. Aceita days, business_days (exclui apenas sábados e domingos; feriados são contados), months e years; plus ou minus; sufixos _iso ou _written. | `{{current_date_plus_30_days}}` |
 | `{{current_date_plus_5_business_days}}` | Data atual + 5 dias úteis — Dias úteis excluem apenas sábados e domingos; feriados são contados. | `{{current_date_plus_5_business_days}}` |
 | `{{contract_start_date_plus_12_months}}` | Início do contrato + 12 meses — Calcula a partir da data de início efetivamente preenchida. Sem data base, fica vazio. | `{{contract_start_date_plus_12_months_written}}` |
-

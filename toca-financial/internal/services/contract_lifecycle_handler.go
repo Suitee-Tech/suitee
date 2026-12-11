@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
@@ -84,6 +85,7 @@ func NewContractTerminatedEventHandler(
 
 		// 1. Mark the consolidated Rental aggregate as RESCINDED (early
 		//    termination). MarkEnded is reserved for natural end-of-term.
+		contractIDsToCancel := []string{contractID}
 		if rentalRepo != nil {
 			r, err := rentalRepo.GetByContractID(ctx, tenantID, contractID)
 			if err == nil && r != nil {
@@ -91,14 +93,28 @@ func NewContractTerminatedEventHandler(
 				if err := rentalRepo.Update(ctx, r); err != nil {
 					log.Printf("[WARN] contract.terminated: rental Update failed for contract=%s: %v", contractID, err)
 				}
+				seen := map[string]bool{contractID: true}
+				if r.ContractID != "" && !seen[r.ContractID] {
+					seen[r.ContractID] = true
+					contractIDsToCancel = append(contractIDsToCancel, r.ContractID)
+				}
+				for _, prevID := range r.PreviousContractIDs {
+					if prevID != "" && !seen[prevID] {
+						seen[prevID] = true
+						contractIDsToCancel = append(contractIDsToCancel, prevID)
+					}
+				}
 			}
 		}
 
 		// 2. Cancel only PENDING installments strictly after the effective
-		//    termination date. OVERDUE and PARTIALLY_PAID rows are accrued debt
-		//    and must survive the end of the recurring schedule.
-		if err := cancelFutureCharges(ctx, chargeRepo, tenantID, contractID, terminationDate); err != nil {
-			log.Printf("[WARN] contract.terminated: cancel future charges failed for contract=%s: %v", contractID, err)
+		//    termination date across the active contract and any superseded
+		//    contracts in its chain. OVERDUE and PARTIALLY_PAID rows are
+		//    accrued debt and must survive termination.
+		for _, targetContractID := range contractIDsToCancel {
+			if err := cancelFutureCharges(ctx, chargeRepo, tenantID, targetContractID, terminationDate); err != nil {
+				log.Printf("[WARN] contract.terminated: cancel future charges failed for contract=%s: %v", targetContractID, err)
+			}
 		}
 
 		// 3. Optional multa por rescisão antecipada — created as a one-off
@@ -143,9 +159,17 @@ func NewContractTerminatedEventHandler(
 	}
 }
 
-// NewContractReadjustedEventHandler stores an ordered effective-date schedule
-// and recalculates only future PENDING charges covered by the adjustment.
-func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigService) events.EventHandler {
+// NewContractReadjustedEventHandler stores an ordered effective-date schedule,
+// recalculates only future PENDING charges covered by the adjustment, and keeps
+// the consolidated Rental.MonthlyValueCents synchronized when rentalRepo is wired.
+func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigService, rentalRepos ...rental.Repository) events.EventHandler {
+	var rentalRepo rental.Repository
+	for _, repo := range rentalRepos {
+		if repo != nil {
+			rentalRepo = repo
+			break
+		}
+	}
 	return func(ctx context.Context, event events.Event) error {
 		var payload contracts.ContractReadjustedEventPayload
 		switch raw := event.Payload().(type) {
@@ -180,23 +204,70 @@ func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigSe
 		if err != nil {
 			return fmt.Errorf("invalid contract.readjusted timestamp: %w", err)
 		}
-		if rentalConfigService == nil {
-			return nil
-		}
 		newCents := int64(math.Round(payload.NewValue * 100))
-		cfg, updated, err := rentalConfigService.ApplyReadjustment(
-			ctx, payload.TenantID, payload.ContractID, event.EventID(), newCents, effectiveFrom, occurredAt,
+		var (
+			cfg     *rental_charge_config.RentalChargeConfig
+			updated int
 		)
-		if err != nil {
-			return err
+		if rentalConfigService != nil {
+			cfg, updated, err = rentalConfigService.ApplyReadjustment(
+				ctx, payload.TenantID, payload.ContractID, event.EventID(), newCents, effectiveFrom, occurredAt,
+			)
+			if err != nil {
+				return err
+			}
 		}
-		if cfg == nil {
-			log.Printf("contract.readjusted: no rental_charge_config for contract=%s tenant=%s — skipping", payload.ContractID, payload.TenantID)
+		syncRentalMonthlyValueAfterReadjustment(ctx, rentalRepo, payload, cfg, newCents, effectiveFrom)
+		if rentalConfigService != nil && cfg == nil {
+			log.Printf("contract.readjusted: no rental_charge_config for contract=%s tenant=%s — skipping charge recalc", payload.ContractID, payload.TenantID)
 			return nil
 		}
 		log.Printf("[AUDIT] contract.readjusted tenant=%s contract=%s effective_from=%s newCents=%d updatedCharges=%d",
 			payload.TenantID, payload.ContractID, effectiveFrom.Format(time.RFC3339), newCents, updated)
 		return nil
+	}
+}
+
+func syncRentalMonthlyValueAfterReadjustment(
+	ctx context.Context,
+	rentalRepo rental.Repository,
+	payload contracts.ContractReadjustedEventPayload,
+	cfg *rental_charge_config.RentalChargeConfig,
+	newCents int64,
+	effectiveFrom time.Time,
+) {
+	if rentalRepo == nil || newCents <= 0 {
+		return
+	}
+	var target *rental.Rental
+	if r, err := rentalRepo.GetByContractID(ctx, payload.TenantID, payload.ContractID); err == nil && r != nil {
+		target = r
+	} else if strings.TrimSpace(payload.DealID) != "" {
+		if r, err := rentalRepo.GetByDealID(ctx, payload.TenantID, payload.DealID); err == nil && r != nil {
+			target = r
+		}
+	}
+	if target == nil {
+		return
+	}
+	now := time.Now().UTC()
+	effectiveCents := int64(0)
+	if cfg != nil {
+		effectiveCents = cfg.MonthlyAmountFor(now)
+	} else {
+		effInUTC := effectiveFrom.UTC()
+		effDay := time.Date(effInUTC.Year(), effInUTC.Month(), effInUTC.Day(), 0, 0, 0, 0, time.UTC)
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		if !today.Before(effDay) {
+			effectiveCents = newCents
+		}
+	}
+	if effectiveCents <= 0 || effectiveCents == target.MonthlyValueCents {
+		return
+	}
+	target.ApplyReadjustment(effectiveCents)
+	if err := rentalRepo.Update(ctx, target); err != nil {
+		log.Printf("[WARN] contract.readjusted: rental Update failed for contract=%s: %v", payload.ContractID, err)
 	}
 }
 
@@ -225,16 +296,22 @@ func createTerminationTransaction(ctx context.Context, txService *TransactionSer
 	return txService.CreateWithSourceEventID(ctx, sourceEventID, tx)
 }
 
-// cancelFutureCharges cancels only unaccrued PENDING installments after the
-// effective termination date. OVERDUE/PARTIALLY_PAID rows represent debt that
-// already accrued and therefore remain collectible after contract termination.
-// Iteration mirrors RentalChargeConfigService.listAllCharges.
+// cancelFutureCharges cancels only unaccrued PENDING installments strictly
+// after the effective boundary date.
 func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigChargeRepo, tenantID, contractID string, terminationDate time.Time) error {
-	if chargeRepo == nil {
-		return nil
+	_, err := cancelPendingChargesFrom(ctx, chargeRepo, tenantID, contractID, terminationDate, false)
+	return err
+}
+
+// cancelPendingChargesFrom cancels PENDING installments on/after (or strictly
+// after, when includeBoundary is false) the civil date boundary. OVERDUE and
+// PARTIALLY_PAID rows represent accrued debt and are preserved.
+func cancelPendingChargesFrom(ctx context.Context, chargeRepo rentalChargeConfigChargeRepo, tenantID, contractID string, boundary time.Time, includeBoundary bool) (int, error) {
+	if chargeRepo == nil || strings.TrimSpace(contractID) == "" {
+		return 0, nil
 	}
-	if terminationDate.IsZero() {
-		return fmt.Errorf("termination date is required to cancel future charges")
+	if boundary.IsZero() {
+		return 0, fmt.Errorf("boundary date is required to cancel future charges")
 	}
 	var offset int64
 	limit := int64(200)
@@ -242,13 +319,17 @@ func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigCharg
 	for {
 		items, total, err := chargeRepo.List(ctx, tenantID, contractID, "", "", limit, offset)
 		if err != nil {
-			return err
+			return cancelled, err
 		}
 		for _, c := range items {
-			if c == nil {
+			if c == nil || c.Status != charge.StatusPending {
 				continue
 			}
-			if c.Status != charge.StatusPending || !dateAfter(c.DueDate, terminationDate) {
+			matches := dateAfter(c.DueDate, boundary)
+			if includeBoundary {
+				matches = !dateBefore(c.DueDate, boundary)
+			}
+			if !matches {
 				continue
 			}
 			expectedVersion := c.UpdatedAt
@@ -257,11 +338,23 @@ func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigCharg
 			}
 			updated, err := updateChargeIfCurrent(ctx, chargeRepo, c, expectedVersion)
 			if err != nil {
-				log.Printf("[WARN] cancel charge %s failed: %v", c.ID, err)
-				continue
+				return cancelled, fmt.Errorf("cancel charge %s: %w", c.ID, err)
 			}
 			if !updated {
-				log.Printf("[WARN] cancel charge %s skipped after concurrent modification", c.ID)
+				stillPending := false
+				if freshItems, _, listErr := chargeRepo.List(ctx, tenantID, contractID, string(charge.StatusPending), c.ReferenceMonth, 50, 0); listErr == nil {
+					for _, fc := range freshItems {
+						if fc != nil && fc.ID == c.ID && fc.Status == charge.StatusPending {
+							stillPending = true
+							break
+						}
+					}
+				} else {
+					return cancelled, fmt.Errorf("reload charge %s after concurrent update: %w", c.ID, listErr)
+				}
+				if stillPending {
+					return cancelled, fmt.Errorf("concurrent modification while cancelling charge %s", c.ID)
+				}
 				continue
 			}
 			cancelled++
@@ -274,7 +367,19 @@ func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigCharg
 	if cancelled > 0 {
 		log.Printf("[AUDIT] cancelled %d future charges for contract=%s", cancelled, contractID)
 	}
-	return nil
+	return cancelled, nil
+}
+
+func dateBefore(candidate, boundary time.Time) bool {
+	cy, cm, cd := candidate.Date()
+	by, bm, bd := boundary.In(candidate.Location()).Date()
+	if cy != by {
+		return cy < by
+	}
+	if cm != bm {
+		return cm < bm
+	}
+	return cd < bd
 }
 
 // dateAfter compares civil dates rather than instants. Charges due on the

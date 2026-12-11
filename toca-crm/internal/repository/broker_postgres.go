@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -48,7 +50,10 @@ func (r *brokerPostgresRepository) GetByID(ctx context.Context, tenantID, id str
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("broker not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) || database.IsNoRows(err) {
+			return nil, fmt.Errorf("broker not found: %w", sql.ErrNoRows)
+		}
+		return nil, fmt.Errorf("query broker: %w", err)
 	}
 	var b broker.Broker
 	_ = json.Unmarshal(metadata, &b)
@@ -67,7 +72,10 @@ func (r *brokerPostgresRepository) GetByIDService(ctx context.Context, tenantID,
 	var metadata []byte
 	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("broker not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) || database.IsNoRows(err) {
+			return nil, fmt.Errorf("broker not found: %w", sql.ErrNoRows)
+		}
+		return nil, fmt.Errorf("query broker: %w", err)
 	}
 	var b broker.Broker
 	_ = json.Unmarshal(metadata, &b)

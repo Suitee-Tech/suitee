@@ -8,6 +8,8 @@ export enum ContractStatus {
   PARTIALLY_SIGNED = "PARTIALLY_SIGNED",
   SIGNED = "SIGNED",
   ACTIVE = "ACTIVE",
+  /** Contrato original substituído após a assinatura de um aditivo. */
+  SUPERSEDED = "SUPERSEDED",
   EXPIRED = "EXPIRED",
   TERMINATED = "TERMINATED",
 }
@@ -42,6 +44,8 @@ export interface ContractAdjustmentEntry {
   note?: string;
 }
 
+export type DistratoStatus = "PENDING" | "SIGNED" | "REFUSED" | "EXPIRED";
+
 export interface ContractTermination {
   terminated_at: string;
   reason?: string;
@@ -50,6 +54,13 @@ export interface ContractTermination {
   security_deposit_deductions?: number;
   exit_inspection_id?: string;
   triggered_by?: string;
+  distrato_document_url?: string;
+  distrato_status?: DistratoStatus;
+  distrato_external_envelope_id?: string;
+  distrato_sent_at?: string;
+  distrato_signed_at?: string;
+  distrato_signed_url?: string;
+  distrato_failure_reason?: string;
 }
 
 export interface ContractAmendmentEntry {

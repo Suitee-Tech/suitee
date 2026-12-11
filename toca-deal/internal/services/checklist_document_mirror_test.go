@@ -55,6 +55,9 @@ func TestEnsureForChecklistItemCreatesClassifiedDocument(t *testing.T) {
 	if doc.EntityType != document.EntityDeal || doc.EntityID != dealID {
 		t.Errorf("vínculo = %s/%s, want deal/%s (organização por negócio)", doc.EntityType, doc.EntityID, dealID)
 	}
+	if doc.PartyID != "party-1" || doc.ChecklistItemID != itemID {
+		t.Errorf("checklist metadata = (party=%q, item=%q), want (party-1, %q)", doc.PartyID, doc.ChecklistItemID, itemID)
+	}
 	if doc.Name != "Comprovante de renda — holerite-outubro.pdf" {
 		t.Errorf("nome = %q, want item + arquivo", doc.Name)
 	}

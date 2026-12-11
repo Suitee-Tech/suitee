@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
+	"time"
 
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
@@ -51,6 +53,13 @@ func NewChargeIssuanceHandler(
 func (h *ChargeIssuanceHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
 	p := in.Payload
 	if isRentalDealType(p.Type) {
+		if strings.TrimSpace(p.AmendsContractID) != "" {
+			priorIDs, err := h.applyRentalAmendment(ctx, in)
+			if err != nil {
+				return err
+			}
+			return h.provisionAmendedRentalConfig(ctx, in, priorIDs)
+		}
 		if err := h.provisionRentalConfig(ctx, in); err != nil {
 			return err
 		}
@@ -62,6 +71,86 @@ func (h *ChargeIssuanceHandler) Handle(ctx context.Context, in ContractFinancial
 	return h.provisionSalePlan(ctx, in)
 }
 
+func (h *ChargeIssuanceHandler) resolveDefaultDueDay(ctx context.Context, tenantID string) (int, error) {
+	defaultDueDay := 7
+	if h.tenantSettings != nil {
+		settings, err := h.tenantSettings.Get(ctx, tenantID)
+		if err != nil {
+			return 0, fmt.Errorf("load tenant financial settings: %w", err)
+		}
+		if settings != nil && settings.DefaultDueDay > 0 {
+			defaultDueDay = settings.DefaultDueDay
+		}
+	}
+	return defaultDueDay, nil
+}
+
+func (h *ChargeIssuanceHandler) applyRentalAmendment(ctx context.Context, in ContractFinancialsInput) ([]string, error) {
+	p := in.Payload
+	priorIDs := []string{strings.TrimSpace(p.AmendsContractID)}
+	if h.rentalService == nil {
+		return priorIDs, nil
+	}
+	brokerID := ""
+	if len(p.BrokerParticipations) > 0 {
+		brokerID = p.BrokerParticipations[0].BrokerID
+	}
+	monthlyCents := int64(math.Round(p.Value * 100))
+	_, resolvedPriorIDs, err := h.rentalService.ApplyAmendment(ctx, ApplyAmendmentInput{
+		TenantID:          p.TenantID,
+		DealID:            p.DealID,
+		ContractID:        p.ContractID,
+		AmendsContractID:  p.AmendsContractID,
+		PropertyID:        p.PropertyID,
+		TenantLeadID:      p.CustomerID,
+		OwnerLeadID:       p.OwnerID,
+		BrokerID:          brokerID,
+		StartDate:         in.StartDate,
+		EndDate:           in.EndDate,
+		MonthlyValueCents: monthlyCents,
+	})
+	if err != nil {
+		return resolvedPriorIDs, fmt.Errorf("failed to apply rental amendment: %w", err)
+	}
+	return resolvedPriorIDs, nil
+}
+
+func (h *ChargeIssuanceHandler) provisionAmendedRentalConfig(ctx context.Context, in ContractFinancialsInput, priorContractIDs []string) error {
+	if h.rentalConfigService == nil {
+		return nil
+	}
+	p := in.Payload
+	defaultDueDay, err := h.resolveDefaultDueDay(ctx, p.TenantID)
+	if err != nil {
+		return err
+	}
+	cutoffDate := time.Now()
+	if parsed, parseErr := time.Parse(time.RFC3339, strings.TrimSpace(p.SignedAt)); parseErr == nil {
+		cutoffDate = parsed
+	}
+	effectiveStart := in.StartDate
+	if cutoffDate.After(effectiveStart) {
+		effectiveStart = cutoffDate
+	}
+	firstChargeType := rental_charge_config.SameMonthProRata
+	firstChargeDate := defaultFirstChargeDate(effectiveStart, defaultDueDay)
+	monthlyCents := int64(math.Round(p.Value * 100))
+
+	_, created, err := h.rentalConfigService.CreateFromAmendmentAndGenerateCharges(
+		withChargeDealID(ctx, p.DealID), p.ContractID, p.TenantID, p.CustomerID, p.OwnerID, p.PropertyID,
+		priorContractIDs, in.StartDate, in.EndDate, firstChargeDate, firstChargeType,
+		defaultDueDay, monthlyCents, cutoffDate,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create amended rental charge config: %w", err)
+	}
+	if created > 0 {
+		logger.FromContext(ctx).Info("cobranças emitidas na assinatura de aditivo",
+			"contract_id", p.ContractID, "amends_contract_id", p.AmendsContractID, "created", created)
+	}
+	return nil
+}
+
 // provisionRentalConfig persiste o rental_charge_config (cronograma do
 // aluguel) SEM gerar charges. É a base de controle do que será devido
 // mensalmente; o repasse provisionado nasce no OwnerTransferHandler.
@@ -70,15 +159,9 @@ func (h *ChargeIssuanceHandler) provisionRentalConfig(ctx context.Context, in Co
 		return nil
 	}
 	p := in.Payload
-	defaultDueDay := 7
-	if h.tenantSettings != nil {
-		settings, err := h.tenantSettings.Get(ctx, p.TenantID)
-		if err != nil {
-			return fmt.Errorf("load tenant financial settings: %w", err)
-		}
-		if settings != nil && settings.DefaultDueDay > 0 {
-			defaultDueDay = settings.DefaultDueDay
-		}
+	defaultDueDay, err := h.resolveDefaultDueDay(ctx, p.TenantID)
+	if err != nil {
+		return err
 	}
 	firstChargeType := rental_charge_config.SameMonthProRata
 	firstChargeDate := defaultFirstChargeDate(in.StartDate, defaultDueDay)
@@ -96,7 +179,7 @@ func (h *ChargeIssuanceHandler) provisionRentalConfig(ctx context.Context, in Co
 	// linhas já existentes em vez de duplicar. Isso também torna a mudança
 	// segura para contratos antigos que ainda não têm cobranças.
 	_, created, err := h.rentalConfigService.CreateAndGenerateCharges(
-		ctx, p.ContractID, p.TenantID, p.CustomerID, p.OwnerID, p.PropertyID,
+		withChargeDealID(ctx, p.DealID), p.ContractID, p.TenantID, p.CustomerID, p.OwnerID, p.PropertyID,
 		in.StartDate, in.EndDate, firstChargeDate, firstChargeType,
 		defaultDueDay, monthlyCents,
 	)
@@ -158,11 +241,24 @@ func (h *ChargeIssuanceHandler) provisionSalePlan(ctx context.Context, in Contra
 	}
 	// The frozen contract value must equal the draft total; stale drafts are
 	// rejected before any monetary row is written.
-	if _, _, err := h.saleBillingPlanService.CreateFromDraft(
+	plan, _, err := h.saleBillingPlanService.CreateFromDraft(
 		ctx, p.TenantID, p.ContractID, p.DealID, p.CustomerID, p.OwnerID, p.PropertyID,
 		int64(math.Round(p.Value*100)),
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to materialize SALE billing plan: %v", err)
+	}
+	if plan != nil && strings.TrimSpace(p.AmendsContractID) != "" {
+		cancelled, cancelErr := h.saleBillingPlanService.CancelSupersededPendingCharges(
+			ctx, p.TenantID, p.DealID, p.ContractID, p.AmendsContractID,
+		)
+		if cancelErr != nil {
+			return fmt.Errorf("failed to cancel superseded SALE charges: %w", cancelErr)
+		}
+		if cancelled > 0 {
+			logger.FromContext(ctx).Info("cobranças de venda substituídas canceladas no aditivo",
+				"contract_id", p.ContractID, "amends_contract_id", p.AmendsContractID, "cancelled", cancelled)
+		}
 	}
 	return nil
 }

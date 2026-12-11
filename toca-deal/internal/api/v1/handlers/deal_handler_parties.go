@@ -9,6 +9,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
@@ -73,7 +74,7 @@ func (h *DealHandler) AddParty(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.AddParty(c.Request.Context(), tenantID, id, brokerID, deal.Party{
+	d, err := h.service.AddPartyWithOrigin(c.Request.Context(), tenantID, id, brokerID, deal.Party{
 		LeadID:           req.LeadID,
 		AccountID:        req.AccountID,
 		Name:             req.Name,
@@ -87,6 +88,9 @@ func (h *DealHandler) AddParty(c *gin.Context) {
 		Representation:   req.Representation,
 		SharePct:         req.SharePct,
 		IsPrimary:        req.IsPrimary,
+	}, service.PartyCreationOrigin{
+		LeadSource:   req.LeadSource,
+		ManualFields: req.ManualFields,
 	}, userID)
 	if err != nil {
 		response.InternalError(c, err)
@@ -309,4 +313,123 @@ func (h *DealHandler) SetPrimaryParty(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Primary party updated successfully", d)
+}
+
+type AnalysisEvidenceLinkRequest struct {
+	DocumentID      string                     `json:"document_id,omitempty"`
+	ChecklistItemID string                     `json:"checklist_item_id,omitempty"`
+	Criterion       document.AnalysisCriterion `json:"criterion" binding:"required"`
+}
+
+// LinkPartyAnalysisEvidence associa um documento existente do negócio/checklist
+// a um critério da Análise (Score, CND, Parecer ou Renda) da parte, sem duplicar arquivo.
+func (h *DealHandler) LinkPartyAnalysisEvidence(c *gin.Context) {
+	if h.docService == nil {
+		response.InternalError(c, fmt.Errorf("document service is not configured"))
+		return
+	}
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	var req AnalysisEvidenceLinkRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	documentID := strings.TrimSpace(req.DocumentID)
+	checklistItemID := strings.TrimSpace(req.ChecklistItemID)
+	if documentID == "" && checklistItemID == "" {
+		response.ValidationError(c, "document_id ou checklist_item_id é obrigatório")
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	criterion := document.AnalysisCriterion(strings.ToLower(strings.TrimSpace(string(req.Criterion))))
+	d, err := h.service.ValidatePartyCriterion(c.Request.Context(), tenantID, id, brokerID, partyID, string(criterion))
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	if documentID == "" && checklistItemID != "" {
+		ensured, err := h.service.EnsureChecklistDocumentForAnalysis(c.Request.Context(), tenantID, id, brokerID, checklistItemID, userID)
+		if err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if ensured == nil {
+			response.ValidationError(c, "checklist item has no uploaded file")
+			return
+		}
+		documentID = ensured.ID
+	}
+	doc, err := h.docService.LinkToAnalysis(c.Request.Context(), tenantID, documentID, d.ID, partyID, criterion, userID)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	h.service.RecordAnalysisEvidenceAudit(
+		c.Request.Context(),
+		d,
+		partyID,
+		string(criterion),
+		doc.ID,
+		"due_diligence.evidence_linked",
+		fmt.Sprintf("Documento %s associado ao critério %s", doc.Name, criterion),
+		userID,
+	)
+	response.Success(c, "Documento associado ao critério de análise.", doc)
+}
+
+// UnlinkPartyAnalysisEvidence remove a associação de um documento existente com
+// um critério de análise sem excluir o arquivo original do checklist.
+func (h *DealHandler) UnlinkPartyAnalysisEvidence(c *gin.Context) {
+	if h.docService == nil {
+		response.InternalError(c, fmt.Errorf("document service is not configured"))
+		return
+	}
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	documentID := strings.TrimSpace(c.Query("document_id"))
+	criterion := document.AnalysisCriterion(strings.ToLower(strings.TrimSpace(c.Query("criterion"))))
+	if documentID == "" || !criterion.IsValid() {
+		response.ValidationError(c, "document_id e criterion válidos são obrigatórios")
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	d, err := h.service.ValidatePartyCriterion(c.Request.Context(), tenantID, id, brokerID, partyID, string(criterion))
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	doc, err := h.docService.UnlinkFromAnalysis(c.Request.Context(), tenantID, documentID, d.ID, partyID, criterion)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	h.service.RecordAnalysisEvidenceAudit(
+		c.Request.Context(),
+		d,
+		partyID,
+		string(criterion),
+		doc.ID,
+		"due_diligence.evidence_unlinked",
+		fmt.Sprintf("Vínculo do documento %s removido do critério %s", doc.Name, criterion),
+		userID,
+	)
+	response.Success(c, "Vínculo do comprovante removido da análise.", doc)
 }

@@ -1,6 +1,6 @@
 import { RentalInspectionsPanel } from "../components/ContractRentalTab";
 import { useConfirmAction } from "../hooks/useConfirmAction";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../ui/breadcrumb";
 import { useParams, useNavigate, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -137,7 +137,15 @@ export function RentalDetails() {
   });
 
   const utilityQuery = useUtilityAccountsQuery(rental?.contract_id ?? null);
-  const transfersQuery = useContractTransfersQuery(rental?.contract_id ?? null);
+  const rentalTransferContractIds = useMemo(
+    () => (rental ? [rental.contract_id, ...(rental.previous_contract_ids ?? [])].filter(Boolean) : []),
+    [rental],
+  );
+  const transfersQuery = useContractTransfersQuery(
+    rentalTransferContractIds.length > 1
+      ? rentalTransferContractIds
+      : (rental?.contract_id ?? null),
+  );
   const reminderRulesQuery = useReminderRulesQuery();
 
   const deleteUtility = useDeleteUtilityAccountMutation(rental?.contract_id ?? null);

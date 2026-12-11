@@ -38,11 +38,30 @@ describe("sampleContractPreview", () => {
     expect(sale.deal_type).toBe("Venda");
     expect(sale.buyer_name).toBe("Lucas Ferreira Mendes");
     expect(sale.seller_name).toBe("Helena Duarte Nogueira");
+    expect(sale.company_creci).toBe("CRECI-SP 042180-J");
+    expect(sale.property_notary_office).toBe("4º Oficial de Registro de Imóveis de São Paulo/SP");
+    expect(sale.property_deed_status).toBe("Regular");
+    expect(sale.broker_primary_registration).toBe("CRECI-SP 189432-F");
+    expect(sale.broker_primary_phone).toBe("(11) 99812-3456");
+    expect(sale.broker_listing_registration).toBe("CRECI-SP 189432-F");
+    expect(sale.broker_listing_phone).toBe("(11) 99812-3456");
+    expect(sale.broker_listing_pct).toBe("100");
+    expect(String(sale.sale_dacao_amount).replace(/\u00a0/g, " ")).toBe("R$ 150.000,00");
+    expect(String(sale.due_diligence_monthly_income).replace(/\u00a0/g, " ")).toBe("R$ 45.000,00");
+    expect(sale.contract_admin_fee_pct).toBe("8");
 
     const rent = buildSampleContractVariableData("RENT");
     expect(rent.deal_type).toBe("Locação");
     expect(rent.tenant_name).toBe("Rafael Costa Alencar");
     expect(rent.landlord_name).toBe("Helena Duarte Nogueira");
+    expect(rent.company_creci).toBe("CRECI-SP 042180-J");
+    expect(String(rent.due_diligence_monthly_income).replace(/\u00a0/g, " ")).toBe("R$ 28.000,00");
+    expect(String(rent.rent_bundled_items_total).replace(/\u00a0/g, " ")).toBe("R$ 2.270,00");
+    expect(String(rent.rent_bundled_items_summary).replace(/\u00a0/g, " ")).toContain("Condomínio (R$ 1.850,00)");
+    expect(String(rent.utility_accounts_summary).replace(/\u00a0/g, " ")).toContain("Energia elétrica (Enel SP)");
+    expect(rent.inspection_entry_inspector).toBe("Carlos Eduardo Viana");
+    expect(rent.property_keys_count).toBe("2");
+    expect(rent.property_keys_codes).toBe("CH-420A; CH-420B");
   });
 
   it("fills template DOCX variables and reports unrecognized custom keys", () => {

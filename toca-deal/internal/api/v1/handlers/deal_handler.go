@@ -47,6 +47,7 @@ var _ = deal.Deal{}
 type DealHandler struct {
 	service            *service.DealService
 	contractService    *service.ContractService
+	docService         *service.DocumentService
 	permissionProvider auth.PermissionProvider
 }
 
@@ -60,6 +61,13 @@ func NewDealHandler(service *service.DealService) *DealHandler {
 // thread an extra dep.
 func (h *DealHandler) WithContractService(cs *service.ContractService) *DealHandler {
 	h.contractService = cs
+	return h
+}
+
+// WithDocumentService wires DocumentService so analysis endpoints can link/unlink
+// existing deal or checklist documents as Due Diligence evidence.
+func (h *DealHandler) WithDocumentService(ds *service.DocumentService) *DealHandler {
+	h.docService = ds
 	return h
 }
 
@@ -93,8 +101,9 @@ type CreateDealRequest struct {
 	Value             float64   `json:"value" binding:"required,gt=0"`
 	CustomerName      string    `json:"customer_name,omitempty"`
 	CustomerEmail     string    `json:"customer_email,omitempty"`
-	CustomerAccountID string    `json:"customer_account_id,omitempty"`
-	CustomerRole      string    `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
+	CustomerAccountID  string    `json:"customer_account_id,omitempty"`
+	CustomerRole       string    `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
+	CustomerLeadSource string    `json:"customer_lead_source,omitempty"`
 	// Owner identity hints — when the caller already has the property owner's
 	// lead profile loaded (e.g. the captação leads list in the CRM), passing
 	// these fields lets us populate the owner Party directly instead of relying
@@ -105,12 +114,15 @@ type CreateDealRequest struct {
 	OwnerPhone           string                       `json:"owner_phone,omitempty"`
 	OwnerDocument        string                       `json:"owner_document,omitempty"`
 	OwnerAccountID       string                       `json:"owner_account_id,omitempty"`
+	OwnerLeadSource      string                       `json:"owner_lead_source,omitempty"`
 	Parties              []CreatePartyRequest         `json:"parties,omitempty"`
 	BrokerParticipations []SetBrokerParticipationItem `json:"broker_participations,omitempty" binding:"omitempty,dive"`
 }
 
 type CreatePartyRequest struct {
 	LeadID           string                    `json:"lead_id,omitempty"`
+	LeadSource       string                    `json:"lead_source,omitempty"`
+	ManualFields     []string                  `json:"manual_fields,omitempty"`
 	AccountID        string                    `json:"account_id,omitempty"`
 	Name             string                    `json:"name,omitempty"`
 	Email            string                    `json:"email,omitempty"`
@@ -247,11 +259,12 @@ func (h *DealHandler) Create(c *gin.Context) {
 	}
 
 	ownerHints := service.PartyProfileHints{
-		Name:      req.OwnerName,
-		Email:     req.OwnerEmail,
-		Phone:     req.OwnerPhone,
-		Document:  req.OwnerDocument,
-		AccountID: req.OwnerAccountID,
+		Name:       req.OwnerName,
+		Email:      req.OwnerEmail,
+		Phone:      req.OwnerPhone,
+		Document:   req.OwnerDocument,
+		AccountID:  req.OwnerAccountID,
+		LeadSource: req.OwnerLeadSource,
 	}
 
 	// Co-brokering gate: when the deal references a property/lead owned by a
@@ -282,9 +295,14 @@ func (h *DealHandler) Create(c *gin.Context) {
 		createOpts = append(createOpts, service.WithBrokerParticipations(participations))
 	}
 
+	if req.CustomerLeadSource != "" {
+		createOpts = append(createOpts, service.WithCustomerLeadSource(req.CustomerLeadSource))
+	}
+
 	var d *deal.Deal
 	if len(req.Parties) > 0 {
 		parties := make([]deal.Party, 0, len(req.Parties))
+		partyOrigins := make([]service.PartyCreationOrigin, 0, len(req.Parties))
 		for _, p := range req.Parties {
 			role := p.Role
 			if req.Type == deal.TypeRent && role == deal.PartyRoleBuyer {
@@ -303,7 +321,12 @@ func (h *DealHandler) Create(c *gin.Context) {
 				IsPrimary:        p.IsPrimary,
 				NoSpouseDeclared: p.NoSpouseDeclared,
 			})
+			partyOrigins = append(partyOrigins, service.PartyCreationOrigin{
+				LeadSource:   p.LeadSource,
+				ManualFields: p.ManualFields,
+			})
 		}
+		createOpts = append(createOpts, service.WithPartyLeadOrigins(partyOrigins))
 		d, err = h.service.CreateWithParties(
 			c.Request.Context(),
 			req.Type,

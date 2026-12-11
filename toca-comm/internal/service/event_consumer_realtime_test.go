@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 )
 
 type realtimeTestEventBus struct {
@@ -283,6 +284,76 @@ func TestEventConsumer_PortalRealtimeAndNotificationStillRequireRecipient(t *tes
 			}
 			if inAppRepo.notifications[0].UserID != "portal-user-1" {
 				t.Fatalf("notification user = %q, want portal-user-1", inAppRepo.notifications[0].UserID)
+			}
+		})
+	}
+}
+
+func TestEventConsumer_ContractSignedAmendmentNotificationCopy(t *testing.T) {
+	tests := []struct {
+		name             string
+		amendsContractID string
+		wantTitle        string
+	}{
+		{
+			name:      "original contract signed",
+			wantTitle: "Contrato Assinado",
+		},
+		{
+			name:             "amendment signed",
+			amendsContractID: "contract-orig-1",
+			wantTitle:        "Aditivo Assinado",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hub := NewHub()
+			inAppRepo := &mockInAppRepo{}
+			inAppService := NewInAppNotificationService(inAppRepo, hub)
+			createdChannels := 0
+			msgRepo := &stubMessageRepo{
+				createCh: func(*message.Channel) error {
+					createdChannels++
+					return nil
+				},
+			}
+			bus := newRealtimeTestEventBus()
+			consumer := NewEventConsumer(bus, NewMessageService(msgRepo, hub, nil, inAppService), inAppService)
+			if err := consumer.Start(context.Background()); err != nil {
+				t.Fatalf("start event consumer: %v", err)
+			}
+
+			handler := bus.handlers["deal.contract.signed"]
+			if handler == nil {
+				t.Fatal("handler for deal.contract.signed was not registered")
+			}
+			if err := handler(context.Background(), realtimeTestEvent{
+				id:   "event-signed-" + tt.name,
+				name: "deal.contract.signed",
+				payload: map[string]interface{}{
+					"deal_id":              "deal-1",
+					"contract_id":          "contract-2",
+					"amends_contract_id":   tt.amendsContractID,
+					"tenant_id":            "tenant-1",
+					"customer_account_ids": []string{"portal-user-1"},
+				},
+			}); err != nil {
+				t.Fatalf("handle deal.contract.signed: %v", err)
+			}
+
+			if len(inAppRepo.notifications) != 1 {
+				t.Fatalf("notifications = %d, want 1", len(inAppRepo.notifications))
+			}
+			if inAppRepo.notifications[0].Title != tt.wantTitle {
+				t.Fatalf("notification title = %q, want %q", inAppRepo.notifications[0].Title, tt.wantTitle)
+			}
+			wantChannels := 1
+			if tt.amendsContractID != "" {
+				wantChannels = 0
+			}
+			if createdChannels != wantChannels {
+				t.Fatalf("created support channels = %d, want %d", createdChannels, wantChannels)
 			}
 		})
 	}

@@ -67,10 +67,19 @@ func newClient(t *testing.T, baseURL string) *documenso.Client {
 // ─── Testes ───────────────────────────────────────────────────────────────────
 
 func TestCreateEnvelope_Success(t *testing.T) {
+	var capturedPayload map[string]any
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		// API v2: POST /api/v2/envelope/create (multipart) — aceitar qualquer método POST
 		if r.Method != http.MethodPost {
 			t.Errorf("inesperado: %s %s", r.Method, r.URL.Path)
+		}
+		if err := r.ParseMultipartForm(4 << 20); err != nil {
+			t.Fatalf("ParseMultipartForm: %v", err)
+		}
+		if raw := r.FormValue("payload"); raw != "" {
+			if err := json.Unmarshal([]byte(raw), &capturedPayload); err != nil {
+				t.Fatalf("unmarshal payload: %v", err)
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -89,6 +98,36 @@ func TestCreateEnvelope_Success(t *testing.T) {
 	}
 	if env.Attributes.Name != "Contrato de Locação 2026" {
 		t.Errorf("Name esperado='Contrato de Locação 2026', got=%s", env.Attributes.Name)
+	}
+	meta, _ := capturedPayload["meta"].(map[string]any)
+	if meta["language"] != "pt-BR" || meta["timezone"] != "America/Sao_Paulo" || meta["dateFormat"] != "dd/MM/yyyy HH:mm" {
+		t.Fatalf("meta esperado pt-BR/America/Sao_Paulo/dd/MM/yyyy HH:mm, got=%#v", meta)
+	}
+	if _, hasOrder := meta["signingOrder"]; hasOrder {
+		t.Errorf("signingOrder não deveria estar presente em modo paralelo: %#v", meta)
+	}
+}
+
+func TestCreateEnvelope_SequentialAndEnvOverrides(t *testing.T) {
+	t.Setenv("DOCUMENSO_DEFAULT_TIMEZONE", "America/Fortaleza")
+	var capturedPayload map[string]any
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(4 << 20); err != nil {
+			t.Fatalf("ParseMultipartForm: %v", err)
+		}
+		_ = json.Unmarshal([]byte(r.FormValue("payload")), &capturedPayload)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write(jsonBody(t, documenso.CreateDocumentResponse{EnvelopeID: "env-43"}))
+	})
+
+	c := newClient(t, srv.URL)
+	if _, err := c.CreateEnvelope(context.Background(), "tenant-1", "Proposta", true); err != nil {
+		t.Fatalf("CreateEnvelope sequential: %v", err)
+	}
+	meta, _ := capturedPayload["meta"].(map[string]any)
+	if meta["signingOrder"] != "SEQUENTIAL" || meta["language"] != "pt-BR" || meta["timezone"] != "America/Fortaleza" {
+		t.Fatalf("meta sequential inesperado: %#v", meta)
 	}
 }
 

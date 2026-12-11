@@ -18,15 +18,22 @@ import { dealService, DealDTO } from "../../../../shared/services/deal.service";
 import { leadService, ApiLead } from "../../../../shared/services/lead.service";
 import { contractService } from "../../../../shared/services/contract.service";
 import type { Contract, CreateContractRequest, SendForSignatureRequest } from "../../../../shared/contracts/types";
+import {
+  canHaveSignedDocument,
+  selectPrimaryEsteiraContract,
+  sortContractsNewestFirst,
+} from "../../../../shared/contracts/contractSelection";
 import { SignatureStatusBadge } from "../../../../shared/components/signature/SignatureStatusBadge";
 import { SignedDocumentsSection } from "../../../../shared/components/signature/SignedDocumentsSection";
 import { SendForSignatureModal, type SignerPatch } from "../../../../shared/components/signature/SendForSignatureModal";
 import { rentalChargeConfigService } from "../../../../shared/services/rentalChargeConfig.service";
 import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
 import { tenantFinancialSettingsService } from "../../../../shared/services/tenantFinancialSettings.service";
+import { settingsService } from "../../../../shared/services/settings.service";
 import { BillingPlanWizard } from "../../../../shared/components/BillingPlanWizard";
 import { propertyService, PropertyDTO } from "../../../../shared/services/property.service";
-import { brokerService, BrokerDTO } from "../../../../shared/services/broker.service";
+import type { BrokerDTO } from "../../../../shared/services/broker.service";
+import { resolveBrokersByIds } from "../../../../shared/utils/brokerLookup";
 import { templateService, ContractTemplate } from "../../../../shared/services/template.service";
 import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { unwrapApiData } from "../../../../shared/services/api";
@@ -56,6 +63,7 @@ import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSid
 import { LAYER } from "../../../../shared/ui/layers";
 import { RequirementCard } from "./RequirementCard";
 import { ContractSignatureSection } from "./ContractSignatureSection";
+import { fetchContractOperationalData } from "../../../../shared/contracts/contractOperationalData";
 import { buildContractVariableData } from "../../../../shared/utils/contractVariableData";
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
 import { FinancialPlanRestricted, isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
@@ -153,6 +161,9 @@ export function ContractTab({
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
   const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
+  const brokersByIdRef = useRef<Record<string, BrokerDTO>>({});
+  brokersByIdRef.current = brokersById;
+  const attemptedBrokerFetchRef = useRef<Set<string>>(new Set());
   const { user: me } = useAuthUser();
   const auth = useOptionalAuth();
   const currentCompany = auth?.companies.find((company) => company.id === me?.current_company_id) ?? auth?.companies[0] ?? null;
@@ -167,9 +178,12 @@ export function ContractTab({
   // Criar modelo exige `templates:write` (admin/gestor). Sem essa permissão o
   // CTA viraria outro beco sem saída — o servidor recusaria o salvamento.
   const canWriteTemplates = can("templates:write");
+  const canReadCharges = !isLoadingPermissions && can("charges:read");
+  const canInspectRentals = !isLoadingPermissions && can("rentals:inspect");
   const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
 
   const [contract, setContract] = useState<Contract | null>(null);
+  const [dealContracts, setDealContracts] = useState<Contract[]>([]);
   const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [sendingForSignature, setSendingForSignature] = useState(false);
   const [sendForSignatureOpen, setSendForSignatureOpen] = useState(false);
@@ -244,8 +258,39 @@ export function ContractTab({
     queryFn: () => tenantFinancialSettingsService.get(),
     // Sem acesso financeiro a consulta nem sai: o servidor responderia 403 e a
     // tela ficaria com um erro de rede que o usuário não pode resolver.
-    enabled: dealDetails?.type === "RENT" && canSeeFinancialPlan,
+    enabled: Boolean(dealDetails?.id) && canSeeFinancialPlan,
     staleTime: 5 * 60_000,
+  });
+
+  const companySettingsQuery = useQuery({
+    queryKey: ["company-settings", tenantId],
+    queryFn: () => settingsService.getCompanySettings().catch(() => null),
+    enabled: Boolean(dealDetails?.id),
+    staleTime: 5 * 60_000,
+  });
+
+  const contractOperationalQuery = useQuery({
+    queryKey: [
+      "contract-operational-data",
+      tenantId,
+      contract?.id ?? "",
+      contract?.entry_inspection_id ?? "",
+      dealDetails?.property_id ?? "",
+      dealDetails?.type ?? "",
+      canReadCharges,
+      canInspectRentals,
+    ],
+    queryFn: () =>
+      fetchContractOperationalData({
+        contractId: contract?.id,
+        entryInspectionId: contract?.entry_inspection_id,
+        propertyId: dealDetails?.property_id,
+        isRentalDeal: dealDetails?.type === "RENT",
+        canReadCharges,
+        canInspectRentals,
+      }),
+    enabled: Boolean(dealDetails?.id) && (canReadCharges || canInspectRentals),
+    staleTime: 60_000,
   });
 
   const computedEndDate = addMonthsClamped(rentalStartDate, rentalTermMonths);
@@ -341,44 +386,79 @@ export function ContractTab({
     });
   }, [property?.id, property?.owners?.length]);
 
+  const dealBrokerId = dealDetails?.broker_id;
+  const dealBrokerParticipations = dealDetails?.broker_participations;
+  const propBrokerId = property?.broker?.id;
+  const propCapturingBrokers = property?.capturing_brokers;
+
   useEffect(() => {
     const ids = new Set<string>();
-    if (dealDetails?.broker_id) ids.add(dealDetails.broker_id);
-    for (const p of dealDetails?.broker_participations || []) ids.add(p.broker_id);
-    for (const b of property?.capturing_brokers || []) ids.add(b.id);
+    if (dealBrokerId) ids.add(dealBrokerId);
+    if (propBrokerId) ids.add(propBrokerId);
+    for (const p of dealBrokerParticipations || []) ids.add(p.broker_id);
+    for (const b of propCapturingBrokers || []) ids.add(b.id);
 
-    const missing = Array.from(ids).filter((id) => id && !brokersById[id]);
+    const missing = Array.from(ids).filter((id) => id && !attemptedBrokerFetchRef.current.has(id));
     if (missing.length === 0) return;
 
-    Promise.all(missing.map((id) => brokerService.getById(id).then((res) => ({ id, data: unwrapApiData<BrokerDTO>(res) })).catch(() => null))).then(
-      (results) => {
-        const next = { ...brokersById };
-        let changed = false;
-        for (const r of results) {
-          if (!r?.data) continue;
-          next[r.id] = r.data;
-          changed = true;
-        }
-        if (changed) setBrokersById(next);
-      },
-    );
-  }, [dealDetails?.id, property?.id, property?.capturing_brokers?.length, dealDetails?.broker_participations?.length, brokersById]);
+    let cancelled = false;
+    for (const id of missing) attemptedBrokerFetchRef.current.add(id);
 
-  // Garante que o próprio corretor logado esteja sempre em brokersById, mesmo
-  // sem permissão de leitura (brokers:read), para o template de contrato
-  // resolver o nome do captador/visitador/fechamento quando for o próprio.
+    resolveBrokersByIds(missing, brokersByIdRef.current).then((fetched) => {
+      if (cancelled || Object.keys(fetched).length === 0) return;
+      setBrokersById((prev) => {
+        const next = { ...prev };
+        for (const [id, data] of Object.entries(fetched)) {
+          const existing = prev[id];
+          next[id] = {
+            ...data,
+            email: data.email || existing?.email || "",
+            phone: data.phone || existing?.phone || "",
+            creci: data.creci || existing?.creci || "",
+          };
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dealDetails?.id, dealBrokerId, property?.id, propBrokerId, propCapturingBrokers, dealBrokerParticipations]);
+
+  // Garante que o próprio corretor logado esteja sempre em brokersById como fallback,
+  // sem bloquear o fetch completo de telefone/CRECI no CRM (`attemptedBrokerFetchRef`).
+  const meId = me?.id ?? "";
+  const meEmail = (me?.email ?? "").trim();
+  const meName = me?.fullname || meEmail || "Você";
+  const meRole = me?.role || "corretor";
+  const mePhone = ((me as { phone?: string } | null)?.phone ?? "").trim();
+  const meAvatarUrl = me?.avatar_url || "";
+
   useEffect(() => {
-    const mid = me?.id;
-    if (!mid) return;
+    if (!meId) return;
     setBrokersById((prev) => {
-      if (prev[mid]) return prev;
+      const existing = prev[meId];
+      if (existing) {
+        if ((existing.phone || !mePhone) && (existing.email || !meEmail)) return prev;
+        return {
+          ...prev,
+          [meId]: {
+            ...existing,
+            phone: existing.phone || mePhone || undefined,
+            email: existing.email || meEmail || undefined,
+          },
+        };
+      }
       return {
         ...prev,
-        [mid]: {
-          id: mid,
-          name: me.fullname || me.email || "Você",
-          role: me.role || "corretor",
-          avatar: me.avatar_url || "",
+        [meId]: {
+          id: meId,
+          name: meName,
+          role: meRole,
+          email: meEmail || undefined,
+          phone: mePhone || undefined,
+          avatar: meAvatarUrl,
           active: true,
           tenant_id: "",
           created_at: "",
@@ -386,7 +466,7 @@ export function ContractTab({
         },
       };
     });
-  }, [me?.id, me?.fullname, me?.avatar_url]);
+  }, [meId, meName, meRole, meEmail, mePhone, meAvatarUrl]);
 
   const [loadingContract, setLoadingContract] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -480,8 +560,12 @@ export function ContractTab({
   );
   const canProceedContract =
     !flags.multiPartyUI || (!proposalRejected && (hasAcceptedOrSatisfiedProposal || acceptanceNotRequired));
+  const isAmendmentContract = Boolean(contract?.amends_contract_id?.trim());
+  const effectiveSaleDraftAmount = (isAmendmentContract ? contract?.value : undefined) || dealDetails?.value || 0;
   const saleDraftCurrent =
-    Boolean(billingDraft) && billingDraft!.total_amount_cents === Math.round((dealDetails?.value || 0) * 100);
+    Boolean(billingDraft) && billingDraft!.total_amount_cents === Math.round(effectiveSaleDraftAmount * 100);
+  const amendedSaleDraftMismatch =
+    isAmendmentContract && dealDetails?.type === "SALE" && Boolean(billingDraft) && !saleDraftCurrent;
   const rentalPreContractPlan = {
     startDate: rentalStartDate,
     endDate: rentalEndDate,
@@ -592,9 +676,18 @@ export function ContractTab({
     contractService
       .listByDeal(dealDetails.id)
       .then((contracts) => {
-        setContract(contracts?.length > 0 ? contracts[0] : null);
+        const sorted = sortContractsNewestFirst(contracts ?? []);
+        setDealContracts(sorted);
+        setContract((prev) =>
+          prev
+            ? sorted.find((item) => item.id === prev.id) ?? selectPrimaryEsteiraContract(sorted)
+            : selectPrimaryEsteiraContract(sorted),
+        );
       })
-      .catch(() => setContract(null))
+      .catch(() => {
+        setDealContracts([]);
+        setContract(null);
+      })
       .finally(() => setLoadingContract(false));
   }, [dealDetails?.id]);
 
@@ -655,14 +748,10 @@ export function ContractTab({
     }
   };
 
-  // A signed contract's legal artifact is the Clicksign PDF, not the editable
-  // DOCX draft.
+  // A signed/superseded contract's legal artifact is the Clicksign/Documenso PDF,
+  // not the editable DOCX draft.
   const contractStatusUpper = (contract?.status ?? "").toString().toUpperCase();
-  const contractSigned =
-    contractStatusUpper === "SIGNED" ||
-    contractStatusUpper === "ACTIVE" ||
-    contractStatusUpper === "EXPIRED" ||
-    contractStatusUpper === "TERMINATED";
+  const contractSigned = canHaveSignedDocument(contractStatusUpper);
   useEffect(() => {
     if (!dealDetails?.property_id) return;
     propertyService
@@ -689,10 +778,17 @@ export function ContractTab({
       contract,
       preferContractDates: !!contract && !regenerating,
       company: currentCompany,
+      companySettings: companySettingsQuery.data ?? null,
+      saleBillingDraft: billingDraft,
+      financialDefaults: financialSettingsQuery.data ?? null,
       defaultCommissionPct:
         dealDetails?.type === "RENT"
           ? (financialSettingsQuery.data?.default_commission_pct_rent ?? 100)
           : (financialSettingsQuery.data?.default_commission_pct_sale ?? 6),
+      rentalChargeConfig: contractOperationalQuery.data?.rentalChargeConfig ?? null,
+      utilityAccounts: contractOperationalQuery.data?.utilityAccounts ?? null,
+      entryInspection: contractOperationalQuery.data?.entryInspection ?? null,
+      propertyKeys: contractOperationalQuery.data?.propertyKeys ?? null,
     });
 
   const fingerprintVariableData = (data: Record<string, any>): string => {
@@ -1482,14 +1578,41 @@ export function ContractTab({
         </div>
       ) : (
         <>
+        {dealContracts.length > 1 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
+            <span className="text-xs font-semibold text-muted-foreground">Instrumentos do negócio:</span>
+            {dealContracts.map((item) => {
+              const selected = item.id === contract.id;
+              const isItemAmendment = Boolean(item.amends_contract_id?.trim());
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setContract(item)}
+                  className={clsx(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors",
+                    selected
+                      ? "border-primary/40 bg-primary/10 text-primary"
+                      : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span>{isItemAmendment ? "Aditivo" : "Original"} {item.display_id || item.id.slice(0, 6)}</span>
+                  <SignatureStatusBadge kind="contract" status={item.status} size="sm" hideIcon />
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
           <div className="flex flex-col sm:flex-row gap-5 items-start">
             <div className="w-14 h-14 bg-status-ok-soft rounded-2xl flex items-center justify-center flex-shrink-0">
               <FileCheck className="w-7 h-7 text-status-ok" />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-3 mb-1">
-                <h3 className="font-bold text-foreground text-lg">Minuta Gerada</h3>
+              <div className="flex items-center gap-3 mb-1 flex-wrap">
+                <h3 className="font-bold text-foreground text-lg">
+                  {isAmendmentContract ? "Aditivo Gerado" : "Minuta Gerada"}
+                </h3>
                 <SignatureStatusBadge kind="contract" status={contract.status === "DRAFT" && !contract.sent_for_signature_at ? contract.status : envelope?.status ?? contract.status} hideIcon />
               </div>
               <p className="text-sm text-muted-foreground">
@@ -1554,10 +1677,16 @@ export function ContractTab({
                     className="gap-1.5 text-xs font-bold"
                     title={billingDraft
                       ? `Configurada: ${billingDraft.mode === "INSTALLMENTS" ? `${billingDraft.installment_count}x` : "à vista"}`
-                      : "Sem forma de recebimento configurada — nenhuma cobrança será fabricada automaticamente"}
+                      : isAmendmentContract
+                        ? "Opcional: configure apenas se este aditivo alterar valor ou parcelamento"
+                        : "Sem forma de recebimento configurada — nenhuma cobrança será fabricada automaticamente"}
                   >
                     <CreditCard className="w-3.5 h-3.5" />
-                    {billingDraft ? "Revisar recebimento" : "Configurar recebimento"}
+                    {billingDraft
+                      ? "Revisar recebimento"
+                      : isAmendmentContract
+                        ? "Ajustar recebimento (opcional)"
+                        : "Configurar recebimento"}
                   </Button>
                 )}
                 {canRegenerate && (
@@ -1572,10 +1701,10 @@ export function ContractTab({
                     loading={sendingForSignature}
                     loadingText="Enviando..."
                     onClick={() => setSendForSignatureOpen(true)}
-                    disabled={dealDetails?.type === "SALE" && !saleDraftCurrent}
+                    disabled={(!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch}
                     className="gap-1.5 text-xs font-bold"
                     title={
-                      dealDetails?.type === "SALE" && !saleDraftCurrent
+                      (!isAmendmentContract && dealDetails?.type === "SALE" && !saleDraftCurrent) || amendedSaleDraftMismatch
                         ? canSeeFinancialPlan
                           ? "Revise a forma de recebimento antes de enviar"
                           : "A área financeira ainda não concluiu o recebimento desta venda"
@@ -1607,7 +1736,7 @@ export function ContractTab({
                   </ul>
                 </details>
               )}
-              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && !billingDraft && (
+              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && !isAmendmentContract && canSeeFinancialPlan && !billingDraft && (
                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <p>
@@ -1616,7 +1745,7 @@ export function ContractTab({
                   </p>
                 </div>
               )}
-              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && billingDraft && !saleDraftCurrent && (
+              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && billingDraft && (isAmendmentContract ? amendedSaleDraftMismatch : !saleDraftCurrent) && (
                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-critical/30 bg-status-critical-soft px-3 py-2 text-xs text-status-critical">
                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <p>
@@ -1780,7 +1909,7 @@ export function ContractTab({
           dealId={dealDetails.id}
           contractId=""
           contractType="SALE"
-          defaultTotalAmount={dealDetails.value}
+          defaultTotalAmount={effectiveSaleDraftAmount}
           onClose={() => setShowBillingDraftWizard(false)}
           onSaved={() => {
             refreshBillingDraft();

@@ -35,7 +35,7 @@ import {
   SUPERDOC_DISPLAY_FONT,
   SUPERDOC_ZOOM_CONFIG,
 } from "./contract-editor/superdocConfig";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
 import { MoneyInput } from "../ui/money-input";
 import { NativeSelect } from "../ui/native-select";
@@ -104,10 +104,6 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
     [authUser?.email, authUser?.firstname, authUser?.fullname, authUser?.lastname],
   );
 
-  // Só carrega o contexto quando o painel está aberto: não faz sentido gastar
-  // requisições de negócio, imóvel, partes e corretores com o painel fechado.
-  const { data: variableData } = useContractVariableData(open ? contract : null);
-
   const [source, setSource] = useState<Source>(null);
   const [reason, setReason] = useState("");
   const [newStartDate, setNewStartDate] = useState("");
@@ -115,6 +111,24 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
   const [newValue, setNewValue] = useState<number | undefined>(undefined);
   const [adjustIndex, setAdjustIndex] = useState("");
   const [securityDeposit, setSecurityDeposit] = useState<number | undefined>(undefined);
+
+  const variableOverrides = useMemo(
+    () =>
+      editing
+        ? undefined
+        : {
+            ...(newStartDate ? { start_date: `${newStartDate}T00:00:00Z` } : {}),
+            ...(newEndDate ? { end_date: `${newEndDate}T00:00:00Z` } : {}),
+            ...(newValue && newValue > 0 ? { value: newValue } : {}),
+            ...(adjustIndex.trim() ? { adjust_index: adjustIndex.trim() } : {}),
+            ...(securityDeposit && securityDeposit > 0 ? { security_deposit: securityDeposit } : {}),
+          },
+    [editing, newStartDate, newEndDate, newValue, adjustIndex, securityDeposit],
+  );
+
+  // Só carrega o contexto quando o painel está aberto: não faz sentido gastar
+  // requisições de negócio, imóvel, partes e corretores com o painel fechado.
+  const { data: variableData } = useContractVariableData(open ? contract : null, variableOverrides);
 
   // Upload
   const [uploadName, setUploadName] = useState<string | null>(null);
@@ -127,7 +141,6 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
   const [editorFile, setEditorFile] = useState<File | null>(null);
   const [variableFormOpen, setVariableFormOpen] = useState(false);
   const [variableKeys, setVariableKeys] = useState<string[]>([]);
-  const [autoFilledData, setAutoFilledData] = useState<Record<string, unknown>>({});
   const [appliedVariables, setAppliedVariables] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
 
@@ -154,10 +167,11 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
   useEffect(() => {
     if (!open) return;
     if (editing) {
+      const editFilename = contract.amends_contract_id ? "aditivo.docx" : "contrato.docx";
       setSource("upload");
-      setUploadName("aditivo.docx");
+      setUploadName(editFilename);
       setUploadBase64(contract.content);
-      setEditorFile(base64ToFile(contract.content, "aditivo.docx"));
+      setEditorFile(base64ToFile(contract.content, editFilename));
       return;
     }
     setAdjustIndex(contract.adjust_index || "");
@@ -223,7 +237,6 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
       new Set([...(template.variables || []), ...extractDocxTemplateVariables(template.content, variableData)]),
     );
     setVariableKeys(keys);
-    setAutoFilledData(variableData);
     // Sem variáveis não há o que preencher: vai direto para o documento.
     setVariableFormOpen(keys.length > 0);
     setAppliedVariables(keys.length === 0);
@@ -662,7 +675,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
                 */
                 <PreviewVariableForm
                   templateVariables={variableKeys}
-                  autoFilledData={autoFilledData}
+                  autoFilledData={variableData}
                   onConfirm={handleVariableConfirm}
                   onCancel={() => setVariableFormOpen(false)}
                   // O aditivo vai para assinatura eletrônica: variável sem valor
@@ -729,9 +742,9 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
           )}
 
           <p className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-caption leading-snug text-muted-foreground">
-            Os signatários do contrato atual são copiados para o aditivo e precisam assinar novamente. Ao ser
-            assinado, o contrato original passa para <em>expirado</em> e o aditivo se torna o vigente. O
-            acompanhamento fica na aba <strong>Assinatura</strong> do aditivo.
+            {editing
+              ? "As alterações atualizam a minuta deste instrumento para envio na aba Assinatura."
+              : <>Os signatários do contrato atual são copiados para o aditivo e precisam assinar novamente. Ao ser assinado, o contrato anterior passa para <em>substituído</em> e o aditivo se torna o vigente. O acompanhamento fica na aba <strong>Assinatura</strong> do aditivo.</>}
           </p>
         </div>
 

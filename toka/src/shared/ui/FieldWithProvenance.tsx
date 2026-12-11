@@ -1,11 +1,11 @@
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Pencil, Sparkles, UserRound } from "lucide-react";
+import { AlertCircle, CheckCircle2, Globe, Pencil, Sparkles, UserRound } from "lucide-react";
 
 import { cn } from "./utils";
 import { formatISODateBR } from "../utils/format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
-export type ProvenanceSource = "ocr" | "ai" | "manual" | "client" | "validated";
+export type ProvenanceSource = "ocr" | "ai" | "manual" | "website" | "client" | "validated";
 
 /** Forma mínima do provenance de um campo (espelha FieldProvenanceDTO). */
 export interface FieldProvenanceLike {
@@ -28,12 +28,20 @@ function formatDate(value?: string): string {
   return formatISODateBR(value);
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function formatValidatedActor(validatedBy?: string): string {
+  const clean = validatedBy?.trim();
+  if (!clean || clean === "system" || UUID_RE.test(clean)) return "";
+  return ` por ${clean}`;
+}
+
 function resolveVisual(p: FieldProvenanceLike): Visual {
   const pct =
     typeof p.confidence === "number" ? Math.round(Math.max(0, Math.min(1, p.confidence)) * 100) : null;
 
   if (p.source === "validated") {
-    const who = p.validated_by ? ` por ${p.validated_by}` : "";
+    const who = formatValidatedActor(p.validated_by);
     const when = formatDate(p.validated_at);
     return {
       Icon: CheckCircle2,
@@ -42,12 +50,16 @@ function resolveVisual(p: FieldProvenanceLike): Visual {
     };
   }
 
+  if (p.source === "website") {
+    return { Icon: Globe, color: "text-primary", label: "Preenchido pelo cliente no site da imobiliária" };
+  }
+
   if (p.source === "client") {
-    return { Icon: UserRound, color: "text-status-info", label: "Preenchido pelo cliente no Portal" };
+    return { Icon: UserRound, color: "text-status-info", label: "Preenchido pela parte no Portal do Cliente" };
   }
 
   if (p.source === "manual") {
-    return { Icon: Pencil, color: "text-muted-foreground", label: "Preenchido manualmente" };
+    return { Icon: Pencil, color: "text-muted-foreground", label: "Preenchido manualmente no painel" };
   }
 
   // ocr | ai → cor e mensagem por faixa de confiança.
@@ -94,9 +106,7 @@ export function FieldProvenanceIndicator({
 
 /**
  * Versão textual do indicador, para deixar a origem explícita sem depender do
- * tooltip: “IA 92%”, “Validado”, “Manual” ou “Cliente”. Usada no painel da
- * parte, onde o operador precisa distinguir dado validado por OCR/IA de dado
- * editado por ele.
+ * tooltip: “IA 92%”, “Validado”, “Manual”, “Site” ou “Portal”.
  */
 export function FieldProvenanceBadge({
   provenance,
@@ -116,9 +126,11 @@ export function FieldProvenanceBadge({
       ? "Validado"
       : provenance.source === "manual"
         ? "Manual"
-        : provenance.source === "client"
-          ? "Cliente"
-          : `IA${pct !== null ? ` ${pct}%` : ""}`;
+        : provenance.source === "website"
+          ? "Site"
+          : provenance.source === "client"
+            ? "Portal"
+            : `IA${pct !== null ? ` ${pct}%` : ""}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>

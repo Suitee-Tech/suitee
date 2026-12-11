@@ -271,9 +271,33 @@ type InlineAttachment struct {
 // last_error populated. The operator can then resend or cancel via the UI.
 var ErrContractNotReadyForSignature = errors.New("contract is not pending signature")
 
+type contractKindEnvelopeReader interface {
+	GetByContractIDByKind(ctx context.Context, tenantID, contractID string, kind envelope.EnvelopeKind) (*envelope.SignatureEnvelope, error)
+}
+
+func (s *EnvelopeService) getContractEnvelopeByKind(ctx context.Context, tenantID, contractID string, kind envelope.EnvelopeKind) (*envelope.SignatureEnvelope, error) {
+	if kr, ok := s.repo.(contractKindEnvelopeReader); ok {
+		return kr.GetByContractIDByKind(ctx, tenantID, contractID, kind)
+	}
+	existing, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil || existing == nil {
+		return existing, err
+	}
+	if kind == envelope.EnvelopeKindDistrato {
+		if existing.Kind != envelope.EnvelopeKindDistrato {
+			return nil, nil
+		}
+		return existing, nil
+	}
+	if existing.Kind == envelope.EnvelopeKindDistrato {
+		return nil, nil
+	}
+	return existing, nil
+}
+
 func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contractID string, opts CreateOptions) (*envelope.SignatureEnvelope, error) {
 	// 1. Idempotency check.
-	if existing, err := s.repo.GetByContractID(ctx, tenantID, contractID); err != nil {
+	if existing, err := s.getContractEnvelopeByKind(ctx, tenantID, contractID, envelope.EnvelopeKindContract); err != nil {
 		return nil, fmt.Errorf("check existing envelope: %w", err)
 	} else if existing != nil && isActive(existing.Status) {
 		return existing, nil
@@ -657,11 +681,11 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		return nil, errors.New("distrato has no signers")
 	}
 
-	// 1. Idempotência — só considera um envelope de distrato ativo. O de
-	// distrato, quando existe, é o mais recente do contrato.
-	if existing, err := s.repo.GetByContractID(ctx, tenantID, contractID); err != nil {
+	// 1. Idempotência — considera explicitamente o envelope kind=distrato
+	// para não colidir com o envelope principal do contrato.
+	if existing, err := s.getContractEnvelopeByKind(ctx, tenantID, contractID, envelope.EnvelopeKindDistrato); err != nil {
 		return nil, fmt.Errorf("check existing envelope: %w", err)
-	} else if existing != nil && existing.Kind == envelope.EnvelopeKindDistrato && isActive(existing.Status) {
+	} else if existing != nil && isActive(existing.Status) {
 		return existing, nil
 	}
 
@@ -1347,6 +1371,7 @@ func (s *EnvelopeService) buildEnvelopeFinishedReconcile(env *envelope.Signature
 			ContractID:         env.ContractID,
 			EnvelopeID:         env.ID,
 			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			Kind:               string(env.Kind),
 			FinishedAt:         at.UTC().Format(time.RFC3339),
 			// Reconcile path used to omit SignedDocumentURL, which left
 			// the toca-deal persist subscriber permanently in no-op when
@@ -1402,7 +1427,7 @@ func (s *EnvelopeService) RefreshSignedDocumentURL(ctx context.Context, tenantID
 	if tenantID == "" || contractID == "" {
 		return "", fmt.Errorf("tenant id and contract id are required")
 	}
-	env, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	env, err := s.getContractEnvelopeByKind(ctx, tenantID, contractID, envelope.EnvelopeKindContract)
 	if err != nil {
 		return "", fmt.Errorf("lookup envelope: %w", err)
 	}
@@ -1434,6 +1459,7 @@ func (s *EnvelopeService) buildRefusedReconcile(env *envelope.SignatureEnvelope,
 			ContractID:         env.ContractID,
 			EnvelopeID:         env.ID,
 			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			Kind:               string(env.Kind),
 			Reason:             reason,
 			RefusedAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
@@ -1449,6 +1475,7 @@ func (s *EnvelopeService) buildEnvelopeStartedReconcile(env *envelope.SignatureE
 			ContractID:         env.ContractID,
 			EnvelopeID:         env.ID,
 			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			Kind:               string(env.Kind),
 			StartedAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},

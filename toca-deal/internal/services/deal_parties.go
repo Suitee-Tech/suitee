@@ -5,13 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 )
 
 // Party, signer and due-diligence mutations share the same aggregate boundary
@@ -278,6 +282,10 @@ func (s *DealService) ListDealParties(ctx context.Context, tenantID, dealID, bro
 }
 
 func (s *DealService) AddParty(ctx context.Context, tenantID, dealID, brokerID string, p deal.Party, userID string) (*deal.Deal, error) {
+	return s.AddPartyWithOrigin(ctx, tenantID, dealID, brokerID, p, PartyCreationOrigin{}, userID)
+}
+
+func (s *DealService) AddPartyWithOrigin(ctx context.Context, tenantID, dealID, brokerID string, p deal.Party, origin PartyCreationOrigin, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -285,6 +293,7 @@ func (s *DealService) AddParty(ctx context.Context, tenantID, dealID, brokerID s
 	if p.ID == "" {
 		p.ID = uuid.New().String()
 	}
+	applyInitialPartyProvenance(&p, origin, strings.TrimSpace(userID) != "", userID, time.Now())
 	if err := d.AddParty(p); err != nil {
 		return nil, err
 	}
@@ -445,52 +454,39 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 					UpdatedAt:   now,
 				}
 			}
-			if identity.Name != nil {
-				next := strings.TrimSpace(*identity.Name)
-				if next != d.Parties[idx].Name {
-					markManual("name")
+			clearProvenance := func(key string) {
+				if d.Parties[idx].FieldProvenance != nil {
+					delete(d.Parties[idx].FieldProvenance, key)
 				}
-				d.Parties[idx].Name = next
 			}
-			if identity.Email != nil {
-				next := strings.TrimSpace(*identity.Email)
-				if next != d.Parties[idx].Email {
-					markManual("email")
+			applyManualScalar := func(key string, incoming *string, dst *string) {
+				if incoming == nil {
+					return
 				}
-				d.Parties[idx].Email = next
-			}
-			if identity.Phone != nil {
-				next := strings.TrimSpace(*identity.Phone)
-				if next != d.Parties[idx].Phone {
-					markManual("phone")
+				next := strings.TrimSpace(*incoming)
+				current := *dst
+				*dst = next
+				if next == "" {
+					clearProvenance(key)
+					return
 				}
-				d.Parties[idx].Phone = next
+				if !sameNormalizedFieldValue(key, next, current) {
+					markManual(key)
+				}
 			}
+			applyManualScalar("name", identity.Name, &d.Parties[idx].Name)
+			applyManualScalar("email", identity.Email, &d.Parties[idx].Email)
+			applyManualScalar("phone", identity.Phone, &d.Parties[idx].Phone)
 			if identity.Document != nil {
-				next := strings.TrimSpace(*identity.Document)
-				if next != d.Parties[idx].Document {
-					markManual("document")
-				}
-				d.Parties[idx].Document = next
-				digits := 0
-				for _, r := range next {
-					if r >= '0' && r <= '9' {
-						digits++
-					}
-				}
+				applyManualScalar("document", identity.Document, &d.Parties[idx].Document)
+				digits := len(digitsOnly(d.Parties[idx].Document))
 				if digits == 14 {
 					d.Parties[idx].Kind = deal.PartyKindCompany
 				} else if digits == 11 && d.Parties[idx].Kind == "" {
 					d.Parties[idx].Kind = deal.PartyKindPerson
 				}
 			}
-			if identity.BirthDate != nil {
-				next := strings.TrimSpace(*identity.BirthDate)
-				if next != d.Parties[idx].BirthDate {
-					markManual("birth_date")
-				}
-				d.Parties[idx].BirthDate = next
-			}
+			applyManualScalar("birth_date", identity.BirthDate, &d.Parties[idx].BirthDate)
 			if len(identity.RemovedCustomFields) > 0 {
 				for _, key := range identity.RemovedCustomFields {
 					key = strings.TrimSpace(key)
@@ -498,7 +494,7 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 						continue
 					}
 					delete(d.Parties[idx].CustomFields, key)
-					delete(d.Parties[idx].FieldProvenance, key)
+					clearProvenance(key)
 				}
 			}
 			if identity.CustomFields != nil {
@@ -515,7 +511,11 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 						continue
 					}
 					d.Parties[idx].CustomFields[key] = next
-					markManual(key)
+					if next == "" {
+						clearProvenance(key)
+					} else {
+						markManual(key)
+					}
 				}
 			}
 		}
@@ -583,14 +583,17 @@ func (s *DealService) propagatePartyIdentityToSiblings(ctx context.Context, sour
 			}
 			if identity.Name != nil && updated.Name != "" && sib.Parties[i].Name != updated.Name {
 				sib.Parties[i].Name = updated.Name
+				copyFieldProvenance(&sib.Parties[i], updated, "name")
 				changed = true
 			}
 			if identity.Email != nil && updated.Email != "" && !strings.EqualFold(sib.Parties[i].Email, updated.Email) {
 				sib.Parties[i].Email = updated.Email
+				copyFieldProvenance(&sib.Parties[i], updated, "email")
 				changed = true
 			}
 			if identity.Phone != nil && updated.Phone != "" && sib.Parties[i].Phone != updated.Phone {
 				sib.Parties[i].Phone = updated.Phone
+				copyFieldProvenance(&sib.Parties[i], updated, "phone")
 				changed = true
 			}
 			if identity.Document != nil && updated.Document != "" && sib.Parties[i].Document != updated.Document {
@@ -598,10 +601,12 @@ func (s *DealService) propagatePartyIdentityToSiblings(ctx context.Context, sour
 				if updated.Kind != "" {
 					sib.Parties[i].Kind = updated.Kind
 				}
+				copyFieldProvenance(&sib.Parties[i], updated, "document")
 				changed = true
 			}
 			if identity.BirthDate != nil && updated.BirthDate != "" && sib.Parties[i].BirthDate != updated.BirthDate {
 				sib.Parties[i].BirthDate = updated.BirthDate
+				copyFieldProvenance(&sib.Parties[i], updated, "birth_date")
 				changed = true
 			}
 			if changed {
@@ -652,12 +657,27 @@ func (s *DealService) ApplyExtractedFields(ctx context.Context, tenantID, dealID
 	validated := source == deal.ProvenanceValidated
 
 	applied := 0
+	dueDiligenceUpdated := false
 	for _, f := range fields {
 		val := strings.TrimSpace(f.Value)
 		if val == "" {
 			continue
 		}
-		applyPartyTargetValue(p, f.Name, f.Target, val)
+		target := f.Target
+		if target == "" {
+			target = "party." + f.Name
+		}
+		if strings.HasPrefix(target, "party.due_diligence.") {
+			if !applyDueDiligenceTargetValue(p, target, val, validated) {
+				continue
+			}
+			dueDiligenceUpdated = true
+		} else {
+			if !validated && !canAutoApplyPartyField(p, f.Name, target) {
+				continue
+			}
+			applyPartyTargetValue(p, f.Name, target, val)
+		}
 		prov := deal.FieldProvenance{
 			Source:     source,
 			Confidence: f.Confidence,
@@ -673,6 +693,9 @@ func (s *DealService) ApplyExtractedFields(ctx context.Context, tenantID, dealID
 	}
 	if applied == 0 {
 		return d, nil
+	}
+	if dueDiligenceUpdated {
+		d.DueDiligence = d.AggregatedDueDiligence()
 	}
 	p.UpdatedAt = now
 
@@ -739,6 +762,115 @@ func applyPartyTargetValue(p *deal.Party, name, target, value string) {
 			p.CustomFields[key] = value
 		}
 	}
+}
+
+var ddScoreDigitsRe = regexp.MustCompile(`\d+`)
+
+func applyDueDiligenceTargetValue(p *deal.Party, target, val string, validated bool) bool {
+	if p.DueDiligence == nil {
+		p.DueDiligence = &deal.DueDiligence{Status: "PENDING"}
+	}
+	now := time.Now()
+	switch target {
+	case "party.due_diligence.monthly_income":
+		if !validated && p.DueDiligence.MonthlyIncome != nil && *p.DueDiligence.MonthlyIncome > 0 {
+			return false
+		}
+		income, ok := validation.ParseCurrencyBRLInt(val)
+		if !ok || income <= 0 || income > 10_000_000 {
+			return false
+		}
+		p.DueDiligence.MonthlyIncome = &income
+		p.DueDiligence.UpdatedAt = now
+		return true
+	case "party.due_diligence.score_serasa":
+		if !validated && p.DueDiligence.ScoreSerasa != nil && *p.DueDiligence.ScoreSerasa > 0 {
+			return false
+		}
+		digits := ddScoreDigitsRe.FindString(val)
+		if digits == "" {
+			return false
+		}
+		score, err := strconv.Atoi(digits)
+		if err != nil || score < 0 || score > 1000 {
+			return false
+		}
+		p.DueDiligence.ScoreSerasa = &score
+		p.DueDiligence.UpdatedAt = now
+		return true
+	case "party.due_diligence.cnd_status":
+		if !validated && strings.TrimSpace(p.DueDiligence.CNDStatus) != "" {
+			return false
+		}
+		p.DueDiligence.CNDStatus = val
+		p.DueDiligence.UpdatedAt = now
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidatePartyCriterion verifica escopo do corretor, existência da parte e
+// validade do critério de análise antes de associar/desvincular comprovantes.
+func (s *DealService) ValidatePartyCriterion(ctx context.Context, tenantID, dealID, brokerID, partyID, criterion string) (*deal.Deal, error) {
+	if !document.AnalysisCriterion(criterion).IsValid() {
+		return nil, fmt.Errorf("invalid analysis criterion")
+	}
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	if findPartyIndexByID(d.Parties, partyID) == -1 {
+		return nil, fmt.Errorf("party %s not found in deal %s", partyID, dealID)
+	}
+	return d, nil
+}
+
+// EnsureChecklistDocumentForAnalysis localiza o item do checklist no negócio e
+// garante seu espelho em deal.documents para vínculo com a Análise.
+func (s *DealService) EnsureChecklistDocumentForAnalysis(ctx context.Context, tenantID, dealID, brokerID, itemID, uploadedBy string) (*document.Document, error) {
+	if s.checklistDocs == nil {
+		return nil, fmt.Errorf("checklist document sync is not configured")
+	}
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	var item *deal.ChecklistItem
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			item = &d.Checklist[i]
+			break
+		}
+	}
+	if item == nil {
+		return nil, fmt.Errorf("checklist item %s not found", itemID)
+	}
+	if strings.TrimSpace(item.StorageKey) == "" && strings.TrimSpace(item.FileURL) == "" {
+		return nil, fmt.Errorf("checklist item has no uploaded file")
+	}
+	in := buildChecklistDocumentInput(d.TenantID, d.ID, uploadedBy, item)
+	return s.checklistDocs.EnsureForChecklistItem(ctx, in)
+}
+
+// RecordAnalysisEvidenceAudit registra histórico no negócio e trilha de auditoria
+// quando um documento do negócio/checklist é associado ou desassociado de um critério.
+func (s *DealService) RecordAnalysisEvidenceAudit(ctx context.Context, d *deal.Deal, partyID, criterion, documentID, action, historyNote, userID string) {
+	if d == nil {
+		return
+	}
+	d.AddHistory(d.Status, userID, historyNote)
+	_ = s.repo.Update(ctx, d)
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "Party",
+		EntityID:   partyID,
+		After: map[string]any{
+			"deal_id":     d.ID,
+			"criterion":   criterion,
+			"document_id": documentID,
+		},
+	})
 }
 
 func (s *DealService) SetPrimaryParty(ctx context.Context, tenantID, dealID, brokerID, partyID, userID string) (*deal.Deal, error) {

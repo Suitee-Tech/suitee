@@ -24,7 +24,8 @@ import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import { PageHeader } from "../../ui/page-header";
 import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
-import type { Contract } from "../../contracts/types";
+import { ContractStatus, type Contract } from "../../contracts/types";
+import { isRentalContractType } from "../../contracts/contractSelection";
 import { formatISODateBR } from "../../utils/format";
 import type { ModalState } from "./presentation";
 import { NativeSelect } from "../../ui/native-select";
@@ -263,7 +264,9 @@ export function RentalListView({
  <Settings className="w-3.5 h-3.5" /> Plano financeiro
  </Button>
  )}
- {contract.type === 'locacao' && perms.contractsWrite && (
+ {isRentalContractType(contract.type) &&
+  perms.contractsWrite &&
+  (contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) && (
  <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="flex-1 min-w-[140px] text-muted-foreground hover:text-primary-700 hover:bg-primary-50">
  <TrendingUp className="w-3.5 h-3.5" /> Reajustar
  </Button>
@@ -352,7 +355,9 @@ export function RentalListView({
            {perms.chargesWrite && (
              <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Plano financeiro</Button>
            )}
-           {contract.type === 'locacao' && perms.contractsWrite && (
+           {isRentalContractType(contract.type) &&
+            perms.contractsWrite &&
+            (contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) && (
              <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</Button>
            )}
            <Button variant="ghost" size="sm" onClick={() => viewDetail(contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Eye className="w-3.5 h-3.5" /> Ver</Button>
@@ -360,16 +365,16 @@ export function RentalListView({
                contract is a locação. Falls back gracefully (RentalDetails shows
                a friendly empty state) for legacy contracts that didn't go
                through the new contract.signed → Rental aggregate path. */}
-           {contract.type === 'locacao' && (
+           {isRentalContractType(contract.type) && (
              <Link
                to={
-                 ['SIGNED', 'ACTIVE', 'ENDED', 'TERMINATED'].includes(contract.status)
+                 ['SIGNED', 'ACTIVE', 'SUPERSEDED', 'ENDED', 'TERMINATED'].includes(contract.status)
                    ? `/locacao/${contract.id}`
                    : `/contratos/${contract.id}?aba=locacao`
                }
                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"
                title={
-                 ['SIGNED', 'ACTIVE', 'ENDED', 'TERMINATED'].includes(contract.status)
+                 ['SIGNED', 'ACTIVE', 'SUPERSEDED', 'ENDED', 'TERMINATED'].includes(contract.status)
                    ? "Visão consolidada da locação"
                    : "Abrir aba de locação do contrato"
                }

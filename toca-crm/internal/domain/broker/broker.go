@@ -11,6 +11,8 @@ type Broker struct {
 	Name   string `bson:"name"`
 	Role   string `bson:"role"`
 	Email  string `bson:"email,omitempty"`
+	Phone  string `bson:"phone,omitempty"`
+	CRECI  string `bson:"creci,omitempty"`
 	Avatar string `bson:"avatar,omitempty"`
 	Active bool   `bson:"active"`
 	// MaxActiveLeads define a capacidade máxima de leads "ativos" atribuídos ao corretor.

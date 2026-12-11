@@ -1393,3 +1393,41 @@ func TestManualContractDocumentsAreNotOverwrittenBySystemPipeline(t *testing.T) 
 		t.Fatalf("manual document was overwritten: %+v", manualDoc)
 	}
 }
+
+func TestPersistSignedDistratoPDF_PreservesOriginalContractDocument(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("distrato-safe")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	contractDoc := &document.Document{
+		ID:         "doc-original-contract",
+		TenantID:   "tenant-1",
+		Name:       "Contrato assinado — ct-distrato",
+		ContractID: "ct-distrato",
+		Category:   document.CategoryContrato,
+		Status:     document.StatusAssinado,
+		Source:     document.SourceDeal,
+		StorageKey: "tenant-1/contrato/original-signed.pdf",
+		FileType:   "application/pdf",
+	}
+	repo := &fakeDocumentRepo{docs: []*document.Document{contractDoc}}
+	stor := &fakeStorage{existsResult: true}
+	svc := service.NewDocumentService(repo, stor).WithVirusScanner(&fakeVirusScanner{clean: true}).WithHTTPClient(srv.Client())
+
+	if err := svc.PersistSignedDistratoPDF(context.Background(), "tenant-1", "ct-distrato", srv.URL+"/signed-distrato.pdf"); err != nil {
+		t.Fatalf("PersistSignedDistratoPDF() error = %v", err)
+	}
+	if len(repo.docs) != 2 {
+		t.Fatalf("expected 2 docs (original contract + separate distrato), got %d", len(repo.docs))
+	}
+	if contractDoc.StorageKey != "tenant-1/contrato/original-signed.pdf" {
+		t.Fatalf("original contract storage key overwritten: %q", contractDoc.StorageKey)
+	}
+	url, err := svc.GetSignedDistratoFileURL(context.Background(), "tenant-1", "ct-distrato")
+	if err != nil || url == "" {
+		t.Fatalf("GetSignedDistratoFileURL() = %q, err=%v; want presigned URL", url, err)
+	}
+}

@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"strconv"
@@ -40,6 +42,8 @@ type CreateBrokerRequest struct {
 	Name           string                `json:"name" binding:"required"`
 	Role           string                `json:"role" binding:"required"`
 	Email          string                `json:"email,omitempty"`
+	Phone          string                `json:"phone,omitempty"`
+	CRECI          string                `json:"creci,omitempty"`
 	Avatar         string                `json:"avatar,omitempty"`
 	Active         *bool                 `json:"active,omitempty"`
 	MaxActiveLeads *int                  `json:"max_active_leads,omitempty"`
@@ -55,6 +59,8 @@ type UpdateBrokerRequest struct {
 	Name           *string               `json:"name,omitempty"`
 	Role           *string               `json:"role,omitempty"`
 	Email          *string               `json:"email,omitempty"`
+	Phone          *string               `json:"phone,omitempty"`
+	CRECI          *string               `json:"creci,omitempty"`
 	Avatar         *string               `json:"avatar,omitempty"`
 	Active         *bool                 `json:"active,omitempty"`
 	MaxActiveLeads *int                  `json:"max_active_leads,omitempty"`
@@ -67,6 +73,8 @@ type UpdateBrokerRequest struct {
 }
 
 type UpdateMyQualificationRequest struct {
+	Phone         *string               `json:"phone,omitempty"`
+	CRECI         *string               `json:"creci,omitempty"`
 	Specialties   []string              `json:"specialties,omitempty"`
 	Regions       []string              `json:"regions,omitempty"`
 	BusinessHours *broker.BusinessHours `json:"business_hours,omitempty"`
@@ -88,6 +96,8 @@ func (h *BrokerHandler) Create(c *gin.Context) {
 	if req.ID != "" {
 		b.ID = req.ID
 	}
+	b.Phone = strings.TrimSpace(req.Phone)
+	b.CRECI = strings.TrimSpace(req.CRECI)
 	b.Avatar = req.Avatar
 	if req.Active != nil {
 		b.Active = *req.Active
@@ -206,6 +216,36 @@ func (h *BrokerHandler) List(c *gin.Context) {
 	response.Paginated(c, "Brokers retrieved successfully", dto.MapBrokersToDTO(brokers), page, int(limit), total)
 }
 
+// GetMe retorna o cadastro de corretor do próprio usuário autenticado no tenant,
+// sem exigir `brokers:read`, permitindo ler e editar sua qualificação/CRECI.
+func (h *BrokerHandler) GetMe(c *gin.Context) {
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		response.Forbidden(c, "user context required")
+		return
+	}
+
+	b, err := h.repo.GetByID(c.Request.Context(), tenantID, accountID)
+	if err != nil {
+		if isBrokerNotFound(err) {
+			response.NotFound(c, "broker not found")
+			return
+		}
+		response.InternalError(c, err)
+		return
+	}
+	if b == nil {
+		response.NotFound(c, "broker not found")
+		return
+	}
+	response.Success(c, "Broker retrieved successfully", dto.MapBrokerToDTO(b))
+}
+
 func (h *BrokerHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
 	// SECURITY (achado A19): leitura tenant-scoped. Antes a query era só por id
@@ -254,6 +294,8 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 	prevName := existing.Name
 	prevRole := existing.Role
 	prevEmail := existing.Email
+	prevPhone := existing.Phone
+	prevCRECI := existing.CRECI
 	prevAvatar := existing.Avatar
 
 	changed := false
@@ -268,6 +310,14 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 	}
 	if req.Email != nil {
 		existing.Email = *req.Email
+		changed = true
+	}
+	if req.Phone != nil {
+		existing.Phone = strings.TrimSpace(*req.Phone)
+		changed = true
+	}
+	if req.CRECI != nil {
+		existing.CRECI = strings.TrimSpace(*req.CRECI)
 		changed = true
 	}
 	if req.Avatar != nil {
@@ -319,26 +369,12 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 
 	// Emit broker.updated so downstream services that snapshot broker
 	// labels (Deal.BrokerParticipations in toca-deal, analytics) can
-	// refresh their projections. Only fire when a label-relevant field
-	// changed — operational toggles (paused/active) are part of the
-	// payload for completeness but don't drive label refresh.
-	if h.eventBus != nil && brokerLabelChanged(prevName, prevRole, prevEmail, prevAvatar, existing) {
-		evt := contracts.BrokerUpdatedEvent{
-			Data: contracts.BrokerUpdatedEventPayload{
-				BrokerID:  existing.ID,
-				TenantID:  existing.TenantID,
-				Name:      existing.Name,
-				Role:      existing.Role,
-				Email:     existing.Email,
-				Avatar:    existing.Avatar,
-				Active:    existing.Active,
-				Paused:    existing.Paused,
-				UpdatedAt: time.Now().UTC().Format(time.RFC3339),
-			},
-		}
-		if err := h.eventBus.PublishReliable(c.Request.Context(), evt); err != nil {
-			log.Printf("WARN: failed to enqueue broker.updated event for broker=%s: %v", existing.ID, err)
-		}
+	// refresh their projections. Only fire when a label or contact field
+	// changed — operational toggles (paused/active) don't drive label refresh.
+	if brokerLabelChanged(prevName, prevRole, prevEmail, prevAvatar, existing) ||
+		prevPhone != existing.Phone ||
+		prevCRECI != existing.CRECI {
+		h.publishBrokerChanged(c, existing)
 	}
 
 	response.Success(c, "Broker updated successfully", dto.MapBrokerToDTO(existing))
@@ -385,39 +421,102 @@ func (h *BrokerHandler) UpdateMyQualification(c *gin.Context) {
 		return
 	}
 	existing, err := h.repo.GetByID(c.Request.Context(), selfTenant, accountID)
-	if err != nil || existing == nil {
-		response.NotFound(c, "broker not found")
+	if err != nil && !isBrokerNotFound(err) {
+		response.InternalError(c, err)
 		return
+	}
+	createdNew := false
+	if existing == nil {
+		if !hasQualificationUpdates(req) {
+			response.ValidationError(c, "no fields to update")
+			return
+		}
+		existing = buildSelfBrokerFromContext(c.Request.Context(), selfTenant, accountID)
+		createdNew = true
 	}
 	if existing.TenantID != tenantID {
 		response.Forbidden(c, "access denied")
 		return
 	}
 
-	changed := false
-	if req.Specialties != nil {
-		existing.Specialties = req.Specialties
-		changed = true
-	}
-	if req.Regions != nil {
-		existing.Regions = req.Regions
-		changed = true
-	}
-	if req.BusinessHours != nil {
-		existing.BusinessHours = req.BusinessHours
-		changed = true
-	}
+	prevPhone := existing.Phone
+	prevCRECI := existing.CRECI
+	changed := applyQualificationFields(existing, req)
 	if !changed {
 		response.ValidationError(c, "no fields to update")
 		return
 	}
 
-	if err := h.repo.Update(c.Request.Context(), existing); err != nil {
+	if createdNew {
+		if err := h.repo.Create(c.Request.Context(), existing); err != nil {
+			response.InternalError(c, err)
+			return
+		}
+	} else if err := h.repo.Update(c.Request.Context(), existing); err != nil {
 		response.InternalError(c, err)
 		return
 	}
 
+	if createdNew || prevPhone != existing.Phone || prevCRECI != existing.CRECI {
+		h.publishBrokerChanged(c, existing)
+	}
+
 	response.Success(c, "Broker updated successfully", dto.MapBrokerToDTO(existing))
+}
+
+func isBrokerNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	return errors.Is(err, sql.ErrNoRows)
+}
+
+func hasQualificationUpdates(req UpdateMyQualificationRequest) bool {
+	return req.Phone != nil || req.CRECI != nil || req.Specialties != nil || req.Regions != nil || req.BusinessHours != nil
+}
+
+func applyQualificationFields(target *broker.Broker, req UpdateMyQualificationRequest) bool {
+	changed := false
+	if req.Phone != nil {
+		target.Phone = strings.TrimSpace(*req.Phone)
+		changed = true
+	}
+	if req.CRECI != nil {
+		target.CRECI = strings.TrimSpace(*req.CRECI)
+		changed = true
+	}
+	if req.Specialties != nil {
+		target.Specialties = req.Specialties
+		changed = true
+	}
+	if req.Regions != nil {
+		target.Regions = req.Regions
+		changed = true
+	}
+	if req.BusinessHours != nil {
+		target.BusinessHours = req.BusinessHours
+		changed = true
+	}
+	return changed
+}
+
+func buildSelfBrokerFromContext(ctx context.Context, tenantID, accountID string) *broker.Broker {
+	email, _ := pkgcontext.GetEmail(ctx)
+	name, _ := pkgcontext.GetUserName(ctx)
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	if strings.TrimSpace(name) == "" {
+		name = strings.TrimSpace(email)
+	}
+	if strings.TrimSpace(name) == "" {
+		name = "Corretor"
+	}
+	if strings.TrimSpace(role) == "" {
+		role = "corretor"
+	}
+	b := broker.New(name, role, email, tenantID)
+	b.ID = accountID
+	b.Avatar = pkgcontext.GetAvatarURL(ctx)
+	return b
 }
 
 func (h *BrokerHandler) GetPerformance(c *gin.Context) {
@@ -491,6 +590,8 @@ func (h *BrokerHandler) publishBrokerChanged(c *gin.Context, b *broker.Broker) {
 			Name:      b.Name,
 			Role:      b.Role,
 			Email:     b.Email,
+			Phone:     b.Phone,
+			CRECI:     b.CRECI,
 			Avatar:    b.Avatar,
 			Active:    b.Active,
 			Paused:    b.Paused,
@@ -527,13 +628,12 @@ func (h *BrokerHandler) GetByIDInternal(c *gin.Context) {
 		return
 	}
 
-	// Broker.Phone não existe no domínio — devolvemos string vazia.
-	// O dispatcher (toca-comm) fará degradação silenciosa quando phone == "".
 	response.Success(c, "Broker retrieved successfully", gin.H{
 		"id":        b.ID,
 		"name":      b.Name,
 		"email":     b.Email,
-		"phone":     "",  // campo não mapeado no domínio atual
+		"phone":     b.Phone,
+		"creci":     b.CRECI,
 		"role":      b.Role,
 		"active":    b.Active,
 		"tenant_id": b.TenantID,

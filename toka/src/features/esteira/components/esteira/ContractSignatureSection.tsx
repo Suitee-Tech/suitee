@@ -17,6 +17,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
 import type { ContractSignatureEnvelopeController } from "./useContractSignatureEnvelope";
 import { openSafeExternalUrl, safeExternalUrl } from "../../../../shared/utils/sanitizeHtmlUrl";
+import { resolveEffectiveSignerStatus } from "../../../../shared/contracts/contractSelection";
 
 const SIGNER_ROLE_LABEL: Record<string, string> = {
   comprador: "Comprador",
@@ -183,12 +184,8 @@ export function ContractSignatureSection({
   const findEnvelopeSignerFor = (signer: { id?: string; email?: string }) =>
     (signer.id ? envelopeSignerById.get(signer.id) : undefined) ??
     (signer.email ? envelopeSignerByEmail.get(signer.email.toLowerCase()) : undefined);
-  const effectiveSignerStatus = (signer: Signer): string => {
-    const envelopeSigner = findEnvelopeSignerFor(signer);
-    const envelopeStatus = (envelopeSigner?.status ?? "").toUpperCase();
-    if (envelopeStatus === "SIGNED" || envelopeStatus === "REFUSED") return envelopeStatus;
-    return (signer.status ?? "PENDING").toUpperCase();
-  };
+  const effectiveSignerStatus = (signer: Signer): string =>
+    resolveEffectiveSignerStatus(signer, findEnvelopeSignerFor(signer), contract);
   const groupForSigner = (signer: Signer): number => {
     const envelopeSigner = findEnvelopeSignerFor(signer);
     if (envelopeSigner?.group != null && envelopeSigner.group > 0) return envelopeSigner.group;

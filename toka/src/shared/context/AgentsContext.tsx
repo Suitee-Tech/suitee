@@ -19,6 +19,7 @@ import type { Agent } from "../types/agent";
 type CompanyMemberLike = {
   account_id: string;
   email: string;
+  phone?: string;
   name?: string;
   functional_role?: string;
   profile?: string;
@@ -99,17 +100,25 @@ export function AgentsProvider({
               const incomingRole = m.functional_role || m.profile || "corretor";
               const incomingName = m.name || m.email;
               const expectedActive = m.profile !== "removed" && m.is_active !== false;
+              const incomingEmail = (m.email ?? "").trim();
+              const incomingPhone = (m.phone ?? "").trim();
+              const needsEmailBackfill = !(existingBroker.email ?? "").trim() && !!incomingEmail;
+              const needsPhoneBackfill = !(existingBroker.phone ?? "").trim() && !!incomingPhone;
               if (
                 existingBroker.role !== incomingRole ||
                 existingBroker.name !== incomingName ||
                 existingBroker.active !== expectedActive ||
-                (existingBroker.avatar ?? "") !== (m.avatar_url ?? "")
+                (existingBroker.avatar ?? "") !== (m.avatar_url ?? "") ||
+                needsEmailBackfill ||
+                needsPhoneBackfill
               ) {
                 await brokerService.update(existingBroker.id, {
                   name: incomingName,
                   role: incomingRole,
                   active: expectedActive,
                   avatar: m.avatar_url,
+                  ...(needsEmailBackfill ? { email: incomingEmail } : {}),
+                  ...(needsPhoneBackfill ? { phone: incomingPhone } : {}),
                 });
                 needsRefetch = true;
               }
@@ -119,6 +128,7 @@ export function AgentsProvider({
                 name: m.name || m.email,
                 role: m.functional_role || m.profile || "corretor",
                 email: m.email,
+                ...(m.phone ? { phone: m.phone } : {}),
                 avatar: m.avatar_url,
                 active: true,
               });

@@ -28,6 +28,17 @@ const SAMPLE_PROPERTY = {
   iptu: 420,
   price: 1850000,
   rental_price: 8500,
+  pricing: {
+    sale_price: { current_amount: 1850000 },
+    rent_price: { current_amount: 8500 },
+    condominium_fee: { current_amount: 1850 },
+    property_tax: { current_amount: 420 },
+  },
+  legal: {
+    registration_number: "Matrícula nº 128.450 — 4º Oficial de Registro de Imóveis de São Paulo/SP",
+    notary_office: "4º Oficial de Registro de Imóveis de São Paulo/SP",
+    deed_status: "regular",
+  },
   registry_number: "Matrícula nº 128.450 — 4º Oficial de Registro de Imóveis de São Paulo/SP",
   cartorio_name: "4º Oficial de Registro de Imóveis de São Paulo/SP",
   address: {
@@ -39,14 +50,14 @@ const SAMPLE_PROPERTY = {
     state: "SP",
     postalCode: "04511-000",
   },
-  capturing_brokers: [{ id: "broker-1", role: "captador" }],
+  capturing_brokers: [{ id: "broker-1", role: "captador", creci: "CRECI-SP 189432-F" }],
 };
 
 const SAMPLE_COMPANY = {
   id: "company-sample",
   name: "Horizonte Imóveis Ltda",
-  creci: "CRECI-SP 042180-J",
-  cnpj: "12.345.678/0001-90",
+  legal_name: "Horizonte Negócios Imobiliários Ltda.",
+  tax_id: "12.345.678/0001-90",
   email: "contato@horizonteimoveis.com.br",
   phone: "(11) 3045-9000",
   address: {
@@ -58,6 +69,11 @@ const SAMPLE_COMPANY = {
     state: "SP",
     zip_code: "01451-001",
   },
+};
+
+const SAMPLE_COMPANY_SETTINGS = {
+  creci: "CRECI-SP 042180-J",
+  website: "https://horizonteimoveis.com.br",
 };
 
 const SAMPLE_BROKERS = {
@@ -201,8 +217,10 @@ export function buildSampleContractVariableData(
         status: "APPROVED",
         cnd_status: "OK",
         score_serasa: 860,
+        monthly_income: isRent ? 28000 : 45000,
         updated_at: startIso,
       },
+      broker_id: "broker-1",
       broker_participations: [{ broker_id: "broker-1", role: "captador", percentage: 100 }],
     } as never,
     property: SAMPLE_PROPERTY as never,
@@ -241,6 +259,125 @@ export function buildSampleContractVariableData(
       end_date: endIso,
     } as never,
     company: SAMPLE_COMPANY as never,
+    companySettings: SAMPLE_COMPANY_SETTINGS,
+    financialDefaults: {
+      admin_fee_pct: 8,
+      default_late_fee_pct: 2,
+      default_monthly_interest_pct: 1,
+    },
+    rentalChargeConfig: isRent
+      ? ({
+          id: "rcc-sample-1",
+          contract_id: "contract-sample-1",
+          tenant_id: "company-sample",
+          property_id: "sample-prop-1",
+          tenant_party_id: "party-tenant",
+          owner_id: "party-owner",
+          start_date: startIso,
+          end_date: endIso,
+          first_charge_date: startIso,
+          first_charge_type: "same_month_pro_rata",
+          default_due_day: 10,
+          monthly_amount: 850_000,
+          first_charge_paid: false,
+          monthly_product_revision: 1,
+          bundled_items: [
+            { key: "CONDOMINIO", description: "Condomínio", amount_cents: 185_000, enabled: true },
+            { key: "IPTU", description: "IPTU mensal", amount_cents: 42_000, enabled: true },
+          ],
+          created_at: startIso,
+          updated_at: startIso,
+        } as never)
+      : null,
+    utilityAccounts: isRent
+      ? ([
+          {
+            id: "util-1",
+            tenant_id: "company-sample",
+            contract_id: "contract-sample-1",
+            property_id: "sample-prop-1",
+            type: "ENERGIA",
+            provider: "Enel SP",
+            account_number: "998120-3",
+            responsible_party: "TENANT",
+            estimated_amount_cents: 28_000,
+            auto_pay_enabled: false,
+            status: "ACTIVE",
+            created_at: startIso,
+            updated_at: startIso,
+          },
+          {
+            id: "util-2",
+            tenant_id: "company-sample",
+            contract_id: "contract-sample-1",
+            property_id: "sample-prop-1",
+            type: "AGUA",
+            provider: "Sabesp",
+            account_number: "445210-1",
+            responsible_party: "TENANT",
+            estimated_amount_cents: 14_000,
+            auto_pay_enabled: false,
+            status: "ACTIVE",
+            created_at: startIso,
+            updated_at: startIso,
+          },
+        ] as never)
+      : null,
+    entryInspection: isRent
+      ? ({
+          id: "insp-sample-1",
+          tenant_id: "company-sample",
+          property_id: "sample-prop-1",
+          contract_id: "contract-sample-1",
+          type: "ENTRY",
+          scheduled_date: startIso,
+          completed_date: startIso,
+          inspector_id: "insp-1",
+          inspector_name: "Carlos Eduardo Viana",
+          status: "Concluída",
+          created_at: startIso,
+          updated_at: startIso,
+        } as never)
+      : null,
+    propertyKeys: [
+      {
+        id: "key-1",
+        tenant_id: "company-sample",
+        property_id: "sample-prop-1",
+        code: "CH-420A",
+        location: "Painel Portaria",
+        status: "AVAILABLE",
+        created_at: startIso,
+        updated_at: startIso,
+      },
+      {
+        id: "key-2",
+        tenant_id: "company-sample",
+        property_id: "sample-prop-1",
+        code: "CH-420B",
+        location: "Cofre Agência",
+        status: "AVAILABLE",
+        created_at: startIso,
+        updated_at: startIso,
+      },
+    ] as never,
+    saleBillingDraft: isRent
+      ? null
+      : {
+          mode: "INSTALLMENTS",
+          down_payment_cents: 43_400_000,
+          installment_amount_cents: 25_000_000,
+          installment_count: 4,
+          first_due_date: startIso,
+          recurrence_interval_days: 30,
+          composite: {
+            dacao_amount_cents: 15_000_000,
+            dacao_description: "Veículo quitado conforme termo anexo",
+            saldo_amount_cents: 26_600_000,
+            saldo_due_date: endIso,
+            saldo_description: "Financiamento bancário após liberação do FGTS",
+          },
+        },
   });
 }
 

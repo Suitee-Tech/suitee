@@ -368,6 +368,7 @@ func (s *CompanyService) UpdateCompanyAccount(ctx context.Context, requestorID, 
 type CompanyMemberDetail struct {
 	AccountID string `json:"account_id"`
 	Email     string `json:"email"`
+	Phone     string `json:"phone,omitempty"`
 	Name      string `json:"name"`
 	AvatarURL string `json:"avatar_url"`
 	Profile   string `json:"profile"`
@@ -443,6 +444,7 @@ func (s *CompanyService) hydrateCompanyMembers(ctx context.Context, members []co
 		details = append(details, CompanyMemberDetail{
 			AccountID: m.AccountID,
 			Email:     email,
+			Phone:     userAcc.Individual.Phone,
 			Name:      userAcc.Individual.FullName,
 			AvatarURL: userAcc.Individual.AvatarURL,
 			Profile:   m.Profile,
@@ -749,6 +751,7 @@ func (s *CompanyService) memberDetail(ctx context.Context, companyID string, mem
 	}
 	if acc, err := s.memberAccount(ctx, member.AccountID); err == nil && acc != nil && acc.Individual != nil {
 		detail.Email = acc.Individual.Email
+		detail.Phone = acc.Individual.Phone
 		detail.Name = acc.Individual.FullName
 		detail.AvatarURL = acc.Individual.AvatarURL
 	}
