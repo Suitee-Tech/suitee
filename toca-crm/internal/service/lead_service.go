@@ -415,7 +415,15 @@ func (s *LeadService) findDuplicateLead(ctx context.Context, tenantID, currentID
 
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 	if l.Phone != "" {
-		normalized, err := pkgvalidation.NormalizeBRPhone(l.Phone)
+		var (
+			normalized string
+			err        error
+		)
+		if strings.EqualFold(string(l.Source), "whatsapp") {
+			normalized, err = pkgvalidation.NormalizeWhatsAppPhone(l.Phone)
+		} else {
+			normalized, err = pkgvalidation.NormalizeBRPhone(l.Phone)
+		}
 		if err != nil {
 			return fmt.Errorf("invalid phone: %w", err)
 		}

@@ -1,13 +1,6 @@
 // Package clients — OpenWAClient é o adapter HTTP direto para a API REST
-// do OpenWA (https://github.com/rmyndharis/OpenWA).
-//
-// Por que OpenWA vs. Meta Cloud API (já existente em whatsapp_business_client.go):
-//   - Meta Cloud API (WhatsAppBusinessClient) é o canal outbound corporativo:
-//     templates aprovados, fora do período de 24h. Número único da plataforma.
-//   - OpenWA (este client) é o canal de CONVERSAÇÃO por sessão: o tenant
-//     conecta o próprio número via QR scan. Permite tráfego bidirecional
-//     ilimitado na janela de 24h e suporta multi-tenant nativo (sessão por
-//     tenant).
+// do OpenWA (https://github.com/rmyndharis/OpenWA) para conversação e
+// notificações WhatsApp multi-tenant (sessão por tenant via QR Code).
 //
 // Arquitetura multi-tenant:
 //
@@ -28,12 +21,16 @@ package clients
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,19 +124,25 @@ const (
 	OpenWASessionStatusQRRequired   OpenWASessionStatus = "QR_REQUIRED"
 )
 
-// openWAStatusToCanonical converte o status interno do OpenWA para o enum canônico.
-func openWAStatusToCanonical(raw string) OpenWASessionStatus {
-	switch raw {
-	case "ready":
+// NormalizeSessionStatus converte o status interno do OpenWA (ou status já
+// canônico em qualquer casing) para o enum canônico usado na plataforma.
+func NormalizeSessionStatus(raw string) OpenWASessionStatus {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "ready", "connected":
 		return OpenWASessionStatusConnected
-	case "qr_ready":
+	case "qr_ready", "qr_required", "qr":
 		return OpenWASessionStatusQRRequired
-	case "created", "initializing", "authenticating", "action_required":
+	case "created", "initializing", "authenticating", "action_required", "loading", "starting":
 		return OpenWASessionStatusInitializing
 	default:
 		// disconnected, failed, ou qualquer outro desconhecido
 		return OpenWASessionStatusDisconnected
 	}
+}
+
+// openWAStatusToCanonical preserva compatibilidade interna com chamadas no pacote.
+func openWAStatusToCanonical(raw string) OpenWASessionStatus {
+	return NormalizeSessionStatus(raw)
 }
 
 // OpenWASession resume a sessão de um tenant no OpenWA.
@@ -234,20 +237,99 @@ func (c *OpenWAClient) SendText(ctx context.Context, sessionID, to, text string)
 	return c.postSend(ctx, sessionID, waID, payload)
 }
 
-// SendMedia envia mídia (imagem, vídeo, documento) com legenda opcional.
-//
-// mediaURL deve ser uma URL publicamente acessível pelo OpenWA.
+// OpenWAMediaRequest representa os parâmetros aceitos pelo SendMediaMessageDto do
+// OpenWA: envio por url http(s) ou por payload base64 com mimetype explícito.
+type OpenWAMediaRequest struct {
+	Mimetype string
+	Filename string
+	Caption  string
+	URL      string
+	Base64   string
+}
+
+// SendMedia envia mídia a partir de URL pública usando os endpoints reais do OpenWA.
 func (c *OpenWAClient) SendMedia(ctx context.Context, sessionID, to, mediaURL, caption string) (*OpenWASendResult, error) {
+	return c.SendMediaWithOptions(ctx, sessionID, to, OpenWAMediaRequest{
+		Mimetype: inferMediaMimetype("", mediaURL),
+		Filename: path.Base(strings.SplitN(mediaURL, "?", 2)[0]),
+		Caption:  caption,
+		URL:      mediaURL,
+	})
+}
+
+// SendMediaWithOptions envia imagem, vídeo, áudio ou documento conforme o
+// SendMediaMessageDto real do OpenWA (/messages/send-{image,video,audio,document}).
+func (c *OpenWAClient) SendMediaWithOptions(ctx context.Context, sessionID, to string, req OpenWAMediaRequest) (*OpenWASendResult, error) {
 	waID := normalizeToWhatsAppID(to)
 	if waID == "" {
 		return nil, fmt.Errorf("%w: %q", ErrOpenWAInvalidRecipient, to)
 	}
-	payload := map[string]any{
-		"to":        waID,
-		"media_url": mediaURL,
-		"caption":   caption,
+	hasURL := strings.TrimSpace(req.URL) != ""
+	hasBase64 := strings.TrimSpace(req.Base64) != ""
+	if !hasURL && !hasBase64 {
+		return nil, fmt.Errorf("%w: media url or base64 is required", ErrOpenWAAPIError)
 	}
-	return c.postSend(ctx, sessionID, waID, payload)
+
+	mimeType := strings.TrimSpace(req.Mimetype)
+	if idx := strings.Index(mimeType, ";"); idx >= 0 {
+		mimeType = strings.TrimSpace(mimeType[:idx])
+	}
+	if mimeType == "" {
+		mimeType = inferMediaMimetype(req.Filename, req.URL)
+	}
+	if hasBase64 && mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+
+	actionPath := mediaEndpointForMime(mimeType)
+	payload := map[string]any{
+		"chatId": waID,
+	}
+	if hasBase64 {
+		payload["base64"] = strings.TrimSpace(req.Base64)
+	} else {
+		payload["url"] = strings.TrimSpace(req.URL)
+	}
+	if mimeType != "" {
+		payload["mimetype"] = mimeType
+	}
+	if fn := strings.TrimSpace(req.Filename); fn != "" && fn != "." && fn != "/" {
+		payload["filename"] = fn
+	}
+	if capText := strings.TrimSpace(req.Caption); capText != "" && actionPath != "send-audio" {
+		payload["caption"] = capText
+	}
+	return c.postSendPath(ctx, sessionID, actionPath, waID, payload)
+}
+
+func mediaEndpointForMime(mimeType string) string {
+	lower := strings.ToLower(strings.TrimSpace(mimeType))
+	switch {
+	case strings.HasPrefix(lower, "image/"):
+		return "send-image"
+	case strings.HasPrefix(lower, "video/"):
+		return "send-video"
+	case strings.HasPrefix(lower, "audio/"):
+		return "send-audio"
+	default:
+		return "send-document"
+	}
+}
+
+func inferMediaMimetype(filename, mediaURL string) string {
+	for _, candidate := range []string{filename, strings.SplitN(mediaURL, "?", 2)[0]} {
+		ext := strings.ToLower(path.Ext(strings.TrimSpace(candidate)))
+		if ext == "" {
+			continue
+		}
+		if detected := mime.TypeByExtension(ext); detected != "" {
+			if idx := strings.Index(detected, ";"); idx >= 0 {
+				return strings.TrimSpace(detected[:idx])
+			}
+			return detected
+		}
+	}
+	return ""
 }
 
 // GetSessionStatus retorna o status da sessão do tenant no OpenWA.
@@ -532,7 +614,8 @@ func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookUR
 		return "", fmt.Errorf("registerWebhook: resolve session uuid: %w", err)
 	}
 
-	// Listar webhooks existentes — evitar duplicata na mesma URL
+	// Listar webhooks existentes — evitar duplicata na mesma URL, atualizando eventos
+	// se algum novo evento (ex.: session.authenticated) tiver sido adicionado.
 	listURL := fmt.Sprintf("%s/api/sessions/%s/webhooks", c.baseURL, uuid)
 	listReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, listURL, nil)
 	c.applyAuth(listReq)
@@ -540,13 +623,36 @@ func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookUR
 	if listResp, err := c.httpClient.Do(listReq); err == nil {
 		defer listResp.Body.Close()
 		var existing []struct {
-			ID  string `json:"id"`
-			URL string `json:"url"`
+			ID     string   `json:"id"`
+			URL    string   `json:"url"`
+			Events []string `json:"events"`
 		}
 		if body, _ := io.ReadAll(listResp.Body); json.Unmarshal(body, &existing) == nil {
 			for _, wh := range existing {
 				if wh.URL == webhookURL {
-					return wh.ID, nil // já registrado — idempotente, retorna ID existente
+					if hasAllWebhookEvents(wh.Events, events) {
+						return wh.ID, nil
+					}
+					putPayload := map[string]any{
+						"url":    webhookURL,
+						"events": events,
+						"active": true,
+					}
+					if secret != "" {
+						putPayload["secret"] = secret
+					}
+					putBody, _ := json.Marshal(putPayload)
+					putURL := fmt.Sprintf("%s/api/sessions/%s/webhooks/%s", c.baseURL, uuid, url.PathEscape(wh.ID))
+					putReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPut, putURL, bytes.NewReader(putBody))
+					if reqErr == nil {
+						c.applyAuth(putReq)
+						putReq.Header.Set("Content-Type", "application/json")
+						putReq.Header.Set("Accept", "application/json")
+						if putResp, putErr := c.httpClient.Do(putReq); putErr == nil {
+							putResp.Body.Close()
+						}
+					}
+					return wh.ID, nil
 				}
 			}
 		}
@@ -654,6 +760,136 @@ func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) erro
 	return nil
 }
 
+// ResolveContactPhone resolve um contactId (ex.: "@lid") para MSISDN na API OpenWA.
+func (c *OpenWAClient) ResolveContactPhone(ctx context.Context, sessionID, contactID string) (string, error) {
+	if strings.TrimSpace(contactID) == "" {
+		return "", nil
+	}
+	uuid, err := c.resolveSessionUUID(ctx, sessionID)
+	if err != nil {
+		return "", err
+	}
+	endpoint := fmt.Sprintf("%s/api/sessions/%s/contacts/%s/phone", c.baseURL, uuid, url.PathEscape(strings.TrimSpace(contactID)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
+	}
+	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("%w: resolve phone status=%d", ErrOpenWAAPIError, resp.StatusCode)
+	}
+	var out struct {
+		Phone *string `json:"phone"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", err
+	}
+	if out.Phone == nil {
+		return "", nil
+	}
+	return strings.TrimSpace(*out.Phone), nil
+}
+
+// FetchMessageMedia busca uma mensagem no OpenWA com inlineMedia=true para baixar
+// anexo quando o webhook omitiu inline media (>1MB).
+func (c *OpenWAClient) FetchMessageMedia(ctx context.Context, sessionID, chatID, waMessageID string) (data []byte, mimetype string, filename string, err error) {
+	if strings.TrimSpace(waMessageID) == "" {
+		return nil, "", "", fmt.Errorf("%w: messageId is required", ErrOpenWAAPIError)
+	}
+	uuid, err := c.resolveSessionUUID(ctx, sessionID)
+	if err != nil {
+		return nil, "", "", err
+	}
+	q := url.Values{}
+	q.Set("messageId", strings.TrimSpace(waMessageID))
+	q.Set("inlineMedia", "true")
+	q.Set("limit", "1")
+	if strings.TrimSpace(chatID) != "" {
+		q.Set("chatId", strings.TrimSpace(chatID))
+	}
+	endpoint := fmt.Sprintf("%s/api/sessions/%s/messages?%s", c.baseURL, uuid, q.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("%w: build request: %s", ErrOpenWAAPIError, err.Error())
+	}
+	c.applyAuth(req)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", "", fmt.Errorf("%w: fetch media status=%d", ErrOpenWAAPIError, resp.StatusCode)
+	}
+
+	var envelope struct {
+		Messages []struct {
+			ID    string `json:"id"`
+			Media *struct {
+				Data     string `json:"data"`
+				Mimetype string `json:"mimetype"`
+				Filename string `json:"filename"`
+			} `json:"media"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil, "", "", err
+	}
+	for _, m := range envelope.Messages {
+		if m.Media != nil && strings.TrimSpace(m.Media.Data) != "" {
+			raw, decErr := DecodeBase64Payload(m.Media.Data)
+			if decErr != nil {
+				return nil, "", "", decErr
+			}
+			return raw, strings.TrimSpace(m.Media.Mimetype), strings.TrimSpace(m.Media.Filename), nil
+		}
+	}
+	return nil, "", "", fmt.Errorf("%w: media not returned by OpenWA", ErrOpenWAAPIError)
+}
+
+// DecodeBase64Payload decodifica base64 puro ou data URI (data:...;base64,...).
+func DecodeBase64Payload(raw string) ([]byte, error) {
+	cleaned := strings.TrimSpace(raw)
+	if idx := strings.Index(cleaned, "base64,"); idx >= 0 {
+		cleaned = cleaned[idx+len("base64,"):]
+	}
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" {
+		return nil, errors.New("empty base64 payload")
+	}
+	return base64.StdEncoding.DecodeString(cleaned)
+}
+
+func hasAllWebhookEvents(existing, required []string) bool {
+	if len(required) == 0 {
+		return true
+	}
+	have := make(map[string]bool, len(existing))
+	for _, ev := range existing {
+		if ev == "*" {
+			return true
+		}
+		have[ev] = true
+	}
+	for _, req := range required {
+		if !have[req] {
+			return false
+		}
+	}
+	return true
+}
+
 // ─────────────── internals ───────────────
 
 // resolveSessionUUID busca o UUID interno da sessão pelo nome (tenantID).
@@ -708,8 +944,9 @@ func (c *OpenWAClient) resolveSessionUUID(ctx context.Context, sessionName strin
 }
 
 type openWASendResponse struct {
-	ID string `json:"id"`
-	To string `json:"to,omitempty"`
+	MessageID string `json:"messageId"`
+	ID        string `json:"id"`
+	To        string `json:"to,omitempty"`
 }
 
 type openWAErrorResponse struct {
@@ -718,14 +955,17 @@ type openWAErrorResponse struct {
 }
 
 func (c *OpenWAClient) postSend(ctx context.Context, sessionID, waID string, payload map[string]any) (*OpenWASendResult, error) {
+	return c.postSendPath(ctx, sessionID, "send-text", waID, payload)
+}
+
+func (c *OpenWAClient) postSendPath(ctx context.Context, sessionID, actionPath, waID string, payload map[string]any) (*OpenWASendResult, error) {
 	// Resolver o UUID da sessão pelo nome (tenantID = sessionName no OpenWA)
 	uuid, err := c.resolveSessionUUID(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Rota real: POST /api/sessions/:uuid/messages/send-text
-	endpoint := fmt.Sprintf("%s/api/sessions/%s/messages/send-text", c.baseURL, uuid)
+	endpoint := fmt.Sprintf("%s/api/sessions/%s/messages/%s", c.baseURL, uuid, actionPath)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal: %s", ErrOpenWAAPIError, err.Error())
@@ -760,8 +1000,12 @@ func (c *OpenWAClient) postSend(ctx context.Context, sessionID, waID string, pay
 	if err := json.Unmarshal(respBody, &result); err != nil {
 		return nil, fmt.Errorf("%w: decode response: %s raw=%s", ErrOpenWAAPIError, err.Error(), truncate(string(respBody), 200))
 	}
+	msgID := result.MessageID
+	if msgID == "" {
+		msgID = result.ID
+	}
 	return &OpenWASendResult{
-		MessageID: result.ID,
+		MessageID: msgID,
 		SessionID: sessionID,
 		To:        waID,
 	}, nil
@@ -786,9 +1030,8 @@ func normalizeToWhatsAppID(phone string) string {
 	if phone == "" {
 		return ""
 	}
-	// Grupos WhatsApp — JID termina em @g.us. Passados inalterados:
-	// o remetente é um chat de grupo, não um número individual.
-	if strings.HasSuffix(phone, "@g.us") {
+	// Grupos (@g.us) e privacy LIDs (@lid) passam inalterados como JIDs válidos OpenWA.
+	if strings.HasSuffix(phone, "@g.us") || strings.HasSuffix(phone, "@lid") {
 		return phone
 	}
 	// Já está no formato @c.us — mantém.
@@ -818,11 +1061,23 @@ func normalizeToWhatsAppID(phone string) string {
 	return d + "@c.us"
 }
 
-// ExtractPhoneFromWhatsAppID extrai o número de telefone do JID WhatsApp.
-// "5511999990000@c.us" → "5511999990000"
-// "5511999990000@s.whatsapp.net" → "5511999990000" (legado)
-// "5511999990000" → "5511999990000" (inalterado se já sem sufixo)
+// IsNonDirectWhatsAppJID identifica grupos, newsletters e broadcast/status que
+// não representam contatos individuais 1-a-1 para criação de lead.
+func IsNonDirectWhatsAppJID(jid string) bool {
+	lower := strings.ToLower(strings.TrimSpace(jid))
+	return strings.HasSuffix(lower, "@g.us") ||
+		strings.HasSuffix(lower, "@newsletter") ||
+		strings.HasSuffix(lower, "@broadcast")
+}
+
+// ExtractPhoneFromWhatsAppID extrai o número de telefone do JID WhatsApp individual.
+// Para JIDs especiais (@g.us, @newsletter, @broadcast, @lid), retorna "" pois não
+// contêm MSISDN de telefone utilizável diretamente no CRM.
 func ExtractPhoneFromWhatsAppID(jid string) string {
-	jid = strings.TrimSuffix(jid, "@c.us")
-	return strings.TrimSuffix(jid, "@s.whatsapp.net")
+	trimmed := strings.TrimSpace(jid)
+	if trimmed == "" || IsNonDirectWhatsAppJID(trimmed) || strings.HasSuffix(strings.ToLower(trimmed), "@lid") {
+		return ""
+	}
+	trimmed = strings.TrimSuffix(trimmed, "@c.us")
+	return strings.TrimSuffix(trimmed, "@s.whatsapp.net")
 }

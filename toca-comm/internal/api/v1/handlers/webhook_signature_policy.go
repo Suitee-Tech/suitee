@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"strings"
 
@@ -12,8 +15,8 @@ import (
 // configurado.
 //
 // A revisão de permissões (docs/reviews/2026-09-19-permissoes-acesso-review.md,
-// achado M10) mostrou que `whatsapp_webhook_handler` e `sms_webhook_handler`
-// pulavam a validação de assinatura quando a variável de segredo estava ausente:
+// achado M10) mostrou que webhooks de canal (OpenWA e SMS Zenvia) precisam
+// recusar eventos em produção quando a variável de segredo está ausente:
 // qualquer um podia injetar eventos/status forjados na plataforma — e a ausência
 // do segredo é justamente o estado de um deploy mal configurado.
 //
@@ -61,4 +64,17 @@ func rejectUnsignedWebhook(channel, secretEnv, reason string) {
 		"env_var", secretEnv,
 		"hint", "sem o segredo o evento é aceito APENAS fora de produção",
 	)
+}
+
+// verifyWebhookSHA256Signature compara HMAC-SHA256(body, secret) em tempo
+// constante contra um header no formato "sha256=<hex>".
+func verifyWebhookSHA256Signature(secret string, body []byte, header string) bool {
+	if !strings.HasPrefix(header, "sha256=") {
+		return false
+	}
+	expectedHex := strings.TrimPrefix(header, "sha256=")
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	computed := hex.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(expectedHex), []byte(computed))
 }

@@ -66,6 +66,24 @@ func (h *SettingsHandler) GetTenantTimezoneInternal(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"tenant_id": tenantID, "timezone": timezone})
 }
 
+// GetNotificationSettingsInternal devolve as preferências de notificação do
+// tenant para consumidores internos (ex.: toca-comm avaliar toggles de WhatsApp
+// e horário silencioso). O tenant é resolvido pela credencial interna via
+// auth.ResolveTenantForInternalRequest.
+func (h *SettingsHandler) GetNotificationSettingsInternal(c *gin.Context) {
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
+	res, err := h.settingsService.GetNotificationSettings(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
 func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var patch settings.CompanySettingsPatch

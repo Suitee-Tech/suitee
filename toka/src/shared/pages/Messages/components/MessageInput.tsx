@@ -112,7 +112,7 @@ export function MessageInput({
     activeChannel.type === "whatsapp" &&
     activeChannel.external_provider === "openwa" &&
     activeChannel.session_status &&
-    activeChannel.session_status !== "CONNECTED"
+    activeChannel.session_status.toUpperCase() !== "CONNECTED"
   ) {
     return (
       <div className="flex-none px-2 sm:px-4 md:px-6 py-2 sm:py-3 bg-card border-t border-border">

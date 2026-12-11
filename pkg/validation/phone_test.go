@@ -52,3 +52,35 @@ func TestNormalizeBRPhone(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeWhatsAppPhoneAndVariants(t *testing.T) {
+	got, err := NormalizeWhatsAppPhone("551188887777@c.us")
+	if err != nil || got != "+5511988887777" {
+		t.Fatalf("NormalizeWhatsAppPhone legacy 8-digit BR mobile = (%q, %v), want +5511988887777", got, err)
+	}
+
+	intl, err := NormalizeWhatsAppPhone("14155551234@s.whatsapp.net")
+	if err != nil || intl != "+14155551234" {
+		t.Fatalf("NormalizeWhatsAppPhone intl = (%q, %v), want +14155551234", intl, err)
+	}
+
+	variants := PhoneLookupVariants("+5511988887777")
+	wantSet := map[string]bool{
+		"+5511988887777": true,
+		"5511988887777":  true,
+		"+551188887777":  true,
+		"551188887777":   true,
+	}
+	for want := range wantSet {
+		found := false
+		for _, v := range variants {
+			if v == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("PhoneLookupVariants missing %q in %v", want, variants)
+		}
+	}
+}

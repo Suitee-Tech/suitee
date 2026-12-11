@@ -323,12 +323,25 @@ func TestCoreInternalRoutes_AcceptInternalKeyWithQueryTenantOnly(t *testing.T) {
 	t.Setenv("INTERNAL_API_KEY", internalKeyTest)
 
 	r := newRouterForTest(t, permissionMatrix())
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/core/internal/tenant-settings?tenant_id="+tenantTeste, nil)
-	req.Header.Set("X-Internal-Key", internalKeyTest)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
+	for _, endpoint := range []string{
+		"/api/v1/core/internal/tenant-settings?tenant_id=" + tenantTeste,
+		"/api/v1/core/internal/notification-settings?tenant_id=" + tenantTeste,
+	} {
+		req := httptest.NewRequest(http.MethodGet, endpoint, nil)
+		req.Header.Set("X-Internal-Key", internalKeyTest)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
 
-	if rec.Code == http.StatusUnauthorized {
-		t.Fatalf("/api/v1/core/internal/tenant-settings com X-Internal-Key + ?tenant_id= foi barrado por falta de X-Tenant-Id: %d %s", rec.Code, rec.Body.String())
+		if rec.Code == http.StatusUnauthorized || rec.Code != http.StatusOK {
+			t.Fatalf("%s com X-Internal-Key + ?tenant_id= falhou: %d %s", endpoint, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Sem X-Internal-Key deve ser recusado (A3 fail-closed).
+	unauth := httptest.NewRequest(http.MethodGet, "/api/v1/core/internal/notification-settings?tenant_id="+tenantTeste, nil)
+	recUnauth := httptest.NewRecorder()
+	r.ServeHTTP(recUnauth, unauth)
+	if recUnauth.Code != http.StatusUnauthorized && recUnauth.Code != http.StatusForbidden {
+		t.Fatalf("/notification-settings sem X-Internal-Key deveria ser 401/403, veio %d", recUnauth.Code)
 	}
 }

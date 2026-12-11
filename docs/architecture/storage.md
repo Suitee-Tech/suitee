@@ -34,5 +34,4 @@ O upload/download é centralizado no pacote `pkg/storage` e controlado por `STOR
 
 ## 3. Ambiente Local
 
-- A stack local pode usar Postgres remoto (Supabase Postgres) configurado em `DATABASE_URI` ou um Postgres local via compose.
-- Para rodar um Postgres local, suba o perfil `local-db` do compose e ajuste o `DATABASE_URI` para apontar para `postgres:5432` (ver comentários em `.env.example`).
+- A stack local utiliza o Postgres do Supabase local (`host.docker.internal:54322`) ou Postgres remoto configurado em `DATABASE_URI`.

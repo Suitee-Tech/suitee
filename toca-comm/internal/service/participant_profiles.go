@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
+
+	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
@@ -73,6 +76,36 @@ func (s *MessageService) enrichChannels(ctx context.Context, channels []*message
 				}
 			}
 			applySenderProfile(ch.LastMessage, ch.ParticipantProfiles)
+		}
+	}
+
+	// Enriquecer canais WhatsApp com status da sessão OpenWA (1 consulta por tenant, com cache Redis).
+	if s.openWASvc != nil && s.openWASvc.IsConfigured() {
+		statusByTenant := make(map[string]string)
+		for _, ch := range channels {
+			if ch == nil || ch.Type != message.ChannelTypeWhatsApp || ch.TenantID == "" {
+				continue
+			}
+			if _, ok := statusByTenant[ch.TenantID]; ok {
+				continue
+			}
+			sess, sessErr := s.openWASvc.GetSessionStatus(ctx, ch.TenantID)
+			if sessErr != nil {
+				if errors.Is(sessErr, clients.ErrOpenWASessionNotFound) {
+					statusByTenant[ch.TenantID] = string(clients.OpenWASessionStatusDisconnected)
+				}
+				continue
+			}
+			if sess != nil {
+				statusByTenant[ch.TenantID] = string(sess.Status)
+			}
+		}
+		for _, ch := range channels {
+			if ch != nil && ch.Type == message.ChannelTypeWhatsApp {
+				if st, ok := statusByTenant[ch.TenantID]; ok && st != "" {
+					ch.SessionStatus = st
+				}
+			}
 		}
 	}
 

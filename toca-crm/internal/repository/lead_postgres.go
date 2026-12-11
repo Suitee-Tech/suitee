@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
+	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
@@ -118,16 +119,20 @@ func (r *leadPostgresRepository) GetByEmail(ctx context.Context, tenantID, email
 }
 
 func (r *leadPostgresRepository) GetByPhone(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
+	variants := pkgvalidation.PhoneLookupVariants(phone)
+	if len(variants) == 0 {
+		variants = []string{phone}
+	}
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM crm.leads
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
-		  AND (metadata->>'Phone') = $2
+		  AND (metadata->>'Phone') = ANY($2)
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, tenantID, phone).Scan(&metadata)
+	`, tenantID, variants).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}

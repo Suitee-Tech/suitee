@@ -28,7 +28,6 @@ compose=(
   --env-file "$env_file"
   -f "$repo_dir/docker-compose.yml"
   -f "$repo_dir/docker-compose.test.yml"
-  --profile local-db
   --profile frontend
 )
 infra_services=(

@@ -1,15 +1,20 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/clients"
@@ -71,17 +76,56 @@ func attachmentStorageKey(tenantID, channelID, attachmentID string) string {
 	return tenantID + "/" + channelID + "/" + attachmentID
 }
 
+// CreateChannelInput agrupa os campos de criação de canal, incluindo
+// ExternalPhone para abertura manual de conversas WhatsApp via OpenWA.
+type CreateChannelInput struct {
+	Name          string
+	Type          message.ChannelType
+	Participants  []string
+	EntityID      string
+	EntityType    string
+	ExternalPhone string
+}
+
+const maxWhatsAppMediaBytes = 25 * 1024 * 1024 // 25 MiB cap para payload base64 ao OpenWA
+
+func normalizeWhatsAppDigits(raw string) string {
+	cleaned := clients.ExtractPhoneFromWhatsAppID(strings.TrimSpace(raw))
+	var digits strings.Builder
+	for _, r := range cleaned {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		}
+	}
+	return digits.String()
+}
+
 // CreateChannel creates a new messaging channel for a tenant
 func (s *MessageService) CreateChannel(ctx context.Context, name string, channelType message.ChannelType, participants []string, entityID, entityType string) (*message.Channel, error) {
+	return s.CreateChannelWithOptions(ctx, CreateChannelInput{
+		Name:         name,
+		Type:         channelType,
+		Participants: participants,
+		EntityID:     entityID,
+		EntityType:   entityType,
+	})
+}
+
+// CreateChannelWithOptions cria canal suportando external_phone para canais WhatsApp.
+func (s *MessageService) CreateChannelWithOptions(ctx context.Context, input CreateChannelInput) (*message.Channel, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
 		return nil, errors.New("tenant ID is required")
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	if input.Type == message.ChannelTypeWhatsApp && strings.EqualFold(strings.TrimSpace(role), "cliente") {
+		return nil, message.ErrForbidden
+	}
 
 	// O painel escolhe o LEAD do cliente; o canal guarda a CONTA (identidade com
 	// que o portal autentica). Ver canonicalParticipant.
-	participants, err = s.canonicalParticipants(ctx, tenantID, participants)
+	participants, err := s.canonicalParticipants(ctx, tenantID, input.Participants)
 	if err != nil {
 		return nil, err
 	}
@@ -94,17 +138,21 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 			break
 		}
 	}
-	if !hasSender {
+	if !hasSender && senderID != "" {
 		participants = append(participants, senderID)
 	}
 
-	if channelType == message.ChannelTypeDirect && len(participants) > 1 {
-		return s.EnsureDirectChannel(ctx, tenantID, name, participants)
+	if input.Type == message.ChannelTypeDirect && len(participants) > 1 {
+		return s.EnsureDirectChannel(ctx, tenantID, input.Name, participants)
 	}
 
-	ch := message.NewChannel(tenantID, name, channelType, senderID, participants)
-	ch.EntityID = entityID
-	ch.EntityType = entityType
+	if input.Type == message.ChannelTypeWhatsApp {
+		return s.createOrReuseWhatsAppChannel(ctx, tenantID, senderID, input, participants)
+	}
+
+	ch := message.NewChannel(tenantID, input.Name, input.Type, senderID, participants)
+	ch.EntityID = input.EntityID
+	ch.EntityType = input.EntityType
 
 	if err := s.repo.CreateChannel(ctx, ch); err != nil {
 		return nil, err
@@ -112,6 +160,81 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 
 	if s.hub != nil && len(ch.Participants) > 0 {
 		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_created", ch)
+	}
+
+	return ch, nil
+}
+
+func (s *MessageService) createOrReuseWhatsAppChannel(ctx context.Context, tenantID, senderID string, input CreateChannelInput, participants []string) (*message.Channel, error) {
+	phoneDigits := normalizeWhatsAppDigits(input.ExternalPhone)
+	if len(phoneDigits) < 10 {
+		return nil, fmt.Errorf("%w: telefone WhatsApp inválido ou ausente (mínimo 10 dígitos)", message.ErrInvalidChannelInput)
+	}
+
+	existing, err := s.repo.GetChannelByExternalPhone(ctx, tenantID, phoneDigits)
+	if err == nil && existing != nil {
+		updated := false
+		for _, p := range participants {
+			if p == "" {
+				continue
+			}
+			already := false
+			for _, cur := range existing.Participants {
+				if cur == p {
+					already = true
+					break
+				}
+			}
+			if !already {
+				existing.Participants = append(existing.Participants, p)
+				updated = true
+			}
+		}
+		if updated {
+			_ = s.repo.UpdateChannelParticipants(ctx, existing.ID, existing.TenantID, existing.Participants)
+		}
+		s.enrichChannels(ctx, []*message.Channel{existing})
+		return existing, nil
+	}
+	if err != nil && !errors.Is(err, message.ErrChannelNotFound) {
+		return nil, err
+	}
+
+	channelName := strings.TrimSpace(input.Name)
+	entityID := strings.TrimSpace(input.EntityID)
+	entityType := strings.TrimSpace(input.EntityType)
+	if entityID == "" && s.crmClient != nil {
+		if lead, leadErr := s.crmClient.FindLeadByPhone(ctx, tenantID, phoneDigits); leadErr == nil && lead != nil {
+			entityType = "lead"
+			entityID = lead.ID
+			if channelName == "" || channelName == "WhatsApp +"+phoneDigits {
+				if strings.TrimSpace(lead.Name) != "" {
+					channelName = lead.Name
+				}
+			}
+		}
+	}
+	if channelName == "" {
+		channelName = "WhatsApp +" + phoneDigits
+	}
+
+	ch := message.NewChannel(tenantID, channelName, message.ChannelTypeWhatsApp, senderID, participants)
+	ch.ExternalProvider = "openwa"
+	ch.ExternalSessionID = tenantID
+	ch.ExternalPhone = phoneDigits
+	ch.EntityID = entityID
+	ch.EntityType = entityType
+
+	if err := s.repo.CreateChannel(ctx, ch); err != nil {
+		return nil, err
+	}
+
+	s.enrichChannels(ctx, []*message.Channel{ch})
+	if s.hub != nil {
+		if len(ch.Participants) > 0 {
+			s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_created", ch)
+		}
+		s.hub.BroadcastEventToRoles(tenantID, []string{"admin", "gestor", "operacoes"}, ch.Participants, "channel_created", ch)
 	}
 
 	return ch, nil
@@ -381,6 +504,17 @@ func (s *MessageService) ListChannelsByParticipant(ctx context.Context, tenantID
 	if err != nil {
 		return nil, err
 	}
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	if strings.EqualFold(strings.TrimSpace(role), "cliente") {
+		filtered := make([]*message.Channel, 0, len(channels))
+		for _, ch := range channels {
+			if ch != nil && ch.Type == message.ChannelTypeWhatsApp {
+				continue
+			}
+			filtered = append(filtered, ch)
+		}
+		channels = filtered
+	}
 	for _, ch := range channels {
 		for _, p := range ch.Participants {
 			for _, identity := range identities {
@@ -524,6 +658,34 @@ func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Chann
 		return errors.New("authenticated user is required to access a channel")
 	}
 
+	if ch != nil && ch.Type == message.ChannelTypeWhatsApp {
+		role, _ := pkgcontext.GetFunctionalRole(ctx)
+		normRole := strings.ToLower(strings.TrimSpace(role))
+		if normRole == "cliente" {
+			return message.ErrForbidden
+		}
+		// Canais WhatsApp são estritamente do tenant da imobiliária (nunca via
+		// fallback cross-tenant do portal).
+		callerTenant, tenantErr := pkgcontext.GetTenantID(ctx)
+		if tenantErr != nil || callerTenant == "" || callerTenant != ch.TenantID {
+			return errors.New("user is not a participant of this channel")
+		}
+		for _, p := range ch.Participants {
+			if p == userID {
+				return nil
+			}
+		}
+		switch normRole {
+		case "admin", "gestor", "operacoes":
+			return nil
+		case "corretor":
+			if len(ch.Participants) == 0 {
+				return nil
+			}
+		}
+		return errors.New("user is not a participant of this channel")
+	}
+
 	for _, p := range ch.Participants {
 		if p == userID {
 			return nil
@@ -589,15 +751,31 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 
 // ListChannels returns all channels for the current tenant, optionally filtered by entity
 func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*message.Channel, error) {
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	normRole := strings.ToLower(strings.TrimSpace(role))
+	if normRole == "cliente" {
+		return nil, message.ErrForbidden
+	}
+
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
 		return nil, errors.New("tenant ID is required")
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	channels, err := s.repo.ListChannels(ctx, tenantID, userID, entityID)
+	channels, err := s.repo.ListChannels(ctx, tenantID, userID, normRole)
 	if err != nil {
 		return nil, err
+	}
+
+	if trimmedEntity := strings.TrimSpace(entityID); trimmedEntity != "" {
+		filtered := make([]*message.Channel, 0, len(channels))
+		for _, ch := range channels {
+			if ch != nil && ch.EntityID == trimmedEntity {
+				filtered = append(filtered, ch)
+			}
+		}
+		channels = filtered
 	}
 
 	// Self-healing: ensure creator is in participants
@@ -861,29 +1039,50 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 		return nil, err
 	}
 
-	// Despacho outbound: se o canal é WhatsApp via OpenWA, enviar mensagem real
-	// para o número do cliente. Falha não-bloqueante — a mensagem já foi salva
-	// localmente e o operador verá no painel.
+	// Garante que o operador que respondeu em canal WhatsApp passe a integrar
+	// ch.Participants para receber notificações/WS da conversa.
+	if ch.Type == message.ChannelTypeWhatsApp && senderID != "" {
+		hasSender := false
+		for _, p := range ch.Participants {
+			if p == senderID {
+				hasSender = true
+				break
+			}
+		}
+		if !hasSender {
+			ch.Participants = append(ch.Participants, senderID)
+			if updateErr := s.repo.UpdateChannelParticipants(ctx, channelID, ch.TenantID, ch.Participants); updateErr != nil {
+				logger.WarnContext(ctx, "message_service: failed to add whatsapp responder to participants",
+					"channel_id", channelID,
+					"sender_id", senderID,
+					"error", updateErr.Error(),
+				)
+			}
+		}
+	}
+
+	// Despacho outbound: se o canal é WhatsApp via OpenWA, enviar texto e/ou
+	// anexos reais para o número do cliente. Falha não-bloqueante para manter a
+	// mensagem salva localmente e visível ao operador.
 	if ch.Type == message.ChannelTypeWhatsApp &&
 		ch.ExternalProvider == "openwa" &&
-		s.openWASvc != nil &&
 		ch.ExternalPhone != "" {
-		if _, err := s.openWASvc.Send(ctx, ch.ExternalSessionID, ch.ExternalPhone, content); err != nil {
-			logger.WarnContext(ctx, "message_service: openwa outbound failed (message saved locally)",
-				"channel_id", channelID,
-				"phone", ch.ExternalPhone,
-				"session_id", ch.ExternalSessionID,
-				"error", err.Error(),
-			)
-			// Não aborta — continua o broadcast WebSocket normalmente.
+		if s.openWASvc == nil {
+			msg.DeliveryStatus = "failed"
+			msg.DeliveryError = "Integração WhatsApp (OpenWA) não configurada"
 		} else {
-			logger.InfoContext(ctx, "message_service: openwa outbound sent",
-				"channel_id", channelID,
-				"phone", ch.ExternalPhone,
-			)
-			// Atualizar status do lead para CONTACTED quando operador envia primeira
-			// mensagem outbound em canal WhatsApp com lead vinculado.
-			if ch.EntityID != "" && ch.EntityType == "lead" && s.crmClient != nil {
+			sessionID := ch.ExternalSessionID
+			if sessionID == "" {
+				sessionID = ch.TenantID
+			}
+			dispatched, deliveryErr := s.dispatchWhatsAppOutbound(ctx, sessionID, ch, msg, content)
+			if dispatched {
+				msg.DeliveryStatus = "sent"
+			} else {
+				msg.DeliveryStatus = "failed"
+				msg.DeliveryError = deliveryErr
+			}
+			if dispatched && ch.EntityID != "" && ch.EntityType == "lead" && s.crmClient != nil {
 				go func(tID, eID string) {
 					updateCtx := context.Background()
 					if err := s.crmClient.UpdateLeadStatus(updateCtx, tID, eID, "CONTACTED"); err != nil {
@@ -895,6 +1094,9 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 					}
 				}(tenantID, ch.EntityID)
 			}
+		}
+		if updater, ok := s.repo.(repository.MessageDeliveryUpdater); ok {
+			_ = updater.UpdateMessageDelivery(ctx, msg.ID, ch.TenantID, msg.DeliveryStatus, msg.DeliveryError)
 		}
 	}
 
@@ -909,9 +1111,16 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	if s.hub != nil && len(ch.Participants) > 0 {
 		s.hub.BroadcastMessage(tenantID, ch.Participants, msg)
 	}
+	if s.hub != nil && ch.Type == message.ChannelTypeWhatsApp {
+		s.hub.BroadcastEventToRoles(tenantID, []string{"admin", "gestor", "operacoes"}, ch.Participants, "new_message", msg)
+	}
 
 	// Create in-app notifications for other participants
 	if s.inAppService != nil {
+		previewContent := strings.TrimSpace(content)
+		if previewContent == "" && len(msg.Attachments) > 0 {
+			previewContent = "[" + msg.Attachments[0].Name + "]"
+		}
 		for _, p := range ch.Participants {
 			if p != senderID {
 				_ = s.inAppService.Create(
@@ -921,8 +1130,8 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 					"chat_message", // notification.InAppTypeChatMessage
 					"normal",
 					"Nova mensagem",
-					senderName+": "+content,
-					"/messages/"+channelID,
+					senderName+": "+previewContent,
+					"/mensagens?channel="+channelID,
 					map[string]interface{}{
 						"channel_id": channelID,
 						"message_id": msg.ID,
@@ -939,6 +1148,128 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 
 	return msg, nil
+}
+
+func (s *MessageService) dispatchWhatsAppOutbound(ctx context.Context, sessionID string, ch *message.Channel, msg *message.Message, content string) (bool, string) {
+	if len(msg.Attachments) == 0 {
+		if _, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, content); err != nil {
+			logger.WarnContext(ctx, "message_service: openwa outbound failed (message saved locally)",
+				"channel_id", ch.ID,
+				"phone", ch.ExternalPhone,
+				"session_id", sessionID,
+				"error", err.Error(),
+			)
+			return false, err.Error()
+		}
+		logger.InfoContext(ctx, "message_service: openwa outbound sent",
+			"channel_id", ch.ID,
+			"phone", ch.ExternalPhone,
+		)
+		return true, ""
+	}
+
+	trimmedText := strings.TrimSpace(content)
+	firstIsAudio := strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg.Attachments[0].Type)), "audio/")
+	textSent := trimmedText == ""
+	anySuccess := false
+	var lastErr string
+
+	// WhatsApp/OpenWA send-audio não exibe caption junto ao áudio; envia texto antes.
+	if trimmedText != "" && firstIsAudio {
+		if _, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, trimmedText); err != nil {
+			lastErr = err.Error()
+			logger.WarnContext(ctx, "message_service: openwa text before audio failed",
+				"channel_id", ch.ID,
+				"phone", ch.ExternalPhone,
+				"error", lastErr,
+			)
+		} else {
+			textSent = true
+			anySuccess = true
+		}
+	}
+
+	for idx, att := range msg.Attachments {
+		rawBytes, err := s.readAttachmentBytes(ctx, ch.TenantID, ch.ID, att.ID)
+		if err != nil {
+			lastErr = err.Error()
+			logger.WarnContext(ctx, "message_service: failed to read whatsapp attachment from storage",
+				"channel_id", ch.ID,
+				"attachment_id", att.ID,
+				"error", lastErr,
+			)
+			continue
+		}
+		caption := ""
+		if idx == 0 && !textSent {
+			caption = trimmedText
+		}
+		mimeType := strings.TrimSpace(att.Type)
+		if mimeType == "" {
+			mimeType = "application/octet-stream"
+		}
+		_, err = s.openWASvc.SendMediaRequest(ctx, sessionID, ch.ExternalPhone, clients.OpenWAMediaRequest{
+			Mimetype: mimeType,
+			Filename: att.Name,
+			Caption:  caption,
+			Base64:   base64.StdEncoding.EncodeToString(rawBytes),
+		})
+		if err != nil {
+			lastErr = err.Error()
+			logger.WarnContext(ctx, "message_service: openwa outbound attachment failed",
+				"channel_id", ch.ID,
+				"attachment_id", att.ID,
+				"phone", ch.ExternalPhone,
+				"error", lastErr,
+			)
+			continue
+		}
+		if idx == 0 && caption != "" {
+			textSent = true
+		}
+		anySuccess = true
+	}
+
+	if !textSent && trimmedText != "" {
+		if _, err := s.openWASvc.Send(ctx, sessionID, ch.ExternalPhone, trimmedText); err == nil {
+			anySuccess = true
+		} else if lastErr == "" {
+			lastErr = err.Error()
+		}
+	}
+	if anySuccess {
+		return true, ""
+	}
+	return false, lastErr
+}
+
+func (s *MessageService) readAttachmentBytes(ctx context.Context, tenantID, channelID, attachmentID string) ([]byte, error) {
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+	dl, ok := s.storage.(storage.DownloadService)
+	if !ok || dl == nil {
+		return nil, errors.New("storage provider does not support Download")
+	}
+	cleanID, err := sanitizeAttachmentSegment(attachmentID)
+	if err != nil {
+		return nil, err
+	}
+	objectKey := attachmentStorageKey(tenantID, channelID, cleanID)
+	rc, _, _, err := dl.Download(ctx, "toca-message-attachments", objectKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+
+	data, err := io.ReadAll(io.LimitReader(rc, maxWhatsAppMediaBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxWhatsAppMediaBytes {
+		return nil, fmt.Errorf("attachment exceeds max WhatsApp inline media size (%d bytes)", maxWhatsAppMediaBytes)
+	}
+	return data, nil
 }
 
 // GetMessages returns paginated messages for a channel
@@ -1136,6 +1467,59 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	}
 
 	return attachment, nil
+}
+
+// StoreInboundAttachment valida e persiste um anexo recebido via webhook externo
+// (OpenWA) no bucket de anexos do canal sem exigir JWT de usuário no contexto.
+func (s *MessageService) StoreInboundAttachment(ctx context.Context, tenantID, channelID, displayName, declaredMime string, raw []byte) (*message.Attachment, error) {
+	if s.storage == nil || tenantID == "" || channelID == "" || len(raw) == 0 {
+		return nil, nil
+	}
+	cleanName := path.Base(strings.ReplaceAll(strings.TrimSpace(displayName), "\\", "/"))
+	if cleanName == "" || cleanName == "." || cleanName == "/" {
+		cleanName = inboundDefaultFilename(declaredMime)
+	}
+	headLen := len(raw)
+	if headLen > 512 {
+		headLen = 512
+	}
+	ext, contentType, err := storage.ValidateWithMIME("toca-message-attachments", cleanName, int64(len(raw)), raw[:headLen])
+	if err != nil {
+		return nil, err
+	}
+	storedName := fmt.Sprintf("%s%s", uuid.NewString(), ext)
+	objectKey := attachmentStorageKey(tenantID, channelID, storedName)
+	uploadCtx := pkgcontext.WithTenantID(ctx, tenantID)
+	if _, err := s.storage.Upload(uploadCtx, "toca-message-attachments", objectKey, contentType, bytes.NewReader(raw)); err != nil {
+		return nil, err
+	}
+	return &message.Attachment{
+		ID:   storedName,
+		Name: cleanName,
+		URL:  attachmentDownloadPath(channelID, storedName),
+		Type: contentType,
+		Size: int64(len(raw)),
+	}, nil
+}
+
+func inboundDefaultFilename(mimeType string) string {
+	lower := strings.ToLower(strings.TrimSpace(mimeType))
+	switch {
+	case strings.HasPrefix(lower, "image/png"):
+		return "imagem.png"
+	case strings.HasPrefix(lower, "image/webp"):
+		return "imagem.webp"
+	case strings.HasPrefix(lower, "image/"):
+		return "imagem.jpg"
+	case strings.HasPrefix(lower, "video/"):
+		return "video.mp4"
+	case strings.HasPrefix(lower, "audio/"):
+		return "audio.ogg"
+	case strings.Contains(lower, "pdf"):
+		return "documento.pdf"
+	default:
+		return "anexo.bin"
+	}
 }
 
 func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID, attachmentID string) (string, error) {

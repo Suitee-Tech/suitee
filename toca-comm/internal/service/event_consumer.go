@@ -22,6 +22,7 @@ type EventConsumer struct {
 	inAppService       *InAppNotificationService
 	externalDispatcher ExternalChannelDispatcher
 	authClient         *clients.AuthClient
+	notifPrefs         TenantNotificationPrefsChecker
 	// emailService sends transactional emails (partnership invite/accepted
 	// notifications). Optional — when nil the email side of a handler is
 	// skipped and only the in-app notification is delivered.
@@ -146,6 +147,27 @@ func (c *EventConsumer) WithEmailNotifier(notifier *EmailNotifier) *EventConsume
 func (c *EventConsumer) WithRecipientResolver(resolver repository.EmailRecipientResolver) *EventConsumer {
 	c.recipientResolver = resolver
 	return c
+}
+
+// TenantNotificationPrefsChecker avalia se o tenant permite disparos WhatsApp
+// (preferências de canal e horário silencioso em Configurações → Notificações).
+// Nil significa fail-open (envio permitido).
+type TenantNotificationPrefsChecker interface {
+	IsWhatsAppAllowed(ctx context.Context, tenantID, ruleID, category string, respectQuietHours bool) bool
+}
+
+// WithNotificationPrefs injeta o verificador de preferências de notificação do
+// tenant (tipicamente `*clients.CoreClient`) no consumidor de eventos.
+func (c *EventConsumer) WithNotificationPrefs(prefs TenantNotificationPrefsChecker) *EventConsumer {
+	c.notifPrefs = prefs
+	return c
+}
+
+func (c *EventConsumer) isWhatsAppAllowed(ctx context.Context, tenantID, ruleID, category string, respectQuietHours bool) bool {
+	if c.notifPrefs == nil {
+		return true
+	}
+	return c.notifPrefs.IsWhatsAppAllowed(ctx, tenantID, ruleID, category, respectQuietHours)
 }
 
 // dispatchExternalIdempotent gates an external dispatch (WhatsApp/SMS/Email)
@@ -351,21 +373,37 @@ func internalEmailDisclaimer() string {
 }
 
 func (c *EventConsumer) resolveRecipients(ctx context.Context, tenantID string, functionalRole string) []string {
+	members := c.resolveRecipientMembers(ctx, tenantID, functionalRole)
+	out := make([]string, 0, len(members))
+	for _, m := range members {
+		out = append(out, m.AccountID)
+	}
+	return out
+}
+
+func (c *EventConsumer) resolveRecipientMembers(ctx context.Context, tenantID string, functionalRole string) []clients.CompanyMemberDetail {
 	if c.authClient == nil {
-		return []string{}
+		return nil
 	}
 	members, err := c.authClient.ListCompanyMembersInternal(ctx, tenantID, functionalRole)
 	if err != nil {
 		logger.Warn("failed to resolve recipients", "tenant_id", tenantID, "error", err.Error())
-		return []string{}
+		return nil
 	}
-	out := make([]string, 0, len(members))
+	out := make([]clients.CompanyMemberDetail, 0, len(members))
 	for _, m := range members {
 		if m.AccountID != "" {
-			out = append(out, m.AccountID)
+			out = append(out, m)
 		}
 	}
 	return out
+}
+
+func (c *EventConsumer) dispatchWhatsAppMember(ctx context.Context, tenantID, userID, fallbackPhone, subject, body string) error {
+	if pf, ok := c.externalDispatcher.(PhoneFallbackWhatsAppDispatcher); ok {
+		return pf.DispatchWhatsAppWithPhone(ctx, tenantID, userID, fallbackPhone, subject, body)
+	}
+	return c.externalDispatcher.DispatchWhatsApp(ctx, tenantID, userID, subject, body)
 }
 
 // resolveCompanyAdmins returns the company members that should receive
@@ -1506,6 +1544,36 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_assigned", payload)
 		}
 
+		// Se o lead já tiver canal WhatsApp vinculado (captado via inbound ou
+		// criado antes da atribuição), garante que o corretor atribuído passe
+		// a integrar participants e receba o canal em tempo real no /mensagens.
+		if c.msgService != nil && c.msgService.repo != nil {
+			if waCh, chErr := c.msgService.repo.GetChannelByReference(ctx, payload.TenantID, payload.LeadID, "lead"); chErr == nil && waCh != nil && waCh.Type == message.ChannelTypeWhatsApp {
+				already := false
+				for _, p := range waCh.Participants {
+					if p == payload.BrokerID {
+						already = true
+						break
+					}
+				}
+				if !already {
+					newParts := append(append([]string(nil), waCh.Participants...), payload.BrokerID)
+					if updateErr := c.msgService.repo.UpdateChannelParticipants(ctx, waCh.ID, payload.TenantID, newParts); updateErr != nil {
+						logger.WarnContext(ctx, "event_consumer lead.assigned: failed to add broker to whatsapp channel",
+							"channel_id", waCh.ID,
+							"broker_id", payload.BrokerID,
+							"error", updateErr.Error(),
+						)
+					} else {
+						waCh.Participants = newParts
+						if hub := c.msgService.Hub(); hub != nil {
+							hub.BroadcastEvent(payload.TenantID, []string{payload.BrokerID}, "channel_created", waCh)
+						}
+					}
+				}
+			}
+		}
+
 		for _, ch := range payload.Channels {
 			key := strings.ToLower(strings.TrimSpace(ch))
 			// Monta label do lead para usar nas mensagens externas
@@ -1515,6 +1583,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			}
 			switch key {
 			case "whatsapp":
+				if !c.isWhatsAppAllowed(ctx, payload.TenantID, "n2", "Leads", true) {
+					logger.InfoContext(ctx, "whatsapp lead_assigned suppressed by tenant notification settings", "tenant_id", payload.TenantID, "lead_id", payload.LeadID)
+					continue
+				}
 				c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", payload.BrokerID, payload.TenantID, func() error {
 					return c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("Lead: %s", leadLabel))
 				})
@@ -1757,12 +1829,24 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "lead_escalated", payload)
 			}
 		case "notify_whatsapp":
-			// Synthetic recipient for tenant-wide SLA alerts (no specific
-			// broker assigned) — uses tenant_id so the dedup key is stable
-			// across redeliveries while still allowing per-tenant fan-out.
-			c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", "tenant:"+payload.TenantID, payload.TenantID, func() error {
-				return c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, "", "SLA Violado", fmt.Sprintf("Lead %s", payload.LeadID))
-			})
+			if !c.isWhatsAppAllowed(ctx, payload.TenantID, "n15", "Leads", true) {
+				logger.InfoContext(ctx, "whatsapp lead_escalated suppressed by tenant notification settings", "tenant_id", payload.TenantID, "lead_id", payload.LeadID)
+				return nil
+			}
+			recipients := c.resolveRecipientMembers(ctx, payload.TenantID, "gestor")
+			if len(recipients) == 0 {
+				recipients = c.resolveRecipientMembers(ctx, payload.TenantID, "admin")
+			}
+			body := fmt.Sprintf("Lead %s", payload.LeadID)
+			if strings.TrimSpace(payload.StepLabel) != "" {
+				body = fmt.Sprintf("%s — Lead %s", strings.TrimSpace(payload.StepLabel), payload.LeadID)
+			}
+			for _, member := range recipients {
+				m := member
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", m.AccountID, payload.TenantID, func() error {
+					return c.dispatchWhatsAppMember(ctx, payload.TenantID, m.AccountID, m.Phone, "SLA Violado", body)
+				})
+			}
 		case "auto_assign_supervisor":
 			if c.eventBus != nil {
 				evt := LeadSupervisorRequiredEvent{LeadID: payload.LeadID, TenantID: payload.TenantID}
@@ -1814,6 +1898,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			"minutes_overdue": payload.MinutesOverdue,
 		}
 
+		allowWhatsApp := c.isWhatsAppAllowed(ctx, payload.TenantID, "n15", "Leads", true)
+		if !allowWhatsApp {
+			logger.InfoContext(ctx, "whatsapp first_contact_sla_violated suppressed by tenant notification settings", "tenant_id", payload.TenantID, "lead_id", payload.LeadID)
+		}
+
 		// Corretor primeiro — ele é quem precisa AGIR.
 		if payload.AssignedBrokerID != "" {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.AssignedBrokerID, "first_contact_sla", payload.LeadID)
@@ -1821,16 +1910,27 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			if c.msgService != nil && c.msgService.Hub() != nil {
 				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.AssignedBrokerID}, "lead_first_contact_sla_violated", payload)
 			}
+			if allowWhatsApp {
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", payload.AssignedBrokerID, payload.TenantID, func() error {
+					return c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, payload.AssignedBrokerID, title, body)
+				})
+			}
 		}
 
 		// Gestores — visibilidade pra cobrar o time.
-		managers := c.resolveRecipients(ctx, payload.TenantID, "gestor")
-		for _, userID := range managers {
-			if userID == payload.AssignedBrokerID {
+		managerMembers := c.resolveRecipientMembers(ctx, payload.TenantID, "gestor")
+		for _, member := range managerMembers {
+			if member.AccountID == payload.AssignedBrokerID {
 				continue // já notificado acima
 			}
-			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "first_contact_sla", payload.LeadID)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, title, body, ctaURL, data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), member.AccountID, "first_contact_sla", payload.LeadID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, member.AccountID, notification.InAppTypeSystem, notification.PriorityNormal, title, body, ctaURL, data)
+			if allowWhatsApp {
+				m := member
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", m.AccountID, payload.TenantID, func() error {
+					return c.dispatchWhatsAppMember(ctx, payload.TenantID, m.AccountID, m.Phone, title, body)
+				})
+			}
 		}
 		return nil
 	})
@@ -2251,6 +2351,12 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			if payload.TenantID == "" {
 				return nil
 			}
+			// Política explícita para assinatura digital: respeita o toggle "n16"/"Contratos",
+			// mas ignora horário silencioso (respectQuietHours=false) por ser disparo explícito do operador.
+			if !c.isWhatsAppAllowed(ctx, payload.TenantID, "n16", "Contratos", false) {
+				logger.InfoContext(ctx, "whatsapp envelope_activated suppressed by tenant notification settings", "tenant_id", payload.TenantID)
+				return nil
+			}
 			// Notificar cada signatário com telefone via WhatsApp.
 			// Usa externalDispatcher que já tem lógica de degradação e log.
 			for _, sg := range payload.Signers {
@@ -2274,10 +2380,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				// serve aqui. Usamos DispatchDirectWhatsApp quando disponível,
 				// caso contrário logamos e seguimos (degradação silenciosa).
 				if dd, ok := c.externalDispatcher.(DirectWhatsAppDispatcher); ok {
-					if dispErr := dd.DispatchDirectWhatsApp(ctx, payload.TenantID, sg.PhoneNumber, msg); dispErr != nil {
-						logger.WarnContext(ctx, "envelope_activated: WA direct dispatch failed (degraded)",
-							"tenant_id", payload.TenantID, "phone", sg.PhoneNumber, "error", dispErr.Error())
-					}
+					phoneTo := sg.PhoneNumber
+					c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", phoneTo, payload.TenantID, func() error {
+						return dd.DispatchDirectWhatsApp(ctx, payload.TenantID, phoneTo, msg)
+					})
 				} else {
 					logger.InfoContext(ctx, "envelope_activated: dispatcher has no direct WA — skipping phone notification",
 						"tenant_id", payload.TenantID, "phone", sg.PhoneNumber)

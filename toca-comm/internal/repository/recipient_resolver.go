@@ -22,11 +22,21 @@ type EmailRecipientResolver interface {
 	LeadEmailByID(ctx context.Context, tenantID, leadID string) (string, error)
 }
 
+// RecipientPhoneResolver resolve o telefone de uma conta/corretor do tenant para
+// notificações WhatsApp (crm.brokers → toca_auth.accounts do mesmo tenant).
+type RecipientPhoneResolver interface {
+	ParticipantPhoneByID(ctx context.Context, tenantID, participantID string) (string, error)
+}
+
 type emailRecipientPostgresResolver struct {
 	db *database.PostgresDB
 }
 
 func NewEmailRecipientPostgresResolver(db *database.PostgresDB) EmailRecipientResolver {
+	return &emailRecipientPostgresResolver{db: db}
+}
+
+func NewRecipientPhonePostgresResolver(db *database.PostgresDB) RecipientPhoneResolver {
 	return &emailRecipientPostgresResolver{db: db}
 }
 
@@ -57,6 +67,40 @@ func (r *emailRecipientPostgresResolver) ParticipantEmailByID(ctx context.Contex
 		return "", fmt.Errorf("resolve participant email: %w", err)
 	}
 	return email, nil
+}
+
+func (r *emailRecipientPostgresResolver) ParticipantPhoneByID(ctx context.Context, tenantID, participantID string) (string, error) {
+	if tenantID == "" || participantID == "" {
+		return "", fmt.Errorf("tenant_id and participant_id are required")
+	}
+	if r.db == nil || r.db.ServicePool == nil {
+		return "", nil
+	}
+	var phone string
+	err := r.db.ServicePool.QueryRow(ctx, `
+		SELECT COALESCE(
+			(SELECT NULLIF(metadata->>'Phone', '')
+			   FROM crm.brokers
+			  WHERE tenant_id = $1 AND id::text = $2 AND deleted_at IS NULL
+			  LIMIT 1),
+			(SELECT COALESCE(NULLIF(a.metadata->'Individual'->>'Phone', ''),
+			                 NULLIF(a.metadata->>'Phone', ''), '')
+			   FROM toca_auth.accounts a
+			   JOIN toca_auth.accounts comp ON comp.id::text = $1
+			  WHERE a.id::text = $2
+			    AND EXISTS (
+			      SELECT 1 FROM jsonb_array_elements(COALESCE(comp.metadata->'Company'->'Members', '[]'::jsonb)) m
+			       WHERE COALESCE(NULLIF(m->>'account_id', ''), m->>'AccountID') = $2
+			         AND COALESCE(m->>'is_active', 'true') <> 'false'
+			    )
+			  LIMIT 1),
+			''
+		)
+	`, tenantID, participantID).Scan(&phone)
+	if err != nil {
+		return "", fmt.Errorf("resolve participant phone: %w", err)
+	}
+	return phone, nil
 }
 
 func (r *emailRecipientPostgresResolver) LeadEmailByID(ctx context.Context, tenantID, leadID string) (string, error) {

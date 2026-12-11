@@ -53,6 +53,8 @@ export interface Message {
   edited_at?: string;
   read_by: string[];
   is_flagged?: boolean;
+  delivery_status?: "sent" | "failed" | string;
+  delivery_error?: string;
 }
 
 export interface Metrics {

@@ -5,6 +5,7 @@ import {
   Check,
   CheckCheck,
   File as FileIcon,
+  AlertTriangle,
 } from "lucide-react";
 import { clsx } from "clsx";
 import type { Message, Attachment } from "../../../services/message.service";
@@ -170,6 +171,21 @@ export function MessageBubble({
               {isMe && (msg.read_by.length > 1 ? <CheckCheck className="w-3.5 h-3.5 text-primary-200" /> : <Check className="w-3.5 h-3.5" />)}
             </span>
           </div>
+
+          {msg.delivery_status === "failed" && (
+            <div
+              className={clsx(
+                "mt-1 flex items-center gap-1 text-caption text-status-error",
+                isMe ? "justify-end" : "justify-start",
+              )}
+              title={msg.delivery_error || "Falha no envio pelo WhatsApp"}
+            >
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Não entregue no WhatsApp{msg.delivery_error ? `: ${msg.delivery_error}` : ""}
+              </span>
+            </div>
+          )}
 
           {msg.reactions && msg.reactions.length > 0 && (
             <div className={clsx("flex flex-wrap gap-1 mt-1", isMe ? "justify-end" : "justify-start")}>

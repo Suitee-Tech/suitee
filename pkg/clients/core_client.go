@@ -527,3 +527,223 @@ func InvalidateTenantTimezoneCache(tenantID ...string) {
 		delete(tenantTimezoneCache, id)
 	}
 }
+
+// ── Preferências de notificação do tenant (WhatsApp + horário silencioso) ─────
+
+// NotificationChannelSetting espelha settings.NotificationChannel do toca-core.
+type NotificationChannelSetting struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Email    bool   `json:"email"`
+	WhatsApp bool   `json:"whatsapp"`
+	InApp    bool   `json:"inApp"`
+	Category string `json:"category"`
+}
+
+// NotificationSettingsDTO espelha settings.NotificationSettings do toca-core.
+type NotificationSettingsDTO struct {
+	TenantID        string                       `json:"tenant_id"`
+	Channels        []NotificationChannelSetting `json:"channels"`
+	DeliveryFreq    string                       `json:"deliveryFreq"`
+	QuietHoursStart string                       `json:"quietHoursStart"`
+	QuietHoursEnd   string                       `json:"quietHoursEnd"`
+}
+
+const notificationSettingsCacheTTL = 1 * time.Minute
+
+var (
+	notificationSettingsMu    sync.RWMutex
+	notificationSettingsCache = map[string]notificationSettingsEntry{}
+)
+
+type notificationSettingsEntry struct {
+	settings NotificationSettingsDTO
+	expires  time.Time
+}
+
+func notificationSettingsCacheKey(baseURL, tenantID string) string {
+	return baseURL + "|" + tenantID
+}
+
+// GetNotificationSettings lê as preferências de notificação do tenant via
+// rota INTERNA do toca-core com cache curto em memória (1 min).
+func (c *CoreClient) GetNotificationSettings(ctx context.Context, tenantID string) (*NotificationSettingsDTO, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return nil, fmt.Errorf("tenant id is required")
+	}
+	if c == nil || c.BaseURL == "" {
+		return nil, fmt.Errorf("CORE_SERVICE_URL is not set")
+	}
+
+	cacheKey := notificationSettingsCacheKey(c.BaseURL, tenantID)
+	notificationSettingsMu.RLock()
+	entry, ok := notificationSettingsCache[cacheKey]
+	notificationSettingsMu.RUnlock()
+	if ok && time.Now().Before(entry.expires) {
+		copied := cloneNotificationSettings(entry.settings)
+		return &copied, nil
+	}
+
+	endpoint := c.BaseURL + "/api/v1/core/internal/notification-settings?tenant_id=" + url.QueryEscape(tenantID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Internal-Key", internalCallerKey())
+	req.Header.Set("X-Tenant-Id", tenantID)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	client := c.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("core service returned status: %d", resp.StatusCode)
+	}
+
+	var payload NotificationSettingsDTO
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+
+	notificationSettingsMu.Lock()
+	notificationSettingsCache[cacheKey] = notificationSettingsEntry{
+		settings: cloneNotificationSettings(payload),
+		expires:  time.Now().Add(notificationSettingsCacheTTL),
+	}
+	notificationSettingsMu.Unlock()
+	return &payload, nil
+}
+
+func cloneNotificationSettings(src NotificationSettingsDTO) NotificationSettingsDTO {
+	out := src
+	if len(src.Channels) > 0 {
+		out.Channels = append([]NotificationChannelSetting(nil), src.Channels...)
+	}
+	return out
+}
+
+// InvalidateNotificationSettingsCache limpa o cache em memória de preferências.
+func InvalidateNotificationSettingsCache(tenantID ...string) {
+	notificationSettingsMu.Lock()
+	defer notificationSettingsMu.Unlock()
+	if len(tenantID) == 0 {
+		notificationSettingsCache = map[string]notificationSettingsEntry{}
+		return
+	}
+	for _, id := range tenantID {
+		suffix := "|" + id
+		for k := range notificationSettingsCache {
+			if strings.HasSuffix(k, suffix) {
+				delete(notificationSettingsCache, k)
+			}
+		}
+	}
+}
+
+// IsWhatsAppAllowed consulta as preferências do tenant (`core.notification_settings`)
+// para decidir se o disparo via WhatsApp é permitido neste momento.
+//
+// Regra de degradação: fail-open quando `CoreClient` não está configurado,
+// `tenantID` está vazio ou `toca-core` falha/responde erro — nunca derruba ou
+// silencia fluxos críticos por indisponibilidade temporária do core.
+func (c *CoreClient) IsWhatsAppAllowed(ctx context.Context, tenantID, ruleID, category string, respectQuietHours bool) bool {
+	if c == nil || strings.TrimSpace(c.BaseURL) == "" || strings.TrimSpace(tenantID) == "" {
+		return true
+	}
+	cfg, err := c.GetNotificationSettings(ctx, tenantID)
+	if err != nil || cfg == nil {
+		return true
+	}
+	loc, _ := c.TenantLocationResolver()(ctx, tenantID)
+	return EvalNotificationWhatsAppAllowed(cfg, loc, time.Now(), ruleID, category, respectQuietHours)
+}
+
+// EvalNotificationWhatsAppAllowed avalia de forma pura se uma notificação WhatsApp
+// deve ser enviada dadas as preferências do tenant, o fuso horário e o instante atual.
+func EvalNotificationWhatsAppAllowed(cfg *NotificationSettingsDTO, loc *time.Location, now time.Time, ruleID, category string, respectQuietHours bool) bool {
+	if cfg == nil {
+		return true
+	}
+	if len(cfg.Channels) > 0 {
+		ruleID = strings.TrimSpace(ruleID)
+		category = strings.TrimSpace(category)
+
+		if ruleID != "" {
+			for _, ch := range cfg.Channels {
+				if strings.EqualFold(strings.TrimSpace(ch.ID), ruleID) {
+					if !ch.WhatsApp {
+						return false
+					}
+					goto checkQuietHours
+				}
+			}
+		}
+
+		// Fallback por categoria: se o tenant salvou preferências antigas sem o ruleID
+		// novo, respeita o conjunto da categoria — só bloqueia quando TODOS os gatilhos
+		// salvos daquela categoria estão com WhatsApp desligado.
+		if category != "" {
+			matched := 0
+			anyEnabled := false
+			for _, ch := range cfg.Channels {
+				if strings.EqualFold(strings.TrimSpace(ch.Category), category) {
+					matched++
+					if ch.WhatsApp {
+						anyEnabled = true
+					}
+				}
+			}
+			if matched > 0 && !anyEnabled {
+				return false
+			}
+		}
+	}
+
+checkQuietHours:
+	if respectQuietHours && isWithinQuietHours(cfg.QuietHoursStart, cfg.QuietHoursEnd, now, loc) {
+		return false
+	}
+	return true
+}
+
+func isWithinQuietHours(startHHMM, endHHMM string, now time.Time, loc *time.Location) bool {
+	startMin, okStart := parseHHMMMinutes(startHHMM)
+	endMin, okEnd := parseHHMMMinutes(endHHMM)
+	if !okStart || !okEnd || startMin == endMin {
+		return false
+	}
+	if loc == nil {
+		var err error
+		loc, err = time.LoadLocation("America/Sao_Paulo")
+		if err != nil || loc == nil {
+			loc = time.FixedZone("BRT", -3*3600)
+		}
+	}
+	localNow := now.In(loc)
+	curMin := localNow.Hour()*60 + localNow.Minute()
+	if startMin < endMin {
+		return curMin >= startMin && curMin < endMin
+	}
+	// Janela noturna cruzando meia-noite (ex.: 22:00 → 07:00).
+	return curMin >= startMin || curMin < endMin
+}
+
+func parseHHMMMinutes(value string) (int, bool) {
+	parts := strings.Split(strings.TrimSpace(value), ":")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	h, errH := strconv.Atoi(parts[0])
+	m, errM := strconv.Atoi(parts[1])
+	if errH != nil || errM != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
+}

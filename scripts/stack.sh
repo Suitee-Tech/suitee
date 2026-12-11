@@ -107,7 +107,6 @@ configure_environment() {
       compose_args=(
         -f docker-compose.yml
         -f docker-compose.test.yml
-        --profile local-db
         --profile frontend
         --profile openwa
       )

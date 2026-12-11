@@ -20,14 +20,33 @@ services:
     networks:
       - toca-network
 
+  # Postgres efêmero e isolado exclusivo para a stack de testes (`make test-stack` / ENV=test),
+  # sem depender nem interferir no Postgres do Supabase local do desenvolvedor.
   postgres:
+    image: postgres:15-alpine@sha256:25d430274d8a31184f9435cc5b2f56aff254952065bbbcac0c51acedb5a1d1e7
+    ports:
+      - "${POSTGRES_PORT:-15432}:5432"
     environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
       - POSTGRES_DB=toca_test
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U postgres -d toca_test" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     volumes:
+      - test_postgres_data:/var/lib/postgresql/data
+      - ./scripts/postgres/init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ./supabase/migrations/20260421120000_finalize_jsonb_rls.sql:/docker-entrypoint-initdb.d/002_finalize.sql:ro
+      - ./supabase/migrations/20260425120000_create_ai_tables.sql:/docker-entrypoint-initdb.d/003_ai_tables.sql:ro
+      - ./supabase/migrations/20260426120000_create_ai_tool_invocations.sql:/docker-entrypoint-initdb.d/004_ai_tool_invocations.sql:ro
       - ./supabase/migrations/20260517120000_lead_updated_seq.sql:/docker-entrypoint-initdb.d/005_lead_updated_seq.sql:ro
       - ./supabase/migrations/20260514120100_outbox_backoff_and_status.sql:/docker-entrypoint-initdb.d/006_outbox_backoff.sql:ro
+      - ./supabase/migrations/20261026120000_create_sites_schema.sql:/docker-entrypoint-initdb.d/007_sites.sql:ro
+    restart: unless-stopped
+    networks:
+      - toca-network
 
   rabbitmq:
     environment:
@@ -170,3 +189,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+volumes:
+  test_postgres_data:

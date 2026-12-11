@@ -2,7 +2,10 @@ package clients
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -292,6 +295,179 @@ func TestOpenWAClient_DeleteSession_OK(t *testing.T) {
 
 	if err := cl.DeleteSession(context.Background(), "tenant-del"); err != nil {
 		t.Fatalf("DeleteSession: %v", err)
+	}
+}
+
+func TestNormalizeSessionStatus(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want OpenWASessionStatus
+	}{
+		{"ready", OpenWASessionStatusConnected},
+		{"CONNECTED", OpenWASessionStatusConnected},
+		{"connected", OpenWASessionStatusConnected},
+		{"qr_ready", OpenWASessionStatusQRRequired},
+		{"QR_REQUIRED", OpenWASessionStatusQRRequired},
+		{"qr", OpenWASessionStatusQRRequired},
+		{"initializing", OpenWASessionStatusInitializing},
+		{"LOADING", OpenWASessionStatusInitializing},
+		{"authenticating", OpenWASessionStatusInitializing},
+		{"disconnected", OpenWASessionStatusDisconnected},
+		{"failed", OpenWASessionStatusDisconnected},
+	}
+	for _, tc := range cases {
+		if got := NormalizeSessionStatus(tc.raw); got != tc.want {
+			t.Errorf("NormalizeSessionStatus(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestOpenWAClient_SendMediaWithOptions_RoutesAndDTO(t *testing.T) {
+	const uuid = "uuid-media-tenant"
+	var capturedPath string
+	var capturedBody map[string]any
+
+	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-m","status":"ready"}]`))
+		},
+		"/api/sessions/" + uuid + "/messages/": func(w http.ResponseWriter, r *http.Request) {
+			capturedPath = r.URL.Path
+			raw, _ := io.ReadAll(r.Body)
+			capturedBody = nil
+			_ = json.Unmarshal(raw, &capturedBody)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"messageId":"wa-msg-99","timestamp":1700000000}`))
+		},
+	})
+
+	cases := []struct {
+		name        string
+		req         OpenWAMediaRequest
+		wantPath    string
+		wantCaption bool
+	}{
+		{
+			name:        "image base64",
+			req:         OpenWAMediaRequest{Mimetype: "image/png", Filename: "foto.png", Caption: "Fachada", Base64: "AQID"},
+			wantPath:    "/api/sessions/" + uuid + "/messages/send-image",
+			wantCaption: true,
+		},
+		{
+			name:        "video url",
+			req:         OpenWAMediaRequest{Mimetype: "video/mp4", Filename: "tour.mp4", Caption: "Tour", URL: "https://cdn.example.com/tour.mp4"},
+			wantPath:    "/api/sessions/" + uuid + "/messages/send-video",
+			wantCaption: true,
+		},
+		{
+			name:        "audio omits caption",
+			req:         OpenWAMediaRequest{Mimetype: "audio/ogg; codecs=opus", Filename: "voz.ogg", Caption: "ignorar", Base64: "AQID"},
+			wantPath:    "/api/sessions/" + uuid + "/messages/send-audio",
+			wantCaption: false,
+		},
+		{
+			name:        "pdf document",
+			req:         OpenWAMediaRequest{Mimetype: "application/pdf", Filename: "contrato.pdf", Caption: "Segue PDF", Base64: "JVBERi0x"},
+			wantPath:    "/api/sessions/" + uuid + "/messages/send-document",
+			wantCaption: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := cl.SendMediaWithOptions(context.Background(), "tenant-m", "+5511999990000", tc.req)
+			if err != nil {
+				t.Fatalf("SendMediaWithOptions: %v", err)
+			}
+			if res.MessageID != "wa-msg-99" {
+				t.Fatalf("MessageID = %q, want wa-msg-99", res.MessageID)
+			}
+			if capturedPath != tc.wantPath {
+				t.Fatalf("endpoint path = %q, want %q", capturedPath, tc.wantPath)
+			}
+			if capturedBody["chatId"] != "5511999990000@c.us" {
+				t.Fatalf("chatId = %v, want 5511999990000@c.us", capturedBody["chatId"])
+			}
+			if _, ok := capturedBody["to"]; ok {
+				t.Fatal("legacy key 'to' must not be sent")
+			}
+			if _, ok := capturedBody["media_url"]; ok {
+				t.Fatal("legacy key 'media_url' must not be sent")
+			}
+			_, hasCaption := capturedBody["caption"]
+			if hasCaption != tc.wantCaption {
+				t.Fatalf("hasCaption = %v, want %v (body=%v)", hasCaption, tc.wantCaption, capturedBody)
+			}
+		})
+	}
+}
+
+func TestExtractPhoneFromWhatsAppID_SpecialJIDs(t *testing.T) {
+	if got := ExtractPhoneFromWhatsAppID("5511999990000@c.us"); got != "5511999990000" {
+		t.Fatalf("c.us got %q", got)
+	}
+	for _, special := range []string{
+		"1203630212345@g.us",
+		"1203630212345@newsletter",
+		"status@broadcast",
+		"987654321012@lid",
+	} {
+		if got := ExtractPhoneFromWhatsAppID(special); got != "" {
+			t.Fatalf("special JID %q must extract empty phone, got %q", special, got)
+		}
+	}
+	if !IsNonDirectWhatsAppJID("1203@g.us") || !IsNonDirectWhatsAppJID("abc@newsletter") || !IsNonDirectWhatsAppJID("status@broadcast") {
+		t.Fatal("IsNonDirectWhatsAppJID failed to detect non-direct JIDs")
+	}
+}
+
+func TestOpenWAClient_RegisterWebhook_UpdatesMissingEventsAndHelpers(t *testing.T) {
+	const uuid = "uuid-wh-1"
+	putCalled := false
+	_, cl := openwaTestServer(t, map[string]http.HandlerFunc{
+		"/api/sessions": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"id":"` + uuid + `","name":"tenant-wh","status":"ready"}]`))
+		},
+		"/api/sessions/" + uuid + "/webhooks": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[{"id":"wh-9","url":"http://toca-comm:8086/api/v1/webhooks/openwa","events":["message.received","session.status"]}]`))
+		},
+		"/api/sessions/" + uuid + "/webhooks/wh-9": func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut {
+				putCalled = true
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":"wh-9"}`))
+		},
+		"/api/sessions/" + uuid + "/contacts/": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"contactId":"123@lid","phone":"5511988887777"}`))
+		},
+		"/api/sessions/" + uuid + "/messages": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			b64 := base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n%%EOF"))
+			_, _ = w.Write([]byte(`{"messages":[{"id":"m1","media":{"mimetype":"application/pdf","filename":"doc.pdf","data":"` + b64 + `"}}]}`))
+		},
+	})
+
+	id, err := cl.RegisterWebhook(context.Background(), "tenant-wh", "http://toca-comm:8086/api/v1/webhooks/openwa", "sec", []string{"message.received", "session.status", "session.authenticated"})
+	if err != nil {
+		t.Fatalf("RegisterWebhook: %v", err)
+	}
+	if id != "wh-9" || !putCalled {
+		t.Fatalf("expected PUT sync for missing session.authenticated (id=%q, putCalled=%v)", id, putCalled)
+	}
+
+	phone, err := cl.ResolveContactPhone(context.Background(), "tenant-wh", "123@lid")
+	if err != nil || phone != "5511988887777" {
+		t.Fatalf("ResolveContactPhone = (%q, %v)", phone, err)
+	}
+
+	raw, mime, fname, err := cl.FetchMessageMedia(context.Background(), "tenant-wh", "5511988887777@c.us", "m1")
+	if err != nil || mime != "application/pdf" || fname != "doc.pdf" || len(raw) == 0 {
+		t.Fatalf("FetchMessageMedia = (%d bytes, %q, %q, %v)", len(raw), mime, fname, err)
 	}
 }
 

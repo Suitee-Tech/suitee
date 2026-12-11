@@ -9,9 +9,8 @@ import (
 )
 
 // SMSService — fina camada de orquestração sobre o
-// clients.SMSZenviaClient. Issue #444. Mantém o mesmo formato do
-// WhatsAppService para que NotificationService.Send roteie por type sem
-// surpresa.
+// clients.SMSZenviaClient. Issue #444. Mantém contrato consistente para que
+// NotificationService.Send roteie por type de forma uniforme.
 //
 // Por que separar do pkg/clients?
 //   - pkg/clients é o transport (HTTP para Zenvia)

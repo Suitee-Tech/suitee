@@ -225,6 +225,59 @@ func (h *Hub) BroadcastEventToTenantInternal(tenantID string, eventType string, 
 	h.broadcastToTenant(tenantID, eventType, payload, true)
 }
 
+// BroadcastEventToRoles envia evento apenas para conexões ativas no tenant
+// cujo Role corresponda a um dos papéis informados (case-insensitive),
+// ignorando usuários já incluídos em excludeUserIDs para evitar duplicatas.
+func (h *Hub) BroadcastEventToRoles(tenantID string, roles []string, excludeUserIDs []string, eventType string, payload interface{}) {
+	if h == nil || tenantID == "" || len(roles) == 0 {
+		return
+	}
+	allowed := make(map[string]bool, len(roles))
+	for _, r := range roles {
+		norm := strings.ToLower(strings.TrimSpace(r))
+		if norm != "" {
+			allowed[norm] = true
+		}
+	}
+	if len(allowed) == 0 {
+		return
+	}
+	excluded := make(map[string]bool, len(excludeUserIDs))
+	for _, id := range excludeUserIDs {
+		if id != "" {
+			excluded[id] = true
+		}
+	}
+	data, err := json.Marshal(WSEvent{Type: eventType, Payload: payload})
+	if err != nil {
+		return
+	}
+	var stale []*Client
+	h.mu.RLock()
+	if tenantClients, ok := h.clients[tenantID]; ok {
+		for userID, userClients := range tenantClients {
+			if excluded[userID] {
+				continue
+			}
+			for client := range userClients {
+				if !allowed[strings.ToLower(strings.TrimSpace(client.Role))] {
+					continue
+				}
+				if client.Send == nil {
+					continue
+				}
+				select {
+				case client.Send <- data:
+				default:
+					stale = append(stale, client)
+				}
+			}
+		}
+	}
+	h.mu.RUnlock()
+	h.evictClients(stale)
+}
+
 func (h *Hub) broadcastToTenant(tenantID string, eventType string, payload interface{}, excludeCliente bool) {
 	data, err := json.Marshal(WSEvent{Type: eventType, Payload: payload})
 	if err != nil {
@@ -236,7 +289,7 @@ func (h *Hub) broadcastToTenant(tenantID string, eventType string, payload inter
 	if tenantClients, ok := h.clients[tenantID]; ok {
 		for _, userClients := range tenantClients {
 			for client := range userClients {
-				if excludeCliente && client.Role == "cliente" {
+				if excludeCliente && strings.EqualFold(strings.TrimSpace(client.Role), "cliente") {
 					continue
 				}
 				if client.Send == nil {

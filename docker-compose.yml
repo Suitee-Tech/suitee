@@ -1,32 +1,5 @@
 services:
   # Base Infrastructure
-  postgres:
-    profiles: [ "local-db" ]
-    image: postgres:15-alpine@sha256:25d430274d8a31184f9435cc5b2f56aff254952065bbbcac0c51acedb5a1d1e7
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=toca
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./scripts/postgres/init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
-      - ./supabase/migrations/20260421120000_finalize_jsonb_rls.sql:/docker-entrypoint-initdb.d/002_finalize.sql:ro
-      - ./supabase/migrations/20260425120000_create_ai_tables.sql:/docker-entrypoint-initdb.d/003_ai_tables.sql:ro
-      - ./supabase/migrations/20260426120000_create_ai_tool_invocations.sql:/docker-entrypoint-initdb.d/004_ai_tool_invocations.sql:ro
-      # ADR 0006: schema sites.* (vitrine). Em produção as migrations são
-      # aplicadas pelo pipeline; aqui o init do Postgres local/test precisa dela.
-      - ./supabase/migrations/20261026120000_create_sites_schema.sql:/docker-entrypoint-initdb.d/007_sites.sql:ro
-    restart: unless-stopped
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U postgres -d toca" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - toca-network
-
   redis:
     image: redis:alpine@sha256:2d3814be5e9b06a30a0be54770b7e12052e7e79ec85271aefd34875c1f393b23
     ports:
@@ -246,8 +219,8 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8081
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_auth
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -292,8 +265,8 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8082
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_core
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -350,8 +323,8 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8083
       - FINANCIAL_ADJUSTMENT_APPROVAL_THRESHOLD_BRL=${FINANCIAL_ADJUSTMENT_APPROVAL_THRESHOLD_BRL:-5000}
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_financial
       # O financeiro atende portal + dashboard + jobs; com 1 conexão uma
       # transação concorrente segura o pool e derruba /client-portal/rentals
@@ -409,8 +382,8 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8084
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_crm
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -481,8 +454,8 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8085
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_deal
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -551,8 +524,8 @@ services:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8093
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_signature
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -655,8 +628,8 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8086
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_comm
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -735,8 +708,8 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8087
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_ops
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -772,8 +745,8 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8088
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_calendar
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -809,8 +782,8 @@ services:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8089
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_portal
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -854,8 +827,8 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8094
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
-      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
+      - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - DATABASE_NAME=toca_sites
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
@@ -898,7 +871,7 @@ services:
       dockerfile: Dockerfile
       target: migrator
     environment:
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - PAYLOAD_SECRET=${PAYLOAD_SECRET:-local-dev-payload-secret-change-me-32}
       - PAYLOAD_PUBLIC_SERVER_URL=${PAYLOAD_PUBLIC_SERVER_URL:-http://localhost:3002}
       - PUBLIC_SITE_HOST_SUFFIX=${PUBLIC_SITE_HOST_SUFFIX:-imoveis.localhost}
@@ -935,7 +908,7 @@ services:
       - "${WEB_PORT:-3002}:3000"
     environment:
       - PORT=3000
-      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
+      - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       - PAYLOAD_DB_PUSH=false
       - PAYLOAD_SECRET=${PAYLOAD_SECRET:-local-dev-payload-secret-change-me-32}
       - PAYLOAD_PUBLIC_SERVER_URL=${PAYLOAD_PUBLIC_SERVER_URL:-http://localhost:3002}
@@ -1332,7 +1305,6 @@ services:
 
 
 volumes:
-  postgres_data:
   redis_data:
   rabbitmq_data:
   uploads_data:

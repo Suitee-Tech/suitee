@@ -260,11 +260,7 @@ make supabase-local-start
 make supabase-local-status
 ```
 
-O perfil opcional `local-db` do Docker Compose é apenas um bootstrap de
-compatibilidade. Ele monta `scripts/postgres/init.sql` e um subconjunto de três
-migrations antigas; portanto não oferece paridade com as 57 versões do snapshot
-de produção nem com a 58ª migration local pendente. Use a stack Supabase CLI
-para validar uma alteração de schema.
+O ambiente local de desenvolvimento utiliza exclusivamente a stack Supabase CLI (`54322`). O Postgres efêmero em `docker-compose.test.yml` (que monta `scripts/postgres/init.sql` e um subconjunto mínimo de migrations para `make test-stack`) atende apenas aos testes de smoke isolados do CI — use sempre a stack Supabase CLI para validar alterações de schema.
 
 ## Storage
 

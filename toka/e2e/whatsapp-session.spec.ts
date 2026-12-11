@@ -101,8 +101,14 @@ async function setupRoutes(page: Page, sessionFixture: Record<string, unknown>) 
     }
 
     // Messages / channels
-    if (path.startsWith('/comm/channels') || path.startsWith('/comm/messages')) {
+    if (path === '/channels') {
       await route.fulfill({ json: { success: true, statusCode: 200, data: [], meta: { total: 0 } } }); return;
+    }
+    if (/^\/channels\/[^/]+\/messages/.test(path)) {
+      await route.fulfill({ json: { success: true, statusCode: 200, data: { messages: [], total: 0 } } }); return;
+    }
+    if (path === '/metrics' || path === '/templates') {
+      await route.fulfill({ json: { success: true, statusCode: 200, data: path === '/metrics' ? {} : [] } }); return;
     }
 
     // Leads
@@ -134,7 +140,8 @@ test.describe('WhatsApp Session Card — Configurações', () => {
     await expect(integracoesBtn).toBeVisible({ timeout: 10000 });
     await integracoesBtn.click();
 
-    // Card WhatsApp deve estar visível
+    // Card WhatsApp (OpenWA) deve estar visível, sem card legado "WhatsApp Business API"
+    await expect(page.getByText('WhatsApp Business API')).toHaveCount(0);
     await expect(page.getByText('WhatsApp Business', { exact: false }).first()).toBeVisible({ timeout: 8000 });
 
     // Botão de conectar deve estar presente
@@ -194,15 +201,24 @@ test.describe('WhatsApp Session Guard — /mensagens', () => {
     await setupRoutes(page, SESSION_CONNECTED);
 
     // Mock canal openwa ativo
-    await page.route('**/api/v1/comm/channels*', async route => {
-      await route.fulfill({
-        json: {
-          success: true,
-          statusCode: 200,
-          data: [{ ...CHANNEL_OPENWA, session_status: 'CONNECTED' }],
-          meta: { total: 1 },
-        },
-      });
+    await page.route('**/api/v1/channels*', async route => {
+      const reqUrl = new URL(route.request().url());
+      if (reqUrl.pathname === '/api/v1/channels') {
+        await route.fulfill({
+          json: {
+            success: true,
+            statusCode: 200,
+            data: [{ ...CHANNEL_OPENWA, session_status: 'CONNECTED' }],
+            meta: { total: 1 },
+          },
+        });
+        return;
+      }
+      if (reqUrl.pathname.endsWith('/messages')) {
+        await route.fulfill({ json: { success: true, statusCode: 200, data: { messages: [], total: 0 } } });
+        return;
+      }
+      await route.fulfill({ json: { success: true, statusCode: 200, data: {} } });
     });
 
     await page.goto('/mensagens');
@@ -222,15 +238,24 @@ test.describe('WhatsApp Session Guard — /mensagens', () => {
     await setupRoutes(page, SESSION_DISCONNECTED);
 
     // Mock canal openwa desconectado
-    await page.route('**/api/v1/comm/channels*', async route => {
-      await route.fulfill({
-        json: {
-          success: true,
-          statusCode: 200,
-          data: [{ ...CHANNEL_OPENWA, session_status: 'DISCONNECTED' }],
-          meta: { total: 1 },
-        },
-      });
+    await page.route('**/api/v1/channels*', async route => {
+      const reqUrl = new URL(route.request().url());
+      if (reqUrl.pathname === '/api/v1/channels') {
+        await route.fulfill({
+          json: {
+            success: true,
+            statusCode: 200,
+            data: [{ ...CHANNEL_OPENWA, session_status: 'DISCONNECTED' }],
+            meta: { total: 1 },
+          },
+        });
+        return;
+      }
+      if (reqUrl.pathname.endsWith('/messages')) {
+        await route.fulfill({ json: { success: true, statusCode: 200, data: { messages: [], total: 0 } } });
+        return;
+      }
+      await route.fulfill({ json: { success: true, statusCode: 200, data: {} } });
     });
 
     await page.goto('/mensagens');
