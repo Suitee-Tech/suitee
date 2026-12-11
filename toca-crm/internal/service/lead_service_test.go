@@ -400,6 +400,35 @@ func TestLeadService_Create_MultipleLeads(t *testing.T) {
 	}
 }
 
+func TestLeadService_Create_WhatsAppPhoneNormalization(t *testing.T) {
+	tenantID := "tenant-" + uuid.NewString()
+	repo := newAcceptRepo()
+	svc := newCreateService(repo, nil)
+
+	// 12 dígitos sem 9º dígito vindo do WhatsApp -> aceito e normalizado com 9º dígito.
+	l1 := newLead(tenantID)
+	l1.Source = lead.LeadSource("whatsapp")
+	l1.Phone = "551188887777"
+	if err := svc.Create(context.Background(), l1); err != nil {
+		t.Fatalf("expected WhatsApp 12-digit phone to succeed, got: %v", err)
+	}
+	if l1.Phone != "+5511988887777" {
+		t.Fatalf("normalized phone = %q, want +5511988887777", l1.Phone)
+	}
+
+	// Número internacional no WhatsApp -> aceito como E.164.
+	l2 := newLead(tenantID)
+	l2.Source = lead.LeadSource("whatsapp")
+	l2.Email = "intl@example.com"
+	l2.Phone = "14155551234"
+	if err := svc.Create(context.Background(), l2); err != nil {
+		t.Fatalf("expected WhatsApp international phone to succeed, got: %v", err)
+	}
+	if l2.Phone != "+14155551234" {
+		t.Fatalf("intl phone = %q, want +14155551234", l2.Phone)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------

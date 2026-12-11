@@ -126,7 +126,12 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 	// do validator (formato syntático válido). O operador pode editar depois.
 	rawPhone := strings.TrimSpace(req.Phone)
 	rawPhone = strings.TrimSuffix(rawPhone, "@s.whatsapp.net")
-	if normPhone, normErr := pkgvalidation.NormalizeBRPhone(rawPhone); normErr == nil {
+	rawPhone = strings.TrimSuffix(rawPhone, "@c.us")
+	if strings.EqualFold(string(src), "whatsapp") {
+		if normPhone, normErr := pkgvalidation.NormalizeWhatsAppPhone(rawPhone); normErr == nil {
+			rawPhone = normPhone
+		}
+	} else if normPhone, normErr := pkgvalidation.NormalizeBRPhone(rawPhone); normErr == nil {
 		rawPhone = normPhone
 	}
 	email := strings.TrimSpace(req.Email)

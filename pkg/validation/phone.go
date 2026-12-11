@@ -76,3 +76,78 @@ func NormalizeBRPhone(raw string) (string, error) {
 	}
 	return "+55" + digits, nil
 }
+
+// NormalizeWhatsAppPhone normaliza telefones vindos de sessões WhatsApp/CRM:
+//   - aplica NormalizeBRPhone para formatos padrão BR;
+//   - aceita celulares BR sem o 9º dígito (55 + DDD + [6-9]XXXXXXX, 12 dígitos),
+//     canonicalizando para +55 + DDD + 9 + número;
+//   - aceita números E.164 internacionais não-BR (8..15 dígitos).
+func NormalizeWhatsAppPhone(raw string) (string, error) {
+	cleaned := strings.TrimSpace(raw)
+	cleaned = strings.TrimSuffix(cleaned, "@c.us")
+	cleaned = strings.TrimSuffix(cleaned, "@s.whatsapp.net")
+
+	if br, err := NormalizeBRPhone(cleaned); err == nil {
+		return br, nil
+	}
+
+	digits := nonDigits.ReplaceAllString(cleaned, "")
+	if len(digits) == 12 && strings.HasPrefix(digits, "55") {
+		ddd := digits[2:4]
+		if _, ok := brAreaCodes[ddd]; ok && digits[4] >= '6' && digits[4] <= '9' {
+			return "+55" + ddd + "9" + digits[4:], nil
+		}
+	}
+	if len(digits) >= 8 && len(digits) <= 15 && !strings.HasPrefix(digits, "55") {
+		return "+" + digits, nil
+	}
+	return "", ErrInvalidBRPhone
+}
+
+// PhoneLookupVariants gera as variantes equivalentes de um telefone para lookup no CRM
+// (ex.: com/sem "+", com/sem 9º dígito BR) evitando duplicação de leads entre CRM e WhatsApp.
+func PhoneLookupVariants(raw string) []string {
+	cleaned := strings.TrimSpace(raw)
+	cleaned = strings.TrimSuffix(cleaned, "@c.us")
+	cleaned = strings.TrimSuffix(cleaned, "@s.whatsapp.net")
+	if cleaned == "" {
+		return nil
+	}
+
+	seen := make(map[string]bool)
+	var out []string
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+
+	add(cleaned)
+	digits := nonDigits.ReplaceAllString(cleaned, "")
+	if digits == "" {
+		return out
+	}
+
+	add("+" + digits)
+	add(digits)
+
+	if norm, err := NormalizeWhatsAppPhone(cleaned); err == nil {
+		add(norm)
+		normDigits := strings.TrimPrefix(norm, "+")
+		add(normDigits)
+		// Variante BR sem 9º dígito (ex.: WhatsApp antigo 551188887777 ↔ CRM +5511988887777)
+		if len(normDigits) == 13 && strings.HasPrefix(normDigits, "55") && normDigits[4] == '9' {
+			withoutNine := "55" + normDigits[2:4] + normDigits[5:]
+			add("+" + withoutNine)
+			add(withoutNine)
+		}
+	} else if br, brErr := NormalizeBRPhone(cleaned); brErr == nil {
+		add(br)
+		add(strings.TrimPrefix(br, "+"))
+	}
+
+	return out
+}

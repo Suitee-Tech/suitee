@@ -7,6 +7,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
 
 // ErrNoRecipient é retornado por DispatchWhatsApp quando userID está vazio
@@ -33,13 +34,18 @@ type DirectWhatsAppDispatcher interface {
 	DispatchDirectWhatsApp(ctx context.Context, tenantID, phone, msg string) error
 }
 
+// PhoneFallbackWhatsAppDispatcher permite informar um telefone conhecido (por exemplo,
+// retornado por ListCompanyMembersInternal) caso o usuário não esteja em crm.brokers.
+type PhoneFallbackWhatsAppDispatcher interface {
+	DispatchWhatsAppWithPhone(ctx context.Context, tenantID, userID, fallbackPhone, subject, body string) error
+}
+
 // ────────────────────────────────────────────────────────────────────────────────
 // OpenWAExternalDispatcher — implementação real via OpenWA (Baileys).
 //
 // Estratégia de roteamento:
-//   - DispatchWhatsApp: resolve o telefone do destinatário via CRM e envia pelo
-//     número do tenant (sessão OpenWA). Se userID estiver vazio, envia para todos
-//     os brokers ativos do tenant (SLA tenantwide alerts).
+//   - DispatchWhatsApp: resolve o telefone do destinatário via CRM/Auth/DB e envia
+//     pelo número do tenant (sessão OpenWA).
 //   - DispatchSMS / DispatchEmail: delegam para a SMSService e EmailService
 //     injetados opcionalmente (podem ser nil → Noop com log).
 //
@@ -49,28 +55,34 @@ type DirectWhatsAppDispatcher interface {
 // (degradação silenciosa, não quebra o pipeline de eventos).
 // ────────────────────────────────────────────────────────────────────────────────
 type OpenWAExternalDispatcher struct {
-	openWA    *OpenWAService
-	crmClient *clients.CrmClient // resolve telefone do broker/usuário
-	smsService    *SMSService    // opcional
-	emailService  *EmailService  // opcional
+	openWA        *OpenWAService
+	crmClient     *clients.CrmClient // resolve telefone do broker/usuário
+	authClient    *clients.AuthClient // fallback: telefone de membros internos (gestor/admin)
+	phoneResolver repository.RecipientPhoneResolver
+	smsService    *SMSService   // opcional
+	emailService  *EmailService // opcional
 }
 
 // OpenWAExternalDispatcherConfig agrupa as dependências do construtor.
 type OpenWAExternalDispatcherConfig struct {
-	OpenWA       *OpenWAService
-	CRMClient    *clients.CrmClient
-	SMSService   *SMSService   // opcional
-	EmailService *EmailService // opcional
+	OpenWA        *OpenWAService
+	CRMClient     *clients.CrmClient
+	AuthClient    *clients.AuthClient
+	PhoneResolver repository.RecipientPhoneResolver
+	SMSService    *SMSService   // opcional
+	EmailService  *EmailService // opcional
 }
 
 // NewOpenWAExternalDispatcher constrói o dispatcher concreto.
 // openWA e crmClient são obrigatórios; os demais são opcionais.
 func NewOpenWAExternalDispatcher(cfg OpenWAExternalDispatcherConfig) *OpenWAExternalDispatcher {
 	return &OpenWAExternalDispatcher{
-		openWA:       cfg.OpenWA,
-		crmClient:    cfg.CRMClient,
-		smsService:   cfg.SMSService,
-		emailService: cfg.EmailService,
+		openWA:        cfg.OpenWA,
+		crmClient:     cfg.CRMClient,
+		authClient:    cfg.AuthClient,
+		phoneResolver: cfg.PhoneResolver,
+		smsService:    cfg.SMSService,
+		emailService:  cfg.EmailService,
 	}
 }
 
@@ -85,27 +97,36 @@ func NewOpenWAExternalDispatcher(cfg OpenWAExternalDispatcherConfig) *OpenWAExte
 //  2. Chama OpenWAService.Send(tenantID, phone, body).
 //  3. Erros de sessão desconectada: logados, não propagados (degradação).
 func (d *OpenWAExternalDispatcher) DispatchWhatsApp(ctx context.Context, tenantID, userID, subject, body string) error {
+	return d.DispatchWhatsAppWithPhone(ctx, tenantID, userID, "", subject, body)
+}
+
+// DispatchWhatsAppWithPhone resolve o telefone do usuário (CRM → fallbackPhone →
+// PhoneResolver/Auth) e despacha via OpenWA em nome do tenant.
+func (d *OpenWAExternalDispatcher) DispatchWhatsAppWithPhone(ctx context.Context, tenantID, userID, fallbackPhone, subject, body string) error {
 	if !d.openWA.IsConfigured() {
 		logger.WarnContext(ctx, "openwa_dispatcher: OpenWA not configured, skipping",
 			"tenant_id", tenantID, "user_id", userID, "subject", subject)
 		return nil
 	}
 
-	if userID == "" {
-		// Alertas tenantwide (ex.: SLA notify_whatsapp sem broker específico).
-		// Sem destinatário resolvível — retornar ErrNoRecipient para rastreabilidade.
-		// O caller (notification_service) usa degradação silenciosa (_ =) para não
-		// quebrar o pipeline, mas o erro permite tracing via errors.Is.
-		logger.WarnContext(ctx, "openwa_dispatcher: empty userID for tenantwide WA alert, skipping",
+	if userID == "" && fallbackPhone == "" {
+		logger.WarnContext(ctx, "openwa_dispatcher: empty userID and phone for WA alert, skipping",
 			"tenant_id", tenantID, "subject", subject, "action", "skipped_no_userid")
 		return ErrNoRecipient
 	}
 
-	// Resolver telefone do destinatário via CRM.
 	phone, err := d.resolvePhone(ctx, tenantID, userID)
-	if err != nil {
+	if (err != nil || phone == "") && fallbackPhone != "" {
+		phone = fallbackPhone
+		err = nil
+	}
+	if err != nil || phone == "" {
+		errMsg := "empty phone"
+		if err != nil {
+			errMsg = err.Error()
+		}
 		logger.WarnContext(ctx, "openwa_dispatcher: could not resolve phone, skipping WA dispatch",
-			"tenant_id", tenantID, "user_id", userID, "error", err.Error())
+			"tenant_id", tenantID, "user_id", userID, "error", errMsg)
 		return nil // degradação silenciosa — não quebra o pipeline
 	}
 
@@ -191,23 +212,32 @@ func (d *OpenWAExternalDispatcher) DispatchDirectWhatsApp(ctx context.Context, t
 	return nil
 }
 
-// resolvePhone busca o telefone do broker no CRM via FindBrokerByID.
-// userID é o brokerID (UUID) já conhecido pelo EventConsumer.
+// resolvePhone busca o telefone em crm.brokers (FindBrokerByID), depois no
+// phoneResolver (crm.brokers → toca_auth.accounts) e por fim via AuthClient.
 func (d *OpenWAExternalDispatcher) resolvePhone(ctx context.Context, tenantID, userID string) (string, error) {
-	if d.crmClient == nil {
-		return "", fmt.Errorf("crm client not configured")
-	}
 	if userID == "" {
-		return "", fmt.Errorf("userID (brokerID) is empty, cannot resolve phone")
+		return "", fmt.Errorf("userID is empty, cannot resolve phone")
 	}
-	broker, err := d.crmClient.FindBrokerByID(ctx, tenantID, userID)
-	if err != nil {
-		return "", fmt.Errorf("resolvePhone FindBrokerByID: %w", err)
+	if d.crmClient != nil {
+		if broker, err := d.crmClient.FindBrokerByID(ctx, tenantID, userID); err == nil && broker != nil && broker.Phone != "" {
+			return broker.Phone, nil
+		}
 	}
-	if broker == nil || broker.Phone == "" {
-		return "", fmt.Errorf("phone not found for broker %s in tenant %s", userID, tenantID)
+	if d.phoneResolver != nil {
+		if phone, err := d.phoneResolver.ParticipantPhoneByID(ctx, tenantID, userID); err == nil && phone != "" {
+			return phone, nil
+		}
 	}
-	return broker.Phone, nil
+	if d.authClient != nil {
+		if members, err := d.authClient.ListCompanyMembersInternal(ctx, tenantID, ""); err == nil {
+			for _, m := range members {
+				if m.AccountID == userID && m.IsActive && m.Phone != "" {
+					return m.Phone, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("phone not found for user %s in tenant %s", userID, tenantID)
 }
 
 // resolveEmail busca o e-mail do broker no CRM via FindBrokerByID.

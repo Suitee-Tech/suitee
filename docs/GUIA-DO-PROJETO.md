@@ -632,7 +632,7 @@ Ou seja: a assinatura do SaaS está automatizada; a cobrança dos contratos dos 
 
 | Ambiente | Compose usado | Onde roda | Banco/storage |
 |---|---|---|---|
-| **local** | `docker-compose.yml` (+ profile `local-db`, + `docker-compose.test.yml` no E2E) | sua máquina | Postgres/Supabase local ou remoto |
+| **local** | `docker-compose.yml` (+ `docker-compose.test.yml` no E2E) | sua máquina | Supabase local (`make supabase-local-start`, porta `54322`) ou remoto |
 | **test** | `docker-compose.yml` + `docker-compose.test.yml` | sua máquina/CI | efêmero |
 | **beta** | `docker-compose.prod.yml` + `docker-compose.beta.yml` (+ `hostinger-build.yml`) | VPS `177.7.63.203` (`/root/toca-beta`) | Supabase de beta |
 | **prod** | `docker-compose.prod.yml` (+ `hostinger-build.yml`) | VPS `srv2041788.hstgr.cloud` (`/root/toca`) | Supabase de produção |
@@ -760,7 +760,7 @@ No código: `pkg/tracing/otel.go` (`InitProvider`, middleware `otelgin`, default
 Encontradas ao escrever este guia, mantidas aqui para não confundir:
 
 1. `docs/supabase/migration.md:130` cita Supabase CLI **2.107.0**; a imagem usada pelo gate é **`suitee/supabase-cli:2.110.0`** (`scripts/deployment/migration-gate.sh:41`), enquanto `scripts/stack.sh:440` ainda valida a versão local **2.107.0**.
-2. `docker-compose.local-db.yml` não é referenciado por nenhum script ou alvo do Makefile; o papel dele hoje é cumprido pelo profile `local-db` de `docker-compose.yml`.
+2. Não existe serviço `postgres` separado em `docker-compose.yml`: o ambiente local utiliza exclusivamente o Postgres do Supabase (`54322`), enquanto `docker-compose.test.yml` mantém um Postgres efêmero isolado na porta `15432` para `make test-stack`.
 3. `GRAFANA_ADMIN_PASSWORD` é interpolada **sem** `${VAR:?}` (`docker-compose.prod.yml:199`) — fica vazia se não definida, ao contrário das demais chaves sensíveis.
 
 

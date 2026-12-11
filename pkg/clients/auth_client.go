@@ -222,10 +222,12 @@ func durationMillisecondsFromEnv(key string, fallback time.Duration) time.Durati
 type CompanyMemberDetail struct {
 	AccountID      string `json:"account_id"`
 	Email          string `json:"email"`
+	Phone          string `json:"phone,omitempty"`
 	Name           string `json:"name"`
 	AvatarURL      string `json:"avatar_url"`
 	Profile        string `json:"profile"`
 	FunctionalRole string `json:"functional_role"`
+	IsActive       bool   `json:"is_active"`
 }
 
 func (c *AuthClient) ListCompanyMembersInternal(ctx context.Context, companyID string, functionalRole string) ([]CompanyMemberDetail, error) {

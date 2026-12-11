@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   markRead: vi.fn(),
   getLeadById: vi.fn(),
   getBrokerById: vi.fn(),
+  wsHandler: null as null | ((evt: { type: string; payload: unknown }) => void),
 }));
 
 vi.mock("react-router", () => ({
@@ -51,7 +52,11 @@ vi.mock("../../context/DealsContext", () => ({
 }));
 vi.mock("../../context/LeadsContext", () => ({ useLeadsContext: () => ({ leads: [] }) }));
 vi.mock("../../context/AgentsContext", () => ({ useAgentsContext: () => ({ agents: [] }) }));
-vi.mock("../../ws/useWsSubscription", () => ({ useWsSubscription: () => {} }));
+vi.mock("../../ws/useWsSubscription", () => ({
+  useWsSubscription: (_eventType: string, cb: (evt: { type: string; payload: unknown }) => void) => {
+    mocks.wsHandler = cb;
+  },
+}));
 vi.mock("../../hooks/useConfirmAction", () => ({
   useConfirmAction: () => ({ confirmAction: vi.fn(), confirmationDialog: null }),
 }));
@@ -138,5 +143,31 @@ describe("useMessages", () => {
     expect(mocks.getLeadById).toHaveBeenCalledTimes(1);
     expect(mocks.getLeadById).toHaveBeenCalledWith(missingUUID);
     expect(result.current.resolveParticipantName(missingUUID)).toBe("22222222");
+  });
+
+  it("atualiza session_status em canais whatsapp ao receber evento whatsapp_session_changed via WS", async () => {
+    mocks.listChannels.mockResolvedValue([
+      {
+        id: "ch-wa",
+        type: "whatsapp",
+        name: "Contato WA",
+        status: "open",
+        session_status: "DISCONNECTED",
+        participants: [],
+        updated_at: "2026-12-03T10:00:00Z",
+      },
+    ]);
+
+    const { result } = renderHook(() => useMessages());
+    await waitFor(() => expect(result.current.channels).toHaveLength(1));
+
+    act(() => {
+      mocks.wsHandler?.({
+        type: "whatsapp_session_changed",
+        payload: { session_id: "comp-1", status: "connected" },
+      });
+    });
+
+    expect(result.current.channels[0].session_status).toBe("CONNECTED");
   });
 });

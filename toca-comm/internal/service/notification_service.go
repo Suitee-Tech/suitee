@@ -18,7 +18,7 @@ import (
 // foi descontinuada. TypeWhatsApp delega para OpenWAService.Send().
 type NotificationService struct {
 	emailService *EmailService
-	openWASvc    *OpenWAService // substitui WhatsAppService (Meta)
+	openWASvc    *OpenWAService
 	smsService   *SMSService
 }
 

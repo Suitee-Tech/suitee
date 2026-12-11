@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GeneralTab } from "./GeneralTab";
 import { NotificationsTab } from "./NotificationsTab";
+import { INITIAL_NOTIFICATIONS, STATIC_INTEGRATIONS } from "./_constants";
 import type { TabRef } from "./_shared";
 
 const api = vi.hoisted(() => ({
@@ -89,4 +90,12 @@ it("recolhe cada categoria independentemente e nomeia os horários silenciosos",
   fireEvent.click(screen.getByRole("switch", { name: "Horário silencioso" }));
   expect(screen.getByLabelText("Início do horário silencioso")).toHaveValue("22:00");
   expect(screen.getByLabelText("Fim do horário silencioso")).toHaveValue("07:00");
+});
+
+it("mantém regras WhatsApp de SLA e Assinatura e remove card legado Meta", () => {
+  const n15 = INITIAL_NOTIFICATIONS.find((ch) => ch.id === "n15");
+  const n16 = INITIAL_NOTIFICATIONS.find((ch) => ch.id === "n16");
+  expect(n15).toMatchObject({ category: "Leads", whatsapp: true });
+  expect(n16).toMatchObject({ category: "Contratos", whatsapp: true });
+  expect(STATIC_INTEGRATIONS.some((item) => item.id === "int-6" || /WhatsApp Business API/i.test(item.name))).toBe(false);
 });

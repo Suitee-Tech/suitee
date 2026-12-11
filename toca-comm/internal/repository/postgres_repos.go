@@ -244,6 +244,18 @@ func (r *inAppNotificationPostgresRepository) MarkAsRead(ctx context.Context, id
 	return err
 }
 
+// IdempotentMessageSaver é implementado opcionalmente por repositórios que
+// deduplicam mensagens inbound por external_id no canal.
+type IdempotentMessageSaver interface {
+	ExistsMessageByExternalID(ctx context.Context, tenantID, channelID, externalID string) (bool, error)
+	SaveMessageIfNew(ctx context.Context, msg *message.Message) (bool, error)
+}
+
+// MessageDeliveryUpdater persiste status/erro de entrega outbound (ex.: WhatsApp/OpenWA).
+type MessageDeliveryUpdater interface {
+	UpdateMessageDelivery(ctx context.Context, id, tenantID, status, deliveryError string) error
+}
+
 type messagePostgresRepository struct {
 	db *database.PostgresDB
 }
@@ -407,12 +419,30 @@ func (r *messagePostgresRepository) GetChannelByExternalPhone(ctx context.Contex
 }
 
 func (r *messagePostgresRepository) ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error) {
+	normRole := strings.ToLower(strings.TrimSpace(role))
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
 		FROM comm.channels
-		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->'participants') ? $2
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (
+		    (
+		      (metadata->'participants') ? $2
+		      AND NOT ($3 = 'cliente' AND (metadata->>'type') = 'whatsapp')
+		    )
+		    OR (
+		      (metadata->>'type') = 'whatsapp'
+		      AND (
+		        $3 IN ('admin', 'gestor', 'operacoes')
+		        OR (
+		          $3 = 'corretor'
+		          AND jsonb_array_length(COALESCE(metadata->'participants', '[]'::jsonb)) = 0
+		        )
+		      )
+		    )
+		  )
 		ORDER BY updated_at DESC
-	`, tenantID, accountID)
+	`, tenantID, accountID, normRole)
 	if err != nil {
 		return nil, err
 	}
@@ -917,6 +947,66 @@ func (r *messagePostgresRepository) SaveMessage(ctx context.Context, msg *messag
 	query := `INSERT INTO comm.messages (id, tenant_id, metadata) VALUES ($1, $2, $3)`
 	_, err := r.db.ExecContext(ctx, query, msg.ID, msg.TenantID, string(metadata))
 	return err
+}
+
+func (r *messagePostgresRepository) UpdateMessageDelivery(ctx context.Context, id, tenantID, status, deliveryError string) error {
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE comm.messages
+		SET metadata = jsonb_set(
+			jsonb_set(metadata, '{delivery_status}', to_jsonb($3::text), true),
+			'{delivery_error}',
+			to_jsonb($4::text),
+			true
+		),
+		updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+	`, id, tenantID, status, deliveryError)
+	return err
+}
+
+func (r *messagePostgresRepository) ExistsMessageByExternalID(ctx context.Context, tenantID, channelID, externalID string) (bool, error) {
+	if tenantID == "" || channelID == "" || strings.TrimSpace(externalID) == "" {
+		return false, nil
+	}
+	var exists bool
+	err := r.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM comm.messages
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'channel_id') = $2
+			  AND (metadata->>'external_id') = $3
+		)
+	`, tenantID, channelID, strings.TrimSpace(externalID)).Scan(&exists)
+	return exists, err
+}
+
+func (r *messagePostgresRepository) SaveMessageIfNew(ctx context.Context, msg *message.Message) (bool, error) {
+	if msg == nil {
+		return false, errors.New("message is required")
+	}
+	if strings.TrimSpace(msg.ExternalID) == "" {
+		if err := r.SaveMessage(ctx, msg); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	metadata, _ := json.Marshal(msg)
+	res, err := r.db.ExecContext(ctx, `
+		INSERT INTO comm.messages (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT ((metadata->>'channel_id'), (metadata->>'external_id'))
+		WHERE deleted_at IS NULL AND NULLIF(metadata->>'external_id', '') IS NOT NULL
+		DO NOTHING
+	`, msg.ID, msg.TenantID, string(metadata))
+	if err != nil {
+		return false, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return true, nil
+	}
+	return affected > 0, nil
 }
 
 func (r *messagePostgresRepository) SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query string, hashtag string, mention string, limit, offset int) ([]*message.Message, int, error) {

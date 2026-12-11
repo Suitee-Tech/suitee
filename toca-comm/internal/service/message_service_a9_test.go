@@ -257,3 +257,85 @@ func TestResolveChannel_FallbackRequiresParticipation(t *testing.T) {
 		t.Fatal("VAZAMENTO: canal resolvido sem account id no contexto")
 	}
 }
+
+func TestCheckParticipant_WhatsAppOperatorAndPortalIsolation(t *testing.T) {
+	waAssigned := &message.Channel{
+		ID:           "wa-assigned",
+		TenantID:     "tenant-imob",
+		Type:         message.ChannelTypeWhatsApp,
+		Status:       message.ChannelStatusOpen,
+		Participants: []string{"corretor-1"},
+	}
+	waUnassigned := &message.Channel{
+		ID:           "wa-unassigned",
+		TenantID:     "tenant-imob",
+		Type:         message.ChannelTypeWhatsApp,
+		Status:       message.ChannelStatusOpen,
+		Participants: []string{},
+	}
+
+	svc := NewMessageService(&a9Repo{}, nil, nil, nil)
+
+	// Portal (cliente) é SEMPRE bloqueado em canal WhatsApp, mesmo que esteja em Participants.
+	waWithClient := &message.Channel{
+		ID:           "wa-leak",
+		TenantID:     "tenant-imob",
+		Type:         message.ChannelTypeWhatsApp,
+		Status:       message.ChannelStatusOpen,
+		Participants: []string{"cliente-1"},
+	}
+	clientCtx := pkgcontext.WithFunctionalRole(
+		pkgcontext.WithAccountID(pkgcontext.WithTenantID(context.Background(), "tenant-imob"), "cliente-1"),
+		"cliente",
+	)
+	if err := svc.checkParticipant(clientCtx, waWithClient); !errors.Is(err, message.ErrForbidden) {
+		t.Fatalf("portal cliente deveria receber ErrForbidden em canal WhatsApp, obteve: %v", err)
+	}
+	if _, err := svc.ListChannels(clientCtx, ""); !errors.Is(err, message.ErrForbidden) {
+		t.Fatalf("ListChannels deveria retornar ErrForbidden para cliente, obteve: %v", err)
+	}
+
+	// Cross-tenant é SEMPRE recusado mesmo com role admin.
+	otherTenantAdmin := pkgcontext.WithFunctionalRole(
+		pkgcontext.WithAccountID(pkgcontext.WithTenantID(context.Background(), "tenant-outro"), "admin-1"),
+		"admin",
+	)
+	if err := svc.checkParticipant(otherTenantAdmin, waUnassigned); err == nil {
+		t.Fatal("VAZAMENTO CROSS-TENANT: admin de outro tenant acessou canal WhatsApp")
+	}
+
+	// admin/gestor/operacoes do mesmo tenant acessam canais WhatsApp atribuídos ou não atribuídos.
+	for _, role := range []string{"admin", "gestor", "operacoes"} {
+		opCtx := pkgcontext.WithFunctionalRole(
+			pkgcontext.WithAccountID(pkgcontext.WithTenantID(context.Background(), "tenant-imob"), "op-1"),
+			role,
+		)
+		if err := svc.checkParticipant(opCtx, waAssigned); err != nil {
+			t.Fatalf("papel %s deveria acessar canal WhatsApp atribuído no próprio tenant: %v", role, err)
+		}
+		if err := svc.checkParticipant(opCtx, waUnassigned); err != nil {
+			t.Fatalf("papel %s deveria acessar canal WhatsApp sem participantes no próprio tenant: %v", role, err)
+		}
+	}
+
+	// corretor vê fila sem atribuição, mas não vê conversa atribuída exclusivamente a outro corretor.
+	corretorCtx := pkgcontext.WithFunctionalRole(
+		pkgcontext.WithAccountID(pkgcontext.WithTenantID(context.Background(), "tenant-imob"), "corretor-2"),
+		"corretor",
+	)
+	if err := svc.checkParticipant(corretorCtx, waUnassigned); err != nil {
+		t.Fatalf("corretor deveria acessar fila WhatsApp não atribuída: %v", err)
+	}
+	if err := svc.checkParticipant(corretorCtx, waAssigned); err == nil {
+		t.Fatal("corretor não participante acessou conversa WhatsApp atribuída a outro corretor")
+	}
+
+	// Participante explícito continua acessando normalmente.
+	ownerCtx := pkgcontext.WithFunctionalRole(
+		pkgcontext.WithAccountID(pkgcontext.WithTenantID(context.Background(), "tenant-imob"), "corretor-1"),
+		"corretor",
+	)
+	if err := svc.checkParticipant(ownerCtx, waAssigned); err != nil {
+		t.Fatalf("corretor atribuído deveria acessar o próprio canal: %v", err)
+	}
+}

@@ -24,6 +24,9 @@ var ErrForbidden = errors.New("forbidden")
 // ErrInvalidAttachment indica identificador de anexo inválido ou traversal.
 var ErrInvalidAttachment = errors.New("invalid attachment identifier")
 
+// ErrInvalidChannelInput indica parâmetros inválidos ao criar ou atualizar canal/mensagem.
+var ErrInvalidChannelInput = errors.New("invalid channel input")
+
 // ChannelType represents the type of a message channel
 type ChannelType string
 
@@ -101,6 +104,8 @@ type Channel struct {
 	ExternalProvider  string `json:"external_provider,omitempty" bson:"externalprovider,omitempty"`
 	ExternalSessionID string `json:"external_session_id,omitempty" bson:"externalsessionid,omitempty"`
 	ExternalPhone     string `json:"external_phone,omitempty" bson:"externalphone,omitempty"`
+	// SessionStatus reflete o estado atual da sessão OpenWA do tenant (enriquecido em leitura).
+	SessionStatus string `json:"session_status,omitempty" bson:"-"`
 }
 
 // NewChannel creates a new Channel with generated ID and timestamps
@@ -142,6 +147,9 @@ type Message struct {
 	SenderID        string       `json:"sender_id" bson:"senderid"`
 	SenderName      string       `json:"sender_name" bson:"sendername"`
 	SenderAvatarURL string       `json:"sender_avatar_url,omitempty" bson:"sender_avatar_url,omitempty"`
+	ExternalID      string       `json:"external_id,omitempty" bson:"externalid,omitempty"`
+	DeliveryStatus  string       `json:"delivery_status,omitempty" bson:"delivery_status,omitempty"`
+	DeliveryError   string       `json:"delivery_error,omitempty" bson:"delivery_error,omitempty"`
 	Content         string       `json:"content" bson:"content"`
 	ContentType     string       `json:"content_type" bson:"contenttype"` // "text", "image", "file"
 	Attachments     []Attachment `json:"attachments,omitempty" bson:"attachments,omitempty"`

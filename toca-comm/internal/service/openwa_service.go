@@ -1,12 +1,6 @@
 // Package service — OpenWAService é a camada de orquestração sobre o
-// clients.OpenWAClient para envio de mensagens WhatsApp via OpenWA
-// (sessões por tenant, bidirecional).
-//
-// Relação com WhatsAppService (Meta Cloud API):
-//   - WhatsAppService → notificações outbound corporativas (templates aprovados,
-//     número único da plataforma). Unidirecional, sem histórico de conversa.
-//   - OpenWAService → conversação bidirecional por tenant (cliente conecta o
-//     próprio número via QR). Texto livre na janela de 24h.
+// clients.OpenWAClient para envio de mensagens e notificações WhatsApp via
+// OpenWA (sessões isoladas por tenant, canal bidirecional).
 //
 // Multi-tenant:
 //
@@ -161,14 +155,45 @@ func (s *OpenWAService) Send(ctx context.Context, tenantID, toPhone, body string
 	return res, nil
 }
 
-// SendMedia envia mídia (imagem, vídeo, documento) com legenda.
-//
-// mediaURL deve ser uma URL publicamente acessível pelo container OpenWA.
+// SendMedia envia mídia (imagem, vídeo, documento) com legenda a partir de URL pública.
 func (s *OpenWAService) SendMedia(ctx context.Context, tenantID, toPhone, mediaURL, caption string) (*clients.OpenWASendResult, error) {
 	if !s.IsConfigured() {
 		return nil, fmt.Errorf("%w: openwa service not configured", clients.ErrOpenWANotConfigured)
 	}
-	return s.client.SendMedia(ctx, tenantID, toPhone, mediaURL, caption)
+	res, err := s.client.SendMedia(ctx, tenantID, toPhone, mediaURL, caption)
+	if err != nil {
+		metrics.IncWhatsappMsgSent("error")
+		return nil, err
+	}
+	metrics.IncWhatsappMsgSent("success")
+	return res, nil
+}
+
+// SendMediaRequest envia anexo/mídia estruturado (base64 ou URL + mimetype + filename)
+// via endpoints tipados do OpenWA (/messages/send-{image,video,audio,document}).
+func (s *OpenWAService) SendMediaRequest(ctx context.Context, tenantID, toPhone string, req clients.OpenWAMediaRequest) (*clients.OpenWASendResult, error) {
+	if !s.IsConfigured() {
+		return nil, fmt.Errorf("%w: openwa service not configured", clients.ErrOpenWANotConfigured)
+	}
+	res, err := s.client.SendMediaWithOptions(ctx, tenantID, toPhone, req)
+	if err != nil {
+		if errors.Is(err, clients.ErrOpenWASessionNotFound) {
+			logger.WarnContext(ctx, "openwa.send_media: session not found, tenant must scan QR",
+				"tenant_id", tenantID,
+				"to_phone", toPhone,
+			)
+		}
+		metrics.IncWhatsappMsgSent("error")
+		return nil, fmt.Errorf("openwa send media (tenant=%s to=%s): %w", tenantID, toPhone, err)
+	}
+	metrics.IncWhatsappMsgSent("success")
+	logger.InfoContext(ctx, "openwa.send_media: ok",
+		"tenant_id", tenantID,
+		"message_id", res.MessageID,
+		"mimetype", req.Mimetype,
+		"to", res.To,
+	)
+	return res, nil
 }
 
 // GetSessionStatus retorna o status da sessão OpenWA do tenant.
@@ -250,6 +275,7 @@ func (s *OpenWAService) CreateSession(ctx context.Context, tenantID string) (*cl
 	webhookID, registerErr := s.client.RegisterWebhook(ctx, tenantID, webhookURL, webhookSecret, []string{
 		"message.received",
 		"session.status",
+		"session.authenticated",
 	})
 	if registerErr != nil {
 		logger.WarnContext(ctx, "openwa.create_session: webhook registration failed (inbound disabled)",
@@ -320,14 +346,18 @@ func (s *OpenWAService) BaseURL() string {
 }
 
 // UpdateSessionStatus persiste uma atualização de status recebida via webhook
-// (session.status event). Chamado pelo OpenWAWebhookHandler.
+// (session.status / session.authenticated). Chamado pelo OpenWAWebhookHandler.
 func (s *OpenWAService) UpdateSessionStatus(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
+	if sess == nil {
+		return
+	}
+	// Garante status canônico (ex.: "ready" → "CONNECTED") antes de persistir
+	// ConnectedAt, eventos de auditoria e cache Redis.
+	sess.Status = clients.NormalizeSessionStatus(string(sess.Status))
 	if s.sessionRepo != nil {
 		s.persistSessionStatus(ctx, tenantID, sess)
 	}
 	if s.redis != nil {
-		// C1: usar constante tipada em vez de comparar com literal "CONNECTED".
-		// "ready" é alias legado do OpenWA — tratado por openWAStatusToCanonical.
 		if sess.Status == clients.OpenWASessionStatusConnected {
 			s.setSessionCache(ctx, tenantID, sess)
 		} else {
@@ -336,6 +366,22 @@ func (s *OpenWAService) UpdateSessionStatus(ctx context.Context, tenantID string
 			s.deleteSessionCache(ctx, tenantID)
 		}
 	}
+}
+
+// ResolveContactPhone resolve um JID @lid para telefone MSISDN na sessão do tenant.
+func (s *OpenWAService) ResolveContactPhone(ctx context.Context, tenantID, contactID string) (string, error) {
+	if !s.IsConfigured() {
+		return "", nil
+	}
+	return s.client.ResolveContactPhone(ctx, tenantID, contactID)
+}
+
+// FetchMessageMedia baixa bytes/mimetype/filename de uma mensagem com inlineMedia=true.
+func (s *OpenWAService) FetchMessageMedia(ctx context.Context, tenantID, chatID, waMessageID string) ([]byte, string, string, error) {
+	if !s.IsConfigured() {
+		return nil, "", "", clients.ErrOpenWANotConfigured
+	}
+	return s.client.FetchMessageMedia(ctx, tenantID, chatID, waMessageID)
 }
 
 // --- helpers internos ---

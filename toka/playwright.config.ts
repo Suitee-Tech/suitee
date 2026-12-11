@@ -1,4 +1,9 @@
-import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { chromium, defineConfig, devices } from '@playwright/test';
+
+const envChannel = process.env.E2E_BROWSER_CHANNEL as 'chrome' | undefined;
+const resolvedChannel =
+  envChannel || (existsSync(chromium.executablePath()) ? undefined : ('chrome' as const));
 
 export default defineConfig({
   testDir: './e2e',
@@ -15,7 +20,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(resolvedChannel ? { channel: resolvedChannel } : {}),
+      },
     },
   ],
   webServer: process.env.CI

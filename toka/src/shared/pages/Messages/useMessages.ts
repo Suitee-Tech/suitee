@@ -646,6 +646,14 @@ export function useMessages() {
             prev.map((c) => (c.id === channel_id ? { ...c, status } : c)),
           );
         }
+      } else if (event.type === "whatsapp_session_changed") {
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const rawStatus = typeof payload.status === "string" ? payload.status.trim().toUpperCase() : "";
+        if (rawStatus) {
+          setChannels((prev) =>
+            prev.map((c) => (c.type === "whatsapp" ? { ...c, session_status: rawStatus } : c)),
+          );
+        }
       } else if (event.type === "participant_added") {
         const payload = (event.payload ?? {}) as Record<string, unknown>;
         const channel_id = typeof payload.channel_id === "string" ? payload.channel_id : "";

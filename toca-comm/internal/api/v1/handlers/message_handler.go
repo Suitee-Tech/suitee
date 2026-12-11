@@ -35,16 +35,17 @@ func NewMessageHandler(service *service.MessageService) *MessageHandler {
 
 // CreateChannelRequest holds the payload for creating a channel
 type CreateChannelRequest struct {
-	Name         string              `json:"name" binding:"required"`
-	Type         message.ChannelType `json:"type" binding:"required"`
-	Participants []string            `json:"participants"`
-	EntityID     string              `json:"entity_id"`
-	EntityType   string              `json:"entity_type"`
+	Name          string              `json:"name" binding:"required"`
+	Type          message.ChannelType `json:"type" binding:"required"`
+	Participants  []string            `json:"participants"`
+	EntityID      string              `json:"entity_id"`
+	EntityType    string              `json:"entity_type"`
+	ExternalPhone string              `json:"external_phone"`
 }
 
 // SendMessageRequest holds the payload for sending a message
 type SendMessageRequest struct {
-	Content     string               `json:"content" binding:"required"`
+	Content     string               `json:"content"`
 	ContentType string               `json:"content_type"`
 	ReplyToID   string               `json:"reply_to_id"`
 	Attachments []message.Attachment `json:"attachments"`
@@ -69,9 +70,23 @@ func (h *MessageHandler) CreateChannel(c *gin.Context) {
 		return
 	}
 
-	ch, err := h.service.CreateChannel(c.Request.Context(), req.Name, req.Type, req.Participants, req.EntityID, req.EntityType)
+	ch, err := h.service.CreateChannelWithOptions(c.Request.Context(), service.CreateChannelInput{
+		Name:          req.Name,
+		Type:          req.Type,
+		Participants:  req.Participants,
+		EntityID:      req.EntityID,
+		EntityType:    req.EntityType,
+		ExternalPhone: req.ExternalPhone,
+	})
 	if err != nil {
-		response.InternalError(c, err)
+		switch {
+		case errors.Is(err, message.ErrForbidden):
+			response.Forbidden(c, "permission denied")
+		case errors.Is(err, message.ErrInvalidChannelInput):
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
 
@@ -195,6 +210,10 @@ func (h *MessageHandler) ListChannels(c *gin.Context) {
 
 	channels, err := h.service.ListChannels(c.Request.Context(), entityID)
 	if err != nil {
+		if errors.Is(err, message.ErrForbidden) {
+			response.Forbidden(c, "permission denied")
+			return
+		}
 		if isNotImplemented(err) {
 			response.Success(c, "Channels retrieved successfully", []*message.Channel{})
 			return
@@ -389,6 +408,10 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 
 	var req SendMessageRequest
 	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Content) == "" && len(req.Attachments) == 0 {
+		response.ValidationError(c, "content or attachments is required")
 		return
 	}
 

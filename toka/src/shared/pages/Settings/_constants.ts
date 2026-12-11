@@ -86,12 +86,13 @@ export const INITIAL_NOTIFICATIONS: NotificationChannel[] = [
   { id: "n12", label: "Nova OS de manutenção criada", email: true, whatsapp: false, inApp: true, category: "Manutenção" },
   { id: "n13", label: "Relatório de fechamento semanal", email: true, whatsapp: false, inApp: false, category: "Relatórios" },
   { id: "n14", label: "Mensagem recebida do cliente no portal", email: false, whatsapp: true, inApp: true, category: "Comunicação" },
+  { id: "n15", label: "Alerta de SLA de atendimento violado", email: true, whatsapp: true, inApp: true, category: "Leads" },
+  { id: "n16", label: "Convite de assinatura eletrônica via WhatsApp", email: true, whatsapp: true, inApp: true, category: "Contratos" },
 ];
 
 export const STATIC_INTEGRATIONS: Integration[] = [
   { id: "int-4", name: "RD Station", description: "Automação de marketing: envie contatos e oportunidades para fluxos.", status: "disconnected", icon: "mail", category: "Marketing", lastSync: null, syncFrequency: "tempo_real" },
   { id: "int-5", name: "Google Calendar", description: "Sincronize agendamentos e visitas com o Google Calendar.", status: "connected", icon: "calendar", category: "Produtividade", lastSync: "12/03/2026 15:00", syncFrequency: "tempo_real" },
-  { id: "int-6", name: "WhatsApp Business API", description: "Envio de notificações e mensagens automáticas via WhatsApp.", status: "connected", icon: "phone", category: "Comunicação", lastSync: "12/03/2026 15:45", syncFrequency: "tempo_real" },
   { id: "int-7", name: "Conta Azul", description: "Integração contábil para emissão de notas e conciliação.", status: "disconnected", icon: "database", category: "Contabilidade", lastSync: null, syncFrequency: "24h" },
 ];
 

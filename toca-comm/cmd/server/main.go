@@ -90,17 +90,6 @@ func main() {
 	emailService := service.NewEmailService(cfg.Email)
 	notifService := service.NewNotificationService(emailService)
 
-	// WhatsApp Business (Meta Cloud API) — DESCONTINUADO.
-	// Substituído pelo OpenWA (Baileys) — canal bidirecional por tenant.
-	// O bloco abaixo é mantido como comentário para referência histórica
-	// e pode ser removido na próxima limpeza de código.
-	//
-	// if waSvc, err := service.NewWhatsAppServiceFromEnv(); err != nil {
-	// 	log.Fatalf("Failed to initialize WhatsApp service: %v", err)
-	// } else if waSvc != nil {
-	// 	notifService.WithWhatsAppService(waSvc)
-	// }
-
 	// SMS Zenvia — Issue #444. Mesma filosofia do WhatsApp:
 	// SMS_ZENVIA_API_TOKEN / SMS_ZENVIA_FROM ausentes → (nil, nil), o
 	// canal fica off, TypeSMS notifications falham com erro descritivo
@@ -139,6 +128,7 @@ func main() {
 	// padrão); categorias em COMM_EMAIL_*.
 	emailPrefsRepo := repository.NewEmailPrefsPostgresRepository(pgDB)
 	recipientResolver := repository.NewEmailRecipientPostgresResolver(pgDB)
+	recipientPhoneResolver := repository.NewRecipientPhonePostgresResolver(pgDB)
 	emailNotifier := service.NewEmailNotifier(emailService, emailPrefsRepo, sentExternalsRepo, hub, cfg.Email)
 	emailPrefsService := service.NewEmailPrefsService(emailPrefsRepo)
 	emailPrefsHandler := handlers.NewEmailPrefsHandler(emailPrefsService)
@@ -221,10 +211,12 @@ func main() {
 		smsSvcForDispatcher = smsSvc
 	}
 	openWADispatcher := service.NewOpenWAExternalDispatcher(service.OpenWAExternalDispatcherConfig{
-		OpenWA:       openWASvc, // nil quando OpenWA não configurado → degradação silenciosa
-		CRMClient:    crmClientForDispatcher,
-		SMSService:   smsSvcForDispatcher,
-		EmailService: emailService,
+		OpenWA:        openWASvc, // nil quando OpenWA não configurado → degradação silenciosa
+		CRMClient:     crmClientForDispatcher,
+		AuthClient:    clients.NewAuthClient(),
+		PhoneResolver: recipientPhoneResolver,
+		SMSService:    smsSvcForDispatcher,
+		EmailService:  emailService,
 	})
 	log.Println("OpenWA external dispatcher registered (replaces Noop)")
 
@@ -292,12 +284,14 @@ func main() {
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
 			_ = eventBus.SubscribeWithQueue("toca-comm.client.visit.requested", "client.visit.requested", authEventHandler.HandleClientVisitRequested)
 
+			coreClient := clients.NewCoreClient()
 			eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService).
 				WithExternalDispatcher(openWADispatcher).
 				WithSentExternalsRepo(sentExternalsRepo).
 				WithEmailService(emailService).
 				WithEmailNotifier(emailNotifier).
-				WithRecipientResolver(recipientResolver)
+				WithRecipientResolver(recipientResolver).
+				WithNotificationPrefs(coreClient)
 			if err := eventConsumer.Start(context.Background()); err != nil {
 				log.Printf("Failed to start event consumer: %v", err)
 			}

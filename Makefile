@@ -127,7 +127,7 @@ help:
 	@printf '  make signature-rebuild            # recompila e reinicia container rapidamente\n'
 	@printf '  make logs SERVICE=toca-financial FOLLOW=0\n'
 	@printf '  make build ENV=test SERVICE=gateway\n'
-	@printf '  make up SUPABASE_LOCAL=0  # usa banco já configurado, sem Supabase CLI\n'
+	@printf '  make up SUPABASE_LOCAL=0  # usa Supabase local já iniciado, sem Supabase CLI\n'
 	@printf '  make sites-up            # Toka + toca-sites + toca-web local\n'
 	@printf '  make sites-public-up     # só site público (sem painel Toka)\n'
 	@printf '  make sites-check         # .env, Docker, portas e host local\n'

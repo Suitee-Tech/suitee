@@ -72,10 +72,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// Swagger — P2/M16: só fora de release (pkg/apidocs).
 	apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	// REMOVIDO (Fix C3): Meta WhatsApp webhook (Issue #443) descontinuado.
-	// A integração foi substituída por OpenWA (Baileys). Handler e rotas
-	// /webhooks/whatsapp removidos para reduzir superfície de ataque.
-	// Ver: whatsapp_service.go (marcado como Deprecated) para referência histórica.
+	// WhatsApp é atendido exclusivamente pelo webhook/sessão do OpenWA (/webhooks/openwa).
 
 	// SMS webhook (Zenvia) — Issue #444. Mesma postura do WhatsApp:
 	// sem JWT, protegido por HMAC-SHA1 com SMS_ZENVIA_WEBHOOK_SECRET.

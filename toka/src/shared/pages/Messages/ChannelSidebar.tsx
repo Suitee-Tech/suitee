@@ -326,24 +326,34 @@ export function ChannelSidebar({
                         {channel.last_message ? formatChannelTime(channel.last_message.sent_at) : ""}
                       </span>
                     </div>
-                    {channel.type === "whatsapp" && channel.session_status && (
-                      <div className="mb-0.5">
-                        <span className={clsx(
-                          "inline-block rounded-full px-1.5 py-0.5 text-caption font-semibold leading-tight",
-                          channel.session_status === "connected"
-                            ? "bg-status-ok-soft text-status-ok"
-                            : channel.session_status === "qr_pending" || channel.session_status === "connecting"
-                              ? "bg-status-warning-soft text-status-warning"
-                              : "bg-muted text-muted-foreground",
-                        )}>
-                          {channel.session_status === "connected"
-                            ? "Conectado"
-                            : channel.session_status === "qr_pending" || channel.session_status === "connecting"
-                              ? "Aguardando QR"
-                              : "Desconectado"}
-                        </span>
-                      </div>
-                    )}
+                    {channel.type === "whatsapp" && channel.session_status && (() => {
+                      const normStatus = channel.session_status.toUpperCase();
+                      const isConnected = normStatus === "CONNECTED";
+                      const isPending =
+                        normStatus === "QR_REQUIRED" ||
+                        normStatus === "QR_PENDING" ||
+                        normStatus === "LOADING" ||
+                        normStatus === "STARTING" ||
+                        normStatus === "CONNECTING";
+                      return (
+                        <div className="mb-0.5">
+                          <span className={clsx(
+                            "inline-block rounded-full px-1.5 py-0.5 text-caption font-semibold leading-tight",
+                            isConnected
+                              ? "bg-status-ok-soft text-status-ok"
+                              : isPending
+                                ? "bg-status-warning-soft text-status-warning"
+                                : "bg-muted text-muted-foreground",
+                          )}>
+                            {isConnected
+                              ? "Conectado"
+                              : isPending
+                                ? "Aguardando QR"
+                                : "Desconectado"}
+                          </span>
+                        </div>
+                      );
+                    })()}
                     <div className="flex items-center justify-between gap-2">
                       <p className={clsx("text-label truncate", hasUnread ? "text-foreground font-medium" : "text-muted-foreground")}>
                         {channel.last_message ? (
