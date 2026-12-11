@@ -544,7 +544,7 @@ func (s *DealService) ensureDealNotContractLockedForTransition(ctx context.Conte
 		if c.IsActive() || c.Status == contract.StatusPartiallySigned || c.SignatureLockedAt != nil {
 			return fmt.Errorf("%w: contract=%s status=%s", ErrDealLocked, c.ID, c.Status)
 		}
-		if target != deal.StatusCancelled && c.Status != contract.StatusDraft && c.Status != contract.StatusExpired && c.Status != contract.StatusTerminated {
+		if target != deal.StatusCancelled && c.Status != contract.StatusDraft && c.Status != contract.StatusSuperseded && c.Status != contract.StatusExpired && c.Status != contract.StatusTerminated {
 			return fmt.Errorf("%w: contract=%s status=%s", ErrDealLocked, c.ID, c.Status)
 		}
 	}

@@ -19,12 +19,14 @@ import {
   FileCheck2,
   FileText,
   Gauge,
+  Link2,
   Loader2,
   Paperclip,
   Pencil,
   Save,
   Scale,
   Shield,
+  Sparkles,
   Trash2,
   UploadCloud,
   X,
@@ -41,7 +43,15 @@ import type {
 import type { DocumentChecklistItem } from "../data";
 import type { AnalysisCriterion, DocumentDTO } from "../services/document.service";
 import {
-  ANALYSIS_CRITERIA,
+  documentMatchesCriterion,
+  extractCriterionSuggestionFromDocument,
+  findDocumentForChecklistItem,
+  inferCriterionStatusFromValue,
+  isChecklistLinkedDocument,
+  suggestCriteriaForChecklistItem,
+  type CriterionOcrSuggestion,
+} from "../documents/analysisIntegration";
+import {
   ANALYSIS_CRITERION_LABELS,
   criteriaForParty,
   isCompanyPartyLike,
@@ -222,13 +232,29 @@ function incomeCommitment(
   return null;
 }
 
+type ChecklistCandidate = {
+  item: DocumentChecklistItem;
+  linkedDoc?: DocumentDTO;
+  suggestedCriteria: AnalysisCriterion[];
+  ocrSuggestion: CriterionOcrSuggestion | null;
+};
+
 type PartyDueDiligenceCardProps = {
   dealId: string;
   party: PartyDTO;
   dealType?: DealType;
   dealValue?: number;
   checklistDocuments?: DocumentChecklistItem[];
+  dealDocuments?: DocumentDTO[];
   onOpenChecklistDocument?: (item: DocumentChecklistItem) => void;
+  onLinkChecklistDocument?: (
+    criterion: AnalysisCriterion,
+    item: DocumentChecklistItem,
+    linkedDoc?: DocumentDTO,
+    ocrSuggestion?: CriterionOcrSuggestion | null,
+  ) => Promise<void>;
+  onApplyOcrSuggestion?: (suggestion: CriterionOcrSuggestion) => Promise<void>;
+  linkingCriterionKey?: string | null;
   focusRequest?: { partyId: string; criterion: AnalysisCriterion; nonce: number } | null;
   onUpdatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<unknown>;
   evidenceByCriterion?: AnalysisEvidenceByCriterion;
@@ -238,7 +264,7 @@ type PartyDueDiligenceCardProps = {
   deletingDocumentId?: string | null;
   onUploadEvidence?: (criterion: AnalysisCriterion, file: File) => Promise<void>;
   onOpenEvidence?: (document: DocumentDTO) => void;
-  onRemoveEvidence?: (document: DocumentDTO) => void;
+  onRemoveEvidence?: (document: DocumentDTO, criterion?: AnalysisCriterion) => void;
   onUpdateCriterion?: (
     criterion: AnalysisCriterion,
     status: DueDiligenceCriterionStatus,
@@ -254,7 +280,11 @@ export function PartyDueDiligenceCard({
   dealType,
   dealValue,
   checklistDocuments = [],
+  dealDocuments = [],
   onOpenChecklistDocument,
+  onLinkChecklistDocument,
+  onApplyOcrSuggestion,
+  linkingCriterionKey = null,
   focusRequest,
   onUpdatePartyDueDiligence,
   evidenceByCriterion = {},
@@ -273,6 +303,7 @@ export function PartyDueDiligenceCard({
   const [loading, setLoading] = useState(false);
   const [editScope, setEditScope] = useState<EditScope>(null);
   const [showChecklistDocs, setShowChecklistDocs] = useState(false);
+  const [checklistTargets, setChecklistTargets] = useState<Record<string, AnalysisCriterion>>({});
   const [highlightedCriterion, setHighlightedCriterion] = useState<AnalysisCriterion | null>(null);
   const [reviewingCriterion, setReviewingCriterion] = useState<AnalysisCriterion | null>(null);
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
@@ -379,13 +410,22 @@ export function PartyDueDiligenceCard({
     setStatus(serverStatus);
   }, [serverScore, serverCnd, serverOpinion, serverIncome, serverStatus, editing, loading]);
 
-  const run = async (data: UpdateDueDiligenceDTO, successMessage = "Análise da parte salva.") => {
+  const run = async (
+    data: UpdateDueDiligenceDTO,
+    successMessage = "Análise da parte salva.",
+    syncedCriteria: ReadonlyArray<[AnalysisCriterion, DueDiligenceCriterionStatus]> = [],
+  ) => {
     if (saveRequestPending.current) return;
     const isCurrent = beginScopedRequest();
     saveRequestPending.current = true;
     setLoading(true);
     try {
       await onUpdatePartyDueDiligence(dealId, party.id, data);
+      if (onUpdateCriterion) {
+        for (const [criterion, nextStatus] of syncedCriteria) {
+          await onUpdateCriterion(criterion, nextStatus);
+        }
+      }
       if (!isCurrent()) return;
       setEditScope(null);
       toast.success(successMessage);
@@ -510,8 +550,28 @@ export function PartyDueDiligenceCard({
     focusCriterionInput(criterion);
   };
 
+  const resolveSyncedCriteria = (
+    targets: readonly AnalysisCriterion[],
+    forceFromPending: boolean,
+  ): Array<[AnalysisCriterion, DueDiligenceCriterionStatus]> => {
+    if (!onUpdateCriterion) return [];
+    const out: Array<[AnalysisCriterion, DueDiligenceCriterionStatus]> = [];
+    for (const target of targets) {
+      if (target !== "cnd" && target !== "legal_opinion") continue;
+      const nextRaw = target === "cnd" ? cndStatus.trim() : legalOpinion.trim();
+      const inferred = inferCriterionStatusFromValue(target, nextRaw);
+      const currentStatus = criterionReviews[target]?.status ?? "pending";
+      if (!inferred || inferred === currentStatus) continue;
+      if (dirtyByCriterion[target] || (forceFromPending && currentStatus === "pending")) {
+        out.push([target, inferred]);
+      }
+    }
+    return out;
+  };
+
   const handleSaveAll = () => {
     if (!isCompanyParty && (scoreError || incomeError)) return;
+    const syncedCriteria = resolveSyncedCriteria(partyCriteria, false);
     void run(
       {
         score_serasa: !isCompanyParty && Number.isFinite(scoreNumeric) ? scoreNumeric : undefined,
@@ -521,6 +581,7 @@ export function PartyDueDiligenceCard({
         status,
       },
       "Análise da parte salva.",
+      syncedCriteria,
     );
   };
 
@@ -540,7 +601,8 @@ export function PartyDueDiligenceCard({
       monthly_income: criterion === "income" ? incomeValue : dd?.monthly_income,
       status: serverStatus,
     };
-    void run(payload, `${CRITERION_META[criterion].label} salvo.`);
+    const syncedCriteria = resolveSyncedCriteria([criterion], true);
+    void run(payload, `${CRITERION_META[criterion].label} salvo.`, syncedCriteria);
   };
 
   const isCriterionEditing = (criterion: AnalysisCriterion) =>
@@ -608,6 +670,31 @@ export function PartyDueDiligenceCard({
     );
   };
 
+  const renderInferredReviewHint = (
+    criterion: "cnd" | "legal_opinion",
+    draftValue: string,
+  ) => {
+    if (!onUpdateCriterion) return null;
+    const inferred = inferCriterionStatusFromValue(criterion, draftValue);
+    if (!inferred) return null;
+    const toneClass =
+      inferred === "approved"
+        ? "border-status-ok/25 bg-status-ok-soft text-status-ok"
+        : inferred === "rejected"
+          ? "border-status-critical/25 bg-status-critical-soft text-status-critical"
+          : "border-status-info/25 bg-status-info-soft text-status-info";
+    return (
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-caption font-semibold",
+          toneClass,
+        )}
+      >
+        Revisão ao salvar: {CRITERION_REVIEW_META[inferred].label}
+      </span>
+    );
+  };
+
   const criterionEditors: Record<AnalysisCriterion, ReactNode> = {
     score: (
       <div className="space-y-2">
@@ -663,6 +750,7 @@ export function PartyDueDiligenceCard({
             </button>
           ))}
         </div>
+        {renderInferredReviewHint("cnd", cndStatus)}
         {renderInlineFooter("cnd", false)}
       </div>
     ),
@@ -693,6 +781,7 @@ export function PartyDueDiligenceCard({
             </button>
           ))}
         </div>
+        {renderInferredReviewHint("legal_opinion", legalOpinion)}
         {renderInlineFooter("legal_opinion", false)}
       </div>
     ),
@@ -896,6 +985,32 @@ export function PartyDueDiligenceCard({
               const activeEditor = isCriterionEditing(criterion)
                 ? criterionEditors[criterion]
                 : undefined;
+              const attachedDocs = evidenceByCriterion[criterion] ?? [];
+              const checklistCandidates: ChecklistCandidate[] = checklistDocuments
+                .map((docItem): ChecklistCandidate | null => {
+                  const linkedDoc = findDocumentForChecklistItem(dealDocuments, docItem);
+                  const alreadyAttached = attachedDocs.some(
+                    (ev) =>
+                      ev.id === linkedDoc?.id ||
+                      ev.checklist_item_id === docItem.id ||
+                      (documentMatchesCriterion(ev, party.id, criterion) &&
+                        ev.file_url?.includes(`/checklist/${docItem.id}/download`)),
+                  );
+                  if (alreadyAttached) return null;
+                  return {
+                    item: docItem,
+                    linkedDoc,
+                    suggestedCriteria: suggestCriteriaForChecklistItem(docItem, partyCriteria),
+                    ocrSuggestion: extractCriterionSuggestionFromDocument(linkedDoc, criterion),
+                  };
+                })
+                .filter((entry): entry is ChecklistCandidate => entry !== null);
+
+              const attachedOcrSuggestion =
+                attachedDocs
+                  .map((doc) => extractCriterionSuggestionFromDocument(doc, criterion))
+                  .find((s): s is CriterionOcrSuggestion => s !== null) ?? null;
+
               return (
                 <CriterionEvidenceCard
                   key={criterion}
@@ -909,7 +1024,10 @@ export function PartyDueDiligenceCard({
                         : null
                   }
                   highlighted={highlightedCriterion === criterion || editScope === criterion}
-                  documents={evidenceByCriterion[criterion] ?? []}
+                  documents={attachedDocs}
+                  checklistCandidates={checklistCandidates}
+                  attachedOcrSuggestion={attachedOcrSuggestion}
+                  linkingCriterionKey={linkingCriterionKey}
                   loading={evidenceLoading}
                   unavailable={evidenceUnavailable}
                   uploading={uploadingCriterion === criterion}
@@ -923,7 +1041,12 @@ export function PartyDueDiligenceCard({
                   }
                   onUpload={onUploadEvidence}
                   onOpen={onOpenEvidence}
-                  onRemove={onRemoveEvidence}
+                  onRemove={
+                    onRemoveEvidence ? (document) => onRemoveEvidence(document, criterion) : undefined
+                  }
+                  onLinkChecklistDocument={onLinkChecklistDocument}
+                  onOpenChecklistDocument={onOpenChecklistDocument}
+                  onApplyOcrSuggestion={onApplyOcrSuggestion}
                 />
               );
             })}
@@ -949,33 +1072,131 @@ export function PartyDueDiligenceCard({
               </button>
               {showChecklistDocs && (
                 <ul className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {checklistDocuments.map((docItem) => (
-                    <li
-                      key={docItem.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-foreground" title={docItem.name}>
-                          {docItem.name}
-                        </p>
-                        <p className="truncate text-micro text-muted-foreground">
-                          {docItem.status === "approved" ? "Aprovado" : "Em análise"}
-                          {docItem.fileName ? ` · ${docItem.fileName}` : ""}
-                        </p>
-                      </div>
-                      {onOpenChecklistDocument && docItem.fileUrl && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="link"
-                          className="h-auto shrink-0 p-0 text-xs font-bold"
-                          onClick={() => onOpenChecklistDocument(docItem)}
-                        >
-                          Abrir
-                        </Button>
-                      )}
-                    </li>
-                  ))}
+                  {checklistDocuments.map((docItem) => {
+                    const linkedDoc = findDocumentForChecklistItem(dealDocuments, docItem);
+                    const linkedCriteria = partyCriteria.filter((c) =>
+                      (evidenceByCriterion[c] ?? []).some(
+                        (ev) =>
+                          ev.id === linkedDoc?.id ||
+                          ev.checklist_item_id === docItem.id ||
+                          (documentMatchesCriterion(ev, party.id, c) &&
+                            ev.file_url?.includes(`/checklist/${docItem.id}/download`)),
+                      ),
+                    );
+                    const unlinkedCriteria = partyCriteria.filter((c) => !linkedCriteria.includes(c));
+                    const suggestedOrder = suggestCriteriaForChecklistItem(docItem, unlinkedCriteria);
+                    const defaultTarget =
+                      checklistTargets[docItem.id] && unlinkedCriteria.includes(checklistTargets[docItem.id])
+                        ? checklistTargets[docItem.id]
+                        : suggestedOrder[0] ?? unlinkedCriteria[0];
+                    const ocrPreview = partyCriteria
+                      .map((c) => extractCriterionSuggestionFromDocument(linkedDoc, c))
+                      .find((s): s is CriterionOcrSuggestion => s !== null);
+                    const isLinkingItem = Boolean(
+                      linkingCriterionKey && linkingCriterionKey.endsWith(`:${docItem.id}`),
+                    );
+
+                    return (
+                      <li
+                        key={docItem.id}
+                        className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-semibold text-foreground" title={docItem.name}>
+                              {docItem.name}
+                            </p>
+                            <p className="truncate text-micro text-muted-foreground">
+                              {docItem.status === "approved" ? "Aprovado" : "Em análise"}
+                              {docItem.fileName ? ` · ${docItem.fileName}` : ""}
+                            </p>
+                          </div>
+                          {onOpenChecklistDocument && docItem.fileUrl && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="link"
+                              className="h-auto shrink-0 p-0 text-xs font-bold"
+                              onClick={() => onOpenChecklistDocument(docItem)}
+                            >
+                              Abrir
+                            </Button>
+                          )}
+                        </div>
+
+                        {(linkedCriteria.length > 0 || ocrPreview) && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {linkedCriteria.map((c) => (
+                              <span
+                                key={c}
+                                className="inline-flex items-center gap-1 rounded-full border border-status-ok/30 bg-status-ok-soft px-2 py-0.5 text-micro font-semibold text-status-ok"
+                              >
+                                <Check className="h-2.5 w-2.5" />
+                                Em {ANALYSIS_CRITERION_LABELS[c]}
+                              </span>
+                            ))}
+                            {ocrPreview && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-micro font-semibold text-primary">
+                                <Sparkles className="h-2.5 w-2.5" />
+                                OCR {ANALYSIS_CRITERION_LABELS[ocrPreview.criterion]}: {ocrPreview.displayValue}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {onLinkChecklistDocument && defaultTarget && unlinkedCriteria.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-1.5">
+                            <span className="text-micro font-medium text-muted-foreground">Critério:</span>
+                            <NativeSelect
+                              compact
+                              value={defaultTarget}
+                              disabled={isLinkingItem}
+                              aria-label={`Critério para associar ${docItem.name}`}
+                              onChange={(event) =>
+                                setChecklistTargets((prev) => ({
+                                  ...prev,
+                                  [docItem.id]: event.target.value as AnalysisCriterion,
+                                }))
+                              }
+                            >
+                              {unlinkedCriteria.map((c) => (
+                                <option key={c} value={c}>
+                                  {ANALYSIS_CRITERION_LABELS[c]}
+                                  {suggestedOrder.includes(c) ? " (sugerido)" : ""}
+                                </option>
+                              ))}
+                            </NativeSelect>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="ml-auto h-7 gap-1 px-2 text-micro font-semibold text-primary hover:bg-primary/10"
+                              disabled={isLinkingItem}
+                              onClick={() => {
+                                const ocrForTarget = extractCriterionSuggestionFromDocument(linkedDoc, defaultTarget);
+                                const currentTargetVal = values[defaultTarget];
+                                const shouldApplyOcr =
+                                  ocrForTarget &&
+                                  (currentTargetVal === undefined ||
+                                    currentTargetVal === null ||
+                                    String(currentTargetVal).trim() === "")
+                                    ? ocrForTarget
+                                    : null;
+                                void onLinkChecklistDocument(defaultTarget, docItem, linkedDoc, shouldApplyOcr);
+                              }}
+                            >
+                              {isLinkingItem ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Link2 className="h-3 w-3" />
+                              )}
+                              Associar à análise
+                            </Button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -1022,6 +1243,9 @@ function CriterionEvidenceCard({
   insight,
   highlighted = false,
   documents,
+  checklistCandidates = [],
+  attachedOcrSuggestion = null,
+  linkingCriterionKey = null,
   loading,
   unavailable,
   uploading,
@@ -1029,6 +1253,9 @@ function CriterionEvidenceCard({
   onUpload,
   onOpen,
   onRemove,
+  onLinkChecklistDocument,
+  onOpenChecklistDocument,
+  onApplyOcrSuggestion,
   review,
   onReview,
   reviewing,
@@ -1040,6 +1267,9 @@ function CriterionEvidenceCard({
   insight?: { label: string; className: string } | null;
   highlighted?: boolean;
   documents: DocumentDTO[];
+  checklistCandidates?: ChecklistCandidate[];
+  attachedOcrSuggestion?: CriterionOcrSuggestion | null;
+  linkingCriterionKey?: string | null;
   loading: boolean;
   unavailable: boolean;
   uploading: boolean;
@@ -1047,6 +1277,14 @@ function CriterionEvidenceCard({
   onUpload?: (criterion: AnalysisCriterion, file: File) => Promise<void>;
   onOpen?: (document: DocumentDTO) => void;
   onRemove?: (document: DocumentDTO) => void;
+  onLinkChecklistDocument?: (
+    criterion: AnalysisCriterion,
+    item: DocumentChecklistItem,
+    linkedDoc?: DocumentDTO,
+    ocrSuggestion?: CriterionOcrSuggestion | null,
+  ) => Promise<void>;
+  onOpenChecklistDocument?: (item: DocumentChecklistItem) => void;
+  onApplyOcrSuggestion?: (suggestion: CriterionOcrSuggestion) => Promise<void>;
   review?: DueDiligenceCriterionReview;
   onReview?: (
     criterion: AnalysisCriterion,
@@ -1058,6 +1296,8 @@ function CriterionEvidenceCard({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [applyingOcr, setApplyingOcr] = useState(false);
   const meta = CRITERION_META[criterion];
   const CriterionIcon = meta.icon;
   const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
@@ -1068,6 +1308,15 @@ function CriterionEvidenceCard({
   const uploadNoun = "comprovante";
   const reviewMeta = review ? CRITERION_REVIEW_META[review.status] : null;
   const isEditingCard = Boolean(editor);
+  const recommendedCandidates = checklistCandidates.filter(
+    (c) => c.suggestedCriteria.includes(criterion) || c.ocrSuggestion !== null,
+  );
+  const otherCandidates = checklistCandidates.filter(
+    (c) => !c.suggestedCriteria.includes(criterion) && c.ocrSuggestion === null,
+  );
+  const topRecommendation = recommendedCandidates[0] ?? null;
+  const isLinkingCandidate = (itemId: string) =>
+    Boolean(linkingCriterionKey && linkingCriterionKey.endsWith(`:${criterion}:${itemId}`));
 
   const handleDragOver = (event: DragEvent<HTMLElement>) => {
     if (!onUpload) return;
@@ -1162,6 +1411,28 @@ function CriterionEvidenceCard({
               {criterion === "score" ? `Faixa: ${insight.label}` : insight.label}
             </span>
           )}
+          {!hasValue && attachedOcrSuggestion && onApplyOcrSuggestion && (
+            <div className="mt-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={applyingOcr}
+                onClick={() => {
+                  setApplyingOcr(true);
+                  void onApplyOcrSuggestion(attachedOcrSuggestion).finally(() => setApplyingOcr(false));
+                }}
+                className="h-7 gap-1 border-primary/30 bg-primary/5 px-2.5 text-micro font-semibold text-primary hover:bg-primary/10"
+              >
+                {applyingOcr ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                Aplicar do OCR ({attachedOcrSuggestion.displayValue})
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1246,53 +1517,244 @@ function CriterionEvidenceCard({
             Não foi possível carregar os comprovantes.
           </p>
         ) : documents.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-            {hasValue
-              ? "Nenhum comprovante. Anexe o arquivo que comprova este critério."
-              : "Comece informando o valor ou anexe um comprovante."}
-          </p>
+          <div className="space-y-2">
+            <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+              {hasValue
+                ? "Nenhum comprovante. Anexe o arquivo ou associe do checklist."
+                : "Comece informando o valor, anexando um arquivo ou vinculando do checklist."}
+            </p>
+            {topRecommendation && onLinkChecklistDocument && (
+              <div className="rounded-lg border border-primary/25 bg-primary/5 p-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1 text-micro font-bold text-primary">
+                      <Sparkles className="h-3 w-3 shrink-0" />
+                      Sugestão do checklist desta parte
+                    </p>
+                    <p className="mt-0.5 truncate text-xs font-semibold text-foreground" title={topRecommendation.item.name}>
+                      {topRecommendation.item.name}
+                    </p>
+                    <p className="truncate text-micro text-muted-foreground">
+                      {topRecommendation.item.status === "approved" ? "Aprovado" : "Em análise"}
+                      {topRecommendation.item.fileName ? ` · ${topRecommendation.item.fileName}` : ""}
+                    </p>
+                    {topRecommendation.ocrSuggestion && (
+                      <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary/25 bg-card px-2 py-0.5 text-micro font-semibold text-primary">
+                        OCR identificou: {topRecommendation.ocrSuggestion.displayValue}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {!hasValue && topRecommendation.ocrSuggestion ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isLinkingCandidate(topRecommendation.item.id)}
+                        onClick={() =>
+                          void onLinkChecklistDocument(
+                            criterion,
+                            topRecommendation.item,
+                            topRecommendation.linkedDoc,
+                            topRecommendation.ocrSuggestion,
+                          )
+                        }
+                        className="h-7 gap-1 px-2.5 text-micro font-semibold"
+                      >
+                        {isLinkingCandidate(topRecommendation.item.id) ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Link2 className="h-3 w-3" />
+                        )}
+                        Associar e aplicar {topRecommendation.ocrSuggestion.displayValue}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isLinkingCandidate(topRecommendation.item.id)}
+                        onClick={() =>
+                          void onLinkChecklistDocument(
+                            criterion,
+                            topRecommendation.item,
+                            topRecommendation.linkedDoc,
+                            null,
+                          )
+                        }
+                        className="h-7 px-2.5 text-micro font-semibold"
+                      >
+                        Só associar
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isLinkingCandidate(topRecommendation.item.id)}
+                      onClick={() =>
+                        void onLinkChecklistDocument(
+                          criterion,
+                          topRecommendation.item,
+                          topRecommendation.linkedDoc,
+                          null,
+                        )
+                      }
+                      className="h-7 gap-1 border-primary/35 bg-card px-2.5 text-micro font-semibold text-primary hover:bg-primary/10"
+                    >
+                      {isLinkingCandidate(topRecommendation.item.id) ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Link2 className="h-3 w-3" />
+                      )}
+                      Associar comprovante
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           <ul className="space-y-1.5">
-            {documents.map((document) => (
-              <li
-                key={document.id}
-                className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-2"
-              >
-                <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => onOpen?.(document)}
-                    disabled={!onOpen}
-                    className="block w-full truncate text-left text-xs font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
-                    title={document.name}
-                  >
-                    {document.name}
-                  </button>
-                  <p className="truncate text-micro text-muted-foreground">
-                    {[formatFileSize(document.file_size), formatUploadDate(document.upload_date)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-                {onRemove && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:bg-status-critical-soft hover:text-status-critical"
-                    onClick={() => onRemove(document)}
-                    loading={deletingDocumentId === document.id}
-                    aria-label={`Remover ${document.name} de ${meta.label}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </li>
-            ))}
+            {documents.map((document) => {
+              const fromChecklist = isChecklistLinkedDocument(document);
+              return (
+                <li
+                  key={document.id}
+                  className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-2"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpen?.(document)}
+                      disabled={!onOpen}
+                      className="block w-full truncate text-left text-xs font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                      title={document.name}
+                    >
+                      {document.name}
+                    </button>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
+                      {fromChecklist && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.25 text-micro font-semibold text-primary">
+                          <Link2 className="h-2.5 w-2.5" />
+                          Do checklist
+                        </span>
+                      )}
+                      <span>
+                        {[formatFileSize(document.file_size), formatUploadDate(document.upload_date)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
+                  </div>
+                  {onRemove && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:bg-status-critical-soft hover:text-status-critical"
+                      onClick={() => onRemove(document)}
+                      loading={deletingDocumentId === document.id}
+                      aria-label={
+                        fromChecklist
+                          ? `Desvincular ${document.name} de ${meta.label}`
+                          : `Remover ${document.name} de ${meta.label}`
+                      }
+                      title={fromChecklist ? "Desvincular da análise (mantém no checklist)" : "Remover comprovante"}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
+
+      {onLinkChecklistDocument && checklistCandidates.length > 0 && (
+        <div className="mt-2.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setPickerOpen((prev) => !prev)}
+            className="h-7 w-full justify-between px-2 text-micro font-semibold text-primary hover:bg-primary/5"
+            aria-expanded={pickerOpen}
+          >
+            <span className="flex items-center gap-1.5">
+              <Link2 className="h-3 w-3" />
+              Vincular do checklist ({checklistCandidates.length})
+            </span>
+            <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", pickerOpen && "rotate-180")} />
+          </Button>
+          {pickerOpen && (
+            <div className="mt-1.5 space-y-2 rounded-lg border border-border bg-muted/20 p-2">
+              {[
+                { title: `Recomendados para ${meta.label}`, list: recommendedCandidates },
+                { title: "Outros documentos da parte", list: otherCandidates },
+              ]
+                .filter((group) => group.list.length > 0)
+                .map((group) => (
+                  <div key={group.title} className="space-y-1">
+                    <p className="text-micro font-bold uppercase tracking-wide text-muted-foreground">
+                      {group.title}
+                    </p>
+                    {group.list.map((cand) => (
+                      <div
+                        key={cand.item.id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-foreground" title={cand.item.name}>
+                            {cand.item.name}
+                          </p>
+                          <p className="truncate text-micro text-muted-foreground">
+                            {cand.item.status === "approved" ? "Aprovado" : "Em análise"}
+                            {cand.ocrSuggestion ? ` · OCR: ${cand.ocrSuggestion.displayValue}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {onOpenChecklistDocument && cand.item.fileUrl && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-micro font-semibold"
+                              onClick={() => onOpenChecklistDocument(cand.item)}
+                            >
+                              Ver
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 px-2 text-micro font-semibold text-primary hover:bg-primary/10"
+                            disabled={isLinkingCandidate(cand.item.id)}
+                            onClick={() => {
+                              const shouldApply = !hasValue && cand.ocrSuggestion ? cand.ocrSuggestion : null;
+                              void onLinkChecklistDocument(criterion, cand.item, cand.linkedDoc, shouldApply);
+                            }}
+                          >
+                            {isLinkingCandidate(cand.item.id) ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Link2 className="h-3 w-3" />
+                            )}
+                            Associar
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {onUpload && (
         <div className="mt-3">

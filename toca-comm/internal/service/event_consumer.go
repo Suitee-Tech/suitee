@@ -1554,6 +1554,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		var payload struct {
 			DealID             string   `json:"deal_id"`
 			ContractID         string   `json:"contract_id"`
+			AmendsContractID   string   `json:"amends_contract_id"`
 			TenantID           string   `json:"tenant_id"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
 			Parties            []struct {
@@ -1566,6 +1567,21 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
+		isAmendment := strings.TrimSpace(payload.AmendsContractID) != ""
+		inAppTitle := "Contrato Assinado"
+		emailHeading := "Contrato assinado"
+		clientBodyHTML := "<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas e o contrato do seu negócio está assinado.</p>"
+		ctaLabel := "Ver contrato"
+		adminSubject := "Contrato assinado no negócio"
+		adminBodyHTML := "<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas em um negócio da sua empresa.</p>"
+		if isAmendment {
+			inAppTitle = "Aditivo Assinado"
+			emailHeading = "Aditivo assinado"
+			clientBodyHTML = "<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas do aditivo contratual foram coletadas e o contrato anterior foi substituído.</p>"
+			ctaLabel = "Ver aditivo"
+			adminSubject = "Aditivo contratual assinado no negócio"
+			adminBodyHTML = "<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas de um aditivo contratual foram coletadas em um negócio da sua empresa.</p>"
+		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(payload.CustomerAccountIDs) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_contract_signed", payload)
 		}
@@ -1575,12 +1591,9 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_contract_signed", payload)
 		}
 		// Issue #452: garante um canal de suporte aberto vinculado ao
-		// contrato logo após a assinatura. Idempotente: redeliveries do
-		// evento não criam canais duplicados (EnsureChannelForSupport
-		// usa GetChannelByReference). Falha aqui é loggada mas NÃO aborta
-		// o handler — notificações in-app abaixo são o que o usuário vê,
-		// e o canal pode ser recriado via API depois se necessário.
-		if c.msgService != nil && payload.TenantID != "" && payload.ContractID != "" && len(payload.CustomerAccountIDs) > 0 {
+		// contrato logo após a assinatura (apenas no contrato inicial —
+		// aditivos reutilizam o canal existente do negócio).
+		if !isAmendment && c.msgService != nil && payload.TenantID != "" && payload.ContractID != "" && len(payload.CustomerAccountIDs) > 0 {
 			if _, err := c.msgService.EnsureChannelForSupport(ctx, payload.TenantID, payload.ContractID, payload.CustomerAccountIDs); err != nil {
 				logger.WarnContext(ctx, "ensure support channel failed",
 					"error", err.Error(),
@@ -1591,17 +1604,20 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
+			if isAmendment {
+				data["amends_contract_id"] = payload.AmendsContractID
+			}
 			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "contract_signed", payload.ContractID)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Contrato Assinado", "Todas as assinaturas foram coletadas.", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, inAppTitle, "Todas as assinaturas foram coletadas.", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 
 			// Braço de e-mail (beta): marco crítico — Force ignora presença
 			// e cooldown para o cliente não perder a conclusão do contrato.
 			if c.emailNotifier != nil {
 				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
 					CategoryDealUpdates,
-					"Contrato assinado",
-					"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas e o contrato do seu negócio está assinado.</p>",
-					"Ver contrato",
+					emailHeading,
+					clientBodyHTML,
+					ctaLabel,
 					fmt.Sprintf("/portal/deals/%s", payload.DealID),
 					true)
 			}
@@ -1618,9 +1634,9 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				}
 				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, p.Email,
 					CategoryDealUpdates,
-					"Contrato assinado",
-					"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas e o contrato do seu negócio está assinado.</p>",
-					"Ver contrato",
+					emailHeading,
+					clientBodyHTML,
+					ctaLabel,
 					fmt.Sprintf("/portal/deals/%s", payload.DealID),
 					true)
 			}
@@ -1636,10 +1652,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 					TenantID:  payload.TenantID,
 					UserID:    admin.AccountID,
 					Recipient: admin.Email,
-					Subject:   "Contrato assinado no negócio",
+					Subject:   adminSubject,
 					BodyHTML: c.emailNotifier.BuildEmail(
-						"Contrato assinado",
-						"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas em um negócio da sua empresa.</p>",
+						emailHeading,
+						adminBodyHTML,
 						"Ver negócio",
 						c.emailNotifier.FrontendLink(fmt.Sprintf("/esteira/deals/%s", payload.DealID)),
 						"Você recebe este e-mail como responsável pela empresa na plataforma.",

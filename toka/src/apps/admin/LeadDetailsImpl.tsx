@@ -140,6 +140,7 @@ const contractStatusLabel: Record<string, string> = {
   PARTIALLY_SIGNED: "Parcialmente assinado",
   SIGNED: "Assinado",
   ACTIVE: "Ativo",
+  SUPERSEDED: "Substituído",
   EXPIRED: "Expirado",
   TERMINATED: "Encerrado",
 };

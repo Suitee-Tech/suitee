@@ -158,6 +158,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// Wire DocumentService into ContractHandler so GET
 	// /contracts/:id/signed-file can resolve the persisted PDF URL.
 	contractHandler.WithDocumentService(docService)
+	dealHandler.WithDocumentService(docService)
 	// Wire DealService as the access checker so DocumentHandler can enforce
 	// party-aware RBAC on deal-scoped document queries (Phase 1, item 2).
 	// P1/A25: leitura de documentos do contrato passa a validar o escopo do
@@ -309,6 +310,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.PATCH("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyRole)
 		deals.PATCH("/:id/parties/:partyId/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyDueDiligence)
 		deals.PATCH("/:id/parties/:partyId/due-diligence/criteria/:criterion", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyDueDiligenceCriterion)
+		deals.POST("/:id/parties/:partyId/due-diligence/evidence-links", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.LinkPartyAnalysisEvidence)
+		deals.DELETE("/:id/parties/:partyId/due-diligence/evidence-links", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UnlinkPartyAnalysisEvidence)
 		deals.DELETE("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveParty)
 		deals.POST("/:id/parties/:partyId/set-primary", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetPrimaryParty)
 		deals.POST("/:id/parties/:partyId/apply-extraction", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.ApplyExtraction)
@@ -340,11 +343,14 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.GET("/:id/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetSignedFile)
 		// Rental management actions (Fase 1)
 		contracts.POST("/:id/terminate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Terminate)
+		contracts.POST("/:id/distrato/send-for-signature", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.SendDistratoForSignature)
+		contracts.GET("/:id/distrato/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetDistratoSignedFile)
 		// Preview da multa de rescisão antecipada (#438). Read-only,
 		// não muta; gate por contracts:read porque é "ver o número que
 		// apareceria se eu terminasse hoje". Caller decide se POSTa
 		// /terminate em seguida ou desiste.
 		contracts.GET("/:id/termination-fee-preview", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.PreviewTerminationFee)
+		contracts.GET("/:id/readjust-index-quote", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetReadjustIndexQuote)
 		contracts.POST("/:id/readjust", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Readjust)
 		// Amendment (aditivo) creates a new DRAFT contract linked to the
 		// original via amends_contract_id. Operator then runs the signature

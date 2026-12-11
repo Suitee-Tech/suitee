@@ -33,8 +33,8 @@ const COMMON_RULES_AFTER_PARTIES: readonly ChecklistRule[] = [
     acceptedKeys: [
       "property_address",
       "property_title",
-      "property_registry_number",
       "property_registration",
+      "property_registry_number",
     ],
     suggestedKey: "property_address",
   },
@@ -42,8 +42,13 @@ const COMMON_RULES_AFTER_PARTIES: readonly ChecklistRule[] = [
     id: "registry",
     label: "Registro / Cartório",
     description: "Matrícula e ofício do cartório do imóvel.",
-    acceptedKeys: ["property_registry_number", "property_cartorio_name", "property_registration"],
-    suggestedKey: "property_registry_number",
+    acceptedKeys: [
+      "property_registration",
+      "property_notary_office",
+      "property_registry_number",
+      "property_cartorio_name",
+    ],
+    suggestedKey: "property_registration",
   },
   {
     id: "dates",
@@ -96,8 +101,11 @@ const SCENARIO_RULES: Record<SimulationDealScenario, readonly ChecklistRule[]> =
       description: "Valor do negócio e condições (sinal, entrada, financiamento).",
       acceptedKeys: [
         "deal_value",
-        "deal_value_words",
+        "deal_value_written",
         "payment_method",
+        "down_payment",
+        "financed_value",
+        "deal_value_words",
         "down_payment_amount",
         "financed_amount",
       ],
@@ -139,6 +147,7 @@ const SCENARIO_RULES: Record<SimulationDealScenario, readonly ChecklistRule[]> =
       acceptedKeys: [
         "contract_start_date",
         "contract_end_date",
+        "contract_term_months",
         "contract_duration_months",
         "guarantors",
       ],

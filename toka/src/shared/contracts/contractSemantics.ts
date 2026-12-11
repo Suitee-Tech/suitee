@@ -72,8 +72,24 @@ const CONTRACT_STATUS_LABELS: Record<string, string> = {
   PARTIALLY_SIGNED: "Parcialmente assinado",
   SIGNED: "Assinado",
   ACTIVE: "Vigente",
+  SUPERSEDED: "Substituído",
   EXPIRED: "Expirado",
   TERMINATED: "Encerrado",
+};
+
+const DEED_STATUS_LABELS: Record<string, string> = {
+  regular: "Regular",
+  irregular: "Irregular",
+  pending: "Pendente",
+  em_andamento: "Em andamento",
+  mortgaged: "Alienado / Hipotecado",
+  financed: "Financiado",
+};
+
+const SALE_PAYMENT_MODE_LABELS: Record<string, string> = {
+  SINGLE: "À vista",
+  CASH: "À vista",
+  INSTALLMENTS: "Parcelado",
 };
 
 const SIGNATURE_PROVIDER_LABELS: Record<string, string> = {
@@ -201,6 +217,16 @@ export function formatContractStatusLabel(raw?: string | null): string {
   return lookupMapped(raw, CONTRACT_STATUS_LABELS, "upper");
 }
 
+/** Traduz códigos conhecidos da situação de escritura do imóvel. */
+export function formatDeedStatusLabel(raw?: string | null): string {
+  return lookupMapped(raw, DEED_STATUS_LABELS, "lower");
+}
+
+/** Traduz a modalidade do plano de recebimento da venda (`SINGLE` / `INSTALLMENTS`). */
+export function formatSalePaymentModeLabel(raw?: string | null): string {
+  return lookupMapped(raw, SALE_PAYMENT_MODE_LABELS, "upper");
+}
+
 /** Formata o provedor de assinatura eletrônica para texto legível em contratos. */
 export function formatSignatureProviderLabel(raw?: string | null): string {
   return lookupMapped(raw, SIGNATURE_PROVIDER_LABELS, "lower");
@@ -229,4 +255,31 @@ export function formatPartyKindLabel(raw?: string | null): string {
 /** Traduz códigos em inglês de estado civil mantendo valores já escritos em PT-BR. */
 export function formatMaritalStatusLabel(raw?: string | null): string {
   return lookupMapped(raw, MARITAL_STATUS_LABELS, "lower");
+}
+
+const UTILITY_TYPE_LABELS: Record<string, string> = {
+  AGUA: "Água",
+  ENERGIA: "Energia elétrica",
+  GAS: "Gás",
+  CONDOMINIO: "Condomínio",
+  IPTU: "IPTU",
+  INTERNET: "Internet",
+  SEGURO: "Seguro",
+  OUTROS: "Outros",
+};
+
+const UTILITY_RESPONSIBLE_LABELS: Record<string, string> = {
+  TENANT: "Inquilino",
+  OWNER: "Proprietário",
+  AGENCY: "Imobiliária",
+};
+
+/** Traduz códigos de tipo de conta de consumo (`AGUA`, `ENERGIA`, etc.) para PT-BR. */
+export function formatUtilityAccountTypeLabel(raw?: string | null): string {
+  return lookupMapped(raw, UTILITY_TYPE_LABELS, "upper");
+}
+
+/** Traduz códigos de responsável pela conta de consumo (`TENANT`, `OWNER`, `AGENCY`) para PT-BR. */
+export function formatUtilityResponsibleLabel(raw?: string | null): string {
+  return lookupMapped(raw, UTILITY_RESPONSIBLE_LABELS, "upper");
 }

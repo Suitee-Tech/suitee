@@ -16,6 +16,8 @@ describe("format utils", () => {
 
 	it("currencyToWordsBRL converts currency to words", () => {
 		expect(currencyToWordsBRL(10.5)).toBe("Dez reais e cinquenta centavos");
+		expect(currencyToWordsBRL(1_000_000)).toBe("Um milhão de reais");
+		expect(currencyToWordsBRL(2_500_000)).toBe("Dois milhões e quinhentos mil reais");
 	});
 });
 

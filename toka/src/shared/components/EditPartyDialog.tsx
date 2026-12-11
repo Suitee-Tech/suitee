@@ -250,14 +250,21 @@ export function EditPartyDialog({
               if (!party) return;
               setSaving(true);
               try {
+                const changedCustomFields: Record<string, string> = {};
+                for (const [key, value] of Object.entries(customFields)) {
+                  const trimmed = value.trim();
+                  if ((party.custom_fields?.[key] ?? "") !== trimmed) {
+                    changedCustomFields[key] = trimmed;
+                  }
+                }
                 await onSave({
-                  name: name.trim(),
-                  email: email.trim(),
-                  phone: phone.trim(),
-                  document: docValue,
-                  birth_date: birthDate,
-                  custom_fields: customFields,
-                  removed_custom_fields: removedCustomFields,
+                  ...(nameChanged ? { name: name.trim() } : {}),
+                  ...(emailChanged ? { email: email.trim() } : {}),
+                  ...(phoneChanged ? { phone: phone.trim() } : {}),
+                  ...(docChanged ? { document: docValue } : {}),
+                  ...(birthChanged ? { birth_date: birthDate } : {}),
+                  ...(Object.keys(changedCustomFields).length > 0 ? { custom_fields: changedCustomFields } : {}),
+                  ...(removedCustomFields.length > 0 ? { removed_custom_fields: removedCustomFields } : {}),
                 });
                 onOpenChange(false);
               } finally {

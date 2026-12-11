@@ -762,3 +762,83 @@ func TestHydrateSigningURLs_ProviderAware(t *testing.T) {
 		}
 	})
 }
+
+type kindAwareRepo struct {
+	*fakeRepo
+	byContractKind map[string]*envelope.SignatureEnvelope
+}
+
+func (k *kindAwareRepo) Create(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	if err := k.fakeRepo.Create(ctx, e); err != nil {
+		return err
+	}
+	kind := e.Kind
+	if kind == "" {
+		kind = envelope.EnvelopeKindContract
+	}
+	k.byContractKind[e.ContractID+":"+string(kind)] = e
+	return nil
+}
+
+func (k *kindAwareRepo) GetByContractIDByKind(_ context.Context, _, contractID string, kind envelope.EnvelopeKind) (*envelope.SignatureEnvelope, error) {
+	return k.byContractKind[contractID+":"+string(kind)], nil
+}
+
+func TestCreateForDistrato_SeparatesKindFromContractEnvelope(t *testing.T) {
+	repo := &kindAwareRepo{
+		fakeRepo:       newFakeRepo(),
+		byContractKind: map[string]*envelope.SignatureEnvelope{},
+	}
+	contractEnv := mustNewEnvelope(t, "tenant-1", "contract-distrato-1", []envelope.Signer{
+		{SignerID: "s1", Name: "João Silva", Email: "loc@x.com", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}},
+	})
+	contractEnv.Kind = envelope.EnvelopeKindContract
+	contractEnv.Status = envelope.StatusFinished
+	contractEnv.ExternalEnvelopeID = "ext-contract-1"
+	if err := repo.Create(context.Background(), contractEnv); err != nil {
+		t.Fatalf("seed contract envelope: %v", err)
+	}
+
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
+	distratoEnv, err := svc.CreateForDistrato(
+		context.Background(),
+		"tenant-1",
+		"contract-distrato-1",
+		"deal-1",
+		"https://cdn.example/distrato-draft.pdf",
+		[]envelope.Signer{
+			{SignerID: "s1", Name: "João Silva", Email: "loc@x.com", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}},
+		},
+	)
+	if err != nil {
+		t.Fatalf("CreateForDistrato: %v", err)
+	}
+	if distratoEnv.Kind != envelope.EnvelopeKindDistrato {
+		t.Fatalf("distrato Kind = %q, want distrato", distratoEnv.Kind)
+	}
+	if distratoEnv.ID == contractEnv.ID {
+		t.Fatal("CreateForDistrato não pode reutilizar o envelope do contrato principal")
+	}
+
+	gotContract, err := repo.GetByContractIDByKind(context.Background(), "tenant-1", "contract-distrato-1", envelope.EnvelopeKindContract)
+	if err != nil || gotContract == nil || gotContract.ID != contractEnv.ID {
+		t.Fatalf("lookup por kind=contract retornou (%v, %v), want %s", gotContract, err, contractEnv.ID)
+	}
+	gotDistrato, err := repo.GetByContractIDByKind(context.Background(), "tenant-1", "contract-distrato-1", envelope.EnvelopeKindDistrato)
+	if err != nil || gotDistrato == nil || gotDistrato.ID != distratoEnv.ID {
+		t.Fatalf("lookup por kind=distrato retornou (%v, %v), want %s", gotDistrato, err, distratoEnv.ID)
+	}
+
+	// RefreshSignedDocumentURL busca apenas kind=contract (não o distrato em andamento).
+	contractEnv.Status = envelope.StatusCanceled
+	distratoEnv.Status = envelope.StatusRunning
+	distratoEnv.ExternalEnvelopeID = "ext-distrato-1"
+	refreshed, err := svc.RefreshSignedDocumentURL(context.Background(), "tenant-1", "contract-distrato-1")
+	if err != nil {
+		t.Fatalf("RefreshSignedDocumentURL: %v", err)
+	}
+	if refreshed != "" || cs.listDocsCalls != 0 {
+		t.Fatalf("esperado retorno vazio sem consultar docs do distrato, got url=%q listDocsCalls=%d", refreshed, cs.listDocsCalls)
+	}
+}

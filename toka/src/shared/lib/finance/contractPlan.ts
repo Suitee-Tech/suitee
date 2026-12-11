@@ -55,6 +55,18 @@ export function buildContractPlanRows({ source, charges = [], invoices = [] }: C
       .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
   }
 
+  if (source === "sale" && charges.length > 0) {
+    return charges
+      .map((charge) => ({
+        id: charge.id,
+        label: charge.description || (charge.reference_month ? formatCompetencia(charge.reference_month) : "Parcela"),
+        dueDate: charge.due_date,
+        amount: charge.total_amount ?? charge.amount ?? 0,
+        status: normalizeChargeStatus(charge.status),
+      }))
+      .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
+  }
+
   return invoices.map((invoice, index) => ({
     id: invoice.id,
     label: `${index + 1}/${invoices.length}`,

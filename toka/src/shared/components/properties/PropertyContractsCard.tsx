@@ -43,6 +43,7 @@ const CONTRACT_STATUS_META: Record<
   PARTIALLY_SIGNED: { label: "Parcialmente assinado", variant: "warning" },
   SIGNED: { label: "Assinado", variant: "success" },
   ACTIVE: { label: "Ativo", variant: "success" },
+  SUPERSEDED: { label: "Substituído", variant: "neutral" },
   EXPIRED: { label: "Expirado", variant: "neutral" },
   TERMINATED: { label: "Rescindido", variant: "critical" },
 };

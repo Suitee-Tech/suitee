@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 )
@@ -51,6 +53,7 @@ func newBrokerTestRouter(repo broker.Repository) *gin.Engine {
 	h := NewBrokerHandler(repo)
 	r.POST("/brokers", h.Create)
 	r.GET("/brokers", h.List)
+	r.GET("/brokers/me", h.GetMe)
 	r.GET("/brokers/:id", h.GetByID)
 	r.PUT("/brokers/:id", h.Update)
 	r.DELETE("/brokers/:id", h.Delete)
@@ -450,5 +453,234 @@ func TestBrokerLabelChanged(t *testing.T) {
 	}
 	if brokerLabelChanged("x", "y", "z", "w", nil) {
 		t.Fatal("nil broker deve retornar false")
+	}
+}
+
+func TestBrokerCreate_ComPhoneECRECI(t *testing.T) {
+	var created *broker.Broker
+	repo := &fakeBrokerRepo{
+		createFunc: func(_ context.Context, b *broker.Broker) error {
+			created = b
+			return nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPost, "/brokers", map[string]interface{}{
+		"name":  "Marina Costa",
+		"role":  "corretor",
+		"phone": "  11999998888  ",
+		"creci": "  CRECI-SP 123456-F ",
+	}, "tenant-1", "")
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("esperado 201, got %d: %s", w.Code, w.Body.String())
+	}
+	if created == nil || created.Phone != "11999998888" || created.CRECI != "CRECI-SP 123456-F" {
+		t.Fatalf("esperado phone e creci aparados no dominio, got %+v", created)
+	}
+	var env struct {
+		Data struct {
+			Phone string `json:"phone"`
+			CRECI string `json:"creci"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if env.Data.Phone != "11999998888" || env.Data.CRECI != "CRECI-SP 123456-F" {
+		t.Fatalf("esperado phone e creci na resposta, got %+v", env.Data)
+	}
+}
+
+func TestBrokerUpdate_ComPhoneECRECI(t *testing.T) {
+	b := &broker.Broker{ID: "b1", TenantID: "tenant-1", Name: "Original", Role: "corretor"}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return b, nil
+		},
+		updateFunc: func(_ context.Context, up *broker.Broker) error { return nil },
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPut, "/brokers/b1", map[string]interface{}{
+		"phone": "11988887777",
+		"creci": "CRECI-RJ 98765",
+	}, "tenant-1", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if b.Phone != "11988887777" || b.CRECI != "CRECI-RJ 98765" {
+		t.Fatalf("esperado phone e creci atualizados, got phone=%q creci=%q", b.Phone, b.CRECI)
+	}
+}
+
+func TestBrokerUpdateMyQualification_ComPhoneECRECI(t *testing.T) {
+	b := &broker.Broker{ID: "account-1", TenantID: "tenant-1", Name: "Eu", Role: "corretor"}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			return b, nil
+		},
+		updateFunc: func(_ context.Context, _ *broker.Broker) error { return nil },
+	}
+	r := newBrokerTestRouter(repo)
+	w := doRequest(r, http.MethodPut, "/brokers/me/qualification", map[string]interface{}{
+		"phone": "11977776666",
+		"creci": "CRECI-MG 54321",
+	}, "tenant-1", "account-1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if b.Phone != "11977776666" || b.CRECI != "CRECI-MG 54321" {
+		t.Fatalf("esperado phone e creci atualizados em /me/qualification, got phone=%q creci=%q", b.Phone, b.CRECI)
+	}
+}
+
+func TestBrokerGetByIDInternal_RetornaPhoneECRECI(t *testing.T) {
+	b := &broker.Broker{
+		ID:       "b1",
+		TenantID: "tenant-1",
+		Name:     "Carlos",
+		Email:    "carlos@toca.com",
+		Phone:    "11912345678",
+		CRECI:    "CRECI-SP 112233",
+		Role:     "corretor",
+		Active:   true,
+	}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			if tenantID == "tenant-1" && id == "b1" {
+				return b, nil
+			}
+			return nil, nil
+		},
+	}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	h := NewBrokerHandler(repo)
+	r.GET("/internal/brokers/:id", func(c *gin.Context) {
+		c.Set(pkgAuth.CtxInternalAuthKind, pkgAuth.InternalAuthService)
+		h.GetByIDInternal(c)
+	})
+
+	w := doRequest(r, http.MethodGet, "/internal/brokers/b1?tenant_id=tenant-1", nil, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var env struct {
+		Data struct {
+			Phone string `json:"phone"`
+			CRECI string `json:"creci"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if env.Data.Phone != "11912345678" || env.Data.CRECI != "CRECI-SP 112233" {
+		t.Fatalf("esperado phone e creci na rota interna, got %+v", env.Data)
+	}
+}
+
+func TestBrokerGetMe_SucessoENotFound(t *testing.T) {
+	b := &broker.Broker{
+		ID:       "acc-1",
+		TenantID: "tenant-1",
+		Name:     "Corretor Teste",
+		Phone:    "11988887777",
+		CRECI:    "CRECI-SP 998877-F",
+		Role:     "corretor",
+		Active:   true,
+	}
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, tenantID, id string) (*broker.Broker, error) {
+			if tenantID == "tenant-1" && id == "acc-1" {
+				return b, nil
+			}
+			return nil, sql.ErrNoRows
+		},
+	}
+	r := newBrokerTestRouter(repo)
+
+	w := doRequest(r, http.MethodGet, "/brokers/me", nil, "tenant-1", "acc-1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var env struct {
+		Data struct {
+			ID    string `json:"id"`
+			Phone string `json:"phone"`
+			CRECI string `json:"creci"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if env.Data.ID != "acc-1" || env.Data.Phone != "11988887777" || env.Data.CRECI != "CRECI-SP 998877-F" {
+		t.Fatalf("payload inesperado em /brokers/me: %+v", env.Data)
+	}
+
+	w404 := doRequest(r, http.MethodGet, "/brokers/me", nil, "tenant-1", "other-acc")
+	if w404.Code != http.StatusNotFound {
+		t.Fatalf("esperado 404 para corretor ausente, got %d", w404.Code)
+	}
+
+	w403 := doRequest(r, http.MethodGet, "/brokers/me", nil, "tenant-1", "")
+	if w403.Code != http.StatusForbidden {
+		t.Fatalf("esperado 403 sem account, got %d", w403.Code)
+	}
+}
+
+func TestBrokerUpdateMyQualification_AutoProvisionaQuandoAusente(t *testing.T) {
+	var created *broker.Broker
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, _, _ string) (*broker.Broker, error) {
+			return nil, sql.ErrNoRows
+		},
+		createFunc: func(_ context.Context, b *broker.Broker) error {
+			created = b
+			return nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+
+	w := doRequest(r, http.MethodPut, "/brokers/me/qualification", map[string]interface{}{
+		"creci": "CRECI-RJ 12345-F",
+		"phone": "21999998888",
+	}, "tenant-1", "acc-new")
+	if w.Code != http.StatusOK {
+		t.Fatalf("esperado 200 ao auto-provisionar qualificação, got %d: %s", w.Code, w.Body.String())
+	}
+	if created == nil || created.ID != "acc-new" || created.TenantID != "tenant-1" {
+		t.Fatalf("registro criado inesperado: %+v", created)
+	}
+	if created.CRECI != "CRECI-RJ 12345-F" || created.Phone != "21999998888" {
+		t.Fatalf("esperado creci e phone persistidos, got creci=%q phone=%q", created.CRECI, created.Phone)
+	}
+}
+
+func TestBrokerGetMeAndUpdateQualification_DatabaseErrorDoesNotMaskAs404(t *testing.T) {
+	createCalled := false
+	repo := &fakeBrokerRepo{
+		getByIDFunc: func(_ context.Context, _, _ string) (*broker.Broker, error) {
+			return nil, errors.New("dial tcp 127.0.0.1:5432: connection refused")
+		},
+		createFunc: func(_ context.Context, _ *broker.Broker) error {
+			createCalled = true
+			return nil
+		},
+	}
+	r := newBrokerTestRouter(repo)
+
+	wGet := doRequest(r, http.MethodGet, "/brokers/me", nil, "tenant-1", "acc-1")
+	if wGet.Code != http.StatusInternalServerError {
+		t.Fatalf("GET /brokers/me em erro real de banco deve retornar 500, got %d: %s", wGet.Code, wGet.Body.String())
+	}
+
+	wPut := doRequest(r, http.MethodPut, "/brokers/me/qualification", map[string]interface{}{
+		"creci": "CRECI-SP 55555-F",
+	}, "tenant-1", "acc-1")
+	if wPut.Code != http.StatusInternalServerError {
+		t.Fatalf("PUT /brokers/me/qualification em erro real de banco deve retornar 500, got %d: %s", wPut.Code, wPut.Body.String())
+	}
+	if createCalled {
+		t.Fatal("Create não pode ser chamado quando GetByID falha com erro de banco")
 	}
 }

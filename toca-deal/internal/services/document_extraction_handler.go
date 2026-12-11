@@ -51,7 +51,9 @@ func NewDocumentExtractionHandler(docs *DocumentService, deals *DealService, ai 
 		// Idempotência: não reprocessa documentos já em estado terminal.
 		// O tenant veio do payload e já está no ctx (linha acima) — o
 		// documento é resolvido dentro dele (achado C11).
+		var existingDoc *document.Document
 		if existing, err := docs.GetByID(ctx, tenantID, documentID); err == nil && existing != nil {
+			existingDoc = existing
 			switch existing.ExtractionStatus {
 			case document.ExtractionCompleted, document.ExtractionEmpty:
 				return nil
@@ -78,6 +80,13 @@ func NewDocumentExtractionHandler(docs *DocumentService, deals *DealService, ai 
 			partyKind = parties[0].Kind
 		}
 
+		targetFields := PartyFieldCatalog(partyKind)
+		var hintedPartyID string
+		if existingDoc != nil {
+			hintedPartyID = existingDoc.PartyID
+			targetFields = ExtractionFieldCatalog(partyKind, existingDoc)
+		}
+
 		res, err := ai.ExtractDocument(ctx, clients.ExtractDocumentRequest{
 			DocumentID:   documentID,
 			DocumentURL:  url,
@@ -89,7 +98,7 @@ func NewDocumentExtractionHandler(docs *DocumentService, deals *DealService, ai 
 				EntityID:   entityID,
 				PartyKind:  string(partyKind),
 			},
-			TargetFields: PartyFieldCatalog(partyKind),
+			TargetFields: targetFields,
 		})
 		if err != nil {
 			msg := err.Error()
@@ -100,10 +109,19 @@ func NewDocumentExtractionHandler(docs *DocumentService, deals *DealService, ai 
 		ext := mapExtraction(res)
 		status := terminalStatus(res.Status)
 
-		// Auto-aplica campos de alta confiança quando há party resolvível.
+		// Auto-aplica campos de alta confiança quando há party resolvível e o
+		// destino na party não possui dado humano/validado protegido.
 		if status == document.ExtractionCompleted {
-			if partyID := pickTargetParty(parties, res); partyID != "" && dealID != "" {
-				if applyFields := highConfidenceFields(res); len(applyFields) > 0 {
+			if partyID := pickTargetParty(parties, res, hintedPartyID); partyID != "" && dealID != "" {
+				var targetParty *deal.Party
+				for i := range parties {
+					if parties[i].ID == partyID {
+						targetParty = &parties[i]
+						break
+					}
+				}
+				applyFields := filterAutoApplicableFields(targetParty, highConfidenceFields(res))
+				if len(applyFields) > 0 {
 					if _, aerr := deals.ApplyExtractedFields(ctx, tenantID, dealID, "", partyID, applyFields, deal.ProvenanceAI, documentID, "system"); aerr != nil {
 						log.Printf("document.uploaded: auto-apply failed doc=%s party=%s: %v", documentID, partyID, aerr)
 					} else {
@@ -133,8 +151,9 @@ func loadDealParties(ctx context.Context, deals *DealService, tenantID, entityTy
 }
 
 // pickTargetParty escolhe a party que deve receber os dados: prioriza o match do
-// CPF/CNPJ extraído com o de uma party; senão, a única party do deal; senão, vazio.
-func pickTargetParty(parties []deal.Party, res *clients.AIExtractedDocument) string {
+// CPF/CNPJ extraído com o de uma party; depois o vínculo explícito do checklist
+// (hintedPartyID); senão, a única party do deal; senão, vazio.
+func pickTargetParty(parties []deal.Party, res *clients.AIExtractedDocument, hintedPartyID string) string {
 	if len(parties) == 0 || res == nil {
 		return ""
 	}
@@ -149,6 +168,13 @@ func pickTargetParty(parties []deal.Party, res *clients.AIExtractedDocument) str
 		for i := range parties {
 			if extractionDigits.ReplaceAllString(parties[i].Document, "") == want {
 				return parties[i].ID
+			}
+		}
+	}
+	if hintedPartyID = strings.TrimSpace(hintedPartyID); hintedPartyID != "" {
+		for i := range parties {
+			if parties[i].ID == hintedPartyID {
+				return hintedPartyID
 			}
 		}
 	}
@@ -175,6 +201,19 @@ func highConfidenceFields(res *clients.AIExtractedDocument) []ExtractedFieldAppl
 			Value:      f.Value,
 			Confidence: f.Confidence,
 		})
+	}
+	return out
+}
+
+func filterAutoApplicableFields(p *deal.Party, fields []ExtractedFieldApply) []ExtractedFieldApply {
+	if p == nil || len(fields) == 0 {
+		return fields
+	}
+	out := make([]ExtractedFieldApply, 0, len(fields))
+	for _, f := range fields {
+		if canAutoApplyPartyField(p, f.Name, f.Target) {
+			out = append(out, f)
+		}
 	}
 	return out
 }

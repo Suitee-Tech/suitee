@@ -107,4 +107,37 @@ describe("StageContract", () => {
     expect(screen.getAllByText("Marcelo Proprietário")).toHaveLength(1);
     expect(screen.getByText("Proprietário")).toBeInTheDocument();
   });
+
+  it("shows amendment summary copy when signatureView marks is_amendment", async () => {
+    mocks.getDealSignature.mockResolvedValue({
+      has_envelope: true,
+      is_amendment: true,
+      envelope_status: "RUNNING",
+      signed_count: 0,
+      total_count: 2,
+      other_signers: [],
+    });
+
+    render(
+      <StageContract
+        deal={{ ...finishedDeal, status: "CONTRACT" }}
+        userEmail="Lucas.Comprador@Teste.com"
+        signatureView={{
+          has_envelope: true,
+          is_amendment: true,
+          envelope_status: "RUNNING",
+          signed_count: 0,
+          total_count: 2,
+          other_signers: [],
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("O aditivo contratual está pronto para assinatura digital."),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mocks.getDealSignature).toHaveBeenCalledWith("deal-1");
+    });
+  });
 });

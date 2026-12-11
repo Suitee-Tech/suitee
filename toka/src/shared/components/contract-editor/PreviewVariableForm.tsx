@@ -10,6 +10,11 @@ import {
   type ContractDateFormat,
 } from "../../contracts/contractDateVariables";
 import {
+  formatContractCurrency,
+  formatContractVariableValue,
+  getContractVariableMaskKind,
+} from "../../contracts/contractFormatting";
+import {
   classifyVariableValue,
   DOCX_SCALAR_OVERRIDES_KEY,
   formatTemplateScalarValue,
@@ -167,7 +172,12 @@ export function PreviewVariableForm({
     if (!editedKeys.has(key)) {
       const value = resolveTemplateValue(reviewedData, key);
       if (value === null || value === undefined || value === PLACEHOLDER || typeof value === 'object') return '';
-      return typeof value === 'boolean' ? (value ? 'Sim' : 'Não') : String(value);
+      if (typeof value === 'boolean') return value ? 'Sim' : 'Não';
+      const maskKind = !parseContractDateVariable(key) ? getContractVariableMaskKind(key) : null;
+      if (maskKind === 'currency' && typeof value === 'number') {
+        return formatContractCurrency(value);
+      }
+      return maskKind ? formatContractVariableValue(key, String(value)) : String(value);
     }
     return formData[key] || '';
   };
@@ -249,6 +259,18 @@ export function PreviewVariableForm({
     notifyDraft(nextFormData, nextEdited, dateFormats);
   };
 
+  const handleBlur = (key: string) => {
+    if (!editedKeys.has(key) || parseContractDateVariable(key)) return;
+    const current = formData[key];
+    const trimmed = current?.trim();
+    if (!trimmed) return;
+    const formatted = formatContractVariableValue(key, trimmed);
+    if (formatted === current) return;
+    const nextFormData = { ...formData, [key]: formatted };
+    setFormData(nextFormData);
+    notifyDraft(nextFormData, editedKeys, dateFormats);
+  };
+
   const handleResetField = (key: string) => {
     const nextEdited = new Set(editedKeys);
     nextEdited.delete(key);
@@ -306,6 +328,7 @@ export function PreviewVariableForm({
       const meta = varMeta[key];
       const autoValue = resolveTemplateValue(finalData, key);
       const val = editedKeys.has(key) ? formData[key]?.trim() : undefined;
+      const maskKind = !parseContractDateVariable(key) ? getContractVariableMaskKind(key) : null;
 
       // Objetos e arrays permanecem intactos para loops; um override separado
       // pode corrigir apenas a representação escalar de {{variavel}}.
@@ -316,7 +339,7 @@ export function PreviewVariableForm({
             ...(existingOverrides && typeof existingOverrides === 'object'
               ? existingOverrides
               : {}),
-            [key]: val,
+            [key]: maskKind ? formatContractVariableValue(key, val) : val,
           };
         }
         continue;
@@ -324,7 +347,8 @@ export function PreviewVariableForm({
 
       // Escalares: permite override e preserva false/0 (sem coerção por truthiness).
       if (val) {
-        if (meta?.type === 'number' && !Number.isNaN(Number(val))) {
+        const formattedVal = maskKind ? formatContractVariableValue(key, val) : val;
+        if (meta?.type === 'number' && !maskKind && !Number.isNaN(Number(val))) {
           finalData[key] = Number(val);
         } else if (meta?.type === 'boolean') {
           const normalized = val.toLocaleLowerCase('pt-BR');
@@ -334,14 +358,27 @@ export function PreviewVariableForm({
               ? false
               : val;
         } else {
-          finalData[key] = val;
+          finalData[key] = formattedVal;
         }
       } else if (editedKeys.has(key)) {
         finalData[key] = emptyValue;
       } else {
-        finalData[key] = autoValue !== null && autoValue !== undefined && autoValue !== ''
-          ? autoValue
-          : emptyValue;
+        if (
+          maskKind &&
+          (typeof autoValue === 'string' ||
+            (typeof autoValue === 'number' && Number.isFinite(autoValue))) &&
+          autoValue !== emptyValue &&
+          autoValue !== PLACEHOLDER
+        ) {
+          finalData[key] =
+            maskKind === 'currency'
+              ? formatContractCurrency(autoValue)
+              : formatContractVariableValue(key, String(autoValue));
+        } else {
+          finalData[key] = autoValue !== null && autoValue !== undefined && autoValue !== ''
+            ? autoValue
+            : emptyValue;
+        }
       }
     }
     // Format output only after all date calculations are materialized, keeping
@@ -459,7 +496,7 @@ export function PreviewVariableForm({
                 {category}
               </h4>
               <div className="space-y-3">
-                {vars.map(({ key, label, isFilled, meta }) => {
+                {vars.map(({ key, label, meta }) => {
                   const currentValue = fieldValue(key);
                   const isNonScalar = meta?.type === 'object' || meta?.type === 'array';
                   const autoValue = resolveTemplateValue(reviewedData, key);
@@ -505,6 +542,7 @@ export function PreviewVariableForm({
                               type="text"
                               value={currentValue}
                               onChange={(e) => handleChange(key, e.target.value)}
+                              onBlur={() => handleBlur(key)}
                               placeholder={meta!.type === 'array'
                                 ? "Resumo textual opcional (não adiciona itens)..."
                                 : "Preencher valor textual..."}
@@ -519,6 +557,7 @@ export function PreviewVariableForm({
                             type="text"
                             value={currentValue}
                             onChange={(e) => handleChange(key, e.target.value)}
+                            onBlur={() => handleBlur(key)}
                             placeholder={isPlaceholder ? (date ? "DD/MM/AAAA ou AAAA-MM-DD" : "Preencher valor...") : undefined}
                             className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
                               !isPlaceholder && (!editedKeys.has(key) || currentValue) ? "pr-20" : ""

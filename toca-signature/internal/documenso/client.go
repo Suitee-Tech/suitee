@@ -158,18 +158,13 @@ func (c *Client) CreateEnvelope(ctx context.Context, tenantID, name string, sequ
 		return nil, err
 	}
 
-	// API v2: POST /api/v2/envelope/create com multipart/form-data
-	// payload é um JSON com os campos do envelope; sem arquivo PDF ainda.
-	// language: pt-BR garante que os emails de assinatura saiam em português.
+	// API v2: POST /api/v2/envelope/create com multipart/form-data.
+	// meta.language/timezone/dateFormat definem idioma, fuso e formato brasileiros
+	// nos emails e na tela de assinatura, inclusive fora do container local.
 	payload := map[string]any{
-		"title":    name,
-		"type":     "DOCUMENT",
-		"language": "pt-BR",
-	}
-	if sequential {
-		payload["meta"] = map[string]any{
-			"signingOrder": "SEQUENTIAL",
-		}
+		"title": name,
+		"type":  "DOCUMENT",
+		"meta":  defaultEnvelopeMeta(sequential),
 	}
 	payloadJSON, err := json.Marshal(payload)
 	if err != nil {
@@ -858,6 +853,33 @@ func mapAuthToFieldType(auth string) FieldType {
 	// No Documenso todos os recipients assinam via SIGNATURE field.
 	// A autenticação (email OTP) é configurada no nível do Document.
 	return FieldTypeSignature
+}
+
+func defaultEnvelopeMeta(sequential bool) map[string]any {
+	lang := strings.TrimSpace(config.GetEnv("DOCUMENSO_DEFAULT_LANGUAGE", "pt-BR"))
+	if lang == "" {
+		lang = "pt-BR"
+	}
+	tz := strings.TrimSpace(config.GetEnv("DOCUMENSO_DEFAULT_TIMEZONE", ""))
+	if tz == "" {
+		tz = strings.TrimSpace(config.GetEnv("APP_TIMEZONE", "America/Sao_Paulo"))
+	}
+	if tz == "" {
+		tz = "America/Sao_Paulo"
+	}
+	dateFormat := strings.TrimSpace(config.GetEnv("DOCUMENSO_DEFAULT_DATE_FORMAT", "dd/MM/yyyy HH:mm"))
+	if dateFormat == "" {
+		dateFormat = "dd/MM/yyyy HH:mm"
+	}
+	meta := map[string]any{
+		"language":   lang,
+		"timezone":   tz,
+		"dateFormat": dateFormat,
+	}
+	if sequential {
+		meta["signingOrder"] = "SEQUENTIAL"
+	}
+	return meta
 }
 
 func truncateBody(s string, n int) string {

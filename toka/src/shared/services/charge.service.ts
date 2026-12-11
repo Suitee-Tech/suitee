@@ -165,6 +165,7 @@ class ChargeService {
 
   async getAll(params?: {
     contract_id?: string;
+    contract_ids?: string;
     deal_id?: string;
     lead_id?: string;
     status?: string;

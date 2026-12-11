@@ -3,7 +3,6 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import {
  AlertCircle,
  Bell,
- Calendar,
  CheckCircle2,
  Clock,
  DollarSign,
@@ -27,7 +26,6 @@ import type { ReminderRule } from "../../services/reminderRule.service";
 import type { ModalState } from "./presentation";
 import type { RentalChargeConfig } from "../../rentals/types";
 import { parseMoneyBR } from "../../utils/format";
-import { NativeSelect } from "../../ui/native-select";
 
 type SettingsTab = "plano" | "contas" | "regua";
 
@@ -44,12 +42,6 @@ type ChargeConfigForm = {
  adminFeePct: string;
  lateFeePct: string;
  monthlyInterestPct: string;
-};
-
-type ReajusteForm = {
- index: string;
- percent: string;
- baseDate: string;
 };
 
 type SelectedRentalContract = {
@@ -69,7 +61,6 @@ export interface RentalSettingsPanelProps {
  settingsTab: SettingsTab;
  setSettingsTab: Dispatch<SetStateAction<SettingsTab>>;
  formatCurrency: (value: number) => string;
- adjustContractMutation: MutationState;
  utilityAccounts: UtilityAccount[];
  utilityAccountsLoading: boolean;
  updateUtilityAccountMutation: MutationState;
@@ -104,10 +95,6 @@ export interface RentalSettingsPanelProps {
  handleSaveChargeConfig: () => void | Promise<void>;
  handleGenerateCharges: () => void;
  chargeConfigLocked: boolean;
- reajusteForm: ReajusteForm;
- setReajusteForm: Dispatch<SetStateAction<ReajusteForm>>;
- reajustePreviewValue: number;
- handleApplyReajuste: () => void;
 }
 
 function RentalSettingsSkeleton({ label }: { label: string }) {
@@ -131,7 +118,6 @@ export function RentalSettingsPanel({
  settingsTab,
  setSettingsTab,
  formatCurrency,
- adjustContractMutation,
  utilityAccounts,
  utilityAccountsLoading,
  updateUtilityAccountMutation,
@@ -166,13 +152,9 @@ export function RentalSettingsPanel({
  handleSaveChargeConfig,
  handleGenerateCharges,
  chargeConfigLocked,
- reajusteForm,
- setReajusteForm,
- reajustePreviewValue,
- handleApplyReajuste,
 }: RentalSettingsPanelProps) {
  const { confirmAction, confirmationDialog } = useConfirmAction();
- if (!selectedContract || (activeModal !== 'cobrancas' && activeModal !== 'reajuste')) return null;
+ if (!selectedContract || activeModal !== 'cobrancas') return null;
  const monthlyBase = rentalChargeConfig
    ? rentalChargeConfig.monthly_amount / 100
    : (parseMoneyBR(chargeConfigForm.monthlyAmount) ?? selectedContract.value ?? 0);
@@ -203,16 +185,14 @@ export function RentalSettingsPanel({
  <div className="bg-card px-6 py-4 border-b border-border flex items-center justify-between z-10 shrink-0">
  <div className="flex items-center gap-3">
  <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
- {activeModal === 'cobrancas' ? <Settings className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
+ <Settings className="w-5 h-5" />
  </div>
  <div>
  <h2 className="text-lg font-bold text-foreground">
- {activeModal === 'cobrancas' ? 'Plano financeiro da locação' : 'Aplicar Reajuste Contratual'}
+ Plano financeiro da locação
  </h2>
  <p className="text-sm text-muted-foreground">
- {activeModal === 'cobrancas'
-   ? `${selectedContract.client || 'Inquilino não informado'} · ${selectedContract.property_title || 'Imóvel não informado'} · ${selectedContract.display_id ?? selectedContract.id.slice(0, 8)}`
-   : `${selectedContract.client} - ${selectedContract.property_title}`}
+ {`${selectedContract.client || 'Inquilino não informado'} · ${selectedContract.property_title || 'Imóvel não informado'} · ${selectedContract.display_id ?? selectedContract.id.slice(0, 8)}`}
  </p>
  </div>
  </div>
@@ -224,7 +204,6 @@ export function RentalSettingsPanel({
  )}
  >
  <div className="flex-1 overflow-y-auto">
- {activeModal === 'cobrancas' ? (
  <div className="p-6">
  <div className="flex p-1 bg-muted rounded-xl mb-6">
  <button onClick={() => setSettingsTab('plano')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'plano' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
@@ -718,65 +697,6 @@ export function RentalSettingsPanel({
  </div>
  ))}
  </div>
- ) : (
- <div className="p-6 space-y-6">
- <div className="grid grid-cols-2 gap-6 bg-card p-5 rounded-xl border border-border shadow-sm">
- <div><p className="text-xs text-muted-foreground mb-1">Valor Atual:</p><p className="text-lg font-bold text-foreground">{formatCurrency(selectedContract.value || 0)}</p></div>
- <div className="text-right"><p className="text-xs text-muted-foreground mb-1">Índice:</p><p className="text-lg font-bold text-foreground">{selectedContract.adjust_index || selectedContract.index || 'IGPM'}</p></div>
- <div className="col-span-2 pt-4 border-t border-border flex justify-between items-center"><span className="font-bold text-primary-600">Novo Valor:</span><span className="text-2xl font-bold text-primary-600">{formatCurrency(reajustePreviewValue)}</span></div>
- </div>
- <div className="space-y-4">
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Índice de Reajuste *</label>
- <NativeSelect
- value={reajusteForm.index}
- onChange={(e) => setReajusteForm((f) => ({ ...f, index: e.target.value }))}
- className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
- >
- <option value="IGPM">IGPM</option>
- <option value="IPCA">IPCA</option>
- <option value="INPC">INPC</option>
- <option value="MANUAL">Manual</option>
- </NativeSelect>
- </div>
- <div className="grid grid-cols-2 gap-4">
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Percentual do Índice *</label>
- <input
- type="text"
- value={reajusteForm.percent}
- onChange={(e) => setReajusteForm((f) => ({ ...f, percent: e.target.value }))}
- placeholder="0,00"
- className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
- />
- </div>
- <div>
- <label className="block text-sm font-medium text-foreground mb-1">Próximo Reajuste *</label>
- <div className="relative">
- <input
- type="date"
- value={reajusteForm.baseDate}
- onChange={(e) => setReajusteForm((f) => ({ ...f, baseDate: e.target.value }))}
- className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
- />
- <Calendar className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
- </div>
- </div>
- </div>
- </div>
- <div className="flex gap-4 pt-4">
- <Button variant="outline" onClick={() => setActiveModal('none')} className="flex-1">Cancelar</Button>
- <Button
- onClick={handleApplyReajuste}
- loading={adjustContractMutation.isPending}
- loadingText="Aplicando…"
- className="flex-1"
- >
- Aplicar Reajuste
- </Button>
- </div>
- </div>
- )}
  </div>
  </ExpandableSidePanel>
  </>

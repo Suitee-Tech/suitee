@@ -34,9 +34,10 @@ const (
 type Rental struct {
 	ID         string `json:"id"`
 	TenantID   string `json:"tenant_id"`
-	DealID     string `json:"deal_id"`
-	ContractID string `json:"contract_id"`
-	PropertyID string `json:"property_id"`
+	DealID              string   `json:"deal_id"`
+	ContractID          string   `json:"contract_id"`
+	PreviousContractIDs []string `json:"previous_contract_ids,omitempty"`
+	PropertyID          string   `json:"property_id"`
 	// TenantLeadID is the lead.id of the inquilino (lead with role='tenant').
 	TenantLeadID string `json:"tenant_lead_id"`
 	// OwnerLeadID is the lead.id of the proprietário (lead with role='owner').
@@ -111,4 +112,55 @@ func (r *Rental) MarkEnded() {
 func (r *Rental) Rescind() {
 	r.Status = StatusRescinded
 	r.UpdatedAt = time.Now()
+}
+
+// ApplyAmendment updates the consolidated rental pointer when an amendment
+// contract is signed, preserving the historical contract_id chain so lookups
+// and termination handlers find both current and superseded contract IDs.
+func (r *Rental) ApplyAmendment(newContractID string, startDate, endDate time.Time, monthlyValueCents int64) {
+	newContractID = strings.TrimSpace(newContractID)
+	if newContractID != "" && r.ContractID != newContractID {
+		if r.ContractID != "" && !containsID(r.PreviousContractIDs, r.ContractID) {
+			r.PreviousContractIDs = append(r.PreviousContractIDs, r.ContractID)
+		}
+		r.ContractID = newContractID
+	}
+	if !startDate.IsZero() {
+		r.StartDate = startDate
+	}
+	if !endDate.IsZero() && !endDate.Before(r.StartDate) {
+		r.EndDate = endDate
+	}
+	if monthlyValueCents > 0 {
+		r.MonthlyValueCents = monthlyValueCents
+	}
+	r.UpdatedAt = time.Now()
+}
+
+// ApplyReadjustment updates MonthlyValueCents on the consolidated Rental when a
+// contract.readjusted event becomes effective.
+func (r *Rental) ApplyReadjustment(monthlyValueCents int64) {
+	if r == nil || monthlyValueCents <= 0 {
+		return
+	}
+	r.MonthlyValueCents = monthlyValueCents
+	r.UpdatedAt = time.Now()
+}
+
+// HasContractID reports whether contractID is either the current active
+// contract or one of the historical contracts replaced by an amendment.
+func (r *Rental) HasContractID(contractID string) bool {
+	if r == nil || strings.TrimSpace(contractID) == "" {
+		return false
+	}
+	return r.ContractID == contractID || containsID(r.PreviousContractIDs, contractID)
+}
+
+func containsID(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
 }

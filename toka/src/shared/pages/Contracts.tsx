@@ -49,6 +49,10 @@ const STATUS_META: Record<string, StatusMeta> = {
     label: "Vigente",
     badgeClass: "bg-status-ok-soft text-status-ok border-status-ok/30",
   },
+  [ContractStatus.SUPERSEDED]: {
+    label: "Substituído",
+    badgeClass: "bg-muted text-muted-foreground border-border",
+  },
   [ContractStatus.EXPIRED]: {
     label: "Expirado",
     badgeClass: "bg-muted text-muted-foreground border-border",
@@ -107,6 +111,7 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "ERROR", label: "Erro no envio" },
   { key: ContractStatus.SIGNED, label: "Assinados" },
   { key: ContractStatus.ACTIVE, label: "Vigentes" },
+  { key: ContractStatus.SUPERSEDED, label: "Substituídos" },
   { key: ContractStatus.TERMINATED, label: "Encerrados" },
 ];
 
@@ -158,7 +163,11 @@ export function Contracts() {
       }).length,
       closed: contracts.filter((c) => {
         const eff = effectiveContractStatus(c, envelopesByContract);
-        return eff === ContractStatus.EXPIRED || eff === ContractStatus.TERMINATED;
+        return (
+          eff === ContractStatus.SUPERSEDED ||
+          eff === ContractStatus.EXPIRED ||
+          eff === ContractStatus.TERMINATED
+        );
       }).length,
     };
   }, [contracts, envelopesByContract]);

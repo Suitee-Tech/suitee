@@ -3,12 +3,14 @@ package services_test
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/events"
+	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
@@ -240,7 +242,7 @@ func TestReadjustContract_ByIndex(t *testing.T) {
 	svc := service.NewContractService(repo, &mockDealRepo{}, bus, nil)
 
 	updated, err := svc.ReadjustContract(context.Background(), "tenant-1", c.ID, service.ReadjustContractRequest{
-		IndexName:      "IGPM",
+		IndexName:      "IPCA",
 		IndexValue:     5, // 5%
 		EffectiveFrom:  time.Now(),
 		NextAdjustment: "2027-05-01",
@@ -251,6 +253,9 @@ func TestReadjustContract_ByIndex(t *testing.T) {
 	}
 	if got := updated.Value; got != 1050 {
 		t.Errorf("Value = %v; want 1050", got)
+	}
+	if updated.AdjustIndex != "IPCA" {
+		t.Errorf("AdjustIndex = %q; want IPCA", updated.AdjustIndex)
 	}
 	if len(updated.Adjustments) != 1 {
 		t.Fatalf("Adjustments len = %d; want 1", len(updated.Adjustments))
@@ -268,6 +273,54 @@ func TestReadjustContract_ByIndex(t *testing.T) {
 	evs := bus.eventsByName("contract.readjusted")
 	if len(evs) != 1 {
 		t.Fatalf("got %d contract.readjusted events; want 1", len(evs))
+	}
+}
+
+func TestReadjustContract_RoundsToCents(t *testing.T) {
+	c := buildActiveContract(t)
+	c.Value = 3000
+	repo := newTrackingContractRepo(c)
+	bus := &capturingEventBus{}
+	svc := service.NewContractService(repo, &mockDealRepo{}, bus, nil)
+
+	// 3000 * (1 + 10/100) in raw IEEE-754 float64 is 3300.0000000000005.
+	// ReadjustContract must round to 2 decimal places so persisted contract value,
+	// history entry, and emitted event payload carry exact 3300.00.
+	updated, err := svc.ReadjustContract(context.Background(), "tenant-1", c.ID, service.ReadjustContractRequest{
+		IndexName:  "IPCA",
+		IndexValue: 10,
+		Mode:       "manual",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if math.Float64bits(updated.Value) != math.Float64bits(3300) {
+		t.Fatalf("Value = %.17g; want exact 3300", updated.Value)
+	}
+	if math.Float64bits(updated.Adjustments[0].NewValue) != math.Float64bits(3300) {
+		t.Errorf("Adjustments[0].NewValue = %.17g; want exact 3300", updated.Adjustments[0].NewValue)
+	}
+	evs := bus.eventsByName("contract.readjusted")
+	if len(evs) != 1 {
+		t.Fatalf("got %d contract.readjusted events; want 1", len(evs))
+	}
+	payload, ok := evs[0].(pkgevents.ContractReadjustedEvent)
+	if !ok {
+		t.Fatalf("event type = %T; want pkgevents.ContractReadjustedEvent", evs[0])
+	}
+	if math.Float64bits(payload.Data.NewValue) != math.Float64bits(3300) {
+		t.Errorf("Event.NewValue = %.17g; want exact 3300", payload.Data.NewValue)
+	}
+
+	// Explicit new_value with sub-cent noise also rounds to cents.
+	updated2, err := svc.ReadjustContract(context.Background(), "tenant-1", c.ID, service.ReadjustContractRequest{
+		NewValue: 3300.129,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error on explicit new_value: %v", err)
+	}
+	if math.Float64bits(updated2.Value) != math.Float64bits(3300.13) {
+		t.Errorf("explicit NewValue = %.17g; want 3300.13", updated2.Value)
 	}
 }
 
@@ -466,14 +519,69 @@ func TestAmendContract_RequiresReason(t *testing.T) {
 	}
 }
 
-func TestAmendContract_CannotAmendAnAmendment(t *testing.T) {
-	c := buildActiveContract(t)
-	c.AmendsContractID = "another"
-	repo := newTrackingContractRepo(c)
+func TestAmendContract_ChainedAmendmentAllowedOnSignedAmendment(t *testing.T) {
+	original := buildActiveContract(t)
+	original.ID = "orig-1"
+	original.CustomerID = "cust-1"
+	original.Value = 1500
+	repo := newTrackingContractRepo(original)
 	svc := service.NewContractService(repo, &mockDealRepo{}, &capturingEventBus{}, nil)
-	_, err := svc.AmendContract(context.Background(), "tenant-1", c.ID, service.AmendContractRequest{Reason: "x"})
-	if err == nil {
-		t.Fatal("expected error amending an amendment")
+
+	a1, err := svc.AmendContract(context.Background(), "tenant-1", original.ID, service.AmendContractRequest{
+		Reason: "1º aditivo",
+		Value:  1800,
+	})
+	if err != nil {
+		t.Fatalf("first AmendContract failed: %v", err)
+	}
+	if a1.CustomerID != "cust-1" {
+		t.Errorf("CustomerID = %q; want cust-1", a1.CustomerID)
+	}
+
+	// Simulate signature finishing on A1 -> marks original as SUPERSEDED and A1 active.
+	a1.Status = contract.StatusSigned
+	_ = repo.Update(context.Background(), a1)
+	if err := svc.SupersedeOriginalOnAmendmentSigned(context.Background(), a1); err != nil {
+		t.Fatalf("SupersedeOriginalOnAmendmentSigned failed: %v", err)
+	}
+
+	// Chained 2nd amendment from signed A1 should inherit A1's value and link back to A1.
+	a2, err := svc.AmendContract(context.Background(), "tenant-1", a1.ID, service.AmendContractRequest{
+		Reason: "2º aditivo",
+	})
+	if err != nil {
+		t.Fatalf("chained AmendContract on signed amendment failed: %v", err)
+	}
+	if a2.AmendsContractID != a1.ID {
+		t.Errorf("AmendsContractID = %q; want %q", a2.AmendsContractID, a1.ID)
+	}
+	if a2.Value != 1800 {
+		t.Errorf("Value = %v; want inherited 1800", a2.Value)
+	}
+
+	// Signing A2 moves A1 to SUPERSEDED.
+	a2.Status = contract.StatusSigned
+	_ = repo.Update(context.Background(), a2)
+	if err := svc.SupersedeOriginalOnAmendmentSigned(context.Background(), a2); err != nil {
+		t.Fatalf("SupersedeOriginalOnAmendmentSigned(a2) failed: %v", err)
+	}
+	gotA1, _ := repo.GetByID(context.Background(), "tenant-1", a1.ID)
+	if gotA1.Status != contract.StatusSuperseded {
+		t.Errorf("A1 status = %q; want SUPERSEDED", gotA1.Status)
+	}
+}
+
+func TestAmendContract_RejectsDuplicateInFlightAmendment(t *testing.T) {
+	original := buildActiveContract(t)
+	original.ID = "orig-1"
+	repo := newTrackingContractRepo(original)
+	svc := service.NewContractService(repo, &mockDealRepo{}, &capturingEventBus{}, nil)
+
+	if _, err := svc.AmendContract(context.Background(), "tenant-1", original.ID, service.AmendContractRequest{Reason: "1º"}); err != nil {
+		t.Fatalf("unexpected error creating first amendment: %v", err)
+	}
+	if _, err := svc.AmendContract(context.Background(), "tenant-1", original.ID, service.AmendContractRequest{Reason: "duplicado"}); err == nil || err.Error() != "an amendment is already in progress for this contract" {
+		t.Fatalf("err = %v; want duplicate in-flight amendment error", err)
 	}
 }
 
@@ -496,11 +604,54 @@ func TestSupersedeOriginalOnAmendmentSigned(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	got, _ := repo.GetByID(context.Background(), "tenant-1", "orig-1")
-	if got.Status != contract.StatusExpired {
-		t.Errorf("original status = %q; want EXPIRED", got.Status)
+	if got.Status != contract.StatusSuperseded {
+		t.Errorf("original status = %q; want SUPERSEDED", got.Status)
 	}
 	if got.Amendments[0].SupersededAt == nil {
 		t.Error("Amendments[0].SupersededAt should be set")
+	}
+}
+
+func TestSignContract_InternalSignatureSupersedesOriginalOnAmendment(t *testing.T) {
+	original := buildActiveContract(t)
+	original.ID = "orig-1"
+	original.DealID = "deal-1"
+	repo := newTrackingContractRepo(original)
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	d.ID = "deal-1"
+	bus := &capturingEventBus{}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil)
+
+	amendment, err := svc.AmendContract(context.Background(), "tenant-1", original.ID, service.AmendContractRequest{
+		Reason: "reajuste contratual",
+		Value:  2700,
+	})
+	if err != nil {
+		t.Fatalf("AmendContract: %v", err)
+	}
+	for _, sig := range append([]contract.Signatory(nil), amendment.Signatories...) {
+		if _, err := svc.SignContract(context.Background(), "tenant-1", amendment.ID, sig.ID, "assinatura", service.SignerIdentity{AccountID: sig.ID}); err != nil {
+			t.Fatalf("SignContract(%s): %v", sig.ID, err)
+		}
+	}
+
+	gotOrig, _ := repo.GetByID(context.Background(), "tenant-1", original.ID)
+	if gotOrig.Status != contract.StatusSuperseded {
+		t.Errorf("original status = %q; want SUPERSEDED", gotOrig.Status)
+	}
+	if gotOrig.Amendments[0].SupersededAt == nil {
+		t.Error("expected SupersededAt stamped via SignContract")
+	}
+	evs := bus.eventsByName("deal.contract.signed")
+	if len(evs) != 1 {
+		t.Fatalf("got %d deal.contract.signed events; want 1", len(evs))
+	}
+	signedPayload, ok := evs[0].(contract.ContractSignedEvent)
+	if !ok {
+		t.Fatalf("unexpected event type %T", evs[0])
+	}
+	if signedPayload.Data.AmendsContractID != original.ID || signedPayload.Data.Value != 2700 {
+		t.Errorf("signed payload = %+v; want amends=%q value=2700", signedPayload.Data, original.ID)
 	}
 }
 
@@ -516,4 +667,216 @@ func TestSupersedeOriginalOnAmendmentSigned_NoopForNonAmendment(t *testing.T) {
 
 func (m *trackingContractRepo) UpdateIfUnchanged(ctx context.Context, c *contract.Contract, _ time.Time) error {
 	return m.Update(ctx, c)
+}
+
+type mapPayloadEvent struct {
+	name    string
+	payload map[string]interface{}
+}
+
+func (e mapPayloadEvent) EventID() string      { return "evt-test" }
+func (e mapPayloadEvent) Name() string         { return e.name }
+func (e mapPayloadEvent) Payload() interface{} { return e.payload }
+
+func TestSendDistratoForSignature_RequiresTerminatedAndPreventsDuplicates(t *testing.T) {
+	active := buildActiveContract(t)
+	repo := newTrackingContractRepo(active)
+	bus := &capturingEventBus{}
+	svc := service.NewContractService(repo, &mockDealRepo{}, bus, nil)
+
+	if _, err := svc.SendDistratoForSignature(context.Background(), "tenant-1", active.ID, service.SendDistratoRequest{}); !errors.Is(err, service.ErrDistratoNotTerminated) {
+		t.Fatalf("expected ErrDistratoNotTerminated on active contract, got %v", err)
+	}
+
+	if _, err := svc.TerminateContract(context.Background(), "tenant-1", active.ID, service.TerminateContractRequest{
+		Reason: "acordo entre as partes",
+	}); err != nil {
+		t.Fatalf("TerminateContract: %v", err)
+	}
+
+	sent, err := svc.SendDistratoForSignature(context.Background(), "tenant-1", active.ID, service.SendDistratoRequest{})
+	if err != nil {
+		t.Fatalf("SendDistratoForSignature: %v", err)
+	}
+	if sent.Status != contract.StatusTerminated {
+		t.Fatalf("Contract.Status = %q; want TERMINATED", sent.Status)
+	}
+	if sent.Termination == nil || sent.Termination.DistratoStatus != contract.DistratoStatusPending {
+		t.Fatalf("DistratoStatus = %+v; want PENDING", sent.Termination)
+	}
+
+	reqs := bus.eventsByName("signature.requested")
+	if len(reqs) != 1 {
+		t.Fatalf("got %d signature.requested events; want 1", len(reqs))
+	}
+	sigReq, ok := reqs[0].(pkgevents.SignatureRequestedEvent)
+	if !ok {
+		t.Fatalf("unexpected event type %T", reqs[0])
+	}
+	if sigReq.Data.Kind != "distrato" {
+		t.Errorf("SignatureRequested.Kind = %q; want distrato", sigReq.Data.Kind)
+	}
+	if len(sigReq.Data.Signers) != len(active.Signatories) {
+		t.Errorf("Signers count = %d; want %d", len(sigReq.Data.Signers), len(active.Signatories))
+	}
+
+	if _, err := svc.SendDistratoForSignature(context.Background(), "tenant-1", active.ID, service.SendDistratoRequest{}); !errors.Is(err, service.ErrDistratoPending) {
+		t.Fatalf("expected ErrDistratoPending on duplicate send, got %v", err)
+	}
+}
+
+func TestDistratoSubscriberLifecycle_KeepsContractTerminatedWithoutContractSigned(t *testing.T) {
+	c := buildActiveContract(t)
+	repo := newTrackingContractRepo(c)
+	bus := &capturingEventBus{}
+	svc := service.NewContractService(repo, &mockDealRepo{}, bus, nil)
+
+	if _, err := svc.TerminateContract(context.Background(), "tenant-1", c.ID, service.TerminateContractRequest{Reason: "distrato amigável"}); err != nil {
+		t.Fatalf("TerminateContract: %v", err)
+	}
+	if _, err := svc.SendDistratoForSignature(context.Background(), "tenant-1", c.ID, service.SendDistratoRequest{}); err != nil {
+		t.Fatalf("SendDistratoForSignature: %v", err)
+	}
+
+	startedH := service.NewEnvelopeStartedHandler(svc)
+	refusedH := service.NewSignatureRefusedHandler(svc)
+	expiredH := service.NewSignatureExpiredHandler(svc)
+	finishedH := service.NewEnvelopeFinishedHandler(svc)
+
+	// 1. Envelope started records external envelope ID without leaving TERMINATED
+	if err := startedH(context.Background(), mapPayloadEvent{
+		name: "signature.envelope_started",
+		payload: map[string]interface{}{
+			"tenant_id":            "tenant-1",
+			"contract_id":          c.ID,
+			"external_envelope_id": "env-distrato-1",
+			"kind":                 "distrato",
+		},
+	}); err != nil {
+		t.Fatalf("startedH: %v", err)
+	}
+	cur, _ := repo.GetByID(context.Background(), "tenant-1", c.ID)
+	if cur.Status != contract.StatusTerminated || cur.Termination.DistratoExternalEnvelopeID != "env-distrato-1" {
+		t.Fatalf("unexpected state after started: status=%q term=%+v", cur.Status, cur.Termination)
+	}
+
+	// 2. Refusal updates DistratoStatus=REFUSED without reopening contract to DRAFT
+	if err := refusedH(context.Background(), mapPayloadEvent{
+		name: "signature.refused",
+		payload: map[string]interface{}{
+			"tenant_id":            "tenant-1",
+			"contract_id":          c.ID,
+			"external_envelope_id": "env-distrato-1",
+			"kind":                 "distrato",
+			"reason":               "ajustar valor da multa",
+		},
+	}); err != nil {
+		t.Fatalf("refusedH: %v", err)
+	}
+	cur, _ = repo.GetByID(context.Background(), "tenant-1", c.ID)
+	if cur.Status != contract.StatusTerminated {
+		t.Fatalf("contract reopened on distrato refusal: status=%q", cur.Status)
+	}
+	if cur.Termination.DistratoStatus != contract.DistratoStatusRefused || cur.Termination.DistratoFailureReason != "ajustar valor da multa" {
+		t.Fatalf("unexpected refusal state: %+v", cur.Termination)
+	}
+
+	// 3. Operator can resend distrato after refusal; then expiration sets EXPIRED while keeping TERMINATED
+	if _, err := svc.SendDistratoForSignature(context.Background(), "tenant-1", c.ID, service.SendDistratoRequest{}); err != nil {
+		t.Fatalf("resend SendDistratoForSignature: %v", err)
+	}
+	if err := expiredH(context.Background(), mapPayloadEvent{
+		name: "signature.expired",
+		payload: map[string]interface{}{
+			"tenant_id":            "tenant-1",
+			"contract_id":          c.ID,
+			"external_envelope_id": "env-distrato-2",
+			"kind":                 "distrato",
+		},
+	}); err != nil {
+		t.Fatalf("expiredH: %v", err)
+	}
+	cur, _ = repo.GetByID(context.Background(), "tenant-1", c.ID)
+	if cur.Status != contract.StatusTerminated || cur.Termination.DistratoStatus != contract.DistratoStatusExpired {
+		t.Fatalf("unexpected state after expiration: status=%q term=%+v", cur.Status, cur.Termination)
+	}
+
+	// 4. Resend and complete signature: marks DistratoStatus=SIGNED, never emits deal.contract.signed
+	if _, err := svc.SendDistratoForSignature(context.Background(), "tenant-1", c.ID, service.SendDistratoRequest{}); err != nil {
+		t.Fatalf("third SendDistratoForSignature: %v", err)
+	}
+	if err := finishedH(context.Background(), mapPayloadEvent{
+		name: "signature.envelope_finished",
+		payload: map[string]interface{}{
+			"tenant_id":            "tenant-1",
+			"contract_id":          c.ID,
+			"external_envelope_id": "env-distrato-3",
+			"kind":                 "distrato",
+			"finished_at":          "2026-12-10T21:00:00Z",
+			"signed_document_url":  "https://cdn.example/signed-distrato.pdf",
+		},
+	}); err != nil {
+		t.Fatalf("finishedH: %v", err)
+	}
+	cur, _ = repo.GetByID(context.Background(), "tenant-1", c.ID)
+	if cur.Status != contract.StatusTerminated {
+		t.Fatalf("Contract.Status changed to %q; want TERMINATED", cur.Status)
+	}
+	if cur.Termination.DistratoStatus != contract.DistratoStatusSigned || cur.Termination.DistratoSignedURL != "https://cdn.example/signed-distrato.pdf" || cur.Termination.DistratoSignedAt == nil {
+		t.Fatalf("unexpected signed distrato state: %+v", cur.Termination)
+	}
+	if signedEvents := bus.eventsByName("deal.contract.signed"); len(signedEvents) != 0 {
+		t.Fatalf("distrato completion must not emit deal.contract.signed, got %d", len(signedEvents))
+	}
+	if _, err := svc.SendDistratoForSignature(context.Background(), "tenant-1", c.ID, service.SendDistratoRequest{}); !errors.Is(err, service.ErrDistratoAlreadySigned) {
+		t.Fatalf("expected ErrDistratoAlreadySigned after signing, got %v", err)
+	}
+}
+
+func TestAmendContract_AllowsRenewingExpiredRentalAndSupersedesOnSign(t *testing.T) {
+	original := buildActiveContract(t)
+	original.ID = "orig-expired-rent"
+	original.DealID = "deal-expired-rent"
+	original.Status = contract.StatusExpired
+	repo := newTrackingContractRepo(original)
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2600, "tenant-1")
+	d.ID = "deal-expired-rent"
+	bus := &capturingEventBus{}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil)
+
+	renewalStart := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	renewalEnd := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)
+	renewal, err := svc.AmendContract(context.Background(), "tenant-1", original.ID, service.AmendContractRequest{
+		Reason:    "Renovação após vencimento",
+		StartDate: &renewalStart,
+		EndDate:   &renewalEnd,
+		Value:     2900,
+	})
+	if err != nil {
+		t.Fatalf("AmendContract on expired rental failed: %v", err)
+	}
+	if renewal.AmendsContractID != original.ID || renewal.Value != 2900 {
+		t.Fatalf("unexpected renewal contract: %+v", renewal)
+	}
+
+	for _, sig := range append([]contract.Signatory(nil), renewal.Signatories...) {
+		if _, err := svc.SignContract(context.Background(), "tenant-1", renewal.ID, sig.ID, "sig", service.SignerIdentity{AccountID: sig.ID}); err != nil {
+			t.Fatalf("SignContract(%s): %v", sig.ID, err)
+		}
+	}
+
+	updatedOrig, _ := repo.GetByID(context.Background(), "tenant-1", original.ID)
+	if updatedOrig.Status != contract.StatusSuperseded {
+		t.Errorf("expired rental status = %q after signing linked renewal; want SUPERSEDED", updatedOrig.Status)
+	}
+
+	// Non-rental EXPIRED contracts still cannot be amended directly.
+	expiredSale := buildActiveContract(t)
+	expiredSale.ID = "orig-expired-sale"
+	expiredSale.Type = contract.TypeVenda
+	expiredSale.Status = contract.StatusExpired
+	_ = repo.Create(context.Background(), expiredSale)
+	if _, err := svc.AmendContract(context.Background(), "tenant-1", expiredSale.ID, service.AmendContractRequest{Reason: "x"}); err == nil {
+		t.Fatal("expected error amending expired sale contract")
+	}
 }

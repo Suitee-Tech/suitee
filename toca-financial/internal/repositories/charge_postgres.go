@@ -403,6 +403,11 @@ func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, 
 		args = append(args, v)
 		argN++
 	}
+	if len(filter.ContractIDs) > 0 {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = ANY($%d)", argN))
+		args = append(args, filter.ContractIDs)
+		argN++
+	}
 	if v := strings.TrimSpace(filter.Status); v != "" {
 		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
 		args = append(args, v)
@@ -430,7 +435,15 @@ func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, 
 		argN++
 	}
 	if v := strings.TrimSpace(filter.DealID); v != "" {
-		where = append(where, fmt.Sprintf("((metadata->>'deal_id') = $%d OR (metadata->>'contract_id') = $%d)", argN, argN))
+		where = append(where, fmt.Sprintf(
+			`((metadata->>'deal_id') = $%d OR (metadata->>'contract_id') = $%d OR EXISTS (`+
+				`SELECT 1 FROM financial.rentals r WHERE r.tenant_id = $1 AND r.deleted_at IS NULL `+
+				`AND (r.metadata->>'deal_id') = $%d AND (`+
+				`(charges.metadata->>'contract_id') = (r.metadata->>'contract_id') `+
+				`OR jsonb_exists(COALESCE(r.metadata->'previous_contract_ids', '[]'::jsonb), (charges.metadata->>'contract_id'))`+
+				`)))`,
+			argN, argN, argN,
+		))
 		args = append(args, v)
 		argN++
 	}

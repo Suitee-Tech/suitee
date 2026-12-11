@@ -554,3 +554,75 @@ func TestGetPortalSignatureView_ReturnsSignedDocURLWhenActive(t *testing.T) {
 		t.Fatalf("SignedDocURL = %q, want https://cdn.example.com/signed.pdf", view.SignedDocURL)
 	}
 }
+
+type multiPortalContractRepo struct {
+	mockContractRepo
+	list []*contract.Contract
+}
+
+func (m *multiPortalContractRepo) GetByID(_ context.Context, _, id string) (*contract.Contract, error) {
+	for _, c := range m.list {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return nil, nil
+}
+func (m *multiPortalContractRepo) GetByDealID(_ context.Context, _, dealID string) ([]*contract.Contract, error) {
+	var out []*contract.Contract
+	for _, c := range m.list {
+		if c.DealID == dealID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+func (m *multiPortalContractRepo) Update(_ context.Context, c *contract.Contract) error {
+	for i := range m.list {
+		if m.list[i].ID == c.ID {
+			m.list[i] = c
+		}
+	}
+	return nil
+}
+func (m *multiPortalContractRepo) UpdateIfUnchanged(_ context.Context, c *contract.Contract, _ time.Time) error {
+	return m.Update(context.Background(), c)
+}
+func (m *multiPortalContractRepo) List(_ context.Context, _ string, _ *contract.Status) ([]*contract.Contract, error) {
+	return m.list, nil
+}
+
+func TestGetPortalSignatureView_KeepsSignedOriginalWhileAmendmentIsDraft(t *testing.T) {
+	original := sampleSignedContract()
+	original.ID = "orig-1"
+	original.Status = contract.StatusSigned
+	draftAmend := sampleSignedContract()
+	draftAmend.ID = "amend-1"
+	draftAmend.AmendsContractID = "orig-1"
+	draftAmend.Status = contract.StatusDraft
+
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	repo := &multiPortalContractRepo{list: []*contract.Contract{draftAmend, original}}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, &recordingBus{}, nil)
+	svc.WithDocumentSyncer(&stubPortalDocsLookup{url: "https://cdn.example.com/orig.pdf"})
+
+	view, err := svc.GetPortalSignatureView(context.Background(), "tenant-1", "deal-1", "inq@x.com")
+	if err != nil {
+		t.Fatalf("GetPortalSignatureView() error = %v", err)
+	}
+	if view.ContractID != "orig-1" || view.IsAmendment {
+		t.Fatalf("expected orig-1 (non-amendment) while amendment is DRAFT, got contract=%s is_amendment=%v", view.ContractID, view.IsAmendment)
+	}
+	if view.SignedDocURL != "https://cdn.example.com/orig.pdf" {
+		t.Fatalf("SignedDocURL = %q, want orig pdf", view.SignedDocURL)
+	}
+
+	draftAmend.Status = contract.StatusPending
+	view2, err := svc.GetPortalSignatureView(context.Background(), "tenant-1", "deal-1", "inq@x.com")
+	if err != nil {
+		t.Fatalf("GetPortalSignatureView() pending error = %v", err)
+	}
+	if view2.ContractID != "amend-1" || !view2.IsAmendment {
+		t.Fatalf("expected amend-1 once PENDING_SIGNATURE, got contract=%s is_amendment=%v", view2.ContractID, view2.IsAmendment)
+	}
+}

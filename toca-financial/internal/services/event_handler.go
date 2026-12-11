@@ -214,17 +214,19 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 	}
 
 	payload := &contracts.ContractSignedEventPayload{
-		DealID:        getString(payloadMap, "deal_id"),
-		ContractID:    getString(payloadMap, "contract_id"),
-		TenantID:      getString(payloadMap, "tenant_id"),
-		Value:         value,
-		CommissionPct: commissionPct,
-		Type:          dealType,
-		CustomerID:    getString(payloadMap, "customer_id"),
-		OwnerID:       getString(payloadMap, "owner_id"),
-		PropertyID:    getString(payloadMap, "property_id"),
-		StartDate:     startDate.Format(time.RFC3339),
-		EndDate:       endDate.Format(time.RFC3339),
+		DealID:           getString(payloadMap, "deal_id"),
+		ContractID:       getString(payloadMap, "contract_id"),
+		AmendsContractID: getString(payloadMap, "amends_contract_id"),
+		TenantID:         getString(payloadMap, "tenant_id"),
+		SignedAt:         getString(payloadMap, "signed_at"),
+		Value:            value,
+		CommissionPct:    commissionPct,
+		Type:             dealType,
+		CustomerID:       getString(payloadMap, "customer_id"),
+		OwnerID:          getString(payloadMap, "owner_id"),
+		PropertyID:       getString(payloadMap, "property_id"),
+		StartDate:        startDate.Format(time.RFC3339),
+		EndDate:          endDate.Format(time.RFC3339),
 	}
 
 	if bpsRaw, ok := payloadMap["broker_participations"].([]interface{}); ok && len(bpsRaw) > 0 {

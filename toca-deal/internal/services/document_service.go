@@ -475,9 +475,34 @@ func isSystemContractDocument(d *document.Document) bool {
 	return d != nil && d.Category == document.CategoryContrato && d.Source != document.SourceManual
 }
 
+func hasDocumentTag(tags []string, target string) bool {
+	for _, tag := range tags {
+		if strings.EqualFold(strings.TrimSpace(tag), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSystemDistratoDocument(d *document.Document) bool {
+	if d == nil || d.Category != document.CategoryJuridico || d.Source != document.SourceDeal {
+		return false
+	}
+	return hasDocumentTag(d.Tags, "distrato") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(d.Name)), "distrato")
+}
+
 func findSystemContractDocument(docs []*document.Document) *document.Document {
 	for _, d := range docs {
 		if isSystemContractDocument(d) {
+			return d
+		}
+	}
+	return nil
+}
+
+func findSystemDistratoDocument(docs []*document.Document) *document.Document {
+	for _, d := range docs {
+		if isSystemDistratoDocument(d) {
 			return d
 		}
 	}
@@ -890,6 +915,44 @@ func (s *DocumentService) ensureSystemContractDocument(ctx context.Context, tena
 	return d, nil
 }
 
+func (s *DocumentService) ensureSystemDistratoDocument(ctx context.Context, tenantID, contractID, uploadedBy string) (*document.Document, error) {
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("list documents for contract %s: %w", contractID, err)
+	}
+	if d := findSystemDistratoDocument(docs); d != nil {
+		return d, nil
+	}
+	if uploadedBy == "" {
+		uploadedBy = "system"
+	}
+	now := time.Now()
+	d := &document.Document{
+		ID:                uuid.NewString(),
+		TenantID:          tenantID,
+		Name:              fmt.Sprintf("Distrato — %s", contractID),
+		Category:          document.CategoryJuridico,
+		Status:            document.StatusPendenteAssinatura,
+		Source:            document.SourceDeal,
+		ContractID:        contractID,
+		EntityID:          contractID,
+		EntityType:        document.EntityContract,
+		FileType:          "application/pdf",
+		UploadedBy:        uploadedBy,
+		UploadDate:        now,
+		Signers:           []document.DocumentSigner{},
+		Tags:              []string{"distrato"},
+		Version:           1,
+		PersistenceStatus: document.PersistencePending,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	if err := s.repo.Create(ctx, d); err != nil {
+		return nil, fmt.Errorf("ensure distrato document for contract %s: %w", contractID, err)
+	}
+	return d, nil
+}
+
 // UploadDocxForContract persists the contract's DOCX bytes to MinIO and
 // updates the linked Document row so the Central de Documentos surfaces a
 // downloadable draft (file_size, file_url, file_type) instead of the empty
@@ -949,6 +1012,17 @@ func (s *DocumentService) UploadDocxForContract(ctx context.Context, tenantID, c
 // no-op once StorageKey has been populated (RabbitMQ at-least-once delivery
 // means retries are expected).
 func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID, contractID, sourceURL string) error {
+	return s.persistSignedPDFByKind(ctx, tenantID, contractID, sourceURL, "contract")
+}
+
+// PersistSignedDistratoPDF downloads the signed Termo de Distrato PDF and
+// stores it in a dedicated jurídico Document row linked to the contract so it
+// never overwrites the original contract's signed PDF (#436).
+func (s *DocumentService) PersistSignedDistratoPDF(ctx context.Context, tenantID, contractID, sourceURL string) error {
+	return s.persistSignedPDFByKind(ctx, tenantID, contractID, sourceURL, "distrato")
+}
+
+func (s *DocumentService) persistSignedPDFByKind(ctx context.Context, tenantID, contractID, sourceURL, kind string) error {
 	if sourceURL == "" || tenantID == "" || contractID == "" {
 		return nil
 	}
@@ -965,7 +1039,15 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	sourceSum := sha256.Sum256([]byte(sourceIdentity))
 	sourceHash := hex.EncodeToString(sourceSum[:])
 
-	d, err := s.ensureSystemContractDocument(ctx, tenantID, contractID, "Clicksign")
+	var (
+		d   *document.Document
+		err error
+	)
+	if kind == "distrato" {
+		d, err = s.ensureSystemDistratoDocument(ctx, tenantID, contractID, "Clicksign")
+	} else {
+		d, err = s.ensureSystemContractDocument(ctx, tenantID, contractID, "Clicksign")
+	}
 	if err != nil {
 		return err
 	}
@@ -1045,7 +1127,16 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 		return s.markPersistFailed(ctx, d, "validation", fmt.Errorf("validate signed PDF: %w", err))
 	}
 
-	filename := document.SignedContractFilename(contractID, d.Version)
+	var filename string
+	if kind == "distrato" {
+		if d.Version > 1 {
+			filename = fmt.Sprintf("distrato-%s-v%d.pdf", contractID, d.Version)
+		} else {
+			filename = fmt.Sprintf("distrato-%s.pdf", contractID)
+		}
+	} else {
+		filename = document.SignedContractFilename(contractID, d.Version)
+	}
 
 	// Stamp before Upload so the metadata bump uses the Clicksign identity
 	// even if Upload's UpdatedAt overwrites our local timestamp.
@@ -1068,7 +1159,11 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	d.Status = document.StatusAssinado
 	d.SignedSourceHash = sourceHash
 	if !strings.Contains(strings.ToLower(d.Name), "assinado") {
-		d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
+		if kind == "distrato" {
+			d.Name = fmt.Sprintf("Distrato assinado — %s", strings.TrimPrefix(d.Name, "Distrato — "))
+		} else {
+			d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
+		}
 	}
 	if err := s.repo.Update(ctx, d); err != nil {
 		metrics.IncSignedPdfPersistFailed("storage")
@@ -1081,6 +1176,15 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	// so post-hoc verification can confirm the stored bytes match.
 	// Before/after garantem diff completo (#471) — disputes podem precisar
 	// reconstituir o status anterior (Enviado/Aguardando/etc.).
+	meta := map[string]any{
+		"contract_id": contractID,
+		"source_url":  sourceURL,
+		"storage_key": d.StorageKey,
+		"file_name":   filename,
+	}
+	if kind == "distrato" {
+		meta["kind"] = "distrato"
+	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "document.signed",
 		EntityType: "Document",
@@ -1093,12 +1197,7 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 			"status":    string(document.StatusAssinado),
 			"file_hash": d.FileHash,
 		},
-		Metadata: map[string]any{
-			"contract_id": contractID,
-			"source_url":  sourceURL,
-			"storage_key": d.StorageKey,
-			"file_name":   filename,
-		},
+		Metadata: meta,
 	})
 	return nil
 }
@@ -1245,7 +1344,7 @@ func (s *DocumentService) markPersistFailed(ctx context.Context, d *document.Doc
 // after PersistSignedContractPDF runs. Without the guard this returned the
 // DOCX storage key, so the "signed file" viewer (esteira + portal) opened the
 // draft in the SuperDoc editor instead of the signed PDF.
-func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
+func (s *DocumentService) getPresignedPDF(ctx context.Context, tenantID, contractID string, match func(*document.Document) bool) (string, error) {
 	if s.storage == nil || tenantID == "" || contractID == "" {
 		return "", nil
 	}
@@ -1254,7 +1353,7 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 		return "", err
 	}
 	for _, d := range docs {
-		if d.Category != document.CategoryContrato || d.StorageKey == "" {
+		if !match(d) || d.StorageKey == "" {
 			continue
 		}
 		// Only the persisted signed PDF qualifies — never the DOCX draft.
@@ -1264,6 +1363,37 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 		return s.storage.GetPresignedURL(ctx, documentBucket, d.StorageKey, presignedURLTTL)
 	}
 	return "", nil
+}
+
+func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	return s.getPresignedPDF(ctx, tenantID, contractID, func(d *document.Document) bool {
+		return d.Category == document.CategoryContrato
+	})
+}
+
+// GetSignedDistratoFileURL returns a presigned MinIO URL for the signed
+// Termo de Distrato PDF once PersistSignedDistratoPDF has cached it (#436).
+func (s *DocumentService) GetSignedDistratoFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	return s.getPresignedPDF(ctx, tenantID, contractID, isSystemDistratoDocument)
+}
+
+// EnsureSignedDistratoPDFURL returns a browser-safe presigned MinIO URL for
+// the signed Distrato PDF, caching fallbackSourceURL into MinIO if needed.
+func (s *DocumentService) EnsureSignedDistratoPDFURL(ctx context.Context, tenantID, contractID, fallbackSourceURL string) (string, error) {
+	if tenantID == "" || contractID == "" {
+		return "", nil
+	}
+	if url, err := s.GetSignedDistratoFileURL(ctx, tenantID, contractID); err == nil && url != "" {
+		return url, nil
+	}
+	src := strings.TrimSpace(fallbackSourceURL)
+	if src == "" {
+		return "", nil
+	}
+	if err := s.PersistSignedDistratoPDF(ctx, tenantID, contractID, src); err != nil {
+		return "", err
+	}
+	return s.GetSignedDistratoFileURL(ctx, tenantID, contractID)
 }
 
 // EnsureSignedPDFURL returns a browser-safe presigned MinIO URL for the
@@ -1570,6 +1700,14 @@ func (s *DocumentService) EnsureForChecklistItem(ctx context.Context, in Checkli
 			existing.ContractID = in.ContractID
 			changed = true
 		}
+		if existing.PartyID == "" && strings.TrimSpace(in.PartyID) != "" {
+			existing.PartyID = strings.TrimSpace(in.PartyID)
+			changed = true
+		}
+		if existing.ChecklistItemID == "" && strings.TrimSpace(in.ItemID) != "" {
+			existing.ChecklistItemID = strings.TrimSpace(in.ItemID)
+			changed = true
+		}
 		if !changed {
 			return existing, nil
 		}
@@ -1597,10 +1735,12 @@ func (s *DocumentService) EnsureForChecklistItem(ctx context.Context, in Checkli
 		Category:          classification.Category,
 		// "pendente": o arquivo chegou pelo cliente e aguarda conferência da
 		// imobiliária — o mesmo estado usado nos comprovantes recebidos.
-		Status:     document.StatusPendente,
-		EntityID:   entityID,
-		EntityType: entityType,
-		ContractID: in.ContractID,
+		Status:          document.StatusPendente,
+		EntityID:        entityID,
+		EntityType:      entityType,
+		PartyID:         strings.TrimSpace(in.PartyID),
+		ChecklistItemID: strings.TrimSpace(in.ItemID),
+		ContractID:      in.ContractID,
 		Source:     document.SourcePortal,
 		UploadedBy: uploadedBy,
 		UploadDate: uploadedAt,
@@ -1657,6 +1797,97 @@ func sameTags(current, want []string) bool {
 		}
 	}
 	return true
+}
+
+func (s *DocumentService) resolveDealContractIDs(ctx context.Context, tenantID, dealID string) []string {
+	if s.contractLookup == nil {
+		return nil
+	}
+	ids, err := s.contractLookup.ListContractIDsByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		return nil
+	}
+	return ids
+}
+
+// LinkToAnalysis associates an existing deal/checklist or contract document
+// with a Due Diligence party+criterion without duplicating the underlying file.
+func (s *DocumentService) LinkToAnalysis(
+	ctx context.Context,
+	tenantID, documentID, dealID, partyID string,
+	criterion document.AnalysisCriterion,
+	linkedBy string,
+) (*document.Document, error) {
+	if !criterion.IsValid() || strings.TrimSpace(partyID) == "" || strings.TrimSpace(dealID) == "" {
+		return nil, fmt.Errorf("deal_id, party_id e criterion válidos são obrigatórios")
+	}
+	doc, err := s.GetByID(ctx, tenantID, documentID)
+	if err != nil {
+		return nil, err
+	}
+	contractIDs := s.resolveDealContractIDs(ctx, tenantID, dealID)
+	if !documentBelongsToDeal(doc, dealID, contractIDs) {
+		return nil, fmt.Errorf("documento não pertence a este negócio")
+	}
+	if doc.AddAnalysisLink(dealID, partyID, criterion, linkedBy) {
+		if err := s.repo.Update(ctx, doc); err != nil {
+			return nil, fmt.Errorf("atualizar vínculo de análise: %w", err)
+		}
+	}
+	return doc, nil
+}
+
+// UnlinkFromAnalysis removes a Due Diligence criterion link from a document.
+// Checklist and contract documents stay intact; direct analysis uploads delete cleanly.
+func (s *DocumentService) UnlinkFromAnalysis(
+	ctx context.Context,
+	tenantID, documentID, dealID, partyID string,
+	criterion document.AnalysisCriterion,
+) (*document.Document, error) {
+	if !criterion.IsValid() || strings.TrimSpace(partyID) == "" || strings.TrimSpace(dealID) == "" {
+		return nil, fmt.Errorf("deal_id, party_id e criterion válidos são obrigatórios")
+	}
+	doc, err := s.GetByID(ctx, tenantID, documentID)
+	if err != nil {
+		return nil, err
+	}
+	contractIDs := s.resolveDealContractIDs(ctx, tenantID, dealID)
+	if !documentBelongsToDeal(doc, dealID, contractIDs) {
+		return nil, fmt.Errorf("documento não pertence a este negócio")
+	}
+	if doc.RemoveAnalysisLink(partyID, criterion) {
+		if doc.EntityType == document.EntityAnalysis && doc.AnalysisPartyID == "" && len(doc.AnalysisLinks) == 0 {
+			if err := s.Delete(ctx, doc.ID, tenantID); err != nil {
+				return nil, err
+			}
+			return doc, nil
+		}
+		if err := s.repo.Update(ctx, doc); err != nil {
+			return nil, fmt.Errorf("remover vínculo de análise: %w", err)
+		}
+	}
+	return doc, nil
+}
+
+func documentBelongsToDeal(doc *document.Document, dealID string, contractIDs []string) bool {
+	if doc == nil {
+		return false
+	}
+	if doc.EntityID == dealID && (doc.EntityType == document.EntityDeal || doc.EntityType == document.EntityAnalysis || doc.EntityType == document.EntityChecklist) {
+		return true
+	}
+	if doc.AnalysisDealID == dealID {
+		return true
+	}
+	for _, cid := range contractIDs {
+		if cid == "" {
+			continue
+		}
+		if doc.ContractID == cid || (doc.EntityType == document.EntityContract && doc.EntityID == cid) {
+			return true
+		}
+	}
+	return false
 }
 
 // mimeForChecklistFile cobre o caso em que o upload não informa o content-type.

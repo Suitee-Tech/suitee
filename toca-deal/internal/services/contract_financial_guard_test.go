@@ -191,3 +191,62 @@ func TestSendForSignature_SALEReadyPlanProceeds(t *testing.T) {
 		t.Fatal("signature.requested deveria ter sido publicado")
 	}
 }
+
+func TestSendForSignature_SALEAmendmentProceedsWithoutActiveDraft(t *testing.T) {
+	d := saleDeal(t, 1000)
+	d.ID = "deal-1"
+	amendment := saleContract()
+	amendment.AmendsContractID = "orig-contract-1"
+	bus := &recordingEventBus{}
+	repo := &mockContractRepo{c: amendment}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil).
+		WithFinancialPlanChecker(&fakePlanChecker{active: false})
+
+	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if err != nil {
+		t.Fatalf("aditivo de venda não deveria recusar por draft já consumido: %v", err)
+	}
+	if out.Status != contract.StatusPending {
+		t.Fatalf("status = %s, esperava PENDING_SIGNATURE", out.Status)
+	}
+	if bus.published == nil {
+		t.Fatal("signature.requested deveria ter sido publicado para aditivo")
+	}
+}
+
+func TestSendForSignature_SALEAmendmentWithMismatchedRevisedDraftIsRefused(t *testing.T) {
+	d := saleDeal(t, 1000)
+	d.ID = "deal-1"
+	amendment := saleContract()
+	amendment.AmendsContractID = "orig-contract-1"
+	amendment.Value = 1200 // changed via amendment (120000 cents)
+	bus := &recordingEventBus{}
+	repo := &mockContractRepo{c: amendment}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil).
+		WithFinancialPlanChecker(&fakePlanChecker{active: true, total: 100000})
+
+	_, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if !errors.Is(err, service.ErrSalePlanNotReady) {
+		t.Fatalf("esperava ErrSalePlanNotReady para aditivo com rascunho divergente, veio %v", err)
+	}
+}
+
+func TestSendForSignature_SALEAmendmentWithMatchingRevisedDraftProceeds(t *testing.T) {
+	d := saleDeal(t, 1000)
+	d.ID = "deal-1"
+	amendment := saleContract()
+	amendment.AmendsContractID = "orig-contract-1"
+	amendment.Value = 1200
+	bus := &recordingEventBus{}
+	repo := &mockContractRepo{c: amendment}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil).
+		WithFinancialPlanChecker(&fakePlanChecker{active: true, total: 120000})
+
+	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if err != nil {
+		t.Fatalf("aditivo de venda com rascunho compatível não deveria falhar: %v", err)
+	}
+	if out.Status != contract.StatusPending {
+		t.Fatalf("status = %s, esperava PENDING_SIGNATURE", out.Status)
+	}
+}

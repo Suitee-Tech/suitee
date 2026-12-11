@@ -19,7 +19,7 @@ func TestSignatureSuccessEventsIgnoreOldAttemptsAndFinalStates(t *testing.T) {
 		}{
 			{"old attempt", contract.StatusPending, "old"}, {"missing attempt", contract.StatusPending, ""},
 			{"draft after refusal", contract.StatusDraft, "current"}, {"active", contract.StatusActive, "current"},
-			{"terminated", contract.StatusTerminated, "current"}, {"expired", contract.StatusExpired, "current"},
+			{"terminated", contract.StatusTerminated, "current"}, {"superseded", contract.StatusSuperseded, "current"}, {"expired", contract.StatusExpired, "current"},
 		} {
 			t.Run(event+"/"+tc.name, func(t *testing.T) {
 				c := sampleSignedContract()

@@ -148,7 +148,7 @@ func TestListCompanyMembersInternal_UsesServiceRepoUnderRLS(t *testing.T) {
 	appRepo := &fakeAccountRepo{}
 	svcRepo := &fakeAccountRepo{byID: map[string]*account.Account{
 		"comp-rls": comp,
-		"owner-1":  {ID: "owner-1", Type: account.AccountTypeIndividual, Individual: &user.User{ID: "owner-1", FullName: "Owner Test", IsActive: true}},
+		"owner-1":  {ID: "owner-1", Type: account.AccountTypeIndividual, Individual: &user.User{ID: "owner-1", FullName: "Owner Test", Phone: "11999990000", IsActive: true}},
 	}}
 	svc := NewCompanyService(appRepo, &fakeCredentialRepo{}, nil, nil).WithServiceRepos(svcRepo, &fakeCredentialServiceRepo{})
 
@@ -156,7 +156,7 @@ func TestListCompanyMembersInternal_UsesServiceRepoUnderRLS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListCompanyMembersInternal: %v", err)
 	}
-	if len(members) != 1 || members[0].AccountID != "owner-1" {
+	if len(members) != 1 || members[0].AccountID != "owner-1" || members[0].Phone != "11999990000" {
 		t.Fatalf("unexpected members: %+v", members)
 	}
 }

@@ -30,3 +30,13 @@ func TestSourceEventLookupSelectsLatestActivePayout(t *testing.T) {
 	assert.Contains(t, query, "ORDER BY CREATED_AT DESC")
 	assert.Contains(t, query, "LIMIT 1")
 }
+
+func TestBuildPayoutOrderWhereMatchesSourceRefDealID(t *testing.T) {
+	where, args := buildPayoutOrderWhere("tenant-1", payout_order.ListFilter{
+		DealID:        "deal-123",
+		RecipientType: "broker",
+	})
+	assert.Contains(t, where, "(metadata->>'deal_id') = $2 OR (metadata->'source_ref'->>'deal_id') = $2")
+	assert.Contains(t, where, "(metadata->>'recipient_type') = $3")
+	assert.Equal(t, []any{"tenant-1", "deal-123", "broker"}, args)
+}

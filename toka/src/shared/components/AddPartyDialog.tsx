@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "../ui/command";
 import { Check, ChevronsUpDown, Loader2, X } from "lucide-react";
 import type { Lead } from "../data";
+import { leadSourceToApiLeadSource } from "../lib/leads/mappers";
 import type { CreatePartyDTO, PartyRole, DealType } from "../services/deal.service";
 import { leadService } from "../services/lead.service";
 import { parsePhoneBR, isValidCpfCnpj } from "../utils/masks";
@@ -73,16 +74,38 @@ export function AddPartyDialog({
   const [isPrimary, setIsPrimary] = useState(Boolean(defaultIsPrimary));
   const [leadComboOpen, setLeadComboOpen] = useState(false);
   const [searchLeadTerm, setSearchLeadTerm] = useState("");
-  const [suggestedLeads, setSuggestedLeads] = useState<Array<{ id: string; name?: string; email?: string; phone?: string }>>(initialLeads);
+  const [suggestedLeads, setSuggestedLeads] = useState<
+    Array<{ id: string; name?: string; email?: string; phone?: string; source?: string }>
+  >(initialLeads);
+  const [loadedLeadSnapshot, setLoadedLeadSnapshot] = useState<{
+    source?: string;
+    name: string;
+    email: string;
+    phone: string;
+  } | null>(null);
   const [searchingLeads, setSearchingLeads] = useState(false);
   const [initialFetched, setInitialFetched] = useState(false);
 
-  const loadFromLead = (lead: { id: string; name?: string; email?: string; phone?: string }) => {
+  const normalizeLeadSourceForApi = (raw?: string): string | undefined => {
+    if (!raw) return undefined;
+    return (leadSourceToApiLeadSource as Record<string, string>)[raw] ?? raw;
+  };
+
+  const loadFromLead = (lead: { id: string; name?: string; email?: string; phone?: string; source?: string }) => {
+    const nextName = lead.name ?? "";
+    const nextEmail = lead.email ?? "";
+    const nextPhone = parsePhoneBR(lead.phone ?? "");
     setSelectedLeadId(lead.id);
     setSelectedLeadLabel(lead.name || lead.email || lead.id);
-    setName(lead.name ?? "");
-    setEmail(lead.email ?? "");
-    setPhone(parsePhoneBR(lead.phone ?? ""));
+    setName(nextName);
+    setEmail(nextEmail);
+    setPhone(nextPhone);
+    setLoadedLeadSnapshot({
+      source: normalizeLeadSourceForApi(lead.source),
+      name: nextName.trim(),
+      email: nextEmail.trim(),
+      phone: nextPhone.trim(),
+    });
     setLeadComboOpen(false);
   };
 
@@ -93,6 +116,7 @@ export function AddPartyDialog({
     setEmail("");
     setPhone("");
     setDocValue("");
+    setLoadedLeadSnapshot(null);
     setRole(defaultRole ?? roles[0]);
     setIsPrimary(Boolean(defaultIsPrimary));
     setSearchLeadTerm("");
@@ -119,7 +143,11 @@ export function AddPartyDialog({
         setSearchingLeads(true);
         leadService
           .getAll({ limit: 10 })
-          .then((res) => setSuggestedLeads(res.data.map((l) => ({ id: l.id, name: l.name, email: l.email, phone: l.phone }))))
+          .then((res) =>
+            setSuggestedLeads(
+              res.data.map((l) => ({ id: l.id, name: l.name, email: l.email, phone: l.phone, source: l.source })),
+            ),
+          )
           .catch(() => setSuggestedLeads([]))
           .finally(() => setSearchingLeads(false));
         return;
@@ -133,7 +161,9 @@ export function AddPartyDialog({
       leadService
         .getAll({ search: searchLeadTerm, limit: 10 })
         .then((res) => {
-          setSuggestedLeads(res.data.map((l) => ({ id: l.id, name: l.name, email: l.email, phone: l.phone })));
+          setSuggestedLeads(
+            res.data.map((l) => ({ id: l.id, name: l.name, email: l.email, phone: l.phone, source: l.source })),
+          );
         })
         .catch(() => {
           setSuggestedLeads([]);
@@ -234,6 +264,7 @@ export function AddPartyDialog({
                   setName("");
                   setEmail("");
                   setPhone("");
+                  setLoadedLeadSnapshot(null);
                 }}
                 className="h-10 w-10 rounded-md border border-input bg-background flex items-center justify-center text-muted-foreground hover:bg-muted"
                 title="Limpar seleção"
@@ -261,8 +292,9 @@ export function AddPartyDialog({
             <PhoneInput value={phone} onChange={setPhone} placeholder="(00) 00000-0000" className={inputClassNames} />
           </div>
           <div className="space-y-1">
-            <Label>Documento (CPF/CNPJ)</Label>
+            <Label htmlFor="add-party-doc">Documento (CPF/CNPJ)</Label>
             <DocumentInput
+              id="add-party-doc"
               value={docValue}
               onChange={setDocValue}
               placeholder="000.000.000-00"
@@ -323,8 +355,17 @@ export function AddPartyDialog({
             disabled={!canSubmit}
             onClick={() => {
               const cleanDocDigits = (docValue || "").replace(/\D/g, "");
+              const manualFields: string[] = [];
+              if (loadedLeadSnapshot) {
+                if (name.trim() !== loadedLeadSnapshot.name) manualFields.push("name");
+                if (email.trim() !== loadedLeadSnapshot.email) manualFields.push("email");
+                if (phone.trim() !== loadedLeadSnapshot.phone) manualFields.push("phone");
+                if (docValue.trim() !== "") manualFields.push("document");
+              }
               onAdd({
                 lead_id: selectedLeadId || undefined,
+                lead_source: loadedLeadSnapshot?.source,
+                manual_fields: manualFields.length > 0 ? manualFields : undefined,
                 name: name.trim() || undefined,
                 email: email.trim() || undefined,
                 phone: phone.trim() || undefined,

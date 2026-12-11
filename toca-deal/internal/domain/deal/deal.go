@@ -92,8 +92,9 @@ type PartyRepresentation struct {
 const (
 	ProvenanceOCR       = "ocr"       // identificado pela IA a partir do OCR
 	ProvenanceAI        = "ai"        // auto-aplicado pela IA (alta confiança)
-	ProvenanceManual    = "manual"    // digitado por um humano
-	ProvenanceClient    = "client"    // preenchido pelo cliente no Portal
+	ProvenanceManual    = "manual"    // digitado/cadastrado manualmente no painel
+	ProvenanceWebsite   = "website"   // preenchido pelo cliente no site da imobiliária
+	ProvenanceClient    = "client"    // preenchido pela parte no Portal do Cliente
 	ProvenanceValidated = "validated" // confirmado/corrigido pelo operador
 )
 

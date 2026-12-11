@@ -91,12 +91,31 @@ func (r *documentPostgresRepository) ListByContract(ctx context.Context, contrac
 }
 
 func (r *documentPostgresRepository) ListByEntity(ctx context.Context, entityID string, entityType document.EntityType, tenantID string) ([]*document.Document, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	query := `
 		SELECT metadata
 		FROM deal.documents
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'entity_id') = $2 AND (metadata->>'entity_type') = $3
 		ORDER BY created_at DESC
-	`, tenantID, entityID, string(entityType))
+	`
+	args := []any{tenantID, entityID, string(entityType)}
+	if entityType == document.EntityAnalysis {
+		// Include deal/checklist and contract documents linked to Due Diligence criteria via analysis_links.
+		query = `
+			SELECT metadata
+			FROM deal.documents
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (
+			    ((metadata->>'entity_id') = $2 AND (metadata->>'entity_type') = $3)
+			    OR (
+			      ((metadata->>'entity_id') = $2 OR (metadata->>'analysis_deal_id') = $2)
+			      AND (CASE WHEN jsonb_typeof(metadata->'analysis_links') = 'array' THEN jsonb_array_length(metadata->'analysis_links') ELSE 0 END) > 0
+			    )
+			  )
+			ORDER BY created_at DESC
+		`
+	}
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 )
 
 // NewEnvelopeStartedHandler handles signature.envelope_started. Moves the
@@ -29,6 +31,12 @@ func NewEnvelopeStartedHandler(svc *ContractService) events.EventHandler {
 			return nil
 		}
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		if strings.EqualFold(stringField(payload, "kind"), "distrato") {
+			if err := svc.MarkDistratoEnvelopeStarted(ctx, tenantID, contractID, externalID); err != nil {
+				return fmt.Errorf("mark distrato envelope started %s: %w", contractID, err)
+			}
+			return nil
+		}
 		if err := svc.MarkEnvelopeStartedExternally(ctx, tenantID, contractID, externalID); err != nil {
 			return fmt.Errorf("mark envelope started %s: %w", contractID, err)
 		}
@@ -110,6 +118,12 @@ func NewEnvelopeFinishedHandler(svc *ContractService) events.EventHandler {
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
 		finishedAt := parseRFC3339(stringField(payload, "finished_at"))
 		signedDoc := stringField(payload, "signed_document_url")
+		if strings.EqualFold(stringField(payload, "kind"), "distrato") {
+			if _, err := svc.MarkDistratoSignedExternally(ctx, tenantID, contractID, externalID, finishedAt, signedDoc); err != nil {
+				return fmt.Errorf("mark distrato %s signed externally: %w", contractID, err)
+			}
+			return nil
+		}
 		if _, err := svc.MarkSignedExternally(ctx, tenantID, contractID, externalID, finishedAt, signedDoc); err != nil {
 			return fmt.Errorf("mark contract %s signed externally: %w", contractID, err)
 		}
@@ -135,7 +149,14 @@ func NewSignatureRefusedHandler(svc *ContractService) events.EventHandler {
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
 		signerID := stringField(payload, "signer_id")
 		reason := stringField(payload, "reason")
-		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, stringField(payload, "external_envelope_id"), signerID, reason); err != nil {
+		externalID := stringField(payload, "external_envelope_id")
+		if strings.EqualFold(stringField(payload, "kind"), "distrato") {
+			if err := svc.HandleDistratoSignatureOutcome(ctx, tenantID, contractID, externalID, contract.DistratoStatusRefused, reason); err != nil {
+				return fmt.Errorf("handle distrato refusal for %s: %w", contractID, err)
+			}
+			return nil
+		}
+		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, externalID, signerID, reason); err != nil {
 			return fmt.Errorf("handle refusal for %s: %w", contractID, err)
 		}
 		return nil
@@ -160,7 +181,14 @@ func NewSignatureExpiredHandler(svc *ContractService) events.EventHandler {
 			return nil
 		}
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
-		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, stringField(payload, "external_envelope_id"), "", "envelope expired (deadline)"); err != nil {
+		externalID := stringField(payload, "external_envelope_id")
+		if strings.EqualFold(stringField(payload, "kind"), "distrato") {
+			if err := svc.HandleDistratoSignatureOutcome(ctx, tenantID, contractID, externalID, contract.DistratoStatusExpired, "envelope expired (deadline)"); err != nil {
+				return fmt.Errorf("handle distrato expiration for %s: %w", contractID, err)
+			}
+			return nil
+		}
+		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, externalID, "", "envelope expired (deadline)"); err != nil {
 			return fmt.Errorf("handle expiration for %s: %w", contractID, err)
 		}
 		return nil
@@ -205,6 +233,12 @@ func NewSignedPDFPersistHandler(docs *DocumentService, amendmentLookup Amendment
 			return nil
 		}
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		if strings.EqualFold(stringField(payload, "kind"), "distrato") {
+			if err := docs.PersistSignedDistratoPDF(ctx, tenantID, contractID, signedDoc); err != nil {
+				return fmt.Errorf("persist signed distrato PDF for contract %s: %w", contractID, err)
+			}
+			return nil
+		}
 		if err := docs.PersistSignedContractPDF(ctx, tenantID, contractID, signedDoc); err != nil {
 			return fmt.Errorf("persist signed PDF for contract %s: %w", contractID, err)
 		}

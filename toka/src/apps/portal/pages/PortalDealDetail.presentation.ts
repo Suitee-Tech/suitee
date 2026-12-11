@@ -249,11 +249,12 @@ export function getPortalDealNextAction({
   }
 
   if (status === "CONTRACT") {
+    const isAmendment = Boolean(signature?.is_amendment);
     const myStatus = normalizeStatus(signature?.my_signer?.status);
     const pendingOthers = (signature?.other_signers ?? []).filter((signer) => normalizeStatus(signer.status) !== "SIGNED");
     if (myStatus === "SIGNED") {
       return {
-        title: pendingOthers.length > 0 ? "Aguardando as outras assinaturas" : "Contrato assinado",
+        title: pendingOthers.length > 0 ? "Aguardando as outras assinaturas" : isAmendment ? "Aditivo assinado" : "Contrato assinado",
         description:
           pendingOthers.length > 0
             ? `Sua parte está concluída. Ainda ${pendingOthers.length === 1 ? "falta 1 assinatura" : `faltam ${pendingOthers.length} assinaturas`}.`
@@ -265,12 +266,18 @@ export function getPortalDealNextAction({
       };
     }
     return {
-      title: signature?.has_envelope ? "Seu contrato está pronto" : "Contrato em preparação",
+      title: signature?.has_envelope
+        ? isAmendment ? "Seu aditivo está pronto" : "Seu contrato está pronto"
+        : isAmendment ? "Aditivo em preparação" : "Contrato em preparação",
       description: signature?.has_envelope
         ? "Revise e assine digitalmente para concluir sua participação."
-        : "A imobiliária está preparando o contrato. Você será avisado quando puder assinar.",
+        : isAmendment
+          ? "A imobiliária está preparando o aditivo contratual. Você será avisado quando puder assinar."
+          : "A imobiliária está preparando o contrato. Você será avisado quando puder assinar.",
       stage: "CONTRACT",
-      label: signature?.has_envelope ? "Assinar contrato" : "Acompanhar contrato",
+      label: signature?.has_envelope
+        ? isAmendment ? "Assinar aditivo" : "Assinar contrato"
+        : isAmendment ? "Acompanhar aditivo" : "Acompanhar contrato",
       action: "stage",
       tone: signature?.has_envelope ? "warning" : "info",
     };

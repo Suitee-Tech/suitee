@@ -225,7 +225,7 @@ func SetupRouter(
 	collectionHandler := NewCollectionHandler(collectionService)
 
 	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
-	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo)
+	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo).WithRentalRepo(rentalRepo)
 	utilityAccountHandler := NewUtilityAccountHandler(utilityAccountService)
 	utilityChargeHandler := NewUtilityChargeHandler(chargeService, utilityAccountService, transferService, txService)
 

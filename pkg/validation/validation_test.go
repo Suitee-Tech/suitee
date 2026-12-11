@@ -101,3 +101,23 @@ func TestExtract(t *testing.T) {
 		t.Fatalf("expected field name")
 	}
 }
+
+func TestParseCurrencyBRLInt(t *testing.T) {
+	cases := []struct {
+		in   string
+		want int
+		ok   bool
+	}{
+		{"R$ 4.165,00", 4165, true},
+		{"4165.80", 4166, true},
+		{"12.500", 12500, true},
+		{"8,500.25", 8500, true},
+		{"sem valor", 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := ParseCurrencyBRLInt(tc.in)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("ParseCurrencyBRLInt(%q) = (%d, %v), want (%d, %v)", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}

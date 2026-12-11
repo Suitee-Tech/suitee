@@ -21,6 +21,8 @@ import {
   type DocumentChecklistItem,
 } from "../../../../shared/data";
 import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
+import { suggestCriteriaForChecklistItem } from "../../../../shared/documents/analysisIntegration";
+import { ANALYSIS_CRITERION_LABELS, criteriaForParty, type AnalysisCriterion } from "../../../../shared/documents/types";
 import { toGatewayUrl } from "../../../../shared/services/api";
 import {
   dealService,
@@ -266,6 +268,29 @@ export function DocumentationTab({
       return;
     }
     setFormReview({ party: target, item });
+  };
+
+  const linkItemToAnalysis = async (
+    item: DocumentChecklistItem,
+    partyId: string,
+    criterion: AnalysisCriterion,
+    linkedDoc?: DocumentDTO,
+  ) => {
+    if (!dealId || !partyId) return;
+    try {
+      await dealService.linkAnalysisEvidence(dealId, partyId, {
+        checklist_item_id: item.id,
+        document_id: linkedDoc?.id,
+        criterion,
+      });
+      await Promise.all([
+        refreshExtractionDocs(),
+        queryClient.invalidateQueries({ queryKey: ["deal-analysis-documents", tenantId, dealId] }),
+      ]);
+      toast.success(`Documento associado ao critério ${ANALYSIS_CRITERION_LABELS[criterion]} na Análise.`);
+    } catch {
+      toast.error("Não foi possível associar o documento à análise.");
+    }
   };
 
   const requestExtraction = async (doc: DocumentDTO) => {
@@ -843,6 +868,19 @@ export function DocumentationTab({
               document={review.document}
               extraction={review.document.extraction}
               item={review.item}
+              suggestedAnalysisCriterion={
+                review.item
+                  ? suggestCriteriaForChecklistItem(
+                      review.item,
+                      criteriaForParty(review.party),
+                    )[0] ?? null
+                  : null
+              }
+              onLinkToAnalysis={
+                review.item && review.party
+                  ? (criterion) => linkItemToAnalysis(review.item!, review.party.id, criterion, review.document)
+                  : undefined
+              }
               onApprove={
                 review.item && canValidateDocuments
                   ? async () => {
@@ -1032,6 +1070,10 @@ export function DocumentationTab({
                       const partyLabel = item.partyId
                         ? `${PARTY_ROLE_LABELS[partyRoleById[item.partyId] as PartyDTO["role"]] ?? partyRoleById[item.partyId]} — ${partyNameById[item.partyId] ?? item.partyId}`
                         : null;
+                      const itemParty = item.partyId ? parties.find((p) => p.id === item.partyId) : undefined;
+                      const suggestedCriterion = itemParty
+                        ? suggestCriteriaForChecklistItem(item, criteriaForParty(itemParty))[0] ?? null
+                        : null;
 
                       return (
                         <ChecklistItemRow
@@ -1039,12 +1081,18 @@ export function DocumentationTab({
                           item={item}
                           partyLabel={partyLabel}
                           linkedDocument={linkedDocument}
+                          suggestedCriterion={suggestedCriterion}
                           extractionProcessing={extractionProcessing}
                           extractionReady={extractionReady}
                           canValidateDocuments={canValidateDocuments}
                           onOpenFile={() => openChecklistItemFile(item)}
                           onOpenReview={() => void openDocumentReview(item)}
                           onOpenFormReview={() => openFormReview(item)}
+                          onLinkToAnalysis={
+                            item.partyId
+                              ? (criterion) => void linkItemToAnalysis(item, item.partyId!, criterion, linkedDocument)
+                              : undefined
+                          }
                           onApprove={() => {
                             void updateChecklistItemStatus(dealId, item.id, "approved")
                               .then(() => toast.success(`"${item.name}" aprovado.`))

@@ -64,6 +64,7 @@ func TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates(t *testing
 			{name: "signed", status: contract.StatusSigned, externalID: "current-envelope", signerID: "sig-1"},
 			{name: "active", status: contract.StatusActive, externalID: "current-envelope", signerID: "sig-1"},
 			{name: "terminated", status: contract.StatusTerminated, externalID: "current-envelope", signerID: "sig-1"},
+			{name: "superseded contract", status: contract.StatusSuperseded, externalID: "current-envelope", signerID: "sig-1"},
 			{name: "expired contract", status: contract.StatusExpired, externalID: "current-envelope", signerID: "sig-1"},
 		} {
 			t.Run(eventName+"/"+tc.name, func(t *testing.T) {

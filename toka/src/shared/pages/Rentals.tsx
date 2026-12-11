@@ -10,12 +10,12 @@ import { unwrapApiData } from "../services/api";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { contractsKeys } from "../contracts/queries";
 import {
- Banknote, Bell, Building2, CheckCircle2, Download, Droplet, FileText,
- Flame, History, Receipt, Send, ShieldCheck, Zap,
+ Building2, Droplet, FileText, Flame, Receipt, ShieldCheck, Zap,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Button } from "../ui/button";
 import { Contract, ContractStatus } from "../contracts/types";
+import { isRentalContractType } from "../contracts/contractSelection";
 import { NovaCobrancaModal } from "../components/RentalCreateModals";
 import { MarkPaidModal } from "../components/MarkPaidModal";
 import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
@@ -36,10 +36,10 @@ import {
   useContractTransfersQuery,
   useMarkChargePaidMutation,
   useNotifyChargeMutation,
-  useAdjustContractMutation,
   useApproveTransferMutation,
   useProcessTransferMutation,
   useTerminateContractMutation,
+  rentalChargeConfigKey,
   useRentalChargeConfigQuery,
   useCreateRentalChargeConfigMutation,
   useUpdateRentalChargeConfigMutation,
@@ -56,6 +56,7 @@ import { UtilityAccountModal } from "../components/UtilityAccountModal";
 import { UtilityChargeModal } from "../components/UtilityChargeModal";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
+import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
 import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
 import type { ReminderRule } from "../services/reminderRule.service";
 import { formatCurrencyBRL, formatDateISOBRT, formatISODateBR, monthStartISOBRT, parseMoneyBR } from "../utils/format";
@@ -155,7 +156,7 @@ export function Rentals() {
    const term = deferredSearch.trim().toLowerCase();
    const filtered = contracts.filter((c) => {
      if (c.status === ContractStatus.DRAFT) return false;
-     if (c.type !== 'locacao' && c.type !== 'RENTAL') return false;
+     if (!isRentalContractType(c.type)) return false;
      if (statusFilter === 'Ativos') {
        const isActive = c.status === ContractStatus.SIGNED || c.status === ContractStatus.ACTIVE;
        if (!isActive) return false;
@@ -178,7 +179,7 @@ export function Rentals() {
  const activeContracts = useMemo(
    () => contracts.filter(
      (c) =>
-       (c.type === 'locacao' || c.type === 'RENTAL') &&
+       isRentalContractType(c.type) &&
        (c.status === ContractStatus.SIGNED || c.status === ContractStatus.ACTIVE)
    ),
    [contracts]
@@ -265,7 +266,7 @@ export function Rentals() {
  // Charges for the selected contract: pulled live from /charges via React
  // Query. The CRMContext path stayed too out-of-sync after pagamentos and
  // novas cobranças (it needed a manual refetch), so we go to the API.
- const { data: realCharges = [] } = useContractChargesQuery(selectedContract?.id);
+ const { data: realCharges = [] } = useContractChargesQuery(selectedContract?.id, selectedContract?.deal_id);
  const contractTransactions = useMemo(
    () => transactions.filter((transaction) => transaction.contractId === selectedContract?.id),
    [selectedContract?.id, transactions],
@@ -360,8 +361,25 @@ export function Rentals() {
    return [...apiCharges, ...txCharges].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
  }, [realCharges, receivableReconciliation, selectedContract]);
 
- // --- Repasses for the selected contract: /transfers via React Query ---
- const { data: realTransfers = [] } = useContractTransfersQuery(selectedContract?.id);
+ // --- Repasses for the selected contract chain: /transfers via React Query ---
+ const selectedContractTransferIds = useMemo(() => {
+   if (!selectedContract) return null;
+   const ids = new Set<string>([selectedContract.id]);
+   if (selectedContract.amends_contract_id) ids.add(selectedContract.amends_contract_id);
+   for (const amendment of selectedContract.amendments ?? []) {
+     if (amendment.new_contract_id) ids.add(amendment.new_contract_id);
+   }
+   if (selectedContract.deal_id) {
+     for (const item of contracts) {
+       if (item.deal_id === selectedContract.deal_id && item.id) {
+         ids.add(item.id);
+       }
+     }
+   }
+   const list = Array.from(ids);
+   return list.length > 1 ? list : selectedContract.id;
+ }, [contracts, selectedContract]);
+ const { data: realTransfers = [] } = useContractTransfersQuery(selectedContractTransferIds);
  const transferReconciliation = useMemo(
    () => reconcileTransferTransactions(realTransfers, contractTransactions),
    [contractTransactions, realTransfers],
@@ -493,7 +511,6 @@ export function Rentals() {
 
  const markChargePaidMutation = useMarkChargePaidMutation(selectedContract?.id);
  const notifyChargeMutation = useNotifyChargeMutation();
- const adjustContractMutation = useAdjustContractMutation();
  const approveTransferMutation = useApproveTransferMutation(selectedContract?.id);
  const processTransferMutation = useProcessTransferMutation(selectedContract?.id);
  const terminateContractMutation = useTerminateContractMutation();
@@ -1034,55 +1051,6 @@ export function Rentals() {
    navigate('/esteira');
  };
 
- // Reajuste form state. Initialised when the reajuste panel opens for a
- // contract; persisted across re-renders so users don't lose typing if they
- // pan the side panel.
- const [reajusteForm, setReajusteForm] = useState({ index: 'IGPM', percent: '', baseDate: '' });
-
- useEffect(() => {
-   if (activeModal === 'reajuste' && selectedContract) {
-     setReajusteForm({
-       index: selectedContract.adjust_index ?? selectedContract.index ?? 'IGPM',
-       percent: '',
-       baseDate: formatDateISOBRT(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)),
-     });
-   }
- }, [activeModal, selectedContract]);
-
- const reajustePreviewValue = useMemo(() => {
-   const pct = parseMoneyBR(reajusteForm.percent) ?? 0;
-   const base = Number(selectedContract?.value ?? 0);
-   return Number.isFinite(base) ? base + (base * pct) / 100 : 0;
- }, [reajusteForm.percent, selectedContract?.value]);
-
- const handleApplyReajuste = () => {
-   if (!selectedContract) return;
-   const pct = parseMoneyBR(reajusteForm.percent);
-   if (!pct || pct <= 0) {
-     toast.error("Informe o percentual do reajuste");
-     return;
-   }
-   if (!reajusteForm.baseDate) {
-     toast.error("Selecione a próxima data de reajuste");
-     return;
-   }
-   adjustContractMutation.mutate(
-     {
-       id: selectedContract.id,
-       data: {
-         value: reajustePreviewValue,
-         adjust_index: reajusteForm.index,
-         next_adjustment: reajusteForm.baseDate,
-       },
-     },
-     {
-       onSuccess: () => {
-         setActiveModal('none');
-       },
-     }
-   );
- };
-
  const handleApproveRepasse = async (repasseId: string) => {
    const repasse = repasses.find((item) => item.id === repasseId);
    if (!repasse || repasse.action !== 'approve') {
@@ -1370,7 +1338,6 @@ export function Rentals() {
  settingsTab={settingsTab}
  setSettingsTab={setSettingsTab}
  formatCurrency={formatCurrency}
- adjustContractMutation={adjustContractMutation}
  utilityAccounts={utilityAccounts}
  utilityAccountsLoading={utilityAccountsLoading}
  updateUtilityAccountMutation={updateUtilityAccountMutation}
@@ -1405,11 +1372,26 @@ export function Rentals() {
  handleSaveChargeConfig={handleSaveChargeConfig}
  handleGenerateCharges={handleGenerateCharges}
  chargeConfigLocked={chargeConfigLocked}
- reajusteForm={reajusteForm}
- setReajusteForm={setReajusteForm}
- reajustePreviewValue={reajustePreviewValue}
- handleApplyReajuste={handleApplyReajuste}
  />
+ {selectedContract && (
+   <ReadjustContractPanel
+     open={activeModal === 'reajuste'}
+     onClose={() => setActiveModal('none')}
+     contract={selectedContract}
+     onCompleted={(updated) => {
+       queryClient.setQueryData<Contract[]>(contractsKeys.list(tenantId), (current = []) =>
+         current.map((contract) => (contract.id === updated.id ? updated : contract)),
+       );
+       void queryClient.invalidateQueries({ queryKey: contractsKeys.detail(updated.id, tenantId) });
+       void queryClient.invalidateQueries({ queryKey: contractsKeys.list(tenantId) });
+       void queryClient.invalidateQueries({ queryKey: contractsKeys.charges(updated.id, tenantId) });
+       void queryClient.invalidateQueries({ queryKey: ["contracts", tenantId ?? "no-tenant", updated.id] });
+       void queryClient.invalidateQueries({ queryKey: rentalChargeConfigKey(updated.id, tenantId) });
+       void queryClient.invalidateQueries({ queryKey: ["rentals", tenantId ?? "no-tenant"] });
+       setActiveModal('none');
+     }}
+   />
+ )}
 
  {/* Creation Modals */}
  {activeModal === 'novaCobranca' && selectedContract && (

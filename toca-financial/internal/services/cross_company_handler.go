@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
@@ -62,6 +63,10 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 // materialized here so SALE composition freeze includes them; net_commission
 // royalties are deferred to HandleRoyalty after broker commissions exist.
 func (h *CrossCompanyHandler) HandleSplit(ctx context.Context, in ContractFinancialsInput) error {
+	if in.Payload != nil && strings.TrimSpace(in.Payload.AmendsContractID) != "" {
+		log.Printf("[INFO] cross-company split skipped on amendment %s (amends %s, deal %s)", in.Payload.ContractID, in.Payload.AmendsContractID, in.Payload.DealID)
+		return nil
+	}
 	if h.crossRepo == nil {
 		return nil
 	}
@@ -162,6 +167,9 @@ func (h *CrossCompanyHandler) HandleSplit(ctx context.Context, in ContractFinanc
 // HandleRoyalty records net_commission franchise royalties AFTER
 // BrokerCommissionHandler has materialized the deal commissions.
 func (h *CrossCompanyHandler) HandleRoyalty(ctx context.Context, in ContractFinancialsInput) error {
+	if in.Payload != nil && strings.TrimSpace(in.Payload.AmendsContractID) != "" {
+		return nil
+	}
 	if h.crossRepo == nil || in.CrossCompany == nil || in.CrossCompany.PartnershipID == "" {
 		return nil
 	}

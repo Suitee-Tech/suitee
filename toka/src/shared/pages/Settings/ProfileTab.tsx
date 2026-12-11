@@ -11,6 +11,7 @@ import { WeeklyHoursGrid, type BusinessHoursValue } from "../../components/Weekl
 import { MultiSelectTagPicker } from "../../components/MultiSelectTagPicker";
 import { DEFAULT_QUAL_FIELDS, extractCapabilityOptions } from "../../components/QualificationFormBuilder";
 import { settingsService } from "../../services/settings.service";
+import { unwrapApiData } from "../../services/api";
 import { leadService, type QualField, type QualRoutingConfig } from "../../services/lead.service";
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../../services/broker.service";
 import { formatPhoneBR, parsePhoneBR } from "../../utils/masks";
@@ -35,10 +36,11 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   const [brokerQualSaving, setBrokerQualSaving] = useState(false);
   const [brokerQualSnapshot, setBrokerQualSnapshot] = useState("");
   const [brokerQual, setBrokerQual] = useState<{
+    creci: string;
     specialties: string[];
     regions: string[];
     businessHours: BusinessHoursValue;
-  }>({ specialties: [], regions: [], businessHours: null });
+  }>({ creci: "", specialties: [], regions: [], businessHours: null });
   const [brokerQualOptions, setBrokerQualOptions] = useState<{ specialties: string[]; regions: string[] }>({
     specialties: [],
     regions: [],
@@ -48,6 +50,11 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   const [passwordData, setPasswordData] = useState({ current: "", new: "", confirm: "" });
   const [passwordError, setPasswordError] = useState("");
   const bioId = useId();
+  const nameId = useId();
+  const emailId = useId();
+  const phoneId = useId();
+  const creciId = useId();
+  const hoursLabelId = useId();
   const passwordCurrentId = useId();
   const passwordNewId = useId();
   const passwordConfirmId = useId();
@@ -73,6 +80,8 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadedBrokerPhoneRef = useRef<string | null>(null);
+  const hasBrokerRecordRef = useRef(false);
   // true depois que o usuário edita qualquer campo: o formulário passa a ser
   // a fonte da verdade até desmontar (a aba remonta ao navegar e re-semeia).
   const profileEditedRef = useRef(false);
@@ -92,7 +101,8 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     }
   };
 
-  const snapshotBrokerQual = (v: { specialties: string[]; regions: string[]; businessHours: BusinessHoursValue }) => {
+  const snapshotBrokerQual = (v: { creci?: string; specialties: string[]; regions: string[]; businessHours: BusinessHoursValue }) => {
+    const cr = String(v.creci || "").trim();
     const sp = Array.from(new Set((v.specialties ?? []).map((s) => String(s || "").trim()).filter(Boolean))).sort((a, b) =>
       a.localeCompare(b),
     );
@@ -100,7 +110,64 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       a.localeCompare(b),
     );
     const bh = v.businessHours ?? null;
-    return JSON.stringify({ specialties: sp, regions: rg, businessHours: bh });
+    return JSON.stringify({ creci: cr, specialties: sp, regions: rg, businessHours: bh });
+  };
+
+  const persistBrokerQualification = async (options?: { qualDirty?: boolean }) => {
+    if (!user?.id) return;
+    const normalizedPhone = parsePhoneBR(profile.phone);
+    const qualDirty =
+      options?.qualDirty ?? Boolean(brokerQualSnapshot && brokerQualSnapshot !== snapshotBrokerQual(brokerQual));
+    if (!hasBrokerRecordRef.current && !qualDirty) return;
+    const currentBrokerPhone = loadedBrokerPhoneRef.current !== null ? parsePhoneBR(loadedBrokerPhoneRef.current) : "";
+    const phoneNeedsSync = hasBrokerRecordRef.current
+      ? currentBrokerPhone !== normalizedPhone
+      : qualDirty && normalizedPhone !== "";
+
+    if (!qualDirty && !phoneNeedsSync) return;
+
+    const qualFields = {
+      creci: brokerQual.creci.trim(),
+      specialties: brokerQual.specialties,
+      regions: brokerQual.regions,
+      business_hours: (brokerQual.businessHours as BusinessHoursDTO) ?? undefined,
+    };
+    const payload = qualDirty
+      ? { ...qualFields, ...(phoneNeedsSync ? { phone: normalizedPhone } : {}) }
+      : { phone: normalizedPhone };
+
+    const writeSelf = async () => {
+      if (!canWriteBrokers) {
+        await brokerService.updateMyQualification(payload);
+        return;
+      }
+      try {
+        await brokerService.update(user.id, payload);
+      } catch (err: any) {
+        if (err?.response?.status !== 404) throw err;
+        await brokerService.create({
+          id: user.id,
+          name: profile.name.trim() || user.fullname || user.email || "Corretor",
+          role: (user as any).functional_role || user.role || "corretor",
+          email: user.email || "",
+          active: true,
+          ...(qualDirty ? qualFields : {}),
+          ...(normalizedPhone ? { phone: normalizedPhone } : {}),
+        });
+      }
+    };
+
+    try {
+      await writeSelf();
+    } catch (err) {
+      if (qualDirty) throw err;
+      return;
+    }
+
+    if (qualDirty) setBrokerQualSnapshot(snapshotBrokerQual(brokerQual));
+    hasBrokerRecordRef.current = true;
+    if (phoneNeedsSync) loadedBrokerPhoneRef.current = normalizedPhone;
+    refreshBrokers().catch(() => {});
   };
 
   useImperativeHandle(ref, () => ({
@@ -114,20 +181,8 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         avatar_url: profile.avatarPreview || undefined,
       });
 
-      if (user?.id && brokerQualSnapshot && brokerQualSnapshot !== snapshotBrokerQual(brokerQual)) {
-        const payload = {
-          specialties: brokerQual.specialties,
-          regions: brokerQual.regions,
-          business_hours: (brokerQual.businessHours as BusinessHoursDTO) ?? undefined,
-        };
-        if (canWriteBrokers) {
-          await brokerService.update(user.id, payload);
-        } else {
-          await brokerService.updateMyQualification(payload);
-        }
-        setBrokerQualSnapshot(snapshotBrokerQual(brokerQual));
-      }
-      refreshBrokers().catch(() => {});
+      const qualDirty = !!(user?.id && brokerQualSnapshot && brokerQualSnapshot !== snapshotBrokerQual(brokerQual));
+      await persistBrokerQualification({ qualDirty });
     },
   }));
 
@@ -137,10 +192,30 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       if (!user?.id) return;
       setBrokerQualLoading(true);
       try {
-        const [cfg, brokerResp] = await Promise.all([leadService.getRouletteConfig(), brokerService.getById(user.id)]);
+        const loadOwnBroker = async (): Promise<BrokerDTO | null> => {
+          try {
+            const res = await brokerService.getMyBroker();
+            const dto = unwrapApiData<BrokerDTO | null>(res) ?? null;
+            if (dto) return dto;
+          } catch (err: any) {
+            if (err?.response?.status === 404) return null;
+          }
+          try {
+            const fallbackRes = await brokerService.getById(user.id);
+            return unwrapApiData<BrokerDTO | null>(fallbackRes) ?? null;
+          } catch {
+            return null;
+          }
+        };
+
+        const [cfgResult, brokerResult] = await Promise.allSettled([
+          leadService.getRouletteConfig(),
+          loadOwnBroker(),
+        ]);
         if (!active) return;
 
-        const broker = (brokerResp.data?.data || (brokerResp.data as any) || (brokerResp as any).data) as BrokerDTO | null;
+        const cfg = cfgResult.status === "fulfilled" ? cfgResult.value : null;
+        const broker = brokerResult.status === "fulfilled" ? brokerResult.value : null;
         const fields: QualField[] =
           Array.isArray((cfg as any)?.qualFields) && (cfg as any).qualFields.length > 0
             ? ((cfg as any).qualFields as QualField[])
@@ -148,15 +223,17 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         const routing = ((cfg as any)?.qualRouting as QualRoutingConfig | undefined) ?? null;
 
         const next = {
+          creci: typeof broker?.creci === "string" ? broker.creci : "",
           specialties: Array.isArray(broker?.specialties) ? broker!.specialties : [],
           regions: Array.isArray(broker?.regions) ? broker!.regions : [],
           businessHours: ((broker?.business_hours as BusinessHoursDTO) ?? null) as BusinessHoursValue,
         };
+        hasBrokerRecordRef.current = Boolean(broker);
+        loadedBrokerPhoneRef.current = broker ? (typeof broker.phone === "string" ? broker.phone : "") : null;
         setBrokerQual(next);
         setBrokerQualSnapshot(snapshotBrokerQual(next));
 
         setBrokerQualOptions(extractCapabilityOptions(fields, routing, [next]));
-      } catch {
       } finally {
         if (active) setBrokerQualLoading(false);
       }
@@ -167,18 +244,28 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     };
   }, [user?.id]);
 
+  const seedUserId = user?.id ?? "";
+  const seedUserName = user?.fullname || (user as any)?.name || "";
+  const seedUserEmail = user?.email || "";
+  const seedUserPhone = (user as any)?.phone || "";
+  const seedUserBio = (user as any)?.bio || "";
+  const seedUserAvatarUrl = (user as any)?.avatar_url || "";
+
   useEffect(() => {
     // Semeia o formulário a partir do contexto de auth APENAS até o primeiro
     // toque de edição. Depois disso o objeto `user` fica stale (ele só muda no
     // refresh pós-save) e qualquer re-sync sobrescreveria o que o usuário
     // digitou — era isso que impedia editar o nome completo.
-    if (!user || profileEditedRef.current) return;
+    if (!seedUserId || profileEditedRef.current) return;
     setProfile((prev) => ({
       ...prev,
-      name: user.fullname || (user as any).name || prev.name,
-      email: user.email || prev.email,
+      name: seedUserName || prev.name,
+      email: seedUserEmail || prev.email,
+      phone: seedUserPhone || prev.phone,
+      bio: seedUserBio || prev.bio,
+      avatarPreview: seedUserAvatarUrl || prev.avatarPreview,
     }));
-  }, [user]);
+  }, [seedUserId, seedUserName, seedUserEmail, seedUserPhone, seedUserBio, seedUserAvatarUrl]);
 
   const update = <K extends keyof typeof profile>(key: K, value: (typeof profile)[K]) => {
     profileEditedRef.current = true;
@@ -215,19 +302,19 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nome Completo <span aria-hidden="true" className="text-status-critical">*</span></label>
-              <SettingsInput ariaLabel="Nome Completo" required value={profile.name} onChange={(v) => update("name", v)} />
+              <label htmlFor={nameId} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nome Completo <span aria-hidden="true" className="text-status-critical">*</span></label>
+              <SettingsInput id={nameId} ariaLabel="Nome Completo" required value={profile.name} onChange={(v) => update("name", v)} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">E-mail (Login) <span aria-hidden="true" className="text-status-critical">*</span></label>
-              <SettingsInput ariaLabel="E-mail (Login)" required value={profile.email} onChange={(v) => update("email", v)} type="email" disabled />
+              <label htmlFor={emailId} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">E-mail (Login) <span aria-hidden="true" className="text-status-critical">*</span></label>
+              <SettingsInput id={emailId} ariaLabel="E-mail (Login)" required value={profile.email} onChange={(v) => update("email", v)} type="email" disabled />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Telefone <span aria-hidden="true" className="text-status-critical">*</span></label>
-              <SettingsInput ariaLabel="Telefone" required value={formatPhoneBR(profile.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} />
+              <label htmlFor={phoneId} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Telefone <span aria-hidden="true" className="text-status-critical">*</span></label>
+              <SettingsInput id={phoneId} ariaLabel="Telefone" required value={formatPhoneBR(profile.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Cargo / Papel</label>
+              <span className="block text-xs font-bold text-muted-foreground uppercase tracking-wider">Cargo / Papel</span>
               <div className="px-3 py-2.5 bg-muted border border-border rounded-xl text-sm text-muted-foreground font-medium capitalize">
                 {user?.permission === "admin" || user?.permission === "owner" ? "Administrador" : user?.permission || user?.role || "Usuário"}
               </div>
@@ -254,6 +341,19 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         ) : (
           <div className="space-y-6">
             <div className="grid gap-5">
+              <div className="space-y-1.5 max-w-sm">
+                <label htmlFor={creciId} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">CRECI</label>
+                <SettingsInput
+                  id={creciId}
+                  ariaLabel="CRECI"
+                  value={brokerQual.creci}
+                  onChange={(v) => {
+                    setBrokerQual((prev) => ({ ...prev, creci: v }));
+                    onChange();
+                  }}
+                  placeholder="Ex: CRECI-SP 123456-F"
+                />
+              </div>
               <MultiSelectTagPicker
                 label="Especialidades"
                 value={brokerQual.specialties}
@@ -279,8 +379,8 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Horário para receber leads</label>
-              <div className="rounded-2xl border border-border bg-card p-4">
+              <span id={hoursLabelId} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider">Horário para receber leads</span>
+              <div role="group" aria-labelledby={hoursLabelId} className="rounded-2xl border border-border bg-card p-4">
                 <WeeklyHoursGrid
                   value={brokerQual.businessHours}
                   onChange={(next) => {
@@ -311,19 +411,8 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
                     if (brokerQualSaving) return;
                     setBrokerQualSaving(true);
                     try {
-                      const payload = {
-                        specialties: brokerQual.specialties,
-                        regions: brokerQual.regions,
-                        business_hours: (brokerQual.businessHours as BusinessHoursDTO) ?? undefined,
-                      };
-                      if (canWriteBrokers) {
-                        await brokerService.update(user.id, payload);
-                      } else {
-                        await brokerService.updateMyQualification(payload);
-                      }
-                      setBrokerQualSnapshot(snapshotBrokerQual(brokerQual));
+                      await persistBrokerQualification({ qualDirty: true });
                       toast.success("Qualificação atualizada");
-                      refreshBrokers().catch(() => {});
                     } catch {
                       toast.error("Erro ao atualizar qualificação");
                     } finally {

@@ -93,18 +93,20 @@ if [ -n "${NEXT_PRIVATE_DATABASE_URL:-}" ]; then
   '
 fi
 
-# Aplicar patch de pt-BR - procura em dois locais possíveis
-if [ -f "/docker-patches/patch-ptbr.sh" ]; then
-  sh /docker-patches/patch-ptbr.sh
-elif [ -f "/data/patch-ptbr.sh" ]; then
-  sh /data/patch-ptbr.sh
+PATCH_SH="/docker-patches/patch-ptbr.sh"
+if [ ! -f "$PATCH_SH" ] && [ -f "/data/patch-ptbr.sh" ]; then
+  PATCH_SH="/data/patch-ptbr.sh"
 fi
 
-# Em desenvolvimento local com Postgres pronto, garante schema migrado e provisiona
-# API token/webhook idempotentes para evitar 401 Invalid token pós-reset.
-# Se a tabela "ApiToken" já existe, pula a segunda execução lenta do Prisma
-# aqui (start.sh executa `prisma migrate deploy` logo em seguida).
-if [ -f "/docker-patches/bootstrap-local.mjs" ] && [ -n "${DOCUMENSO_BOOTSTRAP_API_KEY:-}" ]; then
+# Garante patches pt-BR nos arquivos (no-op rápido quando já embutido no build da imagem)
+if [ -f "$PATCH_SH" ]; then
+  sh "$PATCH_SH" --files-only
+fi
+
+# Garante schema migrado antes de aplicar defaults/branding no banco e bootstrap local.
+# Se "OrganisationGlobalSettings" e "ApiToken" já existem, pula a primeira execução
+# lenta do Prisma aqui (start.sh executa `prisma migrate deploy` logo em seguida).
+if [ -n "${NEXT_PRIVATE_DATABASE_URL:-${NEXT_PRIVATE_DIRECT_DATABASE_URL:-}}" ]; then
   (
     cd /app/apps/remix && \
     export NEXT_PRIVATE_DIRECT_DATABASE_URL="${NEXT_PRIVATE_DIRECT_DATABASE_URL:-$NEXT_PRIVATE_DATABASE_URL}" && \
@@ -112,14 +114,23 @@ if [ -f "/docker-patches/bootstrap-local.mjs" ] && [ -n "${DOCUMENSO_BOOTSTRAP_A
       const { Client } = require("pg");
       const c = new Client(process.env.NEXT_PRIVATE_DIRECT_DATABASE_URL);
       c.connect()
+        .then(() => c.query("SELECT 1 FROM \"OrganisationGlobalSettings\" LIMIT 1"))
         .then(() => c.query("SELECT 1 FROM \"ApiToken\" LIMIT 1"))
         .then(() => c.end().then(() => process.exit(0)))
         .catch(() => c.end().catch(() => {}).then(() => process.exit(1)));
     ' 2>/dev/null; then
       npx prisma migrate deploy --schema /app/packages/prisma/schema.prisma
     fi && \
-    node /docker-patches/bootstrap-local.mjs
-  ) || echo "[documenso] aviso: bootstrap local falhou; prosseguindo com start.sh"
+    if [ -f "/docker-patches/bootstrap-local.mjs" ] && [ -n "${DOCUMENSO_BOOTSTRAP_API_KEY:-}" ]; then
+      node /docker-patches/bootstrap-local.mjs
+    fi
+  ) || echo "[documenso] aviso: pré-migração/bootstrap falhou; prosseguindo com start.sh"
+fi
+
+# Sincroniza defaults pt-BR / America/Sao_Paulo / dd/MM/yyyy HH:mm e branding no banco
+# em qualquer ambiente (após migrations/bootstrap garantirem que as tabelas existem).
+if [ -f "$PATCH_SH" ]; then
+  sh "$PATCH_SH" --db-only || echo "[documenso] aviso: patch pt-BR no banco falhou; prosseguindo com start.sh"
 fi
 
 # Continuar com o start.sh original

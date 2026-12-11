@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ContractStatus } from "../contracts/types";
 import { buildContractVariableData } from "./contractVariableData";
 
 /**
@@ -88,24 +89,31 @@ describe("buildContractVariableData · vocabulário e qualificação", () => {
     const data = buildContractVariableData({
       ...rentalArgs, defaultDueDay: 10, contract: null,
       dealDetails: { id: "d1", type: "RENT", value: 3430, parties: [
-        { id: "t1", role: "tenant", name: "Maria", document: "123", email: "maria@example.com", is_primary: true,
+        { id: "t1", role: "tenant", name: "Maria", document: "123", email: "maria@example.com", phone: "11999990001", is_primary: true,
           birth_date: "1990-04-30", representation: { type: "attorney", representative_party_id: "a1", requires_principal_signature: true, allow_representative_proposal: false },
-          custom_fields: { rg: "RG123", nacionalidade: "Brasileira", estado_civil: "Casada", profissao: "Arquiteta", logradouro: "Rua A", numero: "45", bairro: "Centro", cidade: "São Paulo", uf: "SP", cep: "01000-000" } },
-        { id: "s1", role: "spouse", spouse_of_party_id: "t1", name: "José", document: "456", email: "jose@example.com" },
-        { id: "a1", role: "attorney", name: "Ana", document: "789", email: "ana@example.com" },
+          custom_fields: { rg: "RG123", orgao_expedidor: "SSP/SP", nacionalidade: "Brasileira", estado_civil: "Casada", regime_bens: "Comunhão parcial", naturalidade: "Campinas/SP", profissao: "Arquiteta", logradouro: "Rua A", numero: "45", bairro: "Centro", cidade: "São Paulo", uf: "SP", cep: "01000-000" } },
+        { id: "s1", role: "spouse", spouse_of_party_id: "t1", name: "José", document: "456", email: "jose@example.com", phone: "11988880002" },
+        { id: "a1", role: "attorney", name: "Ana", document: "789", email: "ana@example.com", phone: "11977770003" },
         { id: "o1", role: "owner", name: "Empresa A", custom_fields: { razao_social: "Empresa A Ltda", inscricao_estadual: "IE123" }, is_primary: true },
       ] } as never,
     });
     expect(data.tenant_nationality).toBe("Brasileira");
     expect(data.buyer_name).toBe("Maria");
     expect(data.tenant_marital_status).toBe("Casada");
+    expect(data.tenant_marital_regime).toBe("Comunhão parcial");
+    expect(data.tenant_birth_place).toBe("Campinas/SP");
     expect(data.tenant_identity_document).toBe("RG123");
+    expect(data.tenant_rg_issuer).toBe("SSP/SP");
     expect(data.tenant_occupation).toBe("Arquiteta");
     expect(data.tenant_address).toBe("Rua A, 45, Centro, São Paulo - SP, CEP 01000-000");
     expect(data.tenant_birth_date_iso).toBe("1990-04-30");
     expect(data.tenants[0].birth_date_iso).toBe("1990-04-30");
     expect(data.tenant_spouse_name).toBe("José");
+    expect(data.tenant_spouse_phone).toBe("(11) 98888-0002");
     expect(data.tenant_representative_name).toBe("Ana");
+    expect(data.tenant_representative_phone).toBe("(11) 97777-0003");
+    expect(data.tenants_emails_list).toBe("maria@example.com");
+    expect(data.tenants_phones_list).toBe("(11) 99999-0001");
     expect(data.attorneys[0].represented_party_names_list).toBe("Maria");
     expect(data.landlord_company_legal_name).toBe("Empresa A Ltda");
     expect(data.landlord_company_state_registration).toBe("IE123");
@@ -346,5 +354,522 @@ describe("buildContractVariableData · valores semânticos traduzidos", () => {
       contract: null,
     });
     expect(uncreatedSaleContractData.contract_type).toBe("Venda");
+  });
+
+  it("applies CPF/CNPJ, phone, CEP, and BRL currency masks across automatic contract variables", () => {
+    const maskedData = buildContractVariableData({
+      ...rentalArgs,
+      defaultDueDay: 10,
+      dealDetails: {
+        id: "deal-mask-1",
+        type: "SALE",
+        value: 850000,
+        parties: [
+          {
+            id: "buyer-1",
+            lead_id: "lead-buyer-1",
+            role: "buyer",
+            is_primary: true,
+            name: "Ana Compradora",
+            document: "68420573108",
+            phone: "+5511928384433",
+          },
+          {
+            id: "seller-1",
+            lead_id: "lead-seller-1",
+            role: "seller",
+            is_primary: true,
+            name: "Imobiliária Vendedora Ltda",
+            document: "12345678000190",
+            phone: "1132324455",
+          },
+        ],
+      } as never,
+      buyerLead: {
+        id: "lead-buyer-1",
+        name: "Ana Compradora",
+        qualification: {
+          identity_document: "548923179",
+          address_street: "Rua das Acácias",
+          address_number: "240",
+          address_postal_code: "01310100",
+          spouse_document: "98765432100",
+        },
+      } as never,
+      sellerLead: {
+        id: "lead-seller-1",
+        name: "Imobiliária Vendedora Ltda",
+        qualification: {
+          representative_document: "11122233344",
+        },
+      } as never,
+      property: {
+        id: "prop-mask-1",
+        title: "Casa Centro",
+        address: {
+          street: "Av. Paulista",
+          number: "1000",
+          city: "São Paulo",
+          state: "SP",
+          postal_code: "01310100",
+        },
+        pricing: { sale_price: 850000 },
+      } as never,
+      company: {
+        id: "comp-1",
+        name: "Suitee Negócios",
+        tax_id: "12345678000190",
+        phone: "11988776655",
+        address: {
+          street: "Rua da Consolação",
+          number: "500",
+          city: "São Paulo",
+          state: "SP",
+          zip_code: "01301000",
+        },
+      } as never,
+      contract: {
+        id: "ctr-1",
+        type: "SALE",
+        value: 850000,
+        late_fee_pct: 2,
+      } as never,
+    });
+
+    expect(maskedData.buyer_document).toBe("684.205.731-08");
+    expect(maskedData.buyer_phone).toBe("(11) 92838-4433");
+    expect(maskedData.buyer_identity_document).toBe("548923179");
+    expect(maskedData.buyer_address_postal_code).toBe("01310-100");
+    expect(maskedData.buyer_address).toContain("CEP 01310-100");
+    expect((maskedData.buyer as Record<string, unknown>).spouse_document).toBe("987.654.321-00");
+    expect(maskedData.seller_document).toBe("12.345.678/0001-90");
+    expect(maskedData.seller_phone).toBe("(11) 3232-4455");
+    expect((maskedData.seller as Record<string, unknown>).representative_document).toBe("111.222.333-44");
+    expect(maskedData.sellers_documents_list).toBe("12.345.678/0001-90");
+    expect(maskedData.property_postal_code).toBe("01310-100");
+    expect(maskedData.property_zip).toBe("01310-100");
+    expect(maskedData.property_address).toContain("CEP 01310-100");
+    expect(maskedData.company_document).toBe("12.345.678/0001-90");
+    expect(maskedData.company_phone).toBe("(11) 98877-6655");
+    expect(maskedData.company_address).toContain("CEP 01301-000");
+    expect(maskedData.contract_late_fee_pct).toBe("2");
+  });
+
+  it("populates company CRECI/settings, notary legal metadata, composite sale billing draft, broker split/registrations, and due diligence income", () => {
+    const norm = (v: unknown) => String(v ?? "").replace(/\u00a0/g, " ");
+    const data = buildContractVariableData({
+      ...rentalArgs,
+      defaultDueDay: 10,
+      contract: null,
+      dealDetails: {
+        id: "deal-rich-1",
+        type: "SALE",
+        status: "CONTRACT",
+        value: 1000000,
+        broker_id: "b-close",
+        parties: [
+          {
+            id: "buyer-rich",
+            role: "buyer",
+            is_primary: true,
+            name: "Lucas",
+            due_diligence: { status: "APPROVED", cnd_status: "OK", monthly_income: 32000 },
+          },
+        ],
+        proposals: [
+          {
+            id: "prop-rich",
+            value: 980000,
+            down_payment: 100000,
+            installments: 10,
+            status: "ACCEPTED",
+            payment_method: "FINANCING",
+            created_at: "2026-10-01T00:00:00Z",
+          },
+        ],
+        broker_participations: [
+          { broker_id: "b-cap", role: "captador", percentage: 40 },
+          { broker_id: "b-vis", role: "visitador", percentage: 20 },
+          { broker_id: "b-close", role: "fechamento", percentage: 40 },
+        ],
+      } as never,
+      property: {
+        id: "prop-rich-1",
+        title: "Cobertura",
+        legal: {
+          registration_number: "Matrícula 99.100",
+          notary_office: "3º Oficial de Registro de Imóveis",
+          deed_status: "regular",
+        },
+        pricing: {
+          sale_price: { current_amount: 1000000 },
+          rent_price: { current_amount: 5000 },
+          condominium_fee: { current_amount: 1200 },
+          property_tax: { current_amount: 350 },
+        },
+        capturing_brokers: [
+          { id: "b-cap", role: "captador", creci: "CRECI-SP 55110-F" },
+          { id: "b-close", role: "fechamento", creci: "CRECI-SP 77880-F" },
+        ],
+      } as never,
+      company: {
+        id: "comp-1",
+        name: "Horizonte",
+        legal_name: "Horizonte Negócios Ltda.",
+        tax_id: "12345678000190",
+        email: "oi@horizonte.test",
+        phone: "1130459000",
+        type: "imobiliaria",
+        is_active: true,
+        address: {
+          street: "Av. Paulista",
+          number: "1500",
+          complement: "Sala 10",
+          district: "Bela Vista",
+          city: "São Paulo",
+          state: "SP",
+          zip_code: "01310200",
+        },
+      },
+      companySettings: {
+        creci: "CRECI-SP 042180-J",
+        website: "https://horizonte.test",
+      },
+      brokersById: {
+        "b-cap": {
+          id: "b-cap",
+          name: "Captador Teste",
+          role: "corretor",
+          active: true,
+          tenant_id: "t1",
+          created_at: "",
+          updated_at: "",
+          phone: "11999991111",
+        },
+        "b-vis": {
+          id: "b-vis",
+          name: "Visitador Teste",
+          role: "corretor",
+          active: true,
+          tenant_id: "t1",
+          created_at: "",
+          updated_at: "",
+          phone: "11988882222",
+          creci: "CRECI-SP 33440-F",
+        },
+        "b-close": {
+          id: "b-close",
+          name: "Fechamento Teste",
+          role: "corretor",
+          active: true,
+          tenant_id: "t1",
+          created_at: "",
+          updated_at: "",
+          phone: "11977773333",
+        },
+      },
+      financialDefaults: {
+        admin_fee_pct: 8,
+        default_late_fee_pct: 2.5,
+        default_monthly_interest_pct: 1,
+        default_commission_pct_sale: 6,
+      },
+      rentalChargeConfig: {
+        id: "rcc-1",
+        contract_id: "c-1",
+        tenant_id: "t-1",
+        property_id: "prop-rich-1",
+        tenant_party_id: "buyer-rich",
+        owner_id: "owner-1",
+        start_date: "2026-10-01",
+        end_date: "2028-10-01",
+        first_charge_date: "2026-10-01",
+        first_charge_type: "same_month_pro_rata",
+        default_due_day: 10,
+        monthly_amount: 500000,
+        first_charge_paid: false,
+        monthly_product_revision: 1,
+        bundled_items: [
+          { key: "CONDOMINIO", description: "Condomínio", amount_cents: 120000, enabled: true },
+          { key: "IPTU", description: "IPTU mensal", amount_cents: 35000, enabled: true },
+          { key: "SEGURO", description: "Seguro inativo", amount_cents: 10000, enabled: false },
+        ],
+        created_at: "2026-10-01",
+        updated_at: "2026-10-01",
+      },
+      utilityAccounts: [
+        {
+          id: "u1",
+          tenant_id: "t-1",
+          contract_id: "c-1",
+          property_id: "prop-rich-1",
+          type: "ENERGIA",
+          provider: "Enel",
+          account_number: "123",
+          responsible_party: "TENANT",
+          estimated_amount_cents: 25000,
+          auto_pay_enabled: false,
+          status: "ACTIVE",
+          created_at: "2026-10-01",
+          updated_at: "2026-10-01",
+        },
+        {
+          id: "u2",
+          tenant_id: "t-1",
+          contract_id: "c-1",
+          property_id: "prop-rich-1",
+          type: "GAS",
+          provider: "Comgás",
+          account_number: "999",
+          responsible_party: "OWNER",
+          estimated_amount_cents: 9000,
+          auto_pay_enabled: false,
+          status: "INACTIVE",
+          created_at: "2026-10-01",
+          updated_at: "2026-10-01",
+        },
+      ],
+      entryInspection: {
+        id: "insp-1",
+        tenant_id: "t-1",
+        property_id: "prop-rich-1",
+        contract_id: "c-1",
+        type: "ENTRY",
+        scheduled_date: "2026-10-01T10:00:00Z",
+        completed_date: "2026-10-02T14:00:00Z",
+        inspector_id: "i-1",
+        inspector_name: "Marcos Vistoriador",
+        status: "Concluída",
+        created_at: "2026-10-01",
+        updated_at: "2026-10-02",
+      },
+      propertyKeys: [
+        {
+          id: "k1",
+          tenant_id: "t-1",
+          property_id: "prop-rich-1",
+          code: "CH-01",
+          location: "Cofre",
+          status: "AVAILABLE",
+          created_at: "2026-10-01",
+          updated_at: "2026-10-01",
+        },
+        {
+          id: "k2",
+          tenant_id: "t-1",
+          property_id: "prop-rich-1",
+          code: "CH-02",
+          location: "Recepção",
+          status: "AVAILABLE",
+          created_at: "2026-10-01",
+          updated_at: "2026-10-01",
+        },
+      ],
+      saleBillingDraft: {
+        mode: "INSTALLMENTS",
+        down_payment_cents: 20_000_000,
+        installment_amount_cents: 10_000_000,
+        installment_count: 4,
+        first_due_date: "2026-11-15T00:00:00Z",
+        recurrence_interval_days: 30,
+        composite: {
+          dacao_amount_cents: 15_000_000,
+          dacao_description: "Apartamento menor em permuta/dação",
+          troca_amount_cents: 5_000_000,
+          troca_description: "Veículo utilitário",
+          saldo_amount_cents: 20_000_000,
+          saldo_due_date: "2027-01-20T00:00:00Z",
+          saldo_description: "Saldo após escritura",
+        },
+      },
+    });
+
+    expect(data.company_creci).toBe("CRECI-SP 042180-J");
+    expect(data.company_website).toBe("https://horizonte.test");
+    expect(data.company_address_street).toBe("Av. Paulista");
+    expect(data.company_address_number).toBe("1500");
+    expect(data.company_address_complement).toBe("Sala 10");
+    expect(data.company_address_district).toBe("Bela Vista");
+    expect(data.company_address_city).toBe("São Paulo");
+    expect(data.company_address_state).toBe("SP");
+    expect(data.company_address_zip).toBe("01310-200");
+
+    expect(data.property_notary_office).toBe("3º Oficial de Registro de Imóveis");
+    expect(data.property_cartorio_name).toBe("3º Oficial de Registro de Imóveis");
+    expect(data.property_registry_number).toBe("Matrícula 99.100");
+    expect(data.property_deed_status).toBe("Regular");
+    expect(data.property_sale_price_written).toBe("Um milhão de reais");
+    expect(data.property_rent_price_written).toBe("Cinco mil reais");
+    expect(data.property_condominium_fee_written).toBe("Mil e duzentos reais");
+    expect(data.property_property_tax_written).toBe("Trezentos e cinquenta reais");
+
+    expect(data.sale_payment_mode).toBe("Parcelado");
+    expect(norm(data.down_payment)).toBe("R$ 200.000,00");
+    expect(norm(data.down_payment_amount)).toBe("R$ 200.000,00");
+    expect(data.down_payment_written).toBe("Duzentos mil reais");
+    expect(data.installments).toBe("4");
+    expect(norm(data.installment_value)).toBe("R$ 100.000,00");
+    expect(data.installment_value_written).toBe("Cem mil reais");
+    expect(data.deal_value_words).toBe("Um milhão de reais");
+    expect(norm(data.financed_amount)).toBe("R$ 800.000,00");
+    expect(data.commission_pct).toBe("6");
+    expect(norm(data.commission_value)).toBe("R$ 60.000,00");
+    expect(data.commission_value_written).toBe("Sessenta mil reais");
+    expect(data.proposal_value_written).toBe("Novecentos e oitenta mil reais");
+    expect(data.sale_first_due_date).toBe("15/11/2026");
+    expect(data.sale_first_due_date_written).toBe("15 de novembro de 2026");
+    expect(data.sale_recurrence_interval_days).toBe("30");
+    expect(norm(data.sale_dacao_amount)).toBe("R$ 150.000,00");
+    expect(data.sale_dacao_amount_written).toBe("Cento e cinquenta mil reais");
+    expect(data.sale_dacao_description).toBe("Apartamento menor em permuta/dação");
+    expect(norm(data.sale_troca_amount)).toBe("R$ 50.000,00");
+    expect(data.sale_troca_amount_written).toBe("Cinquenta mil reais");
+    expect(data.sale_troca_description).toBe("Veículo utilitário");
+    expect(norm(data.sale_saldo_amount)).toBe("R$ 200.000,00");
+    expect(data.sale_saldo_amount_written).toBe("Duzentos mil reais");
+    expect(data.sale_saldo_due_date).toBe("20/01/2027");
+    expect(data.sale_saldo_due_date_written).toBe("20 de janeiro de 2027");
+    expect(data.sale_saldo_description).toBe("Saldo após escritura");
+
+    expect(data.contract_admin_fee_pct).toBe("8");
+    expect(data.contract_late_fee_pct).toBe("2.5");
+    expect(data.contract_monthly_interest_pct).toBe("1");
+
+    expect(data.broker_primary_registration).toBe("CRECI-SP 77880-F");
+    expect(data.broker_primary_phone).toBe("(11) 97777-3333");
+    expect(data.broker_listing_registration).toBe("CRECI-SP 55110-F");
+    expect(data.broker_listing_phone).toBe("(11) 99999-1111");
+    expect(data.broker_visiting_registration).toBe("CRECI-SP 33440-F");
+    expect(data.broker_visiting_phone).toBe("(11) 98888-2222");
+    expect(data.broker_closing_registration).toBe("CRECI-SP 77880-F");
+    expect(data.broker_closing_phone).toBe("(11) 97777-3333");
+    expect(data.broker_listing_pct).toBe("40");
+    expect(data.broker_visiting_pct).toBe("20");
+    expect(data.broker_closing_pct).toBe("40");
+    expect(norm(data.due_diligence_monthly_income)).toBe("R$ 32.000,00");
+    expect(data.due_diligence_monthly_income_written).toBe("Trinta e dois mil reais");
+
+    expect(norm(data.rent_bundled_items_total)).toBe("R$ 1.550,00");
+    expect(norm(data.rent_bundled_items_summary)).toBe("Condomínio (R$ 1.200,00); IPTU mensal (R$ 350,00)");
+    expect(norm(data.utility_accounts_summary)).toBe("Energia elétrica (Enel) — Resp.: Inquilino (R$ 250,00)");
+    expect(data.inspection_entry_date).toBe("02/10/2026");
+    expect(data.inspection_entry_date_iso).toBe("2026-10-02");
+    expect(data.inspection_entry_date_written).toBe("2 de outubro de 2026");
+    expect(data.inspection_entry_inspector).toBe("Marcos Vistoriador");
+    expect(data.property_keys_count).toBe("2");
+    expect(data.property_keys_codes).toBe("CH-01; CH-02");
+  });
+
+  it("exposes iso and written date variants for deal, proposal, contract and entry inspection dates", () => {
+    const data = buildContractVariableData({
+      ...rentalArgs,
+      defaultDueDay: 10,
+      contract: {
+        id: "ctr-dates",
+        type: "RENT",
+        status: "DRAFT",
+        created_at: "2026-10-05T10:00:00Z",
+        updated_at: "2026-10-05T10:00:00Z",
+        start_date: "2026-10-10",
+        signatories: [],
+        content: "",
+        tenant_id: "t1",
+      } as never,
+      dealDetails: {
+        id: "deal-dates",
+        type: "RENT",
+        value: 3000,
+        created_at: "2026-09-12T10:00:00Z",
+        parties: [],
+        proposals: [
+          {
+            id: "prop-dates",
+            value: 3000,
+            status: "ACCEPTED",
+            created_at: "2026-09-20T14:00:00Z",
+          },
+        ],
+      } as never,
+      entryInspection: {
+        id: "insp-dates",
+        tenant_id: "t1",
+        property_id: "p1",
+        contract_id: "ctr-dates",
+        type: "ENTRY",
+        scheduled_date: "2026-10-08T09:00:00Z",
+        inspector_id: "u1",
+        inspector_name: "Ana",
+        status: "Agendada",
+        created_at: "2026-10-05",
+        updated_at: "2026-10-05",
+      },
+    });
+
+    expect(data.deal_created_at).toBe("12/09/2026");
+    expect(data.deal_created_at_iso).toBe("2026-09-12");
+    expect(data.deal_created_at_written).toBe("12 de setembro de 2026");
+    expect(data.proposal_created_at).toBe("20/09/2026");
+    expect(data.proposal_created_at_iso).toBe("2026-09-20");
+    expect(data.proposal_created_at_written).toBe("20 de setembro de 2026");
+    expect(data.contract_created_at).toBe("05/10/2026");
+    expect(data.contract_created_at_iso).toBe("2026-10-05");
+    expect(data.contract_created_at_written).toBe("5 de outubro de 2026");
+    expect(data.inspection_entry_date).toBe("08/10/2026");
+    expect(data.inspection_entry_date_iso).toBe("2026-10-08");
+    expect(data.inspection_entry_date_written).toBe("8 de outubro de 2026");
+  });
+
+  it("resolves primary and listing broker phone and CRECI from capturing_brokers fallback when deal.broker_id is absent", () => {
+    const data = buildContractVariableData({
+      ...rentalArgs,
+      defaultDueDay: 10,
+      contract: null,
+      dealDetails: { id: "d-fallback", type: "SALE", parties: [], value: 500000 } as never,
+      property: {
+        id: "p-fallback",
+        capturing_brokers: [{ id: "b-caua", role: "captador", creci: "CRECI-SP 909090-F" }],
+      } as never,
+      brokersById: {
+        "b-caua": {
+          id: "b-caua",
+          name: "Cauã de Souza",
+          role: "corretor",
+          email: "caua@cariri.com.br",
+          phone: "11992827347",
+          creci: "CRECI-SP 909090-F",
+          active: true,
+          tenant_id: "t1",
+          created_at: "",
+          updated_at: "",
+        },
+      },
+    });
+
+    expect(data.broker_primary_name).toBe("Cauã de Souza");
+    expect(data.broker_primary_phone).toBe("(11) 99282-7347");
+    expect(data.broker_primary_registration).toBe("CRECI-SP 909090-F");
+    expect(data.broker_listing_name).toBe("Cauã de Souza");
+    expect(data.broker_listing_phone).toBe("(11) 99282-7347");
+    expect(data.broker_listing_registration).toBe("CRECI-SP 909090-F");
+  });
+
+  it("prioritizes readjusted contract.value over initial deal value for rent_monthly_amount", () => {
+    const data = buildContractVariableData({
+      ...rentalArgs,
+      defaultDueDay: 10,
+      dealDetails: { id: "d-rent", type: "RENT", parties: [], value: 3000 } as never,
+      contract: {
+        id: "ct-rent",
+        status: ContractStatus.ACTIVE,
+        type: "locacao",
+        value: 3450,
+        start_date: "2026-01-01T00:00:00Z",
+        end_date: "2026-12-31T00:00:00Z",
+      } as never,
+    });
+
+    const norm = (v: unknown) => String(v ?? "").replace(/\u00a0/g, " ");
+    expect(norm(data.rent_monthly_amount)).toBe("R$ 3.450,00");
+    expect(norm(data.contract_value)).toBe("R$ 3.450,00");
   });
 });

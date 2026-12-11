@@ -355,4 +355,74 @@ describe('PreviewVariableForm', () => {
     );
     expect(screen.getByText(/Este modelo não possui variáveis dinâmicas/)).toBeInTheDocument();
   });
+
+  it('aplica máscaras compatíveis em variáveis revisadas ou preenchidas manualmente e renderiza no DOCX', () => {
+    const onConfirm = vi.fn();
+    const templateVariables = [
+      'buyer_document',
+      'seller_document',
+      'buyer_phone',
+      'company_phone',
+      'property_zip',
+      'deal_value',
+      'rent_monthly_amount',
+      'buyer_identity_document',
+      'contract_late_fee_pct',
+    ];
+    render(
+      <PreviewVariableForm
+        templateVariables={templateVariables}
+        autoFilledData={{
+          buyer_document: '68420573108',
+          company_phone: '1132324455',
+          property_zip: '01310100',
+          deal_value: 250000,
+        }}
+        onConfirm={onConfirm}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(document.getElementById('contract-variable-buyer_document')).toHaveValue('684.205.731-08');
+    expect(document.getElementById('contract-variable-company_phone')).toHaveValue('(11) 3232-4455');
+    expect(document.getElementById('contract-variable-property_zip')).toHaveValue('01310-100');
+
+    const sellerDocInput = document.getElementById('contract-variable-seller_document') as HTMLInputElement;
+    fireEvent.change(sellerDocInput, { target: { value: '12345678000190' } });
+    fireEvent.blur(sellerDocInput);
+    expect(sellerDocInput).toHaveValue('12.345.678/0001-90');
+
+    const buyerPhoneInput = document.getElementById('contract-variable-buyer_phone') as HTMLInputElement;
+    fireEvent.change(buyerPhoneInput, { target: { value: '+5511999887766' } });
+
+    const rentInput = document.getElementById('contract-variable-rent_monthly_amount') as HTMLInputElement;
+    fireEvent.change(rentInput, { target: { value: '8500' } });
+    fireEvent.blur(rentInput);
+    expect(rentInput.value.replace(/\u00a0/g, ' ')).toBe('R$ 8.500,00');
+
+    fireEvent.change(document.getElementById('contract-variable-buyer_identity_document')!, {
+      target: { value: '123456789' },
+    });
+    fireEvent.change(document.getElementById('contract-variable-contract_late_fee_pct')!, {
+      target: { value: '2' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar Preview' }));
+
+    const reviewed = onConfirm.mock.calls[0][0];
+    expect(reviewed.buyer_document).toBe('684.205.731-08');
+    expect(reviewed.seller_document).toBe('12.345.678/0001-90');
+    expect(reviewed.buyer_phone).toBe('(11) 99988-7766');
+    expect(reviewed.company_phone).toBe('(11) 3232-4455');
+    expect(reviewed.property_zip).toBe('01310-100');
+    expect(String(reviewed.deal_value).replace(/\u00a0/g, ' ')).toBe('R$ 250.000,00');
+    expect(String(reviewed.rent_monthly_amount).replace(/\u00a0/g, ' ')).toBe('R$ 8.500,00');
+    expect(reviewed.buyer_identity_document).toBe('123456789');
+    expect(reviewed.contract_late_fee_pct).toBe('2');
+
+    const renderedWordText = renderReviewedWordText(templateVariables, reviewed).replace(/\u00a0/g, ' ');
+    expect(renderedWordText).toBe(
+      '684.205.731-08 | 12.345.678/0001-90 | (11) 99988-7766 | (11) 3232-4455 | 01310-100 | R$ 250.000,00 | R$ 8.500,00 | 123456789 | 2',
+    );
+  });
 });

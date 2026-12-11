@@ -465,6 +465,7 @@ type ClientPortalSignerDTO struct {
 type ClientPortalSignatureDTO struct {
 	HasEnvelope    bool                    `json:"has_envelope"`
 	ContractID     string                  `json:"contract_id,omitempty"`
+	IsAmendment    bool                    `json:"is_amendment,omitempty"`
 	EnvelopeID     string                  `json:"envelope_id,omitempty"`
 	EnvelopeStatus string                  `json:"envelope_status,omitempty"`
 	Environment    string                  `json:"environment,omitempty"`
@@ -530,6 +531,7 @@ func (h *DealHandler) GetMyDealSignature(c *gin.Context) {
 	dto := ClientPortalSignatureDTO{
 		HasEnvelope:    view.HasEnvelope,
 		ContractID:     view.ContractID,
+		IsAmendment:    view.IsAmendment,
 		EnvelopeID:     view.EnvelopeID,
 		EnvelopeStatus: view.EnvelopeStatus,
 		Environment:    view.Environment,

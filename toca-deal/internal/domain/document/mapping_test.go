@@ -17,6 +17,7 @@ func TestStatusFromContractStatus_Mapping(t *testing.T) {
 		{"partially signed", contract.StatusPartiallySigned, StatusParcialmenteAssinado},
 		{"signed", contract.StatusSigned, StatusAssinado},
 		{"active treated as signed", contract.StatusActive, StatusAssinado},
+		{"superseded preserves signed status", contract.StatusSuperseded, StatusAssinado},
 		{"expired", contract.StatusExpired, StatusExpirado},
 		{"terminated", contract.StatusTerminated, StatusCancelado},
 	}
@@ -42,6 +43,7 @@ func TestStatusFromContractStatus_Exhaustive(t *testing.T) {
 		contract.StatusPartiallySigned,
 		contract.StatusSigned,
 		contract.StatusActive,
+		contract.StatusSuperseded,
 		contract.StatusExpired,
 		contract.StatusTerminated,
 	}

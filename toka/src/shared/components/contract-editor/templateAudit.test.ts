@@ -11,10 +11,19 @@ describe("templateAudit", () => {
     expect(saleReport.items.find((i) => i.id === "buyer")?.covered).toBe(true);
     expect(saleReport.items.find((i) => i.id === "seller")?.covered).toBe(false);
     expect(saleReport.items.find((i) => i.id === "registry")?.covered).toBe(true);
+    expect(saleReport.items.find((i) => i.id === "registry")?.suggestedKey).toBe("property_registration");
 
-    const rentReport = evaluateTemplateChecklist(["tenant_name", "rent_monthly_amount"], "RENT");
+    const canonicalSale = evaluateTemplateChecklist(
+      ["property_notary_office", "deal_value_written", "down_payment", "financed_value"],
+      "SALE",
+    );
+    expect(canonicalSale.items.find((i) => i.id === "registry")?.covered).toBe(true);
+    expect(canonicalSale.items.find((i) => i.id === "price")?.covered).toBe(true);
+
+    const rentReport = evaluateTemplateChecklist(["tenant_name", "rent_monthly_amount", "contract_term_months"], "RENT");
     expect(rentReport.items.find((i) => i.id === "tenant")?.covered).toBe(true);
     expect(rentReport.items.find((i) => i.id === "rent-amount")?.covered).toBe(true);
+    expect(rentReport.items.find((i) => i.id === "lease-term")?.covered).toBe(true);
     expect(rentReport.items.find((i) => i.id === "landlord")?.covered).toBe(false);
   });
 

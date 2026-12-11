@@ -204,3 +204,37 @@ func (r *reconcileFakeCS) GetEnvelope(_ context.Context, _, envelopeID string) (
 		Attributes: clicksign.EnvelopeAttributes{Status: r.status},
 	}, nil
 }
+
+// TestReconcile_DistratoPropagatesKind ensures Reconcile carries Kind="distrato"
+// onto SignatureEnvelopeFinishedEvent so toca-deal does not treat a signed
+// distrato as a contract activation (#436).
+func TestReconcile_DistratoPropagatesKind(t *testing.T) {
+	repo := newFakeRepo()
+	env := &envelope.SignatureEnvelope{
+		ID: "env-dist-1", TenantID: "tenant-1", ContractID: "contract-dist-1",
+		ExternalEnvelopeID: "ext-dist-1", Kind: envelope.EnvelopeKindDistrato,
+		Status: envelope.StatusRunning,
+	}
+	repo.byID[env.ID] = env
+	repo.byContract[env.ContractID] = env
+
+	cs := &fakeClicksign{
+		listDocsResponse: []clicksign.DocumentResource{
+			{
+				ID:         "doc-distrato",
+				Attributes: clicksign.DocumentAttributes{Filename: "distrato-contract-dist-1.pdf"},
+				Links:      clicksign.DocumentLinks{Files: clicksign.DocumentLinkFiles{Signed: "https://app.clicksign.test/signed/distrato.pdf"}},
+			},
+		},
+	}
+	bus := &captureBus{}
+	svc := service.NewEnvelopeService(repo, &reconcileFakeCS{fakeClicksign: cs, status: "closed"}, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, bus)
+
+	if _, err := svc.Reconcile(context.Background(), "tenant-1", env.ID); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	finished := bus.findFinishedEvent(t)
+	if finished.Data.Kind != string(envelope.EnvelopeKindDistrato) {
+		t.Errorf("envelope_finished Kind = %q; want %q", finished.Data.Kind, envelope.EnvelopeKindDistrato)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -60,6 +61,22 @@ type CreateFromDealInput struct {
 	MonthlyValueCents                        int64
 }
 
+// ApplyAmendmentInput carries the updated lease metadata when an amendment
+// contract is signed for an existing rental deal.
+type ApplyAmendmentInput struct {
+	TenantID         string
+	DealID           string
+	ContractID       string
+	AmendsContractID string
+	PropertyID       string
+	TenantLeadID     string
+	OwnerLeadID      string
+	BrokerID         string
+	StartDate        time.Time
+	EndDate          time.Time
+	MonthlyValueCents int64
+}
+
 // CreateFromDeal creates a Rental and emits a `rental.created` event so
 // downstream consumers (toca-comm portal notification, analytics, etc.) can
 // react. Idempotent on (tenant_id, deal_id): if a Rental already exists for
@@ -76,7 +93,100 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 	if err != nil {
 		return nil, fmt.Errorf("invalid rental: %w", err)
 	}
+	if err := s.persistNewRental(ctx, r, "CreateFromDeal"); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
 
+// ApplyAmendment transitions an existing consolidated Rental to point at the
+// newly signed amendment contract while preserving the prior contract_id chain.
+// Returns the updated Rental and the deduplicated list of prior contract IDs
+// replaced across the chain (including amends_contract_id).
+func (s *RentalService) ApplyAmendment(ctx context.Context, in ApplyAmendmentInput) (*rental.Rental, []string, error) {
+	if s == nil || s.repo == nil {
+		return nil, collectPriorContractIDs(nil, in.AmendsContractID, in.ContractID), errors.New("rental service not configured")
+	}
+
+	var existing *rental.Rental
+	if in.DealID != "" {
+		found, err := s.repo.GetByDealID(ctx, in.TenantID, in.DealID)
+		if err == nil && found != nil {
+			existing = found
+		}
+	}
+	if existing == nil && in.AmendsContractID != "" {
+		found, err := s.repo.GetByContractID(ctx, in.TenantID, in.AmendsContractID)
+		if err == nil && found != nil {
+			existing = found
+		}
+	}
+
+	priorIDs := collectPriorContractIDs(existing, in.AmendsContractID, in.ContractID)
+	if existing != nil {
+		prevContract := existing.ContractID
+		existing.ApplyAmendment(in.ContractID, in.StartDate, in.EndDate, in.MonthlyValueCents)
+		if err := s.repo.Update(ctx, existing); err != nil {
+			return nil, priorIDs, fmt.Errorf("update rental amendment: %w", err)
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "rental.amended",
+			EntityType: "Rental",
+			EntityID:   existing.ID,
+			Before: map[string]any{
+				"contract_id": prevContract,
+			},
+			After: map[string]any{
+				"contract_id":           existing.ContractID,
+				"previous_contract_ids": existing.PreviousContractIDs,
+				"monthly_value_cents":   existing.MonthlyValueCents,
+			},
+			Metadata: map[string]any{"deal_id": existing.DealID},
+		})
+		return existing, priorIDs, nil
+	}
+
+	if in.TenantLeadID == "" || in.OwnerLeadID == "" {
+		return nil, priorIDs, nil
+	}
+	r, err := rental.New(in.TenantID, in.DealID, in.ContractID, in.PropertyID, in.TenantLeadID, in.OwnerLeadID, in.BrokerID, in.StartDate, in.EndDate, in.MonthlyValueCents)
+	if err != nil {
+		return nil, priorIDs, fmt.Errorf("invalid rental: %w", err)
+	}
+	for _, prevID := range priorIDs {
+		r.PreviousContractIDs = append(r.PreviousContractIDs, prevID)
+	}
+	if err := s.persistNewRental(ctx, r, "ApplyAmendment"); err != nil {
+		return nil, priorIDs, err
+	}
+	return r, priorIDs, nil
+}
+
+func collectPriorContractIDs(existing *rental.Rental, amendsContractID, newContractID string) []string {
+	seen := make(map[string]struct{})
+	out := make([]string, 0, 4)
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || id == strings.TrimSpace(newContractID) {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if existing != nil {
+		for _, prev := range existing.PreviousContractIDs {
+			add(prev)
+		}
+		add(existing.ContractID)
+	}
+	add(amendsContractID)
+	return out
+}
+
+func (s *RentalService) persistNewRental(ctx context.Context, r *rental.Rental, auditPath string) error {
 	evt := contracts.RentalCreatedEvent{
 		Data: contracts.RentalCreatedEventPayload{
 			RentalID:     r.ID,
@@ -107,7 +217,7 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 				}
 				return nil
 			}); err != nil {
-				return nil, err
+				return err
 			}
 			metrics.IncRentalCreated()
 			audit.Record(ctx, audit.Entry{
@@ -120,9 +230,9 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 					"property_id": r.PropertyID,
 					"broker_id":   r.BrokerID,
 				},
-				Metadata: map[string]any{"path": "CreateFromDeal", "atomic": true},
+				Metadata: map[string]any{"path": auditPath, "atomic": true},
 			})
-			return r, nil
+			return nil
 		}
 	}
 
@@ -130,7 +240,7 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 	// don't wire a DB). The publish error is logged but doesn't fail the
 	// orchestration — recoverable via reconciliation or polling.
 	if err := s.repo.Create(ctx, r); err != nil {
-		return nil, fmt.Errorf("persist rental: %w", err)
+		return fmt.Errorf("persist rental: %w", err)
 	}
 	if s.eventBus != nil {
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
@@ -148,10 +258,10 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 			"property_id": r.PropertyID,
 			"broker_id":   r.BrokerID,
 		},
-		Metadata: map[string]any{"path": "CreateFromDeal", "atomic": false},
+		Metadata: map[string]any{"path": auditPath, "atomic": false},
 	})
 
-	return r, nil
+	return nil
 }
 
 // GetByDealID is a thin pass-through used by handlers + tests.

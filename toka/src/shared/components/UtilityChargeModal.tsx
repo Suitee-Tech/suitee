@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import type { Contract } from "../contracts/types";
 import type { UtilityAccount } from "../services/utilityAccount.service";
 import { utilityChargeService } from "../services/utilityCharge.service";
-import { contractsKeys } from "../contracts/queries";
+import { contractsKeys, matchContractTransfersQuery } from "../contracts/queries";
 import { useOptionalAuth } from "../context/AuthContext";
 import { utilityAccountsKey } from "../hooks/useContracts";
 import { formatDateISOBRT, formatMonthISOBRT, formatMoneyBR, parseMoneyBR, formatCompetencia } from "../utils/format";
@@ -80,7 +80,9 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: contractsKeys.charges(contract.id, contract.tenant_id) });
-      queryClient.invalidateQueries({ queryKey: contractsKeys.transfers(contract.id, contract.tenant_id) });
+      queryClient.invalidateQueries({
+        predicate: (query) => matchContractTransfersQuery(query.queryKey, contract.id, contract.tenant_id),
+      });
       queryClient.invalidateQueries({ queryKey: utilityAccountsKey(contract.id, tenantId) });
       toast.success("Valor mensal registrado", { description: consequence.title });
       onClose();

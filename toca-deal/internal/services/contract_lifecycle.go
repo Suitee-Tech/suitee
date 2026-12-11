@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log"
+	"math"
 	"strings"
 	"time"
 
@@ -124,6 +126,280 @@ func (s *ContractService) TerminateContract(ctx context.Context, tenantID, contr
 	return c, nil
 }
 
+var (
+	ErrDistratoNotTerminated = errors.New("distrato can only be sent after contract termination")
+	ErrDistratoAlreadySigned = errors.New("distrato is already signed")
+	ErrDistratoPending       = errors.New("distrato signature is already in progress")
+)
+
+// SendDistratoRequest carries optional overrides when dispatching a Termo de
+// Distrato for digital signature (#436). When DocumentURL/ContentHTML are empty,
+// a standard HTML Termo de Distrato is rendered from c.Termination.
+type SendDistratoRequest struct {
+	DocumentURL string
+	ContentHTML string
+	Locale      string
+	SignerAuth  map[string][]string
+}
+
+// SendDistratoForSignature dispatches signature.requested (kind="distrato") on a
+// TERMINATED contract without mutating contract status away from TERMINATED.
+func (s *ContractService) SendDistratoForSignature(ctx context.Context, tenantID, contractID string, req SendDistratoRequest) (*contract.Contract, error) {
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, errors.New("contract not found")
+	}
+	if c.Status != contract.StatusTerminated || c.Termination == nil {
+		return nil, ErrDistratoNotTerminated
+	}
+	switch c.Termination.DistratoStatus {
+	case contract.DistratoStatusSigned:
+		return nil, ErrDistratoAlreadySigned
+	case contract.DistratoStatusPending:
+		return nil, ErrDistratoPending
+	}
+	if len(c.Signatories) == 0 {
+		return nil, errors.New("contract has no signatories for distrato")
+	}
+	if s.eventBus == nil {
+		return nil, errors.New("barramento de eventos indisponível: não é possível enviar o distrato para assinatura agora")
+	}
+
+	docPayload := strings.TrimSpace(req.DocumentURL)
+	storedRef := docPayload
+	if docPayload == "" {
+		if strings.TrimSpace(req.ContentHTML) != "" {
+			docPayload = req.ContentHTML
+		} else {
+			docPayload = buildDefaultDistratoHTML(c)
+		}
+		storedRef = "inline:termo-distrato"
+	}
+
+	expectedUpdatedAt := c.UpdatedAt
+	now := time.Now()
+	copyContract := *c
+	termCopy := *c.Termination
+	copyContract.Termination = &termCopy
+	c = &copyContract
+
+	c.Termination.DistratoDocumentURL = storedRef
+	c.Termination.DistratoStatus = contract.DistratoStatusPending
+	c.Termination.DistratoExternalEnvelopeID = ""
+	c.Termination.DistratoSentAt = &now
+	c.Termination.DistratoSignedAt = nil
+	c.Termination.DistratoSignedURL = ""
+	c.Termination.DistratoFailureReason = ""
+	c.UpdatedAt = now
+
+	locale := strings.TrimSpace(req.Locale)
+	if locale == "" {
+		locale = "pt-BR"
+	}
+	evt := pkgevents.SignatureRequestedEvent{
+		Data: pkgevents.SignatureRequestedEventPayload{
+			TenantID:    c.TenantID,
+			ContractID:  c.ID,
+			DealID:      c.DealID,
+			DisplayID:   c.DisplayID,
+			Kind:        "distrato",
+			Signers:     buildSignatoryRequests(c, req.SignerAuth),
+			DocumentURL: docPayload,
+			Locale:      locale,
+			Timestamp:   now.UTC().Format(time.RFC3339),
+		},
+	}
+
+	if err := s.saveContractRevisionWithEvents(ctx, c, false, &expectedUpdatedAt, evt); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "contract.distrato_sent",
+		EntityType: "Contract",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"distrato_status":       c.Termination.DistratoStatus,
+			"distrato_document_url": c.Termination.DistratoDocumentURL,
+		},
+		Metadata: map[string]any{"path": "SendDistratoForSignature"},
+	})
+	return c, nil
+}
+
+// MarkDistratoEnvelopeStarted records the external envelope ID when Clicksign/
+// Documenso transitions the distrato envelope to RUNNING without mutating
+// c.Status (which stays TERMINATED).
+func (s *ContractService) MarkDistratoEnvelopeStarted(ctx context.Context, tenantID, contractID, externalEnvelopeID string) error {
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil || c == nil {
+		return err
+	}
+	if c.Status != contract.StatusTerminated || c.Termination == nil || c.Termination.DistratoStatus != contract.DistratoStatusPending {
+		return nil
+	}
+	if externalEnvelopeID == "" || c.Termination.DistratoExternalEnvelopeID == externalEnvelopeID {
+		return nil
+	}
+	expectedUpdatedAt := c.UpdatedAt
+	copyContract := *c
+	termCopy := *c.Termination
+	copyContract.Termination = &termCopy
+	c = &copyContract
+	c.Termination.DistratoExternalEnvelopeID = externalEnvelopeID
+	c.UpdatedAt = time.Now()
+	return s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt)
+}
+
+// MarkDistratoSignedExternally records completion of the distrato envelope on
+// c.Termination without changing Contract.Status (stays TERMINATED) and without
+// emitting deal.contract.signed (#436).
+func (s *ContractService) MarkDistratoSignedExternally(ctx context.Context, tenantID, contractID, externalEnvelopeID string, finishedAt time.Time, signedDocURL string) (*contract.Contract, error) {
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil || c == nil {
+		return c, err
+	}
+	if c.Status != contract.StatusTerminated || c.Termination == nil {
+		return c, nil
+	}
+	if c.Termination.DistratoExternalEnvelopeID != "" && externalEnvelopeID != "" && c.Termination.DistratoExternalEnvelopeID != externalEnvelopeID {
+		return c, nil
+	}
+	if c.Termination.DistratoStatus == contract.DistratoStatusSigned {
+		needsBackfill := (signedDocURL != "" && c.Termination.DistratoSignedURL == "") || (externalEnvelopeID != "" && c.Termination.DistratoExternalEnvelopeID == "")
+		if !needsBackfill {
+			return c, nil
+		}
+		expectedUpdatedAt := c.UpdatedAt
+		copyContract := *c
+		termCopy := *c.Termination
+		copyContract.Termination = &termCopy
+		c = &copyContract
+		if c.Termination.DistratoSignedURL == "" {
+			c.Termination.DistratoSignedURL = signedDocURL
+		}
+		if c.Termination.DistratoExternalEnvelopeID == "" {
+			c.Termination.DistratoExternalEnvelopeID = externalEnvelopeID
+		}
+		c.UpdatedAt = time.Now()
+		if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
+
+	expectedUpdatedAt := c.UpdatedAt
+	copyContract := *c
+	termCopy := *c.Termination
+	copyContract.Termination = &termCopy
+	c = &copyContract
+	ts := finishedAt
+	if ts.IsZero() {
+		ts = time.Now()
+	}
+	c.Termination.DistratoStatus = contract.DistratoStatusSigned
+	c.Termination.DistratoSignedAt = &ts
+	c.Termination.DistratoSignedURL = signedDocURL
+	if externalEnvelopeID != "" {
+		c.Termination.DistratoExternalEnvelopeID = externalEnvelopeID
+	}
+	c.Termination.DistratoFailureReason = ""
+	c.UpdatedAt = time.Now()
+
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "contract.distrato_signed",
+		EntityType: "Contract",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"distrato_status":    c.Termination.DistratoStatus,
+			"distrato_signed_at": ts.UTC().Format(time.RFC3339),
+			"distrato_signed_url": signedDocURL,
+		},
+		Metadata: map[string]any{"path": "MarkDistratoSignedExternally"},
+	})
+	return c, nil
+}
+
+// HandleDistratoSignatureOutcome updates Termination.DistratoStatus when a
+// distrato envelope is refused, canceled, or expires, keeping Contract.Status
+// at TERMINATED so the terminated contract is never reopened as DRAFT.
+func (s *ContractService) HandleDistratoSignatureOutcome(ctx context.Context, tenantID, contractID, externalEnvelopeID, targetStatus, reason string) error {
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil || c == nil {
+		return err
+	}
+	if c.Status != contract.StatusTerminated || c.Termination == nil || c.Termination.DistratoStatus != contract.DistratoStatusPending {
+		return nil
+	}
+	if c.Termination.DistratoExternalEnvelopeID != "" && externalEnvelopeID != "" && c.Termination.DistratoExternalEnvelopeID != externalEnvelopeID {
+		return nil
+	}
+	if targetStatus != contract.DistratoStatusExpired && targetStatus != contract.DistratoStatusRefused {
+		targetStatus = contract.DistratoStatusRefused
+	}
+
+	expectedUpdatedAt := c.UpdatedAt
+	copyContract := *c
+	termCopy := *c.Termination
+	copyContract.Termination = &termCopy
+	c = &copyContract
+	c.Termination.DistratoStatus = targetStatus
+	c.Termination.DistratoFailureReason = strings.TrimSpace(reason)
+	c.UpdatedAt = time.Now()
+
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "contract.distrato_" + strings.ToLower(targetStatus),
+		EntityType: "Contract",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"distrato_status": c.Termination.DistratoStatus,
+			"reason":          c.Termination.DistratoFailureReason,
+		},
+		Metadata: map[string]any{"path": "HandleDistratoSignatureOutcome"},
+	})
+	return nil
+}
+
+func buildDefaultDistratoHTML(c *contract.Contract) string {
+	ref := strings.TrimSpace(c.DisplayID)
+	if ref == "" {
+		ref = c.ID
+	}
+	var b strings.Builder
+	b.WriteString(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><style>body{font-family:sans-serif;line-height:1.5;color:#1f2937;max-width:740px;margin:40px auto;padding:0 24px}h1{font-size:20px;border-bottom:1px solid #d1d5db;padding-bottom:8px}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{border:1px solid #e5e7eb;padding:8px;text-align:left;font-size:13px}.sigs{margin-top:40px;display:grid;grid-template-columns:1fr 1fr;gap:24px}.sig{border-top:1px solid #374151;padding-top:6px;font-size:12px}</style></head><body>`)
+	b.WriteString(fmt.Sprintf(`<h1>Termo de Distrato Contratual — %s</h1>`, html.EscapeString(ref)))
+	if strings.TrimSpace(c.PropertyTitle) != "" {
+		b.WriteString(fmt.Sprintf(`<p><strong>Imóvel:</strong> %s</p>`, html.EscapeString(c.PropertyTitle)))
+	}
+	if strings.TrimSpace(c.Client) != "" {
+		b.WriteString(fmt.Sprintf(`<p><strong>Parte Principal:</strong> %s</p>`, html.EscapeString(c.Client)))
+	}
+	b.WriteString(fmt.Sprintf(`<p><strong>Data do encerramento:</strong> %s</p>`, c.Termination.TerminatedAt.Format("02/01/2006")))
+	if strings.TrimSpace(c.Termination.Reason) != "" {
+		b.WriteString(fmt.Sprintf(`<p><strong>Motivo:</strong> %s</p>`, html.EscapeString(c.Termination.Reason)))
+	}
+	b.WriteString(`<table><thead><tr><th>Item financeiro do acerto</th><th>Valor (R$)</th></tr></thead><tbody>`)
+	b.WriteString(fmt.Sprintf(`<tr><td>Multa rescisória</td><td>%.2f</td></tr>`, c.Termination.EarlyTerminationFee))
+	b.WriteString(fmt.Sprintf(`<tr><td>Caução devolvida</td><td>%.2f</td></tr>`, c.Termination.SecurityDepositReturn))
+	b.WriteString(fmt.Sprintf(`<tr><td>Descontos / deduções</td><td>%.2f</td></tr>`, c.Termination.SecurityDepositDeductions))
+	b.WriteString(`</tbody></table><p>As partes formalizam o encerramento definitivo do instrumento contratual acima identificado, dando plena quitação nos termos do acerto registrado.</p><div class="sigs">`)
+	for _, s := range c.Signatories {
+		b.WriteString(fmt.Sprintf(`<div class="sig"><strong>%s</strong><br>%s (%s)</div>`, html.EscapeString(s.Name), html.EscapeString(s.Email), html.EscapeString(string(s.Role))))
+	}
+	b.WriteString(`</div></body></html>`)
+	return b.String()
+}
+
 // ReadjustContractRequest é o input do reajuste (camada de serviço).
 // NewValue tem precedência. Se NewValue == 0 e IndexValue > 0, calcula
 // newValue = currentValue * (1 + indexValue/100). Mode = "manual" ou "auto".
@@ -160,6 +436,10 @@ func (s *ContractService) ReadjustContract(ctx context.Context, tenantID, contra
 	if newValue <= 0 {
 		return nil, errors.New("readjust requires new_value or index_value")
 	}
+	newValue = math.Round(newValue*100) / 100
+	if newValue <= 0 {
+		return nil, errors.New("readjust requires new_value or index_value")
+	}
 
 	triggeredBy := actorFromContext(ctx)
 	if mode == "auto" && triggeredBy == "system" {
@@ -170,6 +450,9 @@ func (s *ContractService) ReadjustContract(ctx context.Context, tenantID, contra
 	entry, err := c.ApplyAdjustment(newValue, req.IndexValue, req.IndexName, mode, triggeredBy, req.Note, req.EffectiveFrom)
 	if err != nil {
 		return nil, err
+	}
+	if idxName := strings.TrimSpace(req.IndexName); idxName != "" {
+		c.AdjustIndex = idxName
 	}
 	if req.NextAdjustment != "" {
 		c.NextAdjustment = req.NextAdjustment
@@ -237,12 +520,12 @@ type AmendContractRequest struct {
 }
 
 // AmendContract emite um aditivo: cria um novo contrato em DRAFT vinculado ao
-// original via AmendsContractID, herda os campos não informados, registra o
-// aditivo no histórico do original e publica contract.amended. NÃO altera o
-// contrato original (ele continua ACTIVE até o aditivo ser assinado — o
-// ciclo de signature.envelope_finished do novo contrato dispara o
-// supersedeOriginalOnAmendmentSigned hook abaixo, que move o original para
-// EXPIRED e marca SupersededAt).
+// contrato vigente via AmendsContractID, herda os campos não informados,
+// registra o aditivo no histórico e publica contract.amended. NÃO altera o
+// contrato anterior (ele continua ACTIVE até o aditivo ser assinado — o ciclo
+// de signature.envelope_finished ou SignContract do novo contrato dispara o
+// SupersedeOriginalOnAmendmentSigned, que move o anterior para SUPERSEDED e
+// marca SupersededAt). Aditivos já assinados também podem ser aditados em cadeia.
 //
 // Retorna o NOVO contrato (DRAFT) — o caller (handler) tipicamente já redireciona
 // o operador para a tela de envio de assinatura do aditivo.
@@ -257,11 +540,21 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 	if original == nil {
 		return nil, errors.New("contract not found")
 	}
-	if !original.IsActive() {
+	canRenewExpiredRental := original.Type == contract.TypeLocacao && original.Status == contract.StatusExpired
+	if !original.IsActive() && !canRenewExpiredRental {
 		return nil, errors.New("can only amend an active (SIGNED/ACTIVE) contract")
 	}
-	if original.AmendsContractID != "" {
-		return nil, errors.New("cannot amend an amendment — start from the original contract")
+	for _, existing := range original.Amendments {
+		if existing.SupersededAt != nil || strings.TrimSpace(existing.NewContractID) == "" {
+			continue
+		}
+		child, gerr := s.contractRepo.GetByID(ctx, tenantID, existing.NewContractID)
+		if gerr != nil || child == nil {
+			continue
+		}
+		if child.Status == contract.StatusDraft || child.Status == contract.StatusPending || child.Status == contract.StatusPartiallySigned {
+			return nil, errors.New("an amendment is already in progress for this contract")
+		}
 	}
 
 	// Compose new contract by inheriting from the original. We can't reuse
@@ -344,6 +637,7 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 		Type:               original.Type,
 		PropertyID:         original.PropertyID,
 		PropertyTitle:      original.PropertyTitle,
+		CustomerID:         original.CustomerID,
 		Client:             original.Client,
 		Value:              value,
 		CommissionPct:      original.CommissionPct,
@@ -362,9 +656,21 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 		return nil, err
 	}
 
+	triggeredBy := actorFromContext(ctx)
+	if s.documents != nil {
+		docName := "Aditivo — " + contractDocumentName(original, nil)
+		if err := s.documents.EnsureForContract(ctx, tenantID, amendment.ID, amendment.DealID, docName, triggeredBy); err != nil {
+			log.Printf("document placeholder creation failed for amendment %s: %v", amendment.ID, err)
+		}
+		if bytes, err := decodeContractContent(amendment.Content); err == nil && len(bytes) > 0 {
+			if err := s.documents.UploadDocxForContract(ctx, tenantID, amendment.ID, bytes, triggeredBy); err != nil {
+				log.Printf("docx auto-upload failed for amendment %s: %v", amendment.ID, err)
+			}
+		}
+	}
+
 	// Record the amendment on the original — preserves the chain for
 	// reporting (the rentals tab shows "este contrato gerou 2 aditivos").
-	triggeredBy := actorFromContext(ctx)
 	original.Amendments = append(original.Amendments, contract.AmendmentEntry{
 		NewContractID: amendment.ID,
 		CreatedAt:     now,
@@ -476,12 +782,12 @@ func (s *ContractService) RecordInspectionCompleted(ctx context.Context, tenantI
 	return nil
 }
 
-// SupersedeOriginalOnAmendmentSigned é chamado pelo signature.envelope_finished
-// handler quando o contrato recém-assinado é um aditivo (carrega
-// AmendsContractID). Marca o original como EXPIRED e preenche SupersededAt no
-// AmendmentEntry correspondente. No-op se o signed.AmendsContractID for vazio.
+// SupersedeOriginalOnAmendmentSigned é chamado quando o contrato recém-assinado
+// é um aditivo (carrega AmendsContractID). Marca o contrato substituído como
+// SUPERSEDED, preenche SupersededAt no AmendmentEntry correspondente e mantém o
+// documento sincronizado na Central de Documentos. No-op se AmendsContractID for vazio.
 func (s *ContractService) SupersedeOriginalOnAmendmentSigned(ctx context.Context, signed *contract.Contract) error {
-	if signed == nil || signed.AmendsContractID == "" {
+	if signed == nil || strings.TrimSpace(signed.AmendsContractID) == "" {
 		return nil
 	}
 	original, err := s.contractRepo.GetByID(ctx, signed.TenantID, signed.AmendsContractID)
@@ -491,20 +797,46 @@ func (s *ContractService) SupersedeOriginalOnAmendmentSigned(ctx context.Context
 	if original == nil {
 		return nil
 	}
-	if original.Status == contract.StatusExpired || original.Status == contract.StatusTerminated {
-		return nil // already moved
-	}
 	now := time.Now()
-	original.Status = contract.StatusExpired
+	changed := false
+	isLinkedAmendment := false
 	for i := range original.Amendments {
-		if original.Amendments[i].NewContractID == signed.ID && original.Amendments[i].SupersededAt == nil {
-			ts := now
-			original.Amendments[i].SupersededAt = &ts
+		if original.Amendments[i].NewContractID == signed.ID {
+			isLinkedAmendment = true
+			if original.Amendments[i].SupersededAt == nil {
+				ts := now
+				original.Amendments[i].SupersededAt = &ts
+				changed = true
+			}
 			break
 		}
 	}
+	if original.Status != contract.StatusTerminated &&
+		original.Status != contract.StatusSuperseded &&
+		(original.Status != contract.StatusExpired || isLinkedAmendment) {
+		original.Status = contract.StatusSuperseded
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
 	original.UpdatedAt = now
-	return s.contractRepo.Update(ctx, original)
+	if err := s.contractRepo.Update(ctx, original); err != nil {
+		return err
+	}
+	s.syncDocuments(ctx, original)
+	audit.Record(ctx, audit.Entry{
+		Action:     "contract.superseded",
+		EntityType: "Contract",
+		EntityID:   original.ID,
+		After: map[string]any{
+			"status":         string(original.Status),
+			"superseded_by":  signed.ID,
+			"superseded_at":  now.UTC().Format(time.RFC3339),
+		},
+		Metadata: map[string]any{"path": "SupersedeOriginalOnAmendmentSigned"},
+	})
+	return nil
 }
 
 // RunAutoReadjustLoop schedules a daily sweep of auto-readjustments on a

@@ -33,6 +33,15 @@ func (b *ExtractionPromptBuilder) Build(docType string, ctx domain.DocumentConte
 	sb.WriteString("- confidence reflete sua certeza pela legibilidade e pelo contexto (não superestime).\n")
 	sb.WriteString("- evidence é um trecho curto do texto onde o valor foi encontrado.\n")
 	sb.WriteString("- Dados sensíveis no documento chegam protegidos com marcadores como «PII:CPF:1» ou «PII:NOME:1»; se o valor de um campo estiver representado por um marcador, devolva exatamente o marcador no value e na evidence sem inventar ou alterar.\n")
+	if extHasField(fields, "monthly_income") {
+		sb.WriteString("- Para monthly_income, informe apenas a renda mensal comprovada (salário líquido/bruto ou rendimento mensal equivalente) em reais (ex.: 4165); ignore contas de consumo, aluguel ou valor do imóvel.\n")
+	}
+	if extHasField(fields, "score_serasa") {
+		sb.WriteString("- Para score_serasa, informe apenas a pontuação numérica (0 a 1000) quando explícita na consulta de crédito.\n")
+	}
+	if extHasField(fields, "cnd_status") {
+		sb.WriteString("- Para cnd_status, resuma a situação da certidão (ex.: Negativa (Sem pendências), Positiva com efeito de negativa, Positiva (Com pendências) ou Em emissão).\n")
+	}
 	sb.WriteString("- Não inclua comentários nem campos extras no json.\n\n")
 
 	if docType != "" {
@@ -60,4 +69,13 @@ func (b *ExtractionPromptBuilder) Build(docType string, ctx domain.DocumentConte
 		{Role: "system", Content: sb.String()},
 		{Role: "user", Content: "Documento (markdown do OCR):\n\n" + user},
 	}
+}
+
+func extHasField(fields []domain.FieldSpec, name string) bool {
+	for _, f := range fields {
+		if f.Name == name {
+			return true
+		}
+	}
+	return false
 }

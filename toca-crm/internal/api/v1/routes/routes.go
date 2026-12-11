@@ -298,6 +298,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// achado A10 não pedia. O que vazava PII era a leitura POR ID, que agora
 		// exige `brokers:read` e é tenant-scoped no SQL (A19).
 		brokers.GET("", auth.RequirePermission(permissionProvider, ""), brokerHandler.List)
+		brokers.GET("/me", auth.RequirePermission(permissionProvider, ""), brokerHandler.GetMe)
 		brokers.GET("/:id", auth.RequirePermission(permissionProvider, "brokers:read"), brokerHandler.GetByID)
 		brokers.GET("/:id/performance", auth.RequirePermission(permissionProvider, "brokers:read"), brokerHandler.GetPerformance)
 		// Auto-serviço: o corretor atualiza a PRÓPRIA qualificação. Mantém-se sem

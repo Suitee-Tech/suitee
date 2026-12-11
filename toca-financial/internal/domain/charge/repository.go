@@ -31,6 +31,7 @@ var ErrChargeNotFound = errors.New("charge not found")
 
 type SearchFilter struct {
 	ContractID     string
+	ContractIDs    []string
 	ReferenceMonth string
 	Status         string
 

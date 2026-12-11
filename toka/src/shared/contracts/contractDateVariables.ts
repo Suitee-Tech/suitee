@@ -7,6 +7,12 @@ export const CONTRACT_DATE_BASE_KEYS = [
   'rent_standard_due_date',
   'contract_next_adjustment',
   'due_diligence_updated_at',
+  'sale_first_due_date',
+  'sale_saldo_due_date',
+  'deal_created_at',
+  'proposal_created_at',
+  'contract_created_at',
+  'inspection_entry_date',
 ] as const;
 
 export type ContractDateBaseKey = (typeof CONTRACT_DATE_BASE_KEYS)[number];

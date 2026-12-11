@@ -161,3 +161,30 @@ func TestScanEnvelopeRow_HandlesPgxAndSqlNoRowsAndPropagatesErrors(t *testing.T)
 		})
 	}
 }
+
+func TestGetByContractID_PrioritizesContractKindOverDistrato(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "envelope_postgres.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse envelope_postgres.go: %v", err)
+	}
+	bodies := map[string]string{}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		var b bytes.Buffer
+		if err := printer.Fprint(&b, fset, fn); err != nil {
+			t.Fatalf("render %s: %v", fn.Name.Name, err)
+		}
+		bodies[fn.Name.Name] = b.String()
+	}
+
+	if body := bodies["GetByContractID"]; !strings.Contains(body, "COALESCE(kind, 'contract') = 'contract'") {
+		t.Errorf("GetByContractID precisa priorizar kind='contract' antes de kind='distrato' ao buscar por contract_id")
+	}
+	if body := bodies["GetByContractIDByKind"]; !strings.Contains(body, "COALESCE(kind, 'contract') = $3") {
+		t.Errorf("GetByContractIDByKind precisa filtrar explicitamente por kind=$3")
+	}
+}

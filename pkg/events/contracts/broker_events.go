@@ -17,6 +17,8 @@ type BrokerUpdatedEventPayload struct {
 	Name      string `json:"name,omitempty"`
 	Role      string `json:"role,omitempty"`
 	Email     string `json:"email,omitempty"`
+	Phone     string `json:"phone,omitempty"`
+	CRECI     string `json:"creci,omitempty"`
 	Avatar    string `json:"avatar,omitempty"`
 	Active    bool   `json:"active"`
 	Paused    bool   `json:"paused"`

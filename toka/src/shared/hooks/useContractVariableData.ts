@@ -1,16 +1,31 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  fetchContractOperationalData,
+  type ContractOperationalData,
+} from "../contracts/contractOperationalData";
 import type { Contract } from "../contracts/types";
+import { isRentalContractType } from "../contracts/contractSelection";
 import type { ApiLead } from "../services/lead.service";
 import type { BrokerDTO } from "../services/broker.service";
-import type { DealDTO } from "../services/deal.service";
+import type { DealDTO, Signer } from "../services/deal.service";
 import type { PropertyDTO } from "../services/property.service";
+import { useOptionalAuth } from "../context/AuthContext";
+import { usePermissionsContext } from "../context/PermissionsContext";
 import { dealService } from "../services/deal.service";
 import { propertyService } from "../services/property.service";
 import { leadService } from "../services/lead.service";
-import { brokerService } from "../services/broker.service";
-import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
-import { buildContractVariableData } from "../utils/contractVariableData";
+import { resolveBrokersByIds } from "../utils/brokerLookup";
+import { saleBillingPlanService } from "../services/saleBillingPlan.service";
+import { settingsService, type CompanySettings } from "../services/settings.service";
+import {
+  tenantFinancialSettingsService,
+  type TenantFinancialSettings,
+} from "../services/tenantFinancialSettings.service";
+import {
+  buildContractVariableData,
+  type ContractSalePaymentPlan,
+} from "../utils/contractVariableData";
 
 /**
  * Monta os dados de variáveis do contrato a partir do próprio contrato.
@@ -39,46 +54,114 @@ function dateOnly(value?: string | null): string {
   return parsed.toISOString().slice(0, 10);
 }
 
-export function useContractVariableData(contract: Contract | null) {
+export interface ContractVariableOverrides {
+  start_date?: string;
+  end_date?: string;
+  value?: number;
+  adjust_index?: string;
+  security_deposit?: number;
+}
+
+export function useContractVariableData(contract: Contract | null, overrides?: ContractVariableOverrides) {
+  const auth = useOptionalAuth();
+  const { can, isLoading: permissionsLoading } = usePermissionsContext();
+  const authUserRef = useRef(auth?.user);
+  authUserRef.current = auth?.user;
+  const currentCompany = useMemo(
+    () =>
+      auth?.companies.find((company) => company.id === auth.user?.current_company_id) ??
+      auth?.companies[0] ??
+      null,
+    [auth?.companies, auth?.user?.current_company_id],
+  );
+  const canReadFinancial = !permissionsLoading && (can("finance:read") || can("charges:read") || can("charges:write"));
+  const canReadCharges = !permissionsLoading && can("charges:read");
+  const canInspectRentals = !permissionsLoading && can("rentals:inspect");
+
   const [deal, setDeal] = useState<DealDTO | null>(null);
   const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
   const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
   const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
-  // Dia de vencimento padrão vem das configurações da imobiliária, não de um
-  // número fixo no código: é o mesmo valor que o financeiro usa ao gerar
-  // cobranças e que o editor da esteira usa nas variáveis do contrato.
-  const [defaultDueDay, setDefaultDueDay] = useState<number | null>(null);
+  // Dia de vencimento padrão e parâmetros contratuais vêm das configurações da
+  // imobiliária, não de números fixos no código.
+  const [financialSettings, setFinancialSettings] = useState<TenantFinancialSettings | null>(null);
+  const [companySettings, setCompanySettings] = useState<CompanySettings | null>(null);
+  const [salePaymentPlan, setSalePaymentPlan] = useState<ContractSalePaymentPlan | null>(null);
+  const [operationalData, setOperationalData] = useState<ContractOperationalData>({
+    rentalChargeConfig: null,
+    utilityAccounts: [],
+    entryInspection: null,
+    propertyKeys: undefined,
+  });
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    // Falha aqui não pode impedir o preenchimento das outras variáveis: sem a
-    // configuração o campo fica vazio, que é melhor do que um dia inventado.
-    tenantFinancialSettingsService
-      .get()
+    settingsService
+      .getCompanySettings()
       .then((settings) => {
-        const configured = settings?.default_due_day;
-        if (cancelled || !configured) return;
-        // Mesmo limite do editor da esteira, para os dois não divergirem.
-        setDefaultDueDay(Math.min(28, Math.max(1, configured)));
+        if (!cancelled && settings) setCompanySettings(settings);
       })
       .catch(() => {
-        if (!cancelled) setDefaultDueDay(null);
+        if (!cancelled) setCompanySettings(null);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [currentCompany?.id]);
 
   useEffect(() => {
     let cancelled = false;
-    if (!contract?.id) {
+    if (!canReadFinancial) {
+      setFinancialSettings(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    // Falha aqui não pode impedir o preenchimento das outras variáveis: sem a
+    // configuração o campo fica vazio, que é melhor do que um valor inventado.
+    tenantFinancialSettingsService
+      .get()
+      .then((settings) => {
+        if (cancelled) return;
+        setFinancialSettings(settings ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setFinancialSettings(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canReadFinancial, currentCompany?.id]);
+
+  const contractId = contract?.id ?? "";
+  const contractDealId = contract?.deal_id ?? "";
+  const contractPropertyId = contract?.property_id ?? "";
+  const contractEntryInspectionId = contract?.entry_inspection_id ?? "";
+  const contractType = contract?.type ?? "";
+
+  useEffect(() => {
+    let cancelled = false;
+    const clearEntityData = () => {
       setDeal(null);
       setProperty(null);
       setBuyerLead(null);
       setSellerLead(null);
+      setBrokersById({});
+      setOwnerLeadsById({});
+      setSalePaymentPlan(null);
+      setOperationalData({
+        rentalChargeConfig: null,
+        utilityAccounts: [],
+        entryInspection: null,
+        propertyKeys: undefined,
+      });
+    };
+
+    clearEntityData();
+    if (!contractId) {
       return () => {
         cancelled = true;
       };
@@ -87,9 +170,10 @@ export function useContractVariableData(contract: Contract | null) {
     setLoading(true);
     (async () => {
       try {
-        if (contract.deal_id) {
-          const response = await dealService.getById(contract.deal_id);
-          const loadedDeal = (response as { data?: { data?: DealDTO } })?.data?.data ?? null;
+        let loadedDeal: DealDTO | null = null;
+        if (contractDealId) {
+          const dealRes = await dealService.getById(contractDealId).catch(() => null);
+          loadedDeal = (dealRes as { data?: { data?: DealDTO } })?.data?.data ?? null;
           if (!cancelled) setDeal(loadedDeal);
 
           // Os leads são referenciados por `lead_id`/`customer_id` do negócio.
@@ -108,29 +192,84 @@ export function useContractVariableData(contract: Contract | null) {
               setOwnerLeadsById((current) => ({ ...current, [ownerLeadId]: lead }));
             }
           }
-
-          const brokerIds = new Set<string>();
-          if (loadedDeal?.broker_id) brokerIds.add(loadedDeal.broker_id);
-          for (const participation of loadedDeal?.broker_participations ?? []) {
-            if (participation?.broker_id) brokerIds.add(participation.broker_id);
-          }
-          const loadedBrokers: Record<string, BrokerDTO> = {};
-          await Promise.all(
-            Array.from(brokerIds).map(async (brokerId) => {
-              const response = await brokerService.getById(brokerId).catch(() => null);
-              const broker = response?.data?.data;
-              if (broker) loadedBrokers[brokerId] = broker;
-            }),
-          );
-          if (!cancelled) setBrokersById(loadedBrokers);
         }
 
-        const propertyId = contract.property_id || deal?.property_id;
+        const propertyId = contractPropertyId || loadedDeal?.property_id;
+        let loadedProperty: PropertyDTO | null = null;
         if (propertyId) {
-          const response = await propertyService.getById(propertyId).catch(() => null);
-          const loadedProperty = response?.data?.data;
+          const propRes = await propertyService.getById(propertyId).catch(() => null);
+          loadedProperty = propRes?.data?.data ?? null;
           if (!cancelled && loadedProperty) setProperty(loadedProperty);
         }
+
+        const brokerIds = new Set<string>();
+        if (loadedDeal?.broker_id) brokerIds.add(loadedDeal.broker_id);
+        if (loadedProperty?.broker?.id) brokerIds.add(loadedProperty.broker.id);
+        for (const participation of loadedDeal?.broker_participations ?? []) {
+          if (participation?.broker_id) brokerIds.add(participation.broker_id);
+        }
+        for (const capBroker of loadedProperty?.capturing_brokers ?? []) {
+          if (capBroker?.id) brokerIds.add(capBroker.id);
+        }
+        const loadedBrokers = await resolveBrokersByIds(brokerIds);
+        const me = authUserRef.current;
+        if (me?.id && brokerIds.has(me.id)) {
+          const mePhone = ((me as { phone?: string } | null)?.phone ?? "").trim();
+          const meEmail = (me.email ?? "").trim();
+          const existingMe = loadedBrokers[me.id];
+          loadedBrokers[me.id] = existingMe
+            ? {
+                ...existingMe,
+                email: existingMe.email || meEmail || undefined,
+                phone: existingMe.phone || mePhone || undefined,
+              }
+            : {
+                id: me.id,
+                name: me.fullname || me.email || "Você",
+                role: me.role || "corretor",
+                email: meEmail || undefined,
+                phone: mePhone || undefined,
+                avatar: me.avatar_url || "",
+                active: true,
+                tenant_id: "",
+                created_at: "",
+                updated_at: "",
+              };
+        }
+        if (!cancelled) setBrokersById(loadedBrokers);
+
+        const isSaleContract =
+          loadedDeal?.type === "SALE" ||
+          contractType === "SALE" ||
+          contractType === "venda";
+        if (isSaleContract && canReadFinancial) {
+          const committedPlan = await saleBillingPlanService
+            .getByContractId(contractId)
+            .catch(() => null);
+          const resolvedPlan =
+            committedPlan ??
+            (contractDealId
+              ? await saleBillingPlanService.getDraft(contractDealId).catch(() => null)
+              : null);
+          if (!cancelled) setSalePaymentPlan(resolvedPlan);
+        } else if (!cancelled) {
+          setSalePaymentPlan(null);
+        }
+
+        const isRentalContract =
+          isRentalContractType(loadedDeal?.type) ||
+          isRentalContractType(contractType);
+        const opData = await fetchContractOperationalData({
+          contractId,
+          entryInspectionId: contractEntryInspectionId,
+          propertyId,
+          isRentalDeal: isRentalContract,
+          canReadCharges,
+          canInspectRentals,
+        });
+        if (!cancelled) setOperationalData(opData);
+      } catch {
+        if (!cancelled) clearEntityData();
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -139,35 +278,96 @@ export function useContractVariableData(contract: Contract | null) {
     return () => {
       cancelled = true;
     };
-    // `deal` não entra: usar o carregado aqui causaria laço de recarga.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contract?.id, contract?.deal_id, contract?.property_id]);
+  }, [
+    contractId,
+    contractDealId,
+    contractPropertyId,
+    contractEntryInspectionId,
+    contractType,
+    canReadFinancial,
+    canReadCharges,
+    canInspectRentals,
+  ]);
 
-  const data = useMemo(
+  const effectiveDefaultDueDay = financialSettings?.default_due_day
+    ? Math.min(28, Math.max(1, financialSettings.default_due_day))
+    : Number.NaN;
+
+  const contractSigners = useMemo<Signer[]>(() => {
+    if (deal?.signers?.length) return deal.signers;
+    return (contract?.signatories ?? []).map((sig) => ({
+      id: sig.id,
+      name: sig.name,
+      email: sig.email,
+      role: sig.role,
+      status: sig.signed_at ? "SIGNED" : "PENDING",
+      signed_at: sig.signed_at,
+      is_required: true,
+    }));
+  }, [deal?.signers, contract?.signatories]);
+
+  const effectiveContract = useMemo<Contract | null>(() => {
+    if (!contract) return null;
+    if (!overrides) return contract;
+    return {
+      ...contract,
+      ...(overrides.start_date ? { start_date: overrides.start_date } : {}),
+      ...(overrides.end_date ? { end_date: overrides.end_date } : {}),
+      ...(overrides.value && overrides.value > 0 ? { value: overrides.value } : {}),
+      ...(overrides.adjust_index?.trim() ? { adjust_index: overrides.adjust_index.trim() } : {}),
+      ...(overrides.security_deposit && overrides.security_deposit > 0
+        ? { security_deposit: overrides.security_deposit }
+        : {}),
+    };
+  }, [contract, overrides]);
+
+  const variableData = useMemo(
     () =>
       buildContractVariableData({
         dealDetails: deal,
         property,
-        signers: [],
+        signers: contractSigners,
         buyerLead,
         sellerLead,
         brokersById,
         ownerLeadsById,
-        rentalStartDate: dateOnly(contract?.start_date),
-        rentalEndDate: dateOnly(contract?.end_date),
-        computedEndDate: dateOnly(contract?.end_date),
-        firstChargeDate: dateOnly(contract?.start_date),
+        rentalStartDate: dateOnly(effectiveContract?.start_date),
+        rentalEndDate: dateOnly(effectiveContract?.end_date),
+        computedEndDate: dateOnly(effectiveContract?.end_date),
+        firstChargeDate: dateOnly(effectiveContract?.start_date),
         firstChargeType: "same_month_pro_rata",
-        // 0 é ausência de configuração, e o builder trata esse número como dia
-        // do mês — `setUTCDate(0)` cairia no último dia do mês ANTERIOR, gerando
-        // uma data de vencimento plausível e errada. Deterministicamente
-        // inválido evita a data inventada; o rótulo do dia fica vazio.
-        defaultDueDay: defaultDueDay ?? Number.NaN,
-        contract,
-        defaultCommissionPct: contract?.commission_pct || undefined,
+        // NaN é tratado explicitamente como ausência de configuração para não
+        // gerar vencimento fictício.
+        defaultDueDay: effectiveDefaultDueDay,
+        contract: effectiveContract,
+        preferContractDates: true,
+        company: currentCompany,
+        companySettings,
+        saleBillingDraft: salePaymentPlan,
+        financialDefaults: financialSettings,
+        defaultCommissionPct: effectiveContract?.commission_pct || undefined,
+        rentalChargeConfig: operationalData.rentalChargeConfig,
+        utilityAccounts: operationalData.utilityAccounts,
+        entryInspection: operationalData.entryInspection,
+        propertyKeys: operationalData.propertyKeys,
       }),
-    [deal, property, buyerLead, sellerLead, brokersById, ownerLeadsById, contract, defaultDueDay],
+    [
+      deal,
+      property,
+      contractSigners,
+      buyerLead,
+      sellerLead,
+      brokersById,
+      ownerLeadsById,
+      effectiveContract,
+      effectiveDefaultDueDay,
+      currentCompany,
+      companySettings,
+      salePaymentPlan,
+      financialSettings,
+      operationalData,
+    ],
   );
 
-  return { data, loading, deal, property };
+  return { data: variableData, loading, deal, property };
 }

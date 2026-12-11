@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { WeeklyHoursGrid, type BusinessHoursValue } from "./WeeklyHoursGrid";
 import { MultiSelectTagPicker } from "./MultiSelectTagPicker";
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../services/broker.service";
+import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 export function BrokerCapabilitiesPanel(props: {
@@ -32,6 +33,8 @@ export function BrokerCapabilitiesPanel(props: {
   regionOptions?: string[];
 }) {
   const b = props.broker;
+  const [creci, setCreci] = useState<string>("");
+  const [phone, setPhone] = useState<string>("");
   const [specialties, setSpecialties] = useState<string[]>([]);
   const [regions, setRegions] = useState<string[]>([]);
   const [weight, setWeight] = useState<number>(1);
@@ -45,6 +48,8 @@ export function BrokerCapabilitiesPanel(props: {
 
   useEffect(() => {
     if (!b) return;
+    const nextCreci = (b.creci ?? "").trim();
+    const nextPhone = parsePhoneBR(b.phone ?? "");
     const nextSpecialties = b.specialties ?? [];
     const nextRegions = b.regions ?? [];
     const nextWeight = typeof b.weight === "number" ? b.weight : 1;
@@ -53,6 +58,8 @@ export function BrokerCapabilitiesPanel(props: {
     const nextPaused = !!b.paused;
     const nextBH = (b.business_hours as BusinessHoursDTO) ?? null;
 
+    setCreci(b.creci ?? "");
+    setPhone(nextPhone);
     setSpecialties(nextSpecialties);
     setRegions(nextRegions);
     setWeight(nextWeight);
@@ -62,6 +69,8 @@ export function BrokerCapabilitiesPanel(props: {
     setBusinessHours(nextBH);
 
     const snap = JSON.stringify({
+      creci: nextCreci,
+      phone: nextPhone,
       specialties: Array.from(new Set(nextSpecialties.map((s) => String(s || "").trim()).filter(Boolean))).sort((a, c) => a.localeCompare(c)),
       regions: Array.from(new Set(nextRegions.map((r) => String(r || "").trim()).filter(Boolean))).sort((a, c) => a.localeCompare(c)),
       weight: nextWeight,
@@ -87,6 +96,8 @@ export function BrokerCapabilitiesPanel(props: {
     const rg = Array.from(new Set((regions ?? []).map((r) => String(r || "").trim()).filter(Boolean))).sort((a, c) => a.localeCompare(c));
     const bh = businessHours ?? null;
     return JSON.stringify({
+      creci: creci.trim(),
+      phone: parsePhoneBR(phone),
       specialties: sp,
       regions: rg,
       weight,
@@ -95,7 +106,7 @@ export function BrokerCapabilitiesPanel(props: {
       paused,
       businessHours: bh,
     });
-  }, [businessHours, isPriority, maxActiveLeads, paused, regions, specialties, weight]);
+  }, [businessHours, creci, isPriority, maxActiveLeads, paused, phone, regions, specialties, weight]);
 
   const isDirty = !!b && initialSnapshot !== "" && snapshot !== initialSnapshot;
 
@@ -129,6 +140,8 @@ export function BrokerCapabilitiesPanel(props: {
     setSaving(true);
     try {
       await brokerService.update(b.id, {
+        creci: creci.trim(),
+        phone: parsePhoneBR(phone),
         specialties,
         regions,
         weight,
@@ -266,6 +279,24 @@ export function BrokerCapabilitiesPanel(props: {
               )}
 
               <div className="grid gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-muted-foreground">CRECI</div>
+                    <Input
+                      value={creci}
+                      onChange={(e) => setCreci(e.target.value)}
+                      placeholder="Ex: CRECI-SP 123456-F"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-muted-foreground">Telefone</div>
+                    <Input
+                      value={formatPhoneBR(phone)}
+                      onChange={(e) => setPhone(parsePhoneBR(e.target.value))}
+                      placeholder="(11) 99999-9999"
+                    />
+                  </div>
+                </div>
                 <MultiSelectTagPicker
                   label="Especialidades"
                   value={specialties}

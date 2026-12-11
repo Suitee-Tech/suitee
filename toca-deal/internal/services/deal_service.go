@@ -189,10 +189,7 @@ func (s *DealService) WithVirusScanner(scanner virusscan.Scanner) *DealService {
 // da verdade — derrubar a resposta por causa do espelho faria o cliente reenviar
 // um arquivo que já subiu. A falha fica no log e o backfill
 // (DealService.BackfillChecklistDocuments) reconcilia depois.
-func (s *DealService) mirrorChecklistDocument(ctx context.Context, d *deal.Deal, item *deal.ChecklistItem, uploadedBy string) {
-	if s.checklistDocs == nil || d == nil || item == nil {
-		return
-	}
+func buildChecklistDocumentInput(tenantID, dealID, uploadedBy string, item *deal.ChecklistItem) ChecklistDocumentInput {
 	labels := make([]string, 0, len(item.RequestedFields))
 	for _, f := range item.RequestedFields {
 		if label := strings.TrimSpace(f.Label); label != "" {
@@ -207,9 +204,13 @@ func (s *DealService) mirrorChecklistDocument(ctx context.Context, d *deal.Deal,
 	if item.UploadedAt != nil {
 		uploadedAt = *item.UploadedAt
 	}
-	in := ChecklistDocumentInput{
-		TenantID:             d.TenantID,
-		DealID:               d.ID,
+	actor := strings.TrimSpace(uploadedBy)
+	if actor == "" {
+		actor = strings.TrimSpace(item.UploadedBy)
+	}
+	return ChecklistDocumentInput{
+		TenantID:             tenantID,
+		DealID:               dealID,
 		PartyID:              item.PartyID,
 		ItemID:               item.ID,
 		ItemName:             item.Name,
@@ -219,9 +220,16 @@ func (s *DealService) mirrorChecklistDocument(ctx context.Context, d *deal.Deal,
 		StorageKey:           item.StorageKey,
 		FileSize:             item.FileSize,
 		ContentType:          item.ContentType,
-		UploadedBy:           uploadedBy,
+		UploadedBy:           actor,
 		UploadedAt:           uploadedAt,
 	}
+}
+
+func (s *DealService) mirrorChecklistDocument(ctx context.Context, d *deal.Deal, item *deal.ChecklistItem, uploadedBy string) {
+	if s.checklistDocs == nil || d == nil || item == nil {
+		return
+	}
+	in := buildChecklistDocumentInput(d.TenantID, d.ID, uploadedBy, item)
 	doc, err := s.checklistDocs.EnsureForChecklistItem(ctx, in)
 	if err != nil {
 		log.Printf("WARN: checklist document mirror failed for deal=%s item=%s: %v", d.ID, item.ID, err)
@@ -381,17 +389,31 @@ func (s *DealService) hydratePartiesFromLeads(ctx context.Context, d *deal.Deal)
 		if err != nil || lead == nil {
 			continue
 		}
+		now := time.Now()
+		src, hasSrc := provenanceSourceForLead(lead.Source, false)
 		if !hasName && strings.TrimSpace(lead.Name) != "" {
 			p.Name = lead.Name
+			if hasSrc {
+				stampFieldProvenanceIfMissing(p, "name", p.Name, src, "", now)
+			}
 		}
 		if !hasEmail && strings.TrimSpace(lead.Email) != "" {
 			p.Email = lead.Email
+			if hasSrc {
+				stampFieldProvenanceIfMissing(p, "email", p.Email, src, "", now)
+			}
 		}
 		if !hasPhone && strings.TrimSpace(lead.Phone) != "" {
 			p.Phone = lead.Phone
+			if hasSrc {
+				stampFieldProvenanceIfMissing(p, "phone", p.Phone, src, "", now)
+			}
 		}
 		if !hasDoc && strings.TrimSpace(lead.Documentation) != "" {
 			p.Document = lead.Documentation
+			if hasSrc {
+				stampFieldProvenanceIfMissing(p, "document", p.Document, src, "", now)
+			}
 		}
 		if !hasAccount && strings.TrimSpace(lead.AccountID) != "" {
 			p.AccountID = lead.AccountID
@@ -406,11 +428,13 @@ func (s *DealService) hydratePartiesFromLeads(ctx context.Context, d *deal.Deal)
 // times out). Empty fields are ignored — they don't overwrite values supplied
 // by other sources.
 type PartyProfileHints struct {
-	Name      string
-	Email     string
-	Phone     string
-	Document  string
-	AccountID string
+	Name         string
+	Email        string
+	Phone        string
+	Document     string
+	AccountID    string
+	LeadSource   string
+	ManualFields []string
 }
 
 // coBrokeringDecision is the outcome of the cross-tenant resource check.
@@ -521,6 +545,8 @@ type CreateDealOption func(*createDealOptions)
 type createDealOptions struct {
 	idempotencyKey       string
 	brokerParticipations []deal.BrokerParticipation
+	customerOrigin       PartyCreationOrigin
+	partyOrigins         []PartyCreationOrigin
 }
 
 // WithIdempotencyKey identifica a INTENÇÃO de criação: o mesmo formulário
@@ -536,6 +562,24 @@ func WithBrokerParticipations(participations []deal.BrokerParticipation) CreateD
 	return func(o *createDealOptions) {
 		if len(participations) > 0 {
 			o.brokerParticipations = append([]deal.BrokerParticipation{}, participations...)
+		}
+	}
+}
+
+// WithCustomerLeadSource informa a origem CRM (ex.: "WEBSITE", "MANUAL") do
+// lead comprador/inquilino para inicializar Party.FieldProvenance na criação.
+func WithCustomerLeadSource(source string) CreateDealOption {
+	return func(o *createDealOptions) {
+		o.customerOrigin.LeadSource = strings.TrimSpace(source)
+	}
+}
+
+// WithPartyLeadOrigins informa as origens por índice de `parties` na criação
+// multi-partes do negócio.
+func WithPartyLeadOrigins(origins []PartyCreationOrigin) CreateDealOption {
+	return func(o *createDealOptions) {
+		if len(origins) > 0 {
+			o.partyOrigins = append([]PartyCreationOrigin{}, origins...)
 		}
 	}
 }
@@ -771,7 +815,9 @@ func (s *DealService) Create(
 		d.LeadID = leadID
 	}
 
-	_ = d.AddParty(deal.Party{
+	now := time.Now()
+	hasActor := strings.TrimSpace(brokerID) != "" && strings.TrimSpace(brokerID) != "unknown"
+	ownerParty := deal.Party{
 		LeadID:    ownerID,
 		Role:      deal.PartyRoleOwner,
 		IsPrimary: true,
@@ -780,7 +826,12 @@ func (s *DealService) Create(
 		Phone:     ownerHints.Phone,
 		Document:  ownerHints.Document,
 		AccountID: ownerHints.AccountID,
-	})
+	}
+	applyInitialPartyProvenance(&ownerParty, PartyCreationOrigin{
+		LeadSource:   ownerHints.LeadSource,
+		ManualFields: ownerHints.ManualFields,
+	}, hasActor, brokerID, now)
+	_ = d.AddParty(ownerParty)
 
 	customerPartyRole := deal.PartyRoleTenant
 	if dealType == deal.TypeSale {
@@ -808,6 +859,7 @@ func (s *DealService) Create(
 					if partyIdx := findPartyIndexByID(d.Parties, d.Signers[i].ID); partyIdx != -1 {
 						d.Parties[partyIdx].AccountID = customerAccountID
 						d.Parties[partyIdx].LeadID = customerPartyLeadID
+						applyInitialPartyProvenance(&d.Parties[partyIdx], o.customerOrigin, hasActor, brokerID, now)
 					}
 					break
 				}
@@ -1080,14 +1132,21 @@ func (s *DealService) CreateWithParties(
 		d.LeadID = leadID
 	}
 
-	for _, p := range parties {
+	now := time.Now()
+	hasActor := strings.TrimSpace(brokerID) != "" && strings.TrimSpace(brokerID) != "unknown"
+	for i, p := range parties {
+		var origin PartyCreationOrigin
+		if i < len(o.partyOrigins) {
+			origin = o.partyOrigins[i]
+		}
+		applyInitialPartyProvenance(&p, origin, hasActor, brokerID, now)
 		if err := d.AddParty(p); err != nil {
 			return nil, err
 		}
 	}
 
 	if d.PrimaryByRole(deal.PartyRoleOwner) == nil && ownerID != "" {
-		_ = d.AddParty(deal.Party{
+		ownerParty := deal.Party{
 			LeadID:    ownerID,
 			Role:      deal.PartyRoleOwner,
 			IsPrimary: true,
@@ -1096,7 +1155,12 @@ func (s *DealService) CreateWithParties(
 			Phone:     ownerHints.Phone,
 			Document:  ownerHints.Document,
 			AccountID: ownerHints.AccountID,
-		})
+		}
+		applyInitialPartyProvenance(&ownerParty, PartyCreationOrigin{
+			LeadSource:   ownerHints.LeadSource,
+			ManualFields: ownerHints.ManualFields,
+		}, hasActor, brokerID, now)
+		_ = d.AddParty(ownerParty)
 	}
 
 	customerPartyRole := deal.PartyRoleTenant
@@ -1360,33 +1424,7 @@ func (s *DealService) BackfillChecklistDocuments(ctx context.Context, tenantID s
 					continue
 				}
 				stats.ItemsScanned++
-				labels := make([]string, 0, len(item.RequestedFields))
-				for _, f := range item.RequestedFields {
-					if label := strings.TrimSpace(f.Label); label != "" {
-						labels = append(labels, label)
-					} else if key := strings.TrimSpace(f.Key); key != "" {
-						labels = append(labels, key)
-					}
-				}
-				uploadedAt := time.Now()
-				if item.UploadedAt != nil {
-					uploadedAt = *item.UploadedAt
-				}
-				in := ChecklistDocumentInput{
-					TenantID:             tenantID,
-					DealID:               d.ID,
-					PartyID:              item.PartyID,
-					ItemID:               item.ID,
-					ItemName:             item.Name,
-					ItemCategory:         string(item.Category),
-					RequestedFieldLabels: labels,
-					FileName:             item.FileName,
-					StorageKey:           item.StorageKey,
-					FileSize:             item.FileSize,
-					ContentType:          item.ContentType,
-					UploadedBy:           item.UploadedBy,
-					UploadedAt:           uploadedAt,
-				}
+				in := buildChecklistDocumentInput(tenantID, d.ID, item.UploadedBy, item)
 				if _, err := s.checklistDocs.EnsureForChecklistItem(ctx, in); err != nil {
 					return stats, fmt.Errorf("backfill checklist document for deal %s item %s: %w", d.ID, item.ID, err)
 				}

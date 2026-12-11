@@ -6,15 +6,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 	"github.com/oginoino/toca/toca-financial/internal/domain/utility_account"
 )
 
 type UtilityAccountService struct {
-	repo utility_account.Repository
+	repo       utility_account.Repository
+	rentalRepo rental.Repository
 }
 
 func NewUtilityAccountService(repo utility_account.Repository) *UtilityAccountService {
 	return &UtilityAccountService{repo: repo}
+}
+
+// WithRentalRepo lets ListByContract traverse superseded contract IDs along a
+// rental's amendment chain so utilities configured before an amendment remain
+// visible on the active contract.
+func (s *UtilityAccountService) WithRentalRepo(repo rental.Repository) *UtilityAccountService {
+	s.rentalRepo = repo
+	return s
 }
 
 type CreateUtilityAccountInput struct {
@@ -159,7 +169,41 @@ func (s *UtilityAccountService) Update(ctx context.Context, tenantID, id string,
 }
 
 func (s *UtilityAccountService) ListByContract(ctx context.Context, tenantID, contractID string) ([]*utility_account.UtilityAccount, error) {
-	return s.repo.ListByContract(ctx, tenantID, contractID)
+	items, err := s.repo.ListByContract(ctx, tenantID, contractID)
+	if err != nil || s.rentalRepo == nil || strings.TrimSpace(contractID) == "" {
+		return items, err
+	}
+	r, rErr := s.rentalRepo.GetByContractID(ctx, tenantID, contractID)
+	if rErr != nil || r == nil || len(r.PreviousContractIDs) == 0 {
+		return items, nil
+	}
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		if item != nil {
+			seen[item.ID] = struct{}{}
+		}
+	}
+	for _, prevID := range r.PreviousContractIDs {
+		prevID = strings.TrimSpace(prevID)
+		if prevID == "" || prevID == contractID {
+			continue
+		}
+		prevItems, prevErr := s.repo.ListByContract(ctx, tenantID, prevID)
+		if prevErr != nil {
+			continue
+		}
+		for _, item := range prevItems {
+			if item == nil {
+				continue
+			}
+			if _, ok := seen[item.ID]; ok {
+				continue
+			}
+			seen[item.ID] = struct{}{}
+			items = append(items, item)
+		}
+	}
+	return items, nil
 }
 
 func (s *UtilityAccountService) GetByID(ctx context.Context, tenantID, id string) (*utility_account.UtilityAccount, error) {

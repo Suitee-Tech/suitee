@@ -314,7 +314,7 @@ func (s *ContractService) SyncDealSignersFromActiveContract(ctx context.Context,
 		sem := make(chan struct{}, 8)
 		var wg sync.WaitGroup
 		for _, c := range contracts {
-			if c == nil || c.Status == contract.StatusSigned {
+			if c == nil || isSignedOrTerminalContractStatus(c.Status) {
 				continue
 			}
 			wg.Add(1)
@@ -373,14 +373,10 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 	if s == nil || c == nil {
 		return nil
 	}
-	// Terminal contract status: every signatory is already in their final
-	// state locally, so re-reading the envelope only adds a 15s synchronous
-	// hop to toca-signature (and a transitive Clicksign round-trip on its
-	// reconcile path) without any drift to apply. Skipping here is what
-	// keeps the deal "Concluído" transition snappy when the contract has
-	// already been signed end-to-end.
-	if c.Status == contract.StatusSigned {
-		log.Printf("refreshContractFromEnvelope: contract=%s tenant=%s already SIGNED — skipping envelope round-trip", c.ID, tenantID)
+	// Terminal/post-signing contract statuses: keep canonical lifecycle state
+	// intact and avoid redundant round-trips or regressions back to SIGNED.
+	if isSignedOrTerminalContractStatus(c.Status) {
+		log.Printf("refreshContractFromEnvelope: contract=%s tenant=%s status=%s — skipping envelope round-trip", c.ID, tenantID, c.Status)
 		return nil
 	}
 	if s.signature == nil {
@@ -448,12 +444,14 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 		}
 	}
 
-	// Promote contract status if envelope finished but local lags. Don't
-	// regress from SIGNED — terminal stays terminal.
-	if envelopeStatusFinished(env.Status) && c.Status != contract.StatusSigned {
+	// Promote contract status only from pre-signing statuses. Post-signing
+	// and terminal statuses (ACTIVE, SUPERSEDED, EXPIRED, TERMINATED) stay intact.
+	promotedToSigned := false
+	if envelopeStatusFinished(env.Status) && !isSignedOrTerminalContractStatus(c.Status) {
 		log.Printf("refreshContractFromEnvelope: envelope %s is %s, contract was %s — promoting contract to SIGNED",
 			env.ID, env.Status, c.Status)
 		c.Status = contract.StatusSigned
+		promotedToSigned = true
 		changed = true
 	}
 
@@ -464,8 +462,27 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expected); err != nil {
 		return fmt.Errorf("persist contract refresh contract=%s: %w", c.ID, err)
 	}
+	if promotedToSigned {
+		s.syncDocuments(ctx, c)
+		if err := s.SupersedeOriginalOnAmendmentSigned(ctx, c); err != nil {
+			log.Printf("WARN: refreshContractFromEnvelope supersede original for amendment %s: %v", c.ID, err)
+		}
+	}
 	log.Printf("refreshContractFromEnvelope: persisted refreshed contract=%s", c.ID)
 	return nil
+}
+
+func isSignedOrTerminalContractStatus(status contract.Status) bool {
+	switch status {
+	case contract.StatusSigned,
+		contract.StatusActive,
+		contract.StatusSuperseded,
+		contract.StatusExpired,
+		contract.StatusTerminated:
+		return true
+	default:
+		return false
+	}
 }
 
 // mapEnvelopeStatusToContract translates the toca-signature envelope
@@ -931,6 +948,12 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	if err := s.saveContractRevisionWithEvents(ctx, c, true, &expectedUpdatedAt, evts...); err != nil {
 		return nil, err
 	}
+	if allSigned {
+		s.syncDocuments(ctx, c)
+		if err := s.SupersedeOriginalOnAmendmentSigned(ctx, c); err != nil {
+			log.Printf("WARN: SignContract failed to supersede original for amendment %s: %v", c.ID, err)
+		}
+	}
 
 	// Contract signatures are legally significant — every signing is
 	// auditable for the full retention window. before/after omit the
@@ -1272,15 +1295,28 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	// de VENDA só sai para assinatura com o plano de recebimento ativo e
 	// compatível com o valor do negócio — sem isso a assinatura não
 	// materializaria cobrança nenhuma (nunca um fallback à vista fabricado).
+	// Aditivos (AmendsContractID != "") alteram contratos já assinados cujo
+	// draft foi consumido no envio/assinatura original e não podem ser
+	// bloqueados pela ausência de rascunho ativo.
 	if c.Type == contract.TypeVenda {
-		if s.dealRepo == nil {
-			return nil, errors.New("repositório de negócios indisponível")
-		}
-		if dealRec == nil {
-			return nil, fmt.Errorf("%w: negócio %s não encontrado para validar o plano de recebimento", ErrSalePlanNotReady, c.DealID)
-		}
-		if err := s.requireSalePlanReady(ctx, tenantID, c.DealID, dealRec.Value); err != nil {
-			return nil, err
+		if strings.TrimSpace(c.AmendsContractID) == "" {
+			if s.dealRepo == nil {
+				return nil, errors.New("repositório de negócios indisponível")
+			}
+			if dealRec == nil {
+				return nil, fmt.Errorf("%w: negócio %s não encontrado para validar o plano de recebimento", ErrSalePlanNotReady, c.DealID)
+			}
+			if err := s.requireSalePlanReady(ctx, tenantID, c.DealID, dealRec.Value); err != nil {
+				return nil, err
+			}
+		} else {
+			effectiveValue := c.Value
+			if effectiveValue <= 0 && dealRec != nil {
+				effectiveValue = dealRec.Value
+			}
+			if err := s.requireAmendedSalePlanIfDraftExists(ctx, tenantID, c.DealID, effectiveValue); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -1335,7 +1371,8 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	// chama Publish diretamente; nesse caso um erro de publish é fatal porque
 	// o contrato ficaria preso em PENDING_SIGNATURE sem envelope.
 	evt := buildSignatureRequestedEvent(c, req, now)
-	if err := s.saveContractRevisionWithEvents(ctx, c, false, &expectedUpdatedAt, evt); err != nil {
+	syncDealSigners := strings.TrimSpace(c.AmendsContractID) != ""
+	if err := s.saveContractRevisionWithEvents(ctx, c, syncDealSigners, &expectedUpdatedAt, evt); err != nil {
 		// saveContractRevisionWithEvents already rolled back the tx on failure.
 		// Revert the in-memory copy so the HTTP handler returns a draft.
 		c.Status = contract.StatusDraft
@@ -1464,6 +1501,7 @@ type PortalSignatureView struct {
 	OtherSigners   []PortalSignerView
 	SignedCount    int
 	TotalCount     int
+	IsAmendment    bool
 	// Provider indica qual backend gerou o envelope: "clicksign" | "documenso".
 	// O frontend usa este campo para decidir se monta o widget embed (Clicksign)
 	// ou exibe um botão de link direto (Documenso).
@@ -1498,11 +1536,23 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 		return &PortalSignatureView{HasEnvelope: false}, nil
 	}
 	// Newest contract first — the repository orders by created_at desc.
+	// While an amendment is still in DRAFT (not sent yet or returned to draft),
+	// keep surfacing the vigente/signed original so the client retains access
+	// to the active contract and PDF until the amendment enters signature.
 	c := cs[0]
+	if strings.TrimSpace(c.AmendsContractID) != "" && c.Status == contract.StatusDraft {
+		for _, candidate := range cs[1:] {
+			if candidate != nil && candidate.Status != contract.StatusDraft {
+				c = candidate
+				break
+			}
+		}
+	}
 	view := &PortalSignatureView{
-		ContractID: c.ID,
-		TotalCount: len(c.Signatories),
-		Deadline:   "",
+		ContractID:  c.ID,
+		IsAmendment: strings.TrimSpace(c.AmendsContractID) != "",
+		TotalCount:  len(c.Signatories),
+		Deadline:    "",
 	}
 
 	// Serve the signed PDF from our own storage (MinIO). The raw Clicksign S3
@@ -1510,7 +1560,7 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 	// the app origin and the presigned link expires in ~5 min.
 	// EnsureSignedPDFURL downloads + caches the PDF server-side on first
 	// access; SignedDocURL stays empty until the contract is signed.
-	if s.documents != nil && (c.Status == contract.StatusSigned || c.Status == contract.StatusActive || c.Status == contract.StatusExpired || c.Status == contract.StatusTerminated || c.SignedDocumentURL != "") {
+	if s.documents != nil && (c.Status == contract.StatusSigned || c.Status == contract.StatusActive || c.Status == contract.StatusSuperseded || c.Status == contract.StatusExpired || c.Status == contract.StatusTerminated || c.SignedDocumentURL != "") {
 		if url, err := s.documents.EnsureSignedPDFURL(ctx, tenantID, c.ID); err == nil {
 			view.SignedDocURL = url
 		}
@@ -1639,7 +1689,7 @@ func (s *ContractService) MarkSignerViewedExternally(ctx context.Context, tenant
 	// case where Signatories[] drifted from the envelope (e.g. the signer's
 	// signed-status update was lost) and an out-of-order VIEWED would
 	// otherwise be allowed through.
-	if c.Status == contract.StatusSigned {
+	if c.Status == contract.StatusSigned || c.Status == contract.StatusActive || c.Status == contract.StatusSuperseded || c.Status == contract.StatusExpired || c.Status == contract.StatusTerminated {
 		return nil
 	}
 	expected := c.UpdatedAt
@@ -1781,8 +1831,8 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	// Document side is a derived projection that can be rebuilt later
 	// from the canonical contract.
 	s.syncDocuments(ctx, c)
-	// When the contract just signed is an amendment, expire the original.
-	// Best-effort: a failure here only delays the original's EXPIRED flip
+	// When the contract just signed is an amendment, supersede the previous contract.
+	// Best-effort: a failure here only delays the original's SUPERSEDED flip
 	// — the amendment is already SIGNED and the operator can reconcile by
 	// hand. We don't fail the envelope_finished pipeline over a downstream
 	// projection hop.
@@ -1854,12 +1904,12 @@ func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, 
 	return s.syncSignatureRefusal(ctx, c, signerID)
 }
 
-// buildSignatureRequestedEvent maps a Contract + send options into the event
-// payload consumed by toca-signature.
-func buildSignatureRequestedEvent(c *contract.Contract, req SendForSignatureRequest, now time.Time) pkgevents.SignatureRequestedEvent {
+// buildSignatoryRequests maps contract signatories to signature.requested entries,
+// applying per-signer auth method overrides when provided.
+func buildSignatoryRequests(c *contract.Contract, overrideAuth map[string][]string) []pkgevents.SignatureRequestedSigner {
 	signers := make([]pkgevents.SignatureRequestedSigner, 0, len(c.Signatories))
 	for _, sig := range c.Signatories {
-		auth := req.SignerAuth[sig.ID]
+		auth := overrideAuth[sig.ID]
 		if len(auth) == 0 {
 			auth = sig.AuthMethods
 		}
@@ -1877,6 +1927,13 @@ func buildSignatureRequestedEvent(c *contract.Contract, req SendForSignatureRequ
 			Auth:          auth,
 		})
 	}
+	return signers
+}
+
+// buildSignatureRequestedEvent maps a Contract + send options into the event
+// payload consumed by toca-signature.
+func buildSignatureRequestedEvent(c *contract.Contract, req SendForSignatureRequest, now time.Time) pkgevents.SignatureRequestedEvent {
+	signers := buildSignatoryRequests(c, req.SignerAuth)
 	deadline := ""
 	if req.Deadline != nil {
 		deadline = req.Deadline.UTC().Format(time.RFC3339)
@@ -1929,6 +1986,7 @@ func buildContractSignedEventFor(c *contract.Contract, d *deal.Deal, now time.Ti
 func buildContractSignedEvent(c *contract.Contract, d *deal.Deal, now time.Time) contract.ContractSignedEvent {
 	var event contract.ContractSignedEvent
 	event.Data.ContractID = c.ID
+	event.Data.AmendsContractID = strings.TrimSpace(c.AmendsContractID)
 	event.Data.DealID = c.DealID
 	event.Data.TenantID = c.TenantID
 	event.Data.SignedAt = now.Format(time.RFC3339)
@@ -1940,6 +1998,14 @@ func buildContractSignedEvent(c *contract.Contract, d *deal.Deal, now time.Time)
 		event.Data.Type = string(d.Type)
 		event.Data.Value = d.Value
 		event.Data.CommissionPct = d.Commission
+		if event.Data.AmendsContractID != "" {
+			if c.Value > 0 {
+				event.Data.Value = c.Value
+			}
+			if c.CommissionPct > 0 {
+				event.Data.CommissionPct = c.CommissionPct
+			}
+		}
 		event.Data.CustomerID = d.CustomerID
 		event.Data.OwnerID = d.OwnerID
 		event.Data.PropertyID = d.PropertyID

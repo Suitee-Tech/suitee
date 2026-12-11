@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
@@ -302,5 +303,85 @@ func TestSignContract_RetryAfterSignedDoesNotRepublishFinancialEvent(t *testing.
 	}
 	if got := bus.published[0].Name(); got != "deal.contract.signed" {
 		t.Fatalf("published event = %q, want deal.contract.signed", got)
+	}
+}
+
+type supersededGuardContractRepo struct {
+	mockContractRepo
+	all []*contract.Contract
+}
+
+func (r *supersededGuardContractRepo) GetByDealID(_ context.Context, _, _ string) ([]*contract.Contract, error) {
+	return r.all, nil
+}
+
+type stubSigEnvelopeCreator struct {
+	byContract map[string]*clients.SignatureEnvelopeDTO
+	calls      int
+}
+
+func (s *stubSigEnvelopeCreator) CreateForContract(_ context.Context, _, _ string, _ clients.CreateSignatureEnvelopeRequest) (*clients.SignatureEnvelopeDTO, error) {
+	return nil, nil
+}
+
+func (s *stubSigEnvelopeCreator) GetByContract(_ context.Context, _, contractID string) (*clients.SignatureEnvelopeDTO, error) {
+	s.calls++
+	return s.byContract[contractID], nil
+}
+
+func (s *stubSigEnvelopeCreator) RefreshSignedDocumentURL(_ context.Context, _, _ string) (string, error) {
+	return "", nil
+}
+
+func TestSyncDealSignersFromActiveContract_PreservesSupersededStatus(t *testing.T) {
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	d.ID = "deal-1"
+	_ = d.AddSigner("João Inquilino", "joao@example.com", deal.SignatoryRoleLocatario)
+	signerID := d.Signers[0].ID
+
+	supersededOrig := &contract.Contract{
+		ID:        "orig-1",
+		DealID:    d.ID,
+		TenantID:  "tenant-1",
+		Status:    contract.StatusSuperseded,
+		Type:      contract.TypeLocacao,
+		StartDate: time.Now(),
+		Signatories: []contract.Signatory{
+			{ID: signerID, Name: "João Inquilino", Email: "joao@example.com", Role: contract.RoleLocatario},
+		},
+	}
+	activeAmend := &contract.Contract{
+		ID:               "amend-1",
+		DealID:           d.ID,
+		TenantID:         "tenant-1",
+		Status:           contract.StatusActive,
+		AmendsContractID: "orig-1",
+		Type:             contract.TypeLocacao,
+		StartDate:        time.Now(),
+		Signatories: []contract.Signatory{
+			{ID: signerID, Name: "João Inquilino", Email: "joao@example.com", Role: contract.RoleLocatario, SignedAt: func() *time.Time { now := time.Now(); return &now }()},
+		},
+	}
+
+	repo := &supersededGuardContractRepo{all: []*contract.Contract{supersededOrig, activeAmend}}
+	sig := &stubSigEnvelopeCreator{
+		byContract: map[string]*clients.SignatureEnvelopeDTO{
+			"orig-1":  {ID: "env-orig", ContractID: "orig-1", Status: "FINISHED"},
+			"amend-1": {ID: "env-amend", ContractID: "amend-1", Status: "FINISHED"},
+		},
+	}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, &recordingBus{}, nil, sig)
+
+	if err := svc.SyncDealSignersFromActiveContract(context.Background(), "tenant-1", d.ID); err != nil {
+		t.Fatalf("SyncDealSignersFromActiveContract: %v", err)
+	}
+	if supersededOrig.Status != contract.StatusSuperseded {
+		t.Fatalf("contrato substituído regrediu para %s (esperado SUPERSEDED)", supersededOrig.Status)
+	}
+	if activeAmend.Status != contract.StatusActive {
+		t.Fatalf("aditivo vigente regrediu para %s (esperado ACTIVE)", activeAmend.Status)
+	}
+	if sig.calls != 0 {
+		t.Fatalf("não deveria consultar envelopes de contratos já em estado terminal/assinado, got calls=%d", sig.calls)
 	}
 }

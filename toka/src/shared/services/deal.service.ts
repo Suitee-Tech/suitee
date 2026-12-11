@@ -1,5 +1,6 @@
 import api from './api';
 import type { AnalysisCriterion } from '../documents/types';
+import type { DocumentDTO } from './document.service';
 
 export type DealStatus =
   | 'NEGOTIATION'
@@ -86,8 +87,8 @@ export interface PartyRepresentationDTO {
   allow_representative_proposal: boolean;
 }
 
-/** Origem de um campo da party: identificado pela IA (ocr/ai), digitado (manual) ou confirmado pelo operador (validated). */
-export type ProvenanceSource = 'ocr' | 'ai' | 'manual' | 'client' | 'validated';
+/** Origem de um campo da party: identificado pela IA (ocr/ai), site público (website), portal do cliente (client), painel (manual) ou confirmado pelo operador (validated). */
+export type ProvenanceSource = 'ocr' | 'ai' | 'manual' | 'website' | 'client' | 'validated';
 
 export interface FieldProvenanceDTO {
   source: ProvenanceSource;
@@ -307,6 +308,8 @@ export interface ChecklistTemplateDTO {
 
 export interface CreatePartyDTO {
   lead_id?: string;
+  lead_source?: string;
+  manual_fields?: string[];
   account_id?: string;
   name?: string;
   email?: string;
@@ -340,6 +343,7 @@ export interface CreateDealDTO {
   customer_email?: string;
   customer_account_id?: string;
   customer_role?: string;
+  customer_lead_source?: string;
   /** Owner profile hints — let the backend populate Party.Name/Email/etc. without
    *  relying on the CRM service-to-service lookup, which can fail silently. */
   owner_name?: string;
@@ -347,6 +351,7 @@ export interface CreateDealDTO {
   owner_phone?: string;
   owner_document?: string;
   owner_account_id?: string;
+  owner_lead_source?: string;
   parties?: CreatePartyDTO[];
   /** Initial commission split inherited from the property capture. */
   broker_participations?: BrokerParticipation[];
@@ -578,6 +583,31 @@ class DealService {
     payload: { document_id?: string; fields: ApplyExtractionFieldDTO[] },
   ) {
     return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}/apply-extraction`, payload);
+  }
+
+  /** Associa um documento existente do negócio/checklist a um critério da Análise da parte. */
+  async linkAnalysisEvidence(
+    id: string,
+    partyId: string,
+    payload: { document_id?: string; checklist_item_id?: string; criterion: AnalysisCriterion },
+  ) {
+    return api.post<{ data: DocumentDTO }>(
+      `${this.baseUrl}/${id}/parties/${partyId}/due-diligence/evidence-links`,
+      payload,
+    );
+  }
+
+  /** Remove o vínculo de evidência da Análise mantendo intacto o arquivo original no checklist. */
+  async unlinkAnalysisEvidence(
+    id: string,
+    partyId: string,
+    criterion: AnalysisCriterion,
+    documentId: string,
+  ) {
+    return api.delete<{ data: DocumentDTO }>(
+      `${this.baseUrl}/${id}/parties/${partyId}/due-diligence/evidence-links`,
+      { params: { document_id: documentId, criterion } },
+    );
   }
 
   async addSigner(id: string, data: AddSignerDTO) {

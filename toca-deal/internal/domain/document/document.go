@@ -1,6 +1,7 @@
 package document
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -168,6 +169,16 @@ func (c AnalysisCriterion) IsValid() bool {
 	}
 }
 
+// AnalysisLink associates an existing document (e.g. a portal/checklist upload or
+// contract document) with one party and one Due Diligence criterion without
+// duplicating storage or changing its primary entity ownership.
+type AnalysisLink struct {
+	PartyID   string            `json:"party_id" bson:"party_id"`
+	Criterion AnalysisCriterion `json:"criterion" bson:"criterion"`
+	LinkedBy  string            `json:"linked_by,omitempty" bson:"linked_by,omitempty"`
+	LinkedAt  *time.Time        `json:"linked_at,omitempty" bson:"linked_at,omitempty"`
+}
+
 // ── Source (which service created the document) ──
 
 type Source string
@@ -278,12 +289,19 @@ type Document struct {
 	Status   DocumentStatus `json:"status" bson:"status"`
 
 	// Entity linking: allows linking to any entity across services
-	EntityID   string     `json:"entity_id,omitempty" bson:"entity_id,omitempty"`
-	EntityType EntityType `json:"entity_type,omitempty" bson:"entity_type,omitempty"`
+	EntityID        string     `json:"entity_id,omitempty" bson:"entity_id,omitempty"`
+	EntityType      EntityType `json:"entity_type,omitempty" bson:"entity_type,omitempty"`
+	PartyID         string     `json:"party_id,omitempty" bson:"party_id,omitempty"`
+	ChecklistItemID string     `json:"checklist_item_id,omitempty" bson:"checklist_item_id,omitempty"`
 	// AnalysisPartyID + AnalysisCriterion scope a Due Diligence attachment to
 	// one party and one question. Both remain empty for general evidence.
 	AnalysisPartyID   string            `json:"analysis_party_id,omitempty" bson:"analysis_party_id,omitempty"`
 	AnalysisCriterion AnalysisCriterion `json:"analysis_criterion,omitempty" bson:"analysis_criterion,omitempty"`
+	// AnalysisDealID + AnalysisLinks allow existing deal/checklist or contract
+	// documents to serve as evidence for specific party criteria without
+	// duplicating the underlying file or breaking checklist ownership.
+	AnalysisDealID string         `json:"analysis_deal_id,omitempty" bson:"analysis_deal_id,omitempty"`
+	AnalysisLinks  []AnalysisLink `json:"analysis_links,omitempty" bson:"analysis_links,omitempty"`
 
 	// Legacy/compat: direct contract link (kept for backward compat, prefer entity_id+entity_type)
 	ContractID string `json:"contract_id,omitempty" bson:"contract_id,omitempty"`
@@ -350,4 +368,78 @@ func (d *Document) LinkToContract(contractID string) {
 	d.EntityID = contractID
 	d.EntityType = EntityContract
 	d.UpdatedAt = time.Now()
+}
+
+// HasAnalysisLink reports whether the document is already associated with (partyID, criterion).
+func (d *Document) HasAnalysisLink(partyID string, criterion AnalysisCriterion) bool {
+	partyID = strings.TrimSpace(partyID)
+	if partyID == "" || !criterion.IsValid() {
+		return false
+	}
+	if d.AnalysisPartyID == partyID && d.AnalysisCriterion == criterion {
+		return true
+	}
+	for _, link := range d.AnalysisLinks {
+		if link.PartyID == partyID && link.Criterion == criterion {
+			return true
+		}
+	}
+	return false
+}
+
+// AddAnalysisLink attaches an idempotent Due Diligence criterion link to the document.
+func (d *Document) AddAnalysisLink(dealID, partyID string, criterion AnalysisCriterion, linkedBy string) bool {
+	partyID = strings.TrimSpace(partyID)
+	dealID = strings.TrimSpace(dealID)
+	if partyID == "" || !criterion.IsValid() {
+		return false
+	}
+	if dealID != "" && d.EntityID != dealID {
+		d.AnalysisDealID = dealID
+	}
+	if d.HasAnalysisLink(partyID, criterion) {
+		return false
+	}
+	now := time.Now().UTC()
+	d.AnalysisLinks = append(d.AnalysisLinks, AnalysisLink{
+		PartyID:   partyID,
+		Criterion: criterion,
+		LinkedBy:  strings.TrimSpace(linkedBy),
+		LinkedAt:  &now,
+	})
+	d.UpdatedAt = now
+	return true
+}
+
+// RemoveAnalysisLink removes the association with (partyID, criterion), returning true if modified.
+func (d *Document) RemoveAnalysisLink(partyID string, criterion AnalysisCriterion) bool {
+	partyID = strings.TrimSpace(partyID)
+	removed := false
+	if d.AnalysisPartyID == partyID && d.AnalysisCriterion == criterion {
+		d.AnalysisPartyID = ""
+		d.AnalysisCriterion = ""
+		removed = true
+	}
+	if len(d.AnalysisLinks) > 0 {
+		kept := make([]AnalysisLink, 0, len(d.AnalysisLinks))
+		for _, link := range d.AnalysisLinks {
+			if link.PartyID == partyID && link.Criterion == criterion {
+				removed = true
+				continue
+			}
+			kept = append(kept, link)
+		}
+		if len(kept) == 0 {
+			d.AnalysisLinks = nil
+		} else {
+			d.AnalysisLinks = kept
+		}
+	}
+	if len(d.AnalysisLinks) == 0 {
+		d.AnalysisDealID = ""
+	}
+	if removed {
+		d.UpdatedAt = time.Now().UTC()
+	}
+	return removed
 }

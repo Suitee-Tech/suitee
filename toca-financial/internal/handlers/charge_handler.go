@@ -244,34 +244,9 @@ func (h *ChargeHandler) List(c *gin.Context) {
 	}
 
 	contractID := c.Query("contract_id")
+	contractIDs := parseCSVFilterParam(c, "contract_ids")
 	referenceMonth := c.Query("reference_month")
-	partyIDs := make([]string, 0)
-	if v := c.Query("party_id"); v != "" {
-		partyIDs = append(partyIDs, strings.TrimSpace(v))
-	}
-	if v := c.Query("party_ids"); v != "" {
-		for _, part := range strings.Split(v, ",") {
-			part = strings.TrimSpace(part)
-			if part != "" {
-				partyIDs = append(partyIDs, part)
-			}
-		}
-	}
-	if len(partyIDs) > 0 {
-		seen := map[string]struct{}{}
-		uniq := make([]string, 0, len(partyIDs))
-		for _, id := range partyIDs {
-			if id == "" {
-				continue
-			}
-			if _, ok := seen[id]; ok {
-				continue
-			}
-			seen[id] = struct{}{}
-			uniq = append(uniq, id)
-		}
-		partyIDs = uniq
-	}
+	partyIDs := parseCSVFilterParam(c, "party_id", "party_ids")
 
 	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
@@ -344,6 +319,7 @@ func (h *ChargeHandler) List(c *gin.Context) {
 
 	filter := charge.SearchFilter{
 		ContractID:     contractID,
+		ContractIDs:    contractIDs,
 		ReferenceMonth: referenceMonth,
 		Status:         status,
 		PartyIDs:       partyIDs,
@@ -376,6 +352,29 @@ func (h *ChargeHandler) List(c *gin.Context) {
 	// A listagem principal também leva `days_overdue` (mesma regra do backend):
 	// é ela que alimenta a coluna de situação do financeiro.
 	response.Paginated(c, "Charges retrieved successfully", internalChargesComAtraso(charges, h.debtorNames(c.Request.Context(), tenantID, charges)), page, int(limit), total)
+}
+
+func parseCSVFilterParam(c *gin.Context, keys ...string) []string {
+	var raw []string
+	seen := map[string]struct{}{}
+	for _, key := range keys {
+		val := strings.TrimSpace(c.Query(key))
+		if val == "" {
+			continue
+		}
+		for _, part := range strings.Split(val, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if _, ok := seen[part]; ok {
+				continue
+			}
+			seen[part] = struct{}{}
+			raw = append(raw, part)
+		}
+	}
+	return raw
 }
 
 // GetByID godoc

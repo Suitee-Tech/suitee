@@ -129,7 +129,7 @@ func (r *payoutOrderPostgresRepository) List(ctx context.Context, tenantID strin
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.payout_orders %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, len(args)-1, len(args))
+	query := fmt.Sprintf("SELECT metadata, updated_at FROM financial.payout_orders %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, len(args)-1, len(args))
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -139,14 +139,15 @@ func (r *payoutOrderPostgresRepository) List(ctx context.Context, tenantID strin
 	out := make([]*payout_order.PayoutOrder, 0)
 	for rows.Next() {
 		var metadata []byte
-		if err := rows.Scan(&metadata); err != nil {
+		var persistedUpdatedAt time.Time
+		if err := rows.Scan(&metadata, &persistedUpdatedAt); err != nil {
 			return nil, 0, err
 		}
-		var p payout_order.PayoutOrder
-		if err := json.Unmarshal(metadata, &p); err != nil {
+		p, err := decodeVersionedPayoutOrder(metadata, persistedUpdatedAt)
+		if err != nil {
 			return nil, 0, err
 		}
-		out = append(out, &p)
+		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
@@ -175,7 +176,11 @@ func buildPayoutOrderWhere(tenantID string, filter payout_order.ListFilter) (str
 	addEq("source_type", filter.SourceType)
 	addEq("source_id", filter.SourceID)
 	addEq("contract_id", filter.ContractID)
-	addEq("deal_id", filter.DealID)
+	if filter.DealID != "" {
+		where = append(where, fmt.Sprintf("((metadata->>'deal_id') = $%d OR (metadata->'source_ref'->>'deal_id') = $%d)", argN, argN))
+		args = append(args, filter.DealID)
+		argN++
+	}
 	addEq("recipient_type", filter.RecipientType)
 	addEq("recipient_id", filter.RecipientID)
 	addEq("group_id", filter.GroupID)

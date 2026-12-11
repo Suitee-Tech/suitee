@@ -146,7 +146,9 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
     setLoading(true);
     try {
       const [chargesRes, utils, insps, maints] = await Promise.allSettled([
-        chargeService.getAll({ contract_id: contract.id, limit: 200 }),
+        chargeService.getAll(
+          contract.deal_id ? { deal_id: contract.deal_id, limit: 200 } : { contract_id: contract.id, limit: 200 },
+        ),
         utilityAccountService.list(contract.id),
         inspectionService.getAll({ contract_id: contract.id, limit: 50 }),
         contract.property_id
@@ -180,7 +182,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
     } finally {
       setLoading(false);
     }
-  }, [contract.id, contract.property_id, upsertInspection]);
+  }, [contract.deal_id, contract.id, contract.property_id, upsertInspection]);
 
   useEffect(() => {
     reload();

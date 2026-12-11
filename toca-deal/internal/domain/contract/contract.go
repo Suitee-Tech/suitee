@@ -3,6 +3,7 @@ package contract
 import (
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +17,7 @@ const (
 	StatusPartiallySigned Status = "PARTIALLY_SIGNED"
 	StatusSigned          Status = "SIGNED"
 	StatusActive          Status = "ACTIVE"
+	StatusSuperseded      Status = "SUPERSEDED"
 	StatusExpired         Status = "EXPIRED"
 	StatusTerminated      Status = "TERMINATED"
 )
@@ -93,20 +95,35 @@ type AmendmentEntry struct {
 	Reason        string    `json:"reason,omitempty" bson:"reason,omitempty"`
 	TriggeredBy   string    `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
 	// SupersededAt é preenchido quando o aditivo é assinado e o contrato
-	// original passa para EXPIRED. Antes disso fica vazio.
+	// anterior passa para SUPERSEDED. Antes disso fica vazio.
 	SupersededAt *time.Time `json:"superseded_at,omitempty" bson:"superseded_at,omitempty"`
 }
 
 // Termination consolida os campos de encerramento — preferimos um sub-objeto
 // nullable a múltiplos ponteiros soltos. Populado por TerminateContract().
+// Distrato signature lifecycle statuses stored on Termination.DistratoStatus.
+const (
+	DistratoStatusPending = "PENDING"
+	DistratoStatusSigned  = "SIGNED"
+	DistratoStatusRefused = "REFUSED"
+	DistratoStatusExpired = "EXPIRED"
+)
+
 type Termination struct {
-	TerminatedAt              time.Time `json:"terminated_at" bson:"terminated_at"`
-	Reason                    string    `json:"reason,omitempty" bson:"reason,omitempty"`
-	EarlyTerminationFee       float64   `json:"early_termination_fee,omitempty" bson:"early_termination_fee,omitempty"`
-	SecurityDepositReturn     float64   `json:"security_deposit_return,omitempty" bson:"security_deposit_return,omitempty"`
-	SecurityDepositDeductions float64   `json:"security_deposit_deductions,omitempty" bson:"security_deposit_deductions,omitempty"`
-	ExitInspectionID          string    `json:"exit_inspection_id,omitempty" bson:"exit_inspection_id,omitempty"`
-	TriggeredBy               string    `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
+	TerminatedAt               time.Time  `json:"terminated_at" bson:"terminated_at"`
+	Reason                     string     `json:"reason,omitempty" bson:"reason,omitempty"`
+	EarlyTerminationFee        float64    `json:"early_termination_fee,omitempty" bson:"early_termination_fee,omitempty"`
+	SecurityDepositReturn      float64    `json:"security_deposit_return,omitempty" bson:"security_deposit_return,omitempty"`
+	SecurityDepositDeductions  float64    `json:"security_deposit_deductions,omitempty" bson:"security_deposit_deductions,omitempty"`
+	ExitInspectionID           string     `json:"exit_inspection_id,omitempty" bson:"exit_inspection_id,omitempty"`
+	TriggeredBy                string     `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
+	DistratoDocumentURL        string     `json:"distrato_document_url,omitempty" bson:"distrato_document_url,omitempty"`
+	DistratoStatus             string     `json:"distrato_status,omitempty" bson:"distrato_status,omitempty"`
+	DistratoExternalEnvelopeID string     `json:"distrato_external_envelope_id,omitempty" bson:"distrato_external_envelope_id,omitempty"`
+	DistratoSentAt             *time.Time `json:"distrato_sent_at,omitempty" bson:"distrato_sent_at,omitempty"`
+	DistratoSignedAt           *time.Time `json:"distrato_signed_at,omitempty" bson:"distrato_signed_at,omitempty"`
+	DistratoSignedURL          string     `json:"distrato_signed_url,omitempty" bson:"distrato_signed_url,omitempty"`
+	DistratoFailureReason      string     `json:"distrato_failure_reason,omitempty" bson:"distrato_failure_reason,omitempty"`
 }
 
 type Contract struct {
@@ -161,8 +178,8 @@ type Contract struct {
 	Amendments []AmendmentEntry `json:"amendments,omitempty" bson:"amendments,omitempty"`
 
 	// AmendsContractID, quando preenchido, indica que ESTE contrato é um
-	// aditivo de outro — substitui o original ao ser assinado. O original
-	// passa para EXPIRED e ganha SupersededAt no AmendmentEntry correspondente.
+	// aditivo de outro — substitui o anterior ao ser assinado. O anterior
+	// passa para SUPERSEDED e ganha SupersededAt no AmendmentEntry correspondente.
 	AmendsContractID string `json:"amends_contract_id,omitempty" bson:"amends_contract_id,omitempty"`
 
 	// Termination é preenchido pelo TerminateContract — nil enquanto ativo.
@@ -295,8 +312,9 @@ func CalculateDefaultEndDate(startDate time.Time) *time.Time {
 
 // IsActive informa se o contrato está em estado operacional — isto é, se o
 // fluxo de gestão (cobranças recorrentes, vistorias, despesas) deve estar
-// disponível. DRAFT/PENDING/PARTIAL ainda não geram operação; EXPIRED/TERMINATED
-// já cessaram. SIGNED e ACTIVE são equivalentes para fins de operação.
+// disponível. DRAFT/PENDING/PARTIAL ainda não geram operação;
+// SUPERSEDED/EXPIRED/TERMINATED já cessaram. SIGNED e ACTIVE são equivalentes
+// para fins de operação.
 func (c *Contract) IsActive() bool {
 	switch c.Status {
 	case StatusSigned, StatusActive:
@@ -315,6 +333,10 @@ func (c *Contract) ApplyAdjustment(newValue, indexValue float64, indexName, mode
 	if !c.IsActive() {
 		return AdjustmentEntry{}, errors.New("contract is not active; cannot apply adjustment")
 	}
+	if newValue <= 0 {
+		return AdjustmentEntry{}, errors.New("new_value must be positive")
+	}
+	newValue = math.Round(newValue*100) / 100
 	if newValue <= 0 {
 		return AdjustmentEntry{}, errors.New("new_value must be positive")
 	}
@@ -344,6 +366,9 @@ func (c *Contract) ApplyAdjustment(newValue, indexValue float64, indexName, mode
 func (c *Contract) Terminate(reason, triggeredBy string, fee, depositReturn, depositDeductions float64, exitInspectionID string) error {
 	if c.Status == StatusTerminated {
 		return errors.New("contract already terminated")
+	}
+	if c.Status == StatusSuperseded {
+		return errors.New("contract has been superseded by an amendment; terminate the active amendment instead")
 	}
 	if c.Status == StatusDraft || c.Status == StatusPending {
 		return errors.New("contract cannot be terminated before signature")

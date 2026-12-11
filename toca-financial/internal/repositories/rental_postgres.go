@@ -61,7 +61,12 @@ func (r *rentalPostgresRepository) GetByDealID(ctx context.Context, tenantID, de
 }
 
 func (r *rentalPostgresRepository) GetByContractID(ctx context.Context, tenantID, contractID string) (*rental.Rental, error) {
-	return r.lookupOne(ctx, `(metadata->>'contract_id') = $2`, tenantID, contractID)
+	return r.lookupOne(
+		ctx,
+		`((metadata->>'contract_id') = $2 OR jsonb_exists(COALESCE(metadata->'previous_contract_ids', '[]'::jsonb), $2))`,
+		tenantID,
+		contractID,
+	)
 }
 
 func (r *rentalPostgresRepository) lookupOne(ctx context.Context, predicate, tenantID, id string) (*rental.Rental, error) {

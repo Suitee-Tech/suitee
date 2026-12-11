@@ -588,6 +588,9 @@ services:
       - DOCUMENSO_API_KEY=${DOCUMENSO_API_KEY:-}
       - DOCUMENSO_WEBHOOK_SECRET=${DOCUMENSO_WEBHOOK_SECRET:-}
       - DOCUMENSO_BOOTSTRAP_WEBHOOK_URL=${DOCUMENSO_BOOTSTRAP_WEBHOOK_URL:-http://toca-signature:8093/webhooks/documenso}
+      - DOCUMENSO_DEFAULT_LANGUAGE=${DOCUMENSO_DEFAULT_LANGUAGE:-pt-BR}
+      - DOCUMENSO_DEFAULT_TIMEZONE=${DOCUMENSO_DEFAULT_TIMEZONE:-America/Sao_Paulo}
+      - DOCUMENSO_DEFAULT_DATE_FORMAT=${DOCUMENSO_DEFAULT_DATE_FORMAT:-dd/MM/yyyy HH:mm}
       # Banco do Documenso: lido para download do PDF assinado e geração do certificado de assinatura.
       - DOCUMENSO_DATABASE_URL=${DOCUMENSO_DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:54322/postgres?sslmode=disable}
       # URL base para link de verificação na página de certificação do PDF assinado.
@@ -1302,6 +1305,11 @@ services:
       # Chave de criptografia para tokens de assinatura (32+ chars hex).
       NEXT_PRIVATE_ENCRYPTION_KEY: ${DOCUMENSO_ENCRYPTION_KEY:-12345678901234567890123456789012}
       NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: ${DOCUMENSO_ENCRYPTION_SECONDARY_KEY:-12345678901234567890123456789012}
+      # Idioma, fuso horário e formato de data padrão (pt-BR / BRT 24h)
+      TZ: ${APP_TIMEZONE:-America/Sao_Paulo}
+      DOCUMENSO_DEFAULT_LANGUAGE: ${DOCUMENSO_DEFAULT_LANGUAGE:-pt-BR}
+      DOCUMENSO_DEFAULT_TIMEZONE: ${DOCUMENSO_DEFAULT_TIMEZONE:-America/Sao_Paulo}
+      DOCUMENSO_DEFAULT_DATE_FORMAT: ${DOCUMENSO_DEFAULT_DATE_FORMAT:-dd/MM/yyyy HH:mm}
       # Provisionamento idempotente local de ApiToken/Webhook quando DB está vazio
       DOCUMENSO_ENV: ${APP_ENV:-development}
       DOCUMENSO_DISABLE_TELEMETRY: "true"

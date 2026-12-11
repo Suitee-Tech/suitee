@@ -21,6 +21,7 @@ type LeadDTO struct {
 	Email         string `json:"email,omitempty"`
 	Phone         string `json:"phone,omitempty"`
 	Documentation string `json:"documentation,omitempty"` // CPF/CNPJ
+	Source        string `json:"source,omitempty"`        // ex: "WEBSITE", "MANUAL", "REFERRAL"
 	Role          string `json:"role,omitempty"`
 	Status        string `json:"status,omitempty"` // ex: "NEW", "CONTACTED", "QUALIFIED"
 	// AccountID is the Supabase user id when the lead has been onboarded
@@ -173,7 +174,8 @@ type BrokerDTO struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Email    string `json:"email,omitempty"`
-	Phone    string `json:"phone,omitempty"` // metadata->>'Phone' no banco (pode estar ausente)
+	Phone    string `json:"phone,omitempty"`
+	CRECI    string `json:"creci,omitempty"`
 	Role     string `json:"role,omitempty"`
 	Active   bool   `json:"active"`
 	TenantID string `json:"tenant_id"`

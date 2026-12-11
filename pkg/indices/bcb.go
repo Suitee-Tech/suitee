@@ -7,7 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,6 +19,7 @@ import (
 // Códigos das séries SGS do Banco Central do Brasil.
 const (
 	SeriesIGPM    = 189
+	SeriesINPC    = 188
 	SeriesIPCA    = 433
 	SeriesINCC    = 192
 	SeriesIGPDI   = 190
@@ -84,6 +89,8 @@ func SeriesCodeForIndex(adjustIndex string) (int, bool) {
 	switch strings.ToUpper(strings.TrimSpace(adjustIndex)) {
 	case "IGPM", "IGP-M":
 		return SeriesIGPM, true
+	case "INPC":
+		return SeriesINPC, true
 	case "IPCA":
 		return SeriesIPCA, true
 	case "INCC":
@@ -127,11 +134,12 @@ func (c *BCBClient) FetchMonthly(ctx context.Context, seriesCode int, months int
 	}
 
 	var raw []bcbRawEntry
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	const maxBCBResponseBytes = 1 << 20
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBCBResponseBytes)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("%w: decode JSON: %v", ErrBCBUnavailable, err)
 	}
 
-	result := make([]MonthlyValue, 0, len(raw))
+	byMonth := make(map[string]MonthlyValue, len(raw))
 	for _, entry := range raw {
 		// Formato da API: "dd/MM/yyyy"
 		date, err := time.Parse("02/01/2006", entry.Data)
@@ -139,14 +147,60 @@ func (c *BCBClient) FetchMonthly(ctx context.Context, seriesCode int, months int
 			// Entrada mal-formada: ignora e continua
 			continue
 		}
-		var val float64
-		if _, err := fmt.Sscanf(entry.Valor, "%f", &val); err != nil {
+		val, err := strconv.ParseFloat(strings.TrimSpace(entry.Valor), 64)
+		if err != nil || math.IsNaN(val) || math.IsInf(val, 0) {
 			continue
 		}
-		result = append(result, MonthlyValue{Date: date, Value: val})
+		byMonth[date.Format("2006-01")] = MonthlyValue{Date: date, Value: val}
 	}
 
+	result := make([]MonthlyValue, 0, len(byMonth))
+	for _, mv := range byMonth {
+		result = append(result, mv)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Date.Before(result[j].Date)
+	})
+
 	return result, nil
+}
+
+// AccumulatedQuote contém o acumulado 12M composto junto com a janela
+// mensal usada no cálculo ("YYYY-MM").
+type AccumulatedQuote struct {
+	SeriesCode     int
+	AccumulatedPct float64
+	ReferenceStart string
+	ReferenceEnd   string
+	Months         int
+}
+
+// FetchAccumulated12MQuote busca os últimos 13 meses da série e devolve o
+// acumulado composto dos 12 meses mais recentes junto com o período coberto.
+func (c *BCBClient) FetchAccumulated12MQuote(ctx context.Context, seriesCode int) (AccumulatedQuote, error) {
+	// Pede 13 para garantir que haja pelo menos 12 meses completos disponíveis
+	entries, err := c.FetchMonthly(ctx, seriesCode, 13)
+	if err != nil {
+		return AccumulatedQuote{}, err
+	}
+
+	// Usa os 12 mais recentes
+	if len(entries) < 12 {
+		return AccumulatedQuote{}, fmt.Errorf("indices: dados insuficientes: %d meses retornados, mínimo 12", len(entries))
+	}
+	last12 := entries[len(entries)-12:]
+
+	accumulated := 1.0
+	for _, mv := range last12 {
+		accumulated *= 1 + mv.Value/100
+	}
+	return AccumulatedQuote{
+		SeriesCode:     seriesCode,
+		AccumulatedPct: (accumulated - 1) * 100,
+		ReferenceStart: last12[0].Date.Format("2006-01"),
+		ReferenceEnd:   last12[len(last12)-1].Date.Format("2006-01"),
+		Months:         len(last12),
+	}, nil
 }
 
 // FetchAccumulated12M busca os últimos 13 meses da série e devolve o
@@ -159,21 +213,9 @@ func (c *BCBClient) FetchMonthly(ctx context.Context, seriesCode int, months int
 // Retorna ErrBCBUnavailable se a API não estiver acessível, ou um erro se
 // houver dados insuficientes (< 12 meses retornados).
 func (c *BCBClient) FetchAccumulated12M(ctx context.Context, seriesCode int) (float64, error) {
-	// Pede 13 para garantir que haja pelo menos 12 meses completos disponíveis
-	entries, err := c.FetchMonthly(ctx, seriesCode, 13)
+	quote, err := c.FetchAccumulated12MQuote(ctx, seriesCode)
 	if err != nil {
 		return 0, err
 	}
-
-	// Usa os 12 mais recentes
-	if len(entries) < 12 {
-		return 0, fmt.Errorf("indices: dados insuficientes: %d meses retornados, mínimo 12", len(entries))
-	}
-	last12 := entries[len(entries)-12:]
-
-	accumulated := 1.0
-	for _, mv := range last12 {
-		accumulated *= 1 + mv.Value/100
-	}
-	return (accumulated - 1) * 100, nil
+	return quote.AccumulatedPct, nil
 }

@@ -178,9 +178,39 @@ func (r *envelopePostgresRepository) GetByContractID(ctx context.Context, tenant
 		 WHERE tenant_id = $1
 		   AND contract_id = $2
 		   AND deleted_at IS NULL
-		 ORDER BY created_at DESC
+		 ORDER BY (COALESCE(kind, 'contract') = 'contract') DESC,
+		          (status = 'FINISHED') DESC,
+		          created_at DESC
 		 LIMIT 1
 	`, tenantID, contractID).Scan(&metadata)
+	if err != nil {
+		if database.IsNoRows(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return decodeEnvelope(metadata)
+}
+
+// GetByContractIDByKind busca o envelope mais recente do contrato filtrado pelo kind
+// ('contract' ou 'distrato'), evitando colisão entre contrato principal e distrato.
+func (r *envelopePostgresRepository) GetByContractIDByKind(ctx context.Context, tenantID, contractID string, kind envelope.EnvelopeKind) (*envelope.SignatureEnvelope, error) {
+	k := string(kind)
+	if k == "" {
+		k = string(envelope.EnvelopeKindContract)
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		  FROM signature.envelopes
+		 WHERE tenant_id = $1
+		   AND contract_id = $2
+		   AND deleted_at IS NULL
+		   AND COALESCE(kind, 'contract') = $3
+		 ORDER BY (status = 'FINISHED') DESC,
+		          created_at DESC
+		 LIMIT 1
+	`, tenantID, contractID, k).Scan(&metadata)
 	if err != nil {
 		if database.IsNoRows(err) {
 			return nil, nil

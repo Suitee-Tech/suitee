@@ -54,3 +54,24 @@ func (s *ContractService) requireSalePlanReady(ctx context.Context, tenantID, de
 	}
 	return nil
 }
+
+// requireAmendedSalePlanIfDraftExists permite o envio de aditivos de venda sem
+// exigir novo rascunho quando o plano financeiro não mudou, mas rejeita um novo
+// rascunho ativo cujo total divergir do valor do aditivo.
+func (s *ContractService) requireAmendedSalePlanIfDraftExists(ctx context.Context, tenantID, dealID string, contractValue float64) error {
+	if s.financialPlanChecker == nil || contractValue <= 0 {
+		return nil
+	}
+	readiness, err := s.financialPlanChecker.GetSalePlanReadiness(ctx, tenantID, dealID)
+	if err != nil {
+		return fmt.Errorf("não foi possível validar o plano de recebimento no financeiro: %w", err)
+	}
+	if readiness == nil || !readiness.Active {
+		return nil
+	}
+	expected := int64(math.Round(contractValue * 100))
+	if readiness.TotalAmountCents != expected {
+		return fmt.Errorf("%w: o plano de recebimento revisado (%d centavos) não corresponde ao valor do aditivo (%d centavos); revise a forma de recebimento", ErrSalePlanNotReady, readiness.TotalAmountCents, expected)
+	}
+	return nil
+}
