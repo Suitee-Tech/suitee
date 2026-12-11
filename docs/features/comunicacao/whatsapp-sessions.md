@@ -12,8 +12,9 @@ O estado da sessão é persistido em `comm.whatsapp_sessions` para sobreviver a 
 
 ## Pré-requisitos
 
-- `OPENWA_BASE_URL` configurado apontando para a instância OpenWA (ex.: `http://openwa:3000`)
-- `OPENWA_WEBHOOK_SECRET` para validação de assinatura HMAC-SHA256 dos webhooks inbound
+- `OPENWA_BASE_URL` configurado apontando para a instância OpenWA (padrão no Compose: `http://openwa:2785`)
+- `OPENWA_API_KEY` configurado com a chave admin do OpenWA (`>= 32` chars; mapeada para `API_MASTER_KEY` no container `openwa`, já pré-configurada em dev local)
+- `OPENWA_WEBHOOK_SECRET` para validação de assinatura HMAC-SHA256 dos webhooks inbound (`>= 16` chars, já pré-configurado em dev local)
 
 Sem `OPENWA_BASE_URL`, todos os endpoints retornam `503 Service Unavailable` com `status: "NOT_CONFIGURED"`.
 
@@ -124,7 +125,8 @@ A integração OpenWA não publica eventos próprios no barramento `toca.events`
 
 | Variável de ambiente | Obrigatória | Descrição |
 |----------------------|-------------|-----------|
-| `OPENWA_BASE_URL` | Não (serviço fica em modo NOT_CONFIGURED) | URL base da instância OpenWA (ex.: `http://openwa:3000`) |
-| `OPENWA_WEBHOOK_SECRET` | Sim (em produção) | Segredo HMAC-SHA256 para validar webhooks inbound do OpenWA |
+| `OPENWA_BASE_URL` | Não (serviço fica em modo NOT_CONFIGURED) | URL base da instância OpenWA (no Compose: `http://openwa:2785`) |
+| `OPENWA_API_KEY` | Sim (quando OpenWA ativo) | Chave admin do OpenWA (`>= 32` chars; semeada via `API_MASTER_KEY` no boot inicial; pré-configurada no dev local) |
+| `OPENWA_WEBHOOK_SECRET` | Sim (em produção) | Segredo HMAC-SHA256 (`>= 16` chars) para validar webhooks inbound do OpenWA (pré-configurado no dev local) |
 
 Em desenvolvimento sem `OPENWA_BASE_URL`, todas as rotas de sessão retornam 503 — isso é o comportamento esperado e não bloqueia o restante do `toca-comm`.

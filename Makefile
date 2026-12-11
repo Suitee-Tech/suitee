@@ -538,12 +538,12 @@ supabase-migration-up:
 # O profile "openwa" é ativado automaticamente pelo stack.sh.
 #
 # Variáveis necessárias no .env do ambiente:
-#   OPENWA_BASE_URL       URL interna do container openwa (ex: http://openwa:2785)
-#   OPENWA_API_KEY        chave de API configurada no serviço
-#   OPENWA_WEBHOOK_SECRET secret para validar eventos inbound (HMAC-SHA256)
+#   OPENWA_BASE_URL       URL interna do container openwa (hardcoded: http://openwa:2785)
+#   OPENWA_API_KEY        chave admin (>= 32 chars, mapeada para API_MASTER_KEY no openwa)
+#   OPENWA_WEBHOOK_SECRET secret HMAC-SHA256 (>= 16 chars) para eventos inbound
 #
-# Em local, as três vars têm defaults de dev — toca-comm desabilita o gateway
-# OpenWA e responde 503 nas rotas /comm/whatsapp/* quando não configurado.
+# Em local, ambas as credenciais vêm pré-configuradas (.env.example e compose).
+# Para desabilitar o canal, remova/esvazie OPENWA_BASE_URL no compose (toca-comm responde 503).
 
 openwa-restart: ## Reinicia apenas o container openwa sem derrubar a stack
 	@$(STACK) restart SERVICE=openwa
@@ -593,19 +593,21 @@ comm-logs: ## Logs do container toca-comm (FOLLOW=0 para não seguir)
 ## Salva API key → recria openwa → restaura → recria toca-comm.
 # Use quando o container openwa morreu ou a sessão foi perdida.
 comm-openwa-reset: ## Reinicia openwa preservando a API key e recria toca-comm
-	@printf '[comm] Salvando API key atual do OpenWA...\n'
-	@_key=$$(docker compose -f docker-compose.yml --env-file .env exec -T openwa cat /app/data/.api-key 2>/dev/null || echo ""); \
-	if [[ -z "$$_key" ]]; then \
-		printf '[comm] ⚠️  Container openwa não está rodando ou .api-key não encontrado\n'; \
-		printf '[comm] Iniciando openwa do zero...\n'; \
-	else \
-		printf '[comm] API key salva: %s\n' "$$_key"; \
+	@printf '[comm] Verificando API key atual do OpenWA...\n'
+	@_env_key=$$({ grep -E '^OPENWA_API_KEY=' .env 2>/dev/null || true; } | head -n1 | cut -d= -f2-); \
+	_key=$$(docker compose -f docker-compose.yml --env-file .env exec -T openwa cat /app/data/.api-key 2>/dev/null || echo ""); \
+	if [[ -z "$$_env_key" && -n "$$_key" ]]; then \
+		printf '[comm] Preenchendo OPENWA_API_KEY no .env a partir de /app/data/.api-key...\n'; \
 		if grep -q '^OPENWA_API_KEY=' .env 2>/dev/null; then \
 			sed -i.bak "s|^OPENWA_API_KEY=.*|OPENWA_API_KEY=$$_key|" .env && rm -f .env.bak; \
 		else \
 			printf '\nOPENWA_API_KEY=%s\n' "$$_key" >> .env; \
 		fi; \
-		printf '[comm] .env atualizado com a API key\n'; \
+	elif [[ -n "$$_env_key" && -n "$$_key" && "$$_env_key" != "$$_key" ]]; then \
+		printf '[comm] ⚠️  OPENWA_API_KEY do .env difere de /app/data/.api-key no volume openwa_data.\n'; \
+		printf '[comm]    OpenWA só semeia API_MASTER_KEY quando api_keys está vazia; remova main.sqlite/.api-key se quiser re-semear com o .env.\n'; \
+	elif [[ -z "$$_key" ]]; then \
+		printf '[comm] ℹ️  Container openwa sem /app/data/.api-key; vai semear API_MASTER_KEY na subida.\n'; \
 	fi
 	@printf '[comm] Recriando container openwa...\n'
 	@docker compose -f docker-compose.yml --env-file .env --profile openwa up openwa -d --force-recreate
