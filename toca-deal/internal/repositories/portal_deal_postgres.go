@@ -98,3 +98,43 @@ func (r *portalDealRepository) UpdateIfUnchanged(ctx context.Context, d *deal.De
 	}
 	return nil
 }
+
+// FindByPartyAccountID resolve os negócios em que accountID aparece como parte
+// ou signatário pelo pool de serviço (portal do cliente).
+func (r *portalDealRepository) FindByPartyAccountID(ctx context.Context, accountID string) ([]*deal.Deal, error) {
+	if accountID == "" {
+		return []*deal.Deal{}, nil
+	}
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT metadata
+		FROM deal.deals
+		WHERE deleted_at IS NULL
+		  AND (
+		    (metadata->'parties') @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
+		    OR (metadata->'signers') @> jsonb_build_array(jsonb_build_object('account_id', $1::text))
+		  )
+		ORDER BY created_at DESC, id
+		LIMIT 500
+	`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*deal.Deal, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var d deal.Deal
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

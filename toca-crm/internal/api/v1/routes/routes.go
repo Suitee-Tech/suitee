@@ -99,6 +99,8 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// sem isto o agendamento fica invisível na home do portal do cliente
 		// quando o lead não tem imóvel recomendado nem contrato.
 		_ = eventBus.SubscribeWithQueue("toca-crm.appointment.created.visit_sync", "appointment.created", service.NewAppointmentVisitSyncHandler(leadRepo))
+		// LGPD: anonimiza dados pessoais de leads vinculados a contas removidas em toca-auth.
+		_ = eventBus.SubscribeWithQueue("toca-crm.lgpd.account_anonymization_requested", "lgpd.account_anonymization_requested", service.NewLGPDAnonymizationHandler(pgDB))
 	}
 
 	// Worker de SLA (redirecionamentos automáticos). Vinculado ao workerCtx
@@ -255,7 +257,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// caller só precisa ler o lead — a chamada interna para
 		// /properties já é gated por properties:read no toca-core via
 		// JWT herdado.
-		leadsProtected.GET("/:id/matched-properties", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetMatchedProperties)
+		leadsProtected.GET("/:id/matched-properties", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.RequireLeadOwnership(), leadHandler.GetMatchedProperties)
 	}
 
 	// Client portal — overview (lead + imóveis recomendados) para o cliente

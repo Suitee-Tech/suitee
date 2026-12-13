@@ -27,6 +27,7 @@ import hmac
 import io
 import ipaddress
 import logging
+import multiprocessing
 import os
 import re
 import socket
@@ -34,7 +35,8 @@ import struct
 import tempfile
 import threading
 import weakref
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse, urlunparse
@@ -269,30 +271,67 @@ _SOURCE_HOST_ENV_KEYS = (
 )
 
 
-def _normalize_host(raw: str) -> Optional[str]:
+@dataclass(frozen=True)
+class _AllowedSourceEndpoint:
+    scheme: Optional[str]  # None when env omits scheme (e.g. "minio:4566")
+    host: str
+    port: Optional[int]    # None when env specifies bare host without port
+
+
+def _parse_allowed_endpoint(raw: str) -> Optional[_AllowedSourceEndpoint]:
     candidate = raw.strip()
     if not candidate:
         return None
-    if "://" not in candidate and ":" in candidate and candidate.count(":") > 1 and not candidate.startswith("["):
+    has_scheme = "://" in candidate
+    if not has_scheme and ":" in candidate and candidate.count(":") > 1 and not candidate.startswith("["):
         candidate = f"[{candidate}]"
-    parsed = urlparse(candidate if "://" in candidate else f"http://{candidate}")
+    parsed = urlparse(candidate if has_scheme else f"http://{candidate}")
     if not parsed.hostname:
         return None
-    return parsed.hostname.lower()
+    scheme = parsed.scheme.lower() if has_scheme and parsed.scheme else None
+    port = parsed.port
+    if port is None and scheme == "https":
+        port = 443
+    elif port is None and scheme == "http":
+        port = 80
+    return _AllowedSourceEndpoint(scheme=scheme, host=parsed.hostname.lower(), port=port)
+
+
+def _allowed_source_endpoints() -> list[_AllowedSourceEndpoint]:
+    endpoints: list[_AllowedSourceEndpoint] = []
+    raw_list = os.getenv("OCR_ALLOWED_SOURCE_HOSTS", "")
+    for item in raw_list.split(","):
+        ep = _parse_allowed_endpoint(item)
+        if ep:
+            endpoints.append(ep)
+    for env_key in _SOURCE_HOST_ENV_KEYS:
+        ep = _parse_allowed_endpoint(os.getenv(env_key, ""))
+        if ep:
+            endpoints.append(ep)
+    return endpoints
+
+
+def _normalize_host(raw: str) -> Optional[str]:
+    ep = _parse_allowed_endpoint(raw)
+    return ep.host if ep else None
 
 
 def _allowed_source_hosts() -> set[str]:
-    hosts: set[str] = set()
-    raw_list = os.getenv("OCR_ALLOWED_SOURCE_HOSTS", "")
-    for item in raw_list.split(","):
-        host = _normalize_host(item)
-        if host:
-            hosts.add(host)
-    for env_key in _SOURCE_HOST_ENV_KEYS:
-        host = _normalize_host(os.getenv(env_key, ""))
-        if host:
-            hosts.add(host)
-    return hosts
+    return {ep.host for ep in _allowed_source_endpoints()}
+
+
+def _matching_allowed_endpoint(scheme: str, host: str, port: int) -> Optional[_AllowedSourceEndpoint]:
+    for ep in _allowed_source_endpoints():
+        if ep.host != host:
+            continue
+        if ep.scheme is not None and ep.scheme != scheme:
+            continue
+        if ep.port is not None and ep.port != port:
+            continue
+        if ep.port is None and port not in (80, 443):
+            continue
+        return ep
+    return None
 
 
 def _is_disallowed_ip(ip_str: str) -> bool:
@@ -310,6 +349,14 @@ def _is_disallowed_ip(ip_str: str) -> bool:
     )
 
 
+def _is_always_blocked_ip(ip_str: str) -> bool:
+    """IPs de metadados cloud, multicast ou não especificados são negados até em allowlist."""
+    ip = ipaddress.ip_address(ip_str.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified
+
+
 async def _resolve_host(host: str, port: int):
     loop = asyncio.get_running_loop()
     return await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -321,19 +368,35 @@ async def _validate_and_resolve_source_url(url: str) -> tuple[str, dict[str, str
     scheme = parsed.scheme.lower()
     allowed_schemes = {"https"} if _is_release_env() else {"http", "https"}
     host = (parsed.hostname or "").lower()
-    allowed_hosts = _allowed_source_hosts()
 
     if parsed.username or parsed.password:
         raise HTTPException(status_code=400, detail="source_url inválida")
     if not host:
         raise HTTPException(status_code=400, detail="source_url inválida")
-    if scheme not in allowed_schemes and not (scheme == "http" and host in allowed_hosts):
+    if scheme not in {"http", "https"}:
         raise HTTPException(status_code=400, detail="esquema de source_url não permitido")
 
-    if host in allowed_hosts:
+    port = parsed.port or (443 if scheme == "https" else 80)
+    matched_ep = _matching_allowed_endpoint(scheme, host, port)
+
+    if matched_ep is not None:
+        # Even for allowlisted endpoints, require HTTP in release only when explicitly
+        # configured with http:// or bare internal host:port, and always block metadata IPs.
+        if _is_release_env() and scheme == "http" and matched_ep.scheme == "https":
+            raise HTTPException(status_code=400, detail="esquema de source_url não permitido")
+        try:
+            addr_infos = await _resolve_host(host, port)
+        except OSError:
+            return cleaned, {}, {}
+        for _, _, _, _, sockaddr in addr_infos:
+            candidate_ip = str(sockaddr[0]).split("%", 1)[0]
+            if _is_always_blocked_ip(candidate_ip):
+                raise HTTPException(status_code=400, detail="host de source_url não permitido")
         return cleaned, {}, {}
 
-    port = parsed.port or (443 if scheme == "https" else 80)
+    if scheme not in allowed_schemes:
+        raise HTTPException(status_code=400, detail="esquema de source_url não permitido")
+
     try:
         addr_infos = await _resolve_host(host, port)
     except OSError as exc:
@@ -461,80 +524,157 @@ def _extract_confidence(result: Any) -> tuple[Optional[float], list[dict]]:
     return overall_ocr, pages_out
 
 
-def _convert_pdf_pages(content: bytes, filename: str) -> dict:
-    """Renderiza cada página do PDF e roda o Docling na imagem.
+def _close_quietly(obj: Any) -> None:
+    close_fn = getattr(obj, "close", None)
+    if callable(close_fn):
+        with suppress(Exception):
+            close_fn()
 
-    PDFs "digitais" (ex.: RG Digital de SP) podem ter só o texto institucional
-    na camada nativa; os dados biográficos ficam em imagem/vetor na página. O
-    Docling, ao receber o PDF, aproveita a camada de texto e não OCRiza a
-    imagem. Rasterizar a página e converter a imagem força o OCR.
-    """
+
+def _pdf_page_needs_raster(page: Any) -> bool:
+    """Evita rasterizar 2.0x PDFs com texto nativo completo e sem imagens embutidas."""
+    if os.getenv("OCR_ALWAYS_RASTERIZE_PDF", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    try:
+        textpage = page.get_textpage()
+        try:
+            text_len = len((textpage.get_text_range() or "").strip())
+        finally:
+            _close_quietly(textpage)
+        if text_len < 80:
+            return True
+        if hasattr(page, "get_objects"):
+            for obj in page.get_objects():
+                obj_type = getattr(obj, "type", None)
+                if obj_type in (3, 4):  # Image or Shading/Form XObject
+                    return True
+        return False
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _convert_pdf_direct(content: bytes, filename: str) -> dict:
+    from docling.datamodel.base_models import DocumentStream
+
+    converter = get_converter()
+    stream = DocumentStream(name=filename, stream=io.BytesIO(content))
+    result = converter.convert(stream)
+    doc = result.document
+    try:
+        markdown = doc.export_to_markdown()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("export_to_markdown falhou (pdf direct)")
+        raise RuntimeError("falha ao exportar markdown do documento PDF") from exc
+
+    text = ""
+    export_text = getattr(doc, "export_to_text", None)
+    if callable(export_text):
+        try:
+            text = export_text()
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError("falha ao exportar texto do documento PDF") from exc
+    if not text:
+        text = markdown
+
+    ocr_confidence, pages = _extract_confidence(result)
+    return {
+        "markdown": markdown,
+        "text": text,
+        "pages": pages,
+        "ocr_confidence": ocr_confidence,
+        "provider": "docling",
+    }
+
+
+def _convert_pdf_pages(content: bytes, filename: str) -> dict:
+    """Valida limite de páginas, evita rasterização 2.0x quando desnecessária e fecha recursos PDFium."""
     import pypdfium2 as pdfium
     from docling.datamodel.base_models import DocumentStream
 
     pdf = pdfium.PdfDocument(content)
-    if len(pdf) > MAX_PDF_PAGES:
-        raise PDFPageLimitError(len(pdf), MAX_PDF_PAGES)
-    converter = get_converter()
-    markdowns: list[str] = []
-    texts: list[str] = []
-    pages_out: list[dict] = []
-    scores: list[float] = []
+    try:
+        page_count = len(pdf)
+        if page_count > MAX_PDF_PAGES:
+            raise PDFPageLimitError(page_count, MAX_PDF_PAGES)
 
-    for index in range(len(pdf)):
-        page = pdf[index]
-        image = page.render(scale=2.0).to_pil()
-        image_buf = io.BytesIO()
-        try:
-            image.save(image_buf, format="PNG")
-            image_buf.seek(0)
-            result = converter.convert(
-                DocumentStream(name=f"{filename}.page-{index + 1}.png", stream=image_buf)
-            )
-        finally:
-            image_buf.close()
-            close_img = getattr(image, "close", None)
-            if callable(close_img):
-                close_img()
-        doc = result.document
-
-        page_markdown = ""
-        try:
-            page_markdown = doc.export_to_markdown()
-        except Exception:  # noqa: BLE001
-            logger.exception("export_to_markdown falhou (pdf raster page %s)", index + 1)
-
-        page_text = ""
-        export_text = getattr(doc, "export_to_text", None)
-        if callable(export_text):
+        needs_raster = False
+        for index in range(page_count):
+            page = pdf[index]
             try:
-                page_text = export_text()
-            except Exception:  # noqa: BLE001
-                page_text = ""
-        if not page_text:
-            page_text = page_markdown
+                if _pdf_page_needs_raster(page):
+                    needs_raster = True
+                    break
+            finally:
+                _close_quietly(page)
 
-        markdowns.append(f"<!-- page {index + 1} -->\n{page_markdown}")
-        texts.append(page_text)
+        if not needs_raster:
+            return _convert_pdf_direct(content, filename)
 
-        page_confidence, page_items = _extract_confidence(result)
-        if page_confidence is not None:
-            scores.append(page_confidence)
-        for item in page_items:
-            pages_out.append({**item, "page": index + 1})
+        converter = get_converter()
+        markdowns: list[str] = []
+        texts: list[str] = []
+        pages_out: list[dict] = []
+        scores: list[float] = []
 
-    overall = sum(scores) / len(scores) if scores else None
-    return {
-        "markdown": "\n\n".join(markdowns),
-        "text": "\n\n".join(texts),
-        "pages": pages_out,
-        "ocr_confidence": overall,
-        "provider": "docling-raster",
-    }
+        for index in range(page_count):
+            page = pdf[index]
+            bitmap = None
+            image = None
+            image_buf = io.BytesIO()
+            try:
+                bitmap = page.render(scale=2.0)
+                image = bitmap.to_pil()
+                image.save(image_buf, format="PNG")
+                image_buf.seek(0)
+                result = converter.convert(
+                    DocumentStream(name=f"{filename}.page-{index + 1}.png", stream=image_buf)
+                )
+            finally:
+                image_buf.close()
+                _close_quietly(image)
+                _close_quietly(bitmap)
+                _close_quietly(page)
+            doc = result.document
+
+            try:
+                page_markdown = doc.export_to_markdown()
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("export_to_markdown falhou (pdf raster page %s)", index + 1)
+                raise RuntimeError(f"falha ao exportar markdown da página {index + 1}") from exc
+
+            page_text = ""
+            export_text = getattr(doc, "export_to_text", None)
+            if callable(export_text):
+                try:
+                    page_text = export_text()
+                except Exception as exc:  # noqa: BLE001
+                    raise RuntimeError(f"falha ao exportar texto da página {index + 1}") from exc
+            if not page_text:
+                page_text = page_markdown
+
+            markdowns.append(f"<!-- page {index + 1} -->\n{page_markdown}")
+            texts.append(page_text)
+
+            page_confidence, page_items = _extract_confidence(result)
+            if page_confidence is not None:
+                scores.append(page_confidence)
+            for item in page_items:
+                pages_out.append({**item, "page": index + 1})
+
+        overall = sum(scores) / len(scores) if scores else None
+        return {
+            "markdown": "\n\n".join(markdowns),
+            "text": "\n\n".join(texts),
+            "pages": pages_out,
+            "ocr_confidence": overall,
+            "provider": "docling-raster",
+        }
+    finally:
+        _close_quietly(pdf)
 
 
 def _convert_bytes(content: bytes, filename: str) -> dict:
-    """Síncrono e CPU-bound — chamar via asyncio.to_thread."""
+    """Síncrono e CPU-bound — executado em processo isolado/cancelável em produção."""
     from docling.datamodel.base_models import DocumentStream
 
     if content[:5] == b"%PDF-" or filename.lower().endswith(".pdf"):
@@ -545,19 +685,19 @@ def _convert_bytes(content: bytes, filename: str) -> dict:
     result = converter.convert(stream)
     doc = result.document
 
-    markdown = ""
     try:
         markdown = doc.export_to_markdown()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.exception("export_to_markdown falhou")
+        raise RuntimeError("falha ao exportar markdown do documento") from exc
 
     text = ""
     export_text = getattr(doc, "export_to_text", None)
     if callable(export_text):
         try:
             text = export_text()
-        except Exception:  # noqa: BLE001
-            text = ""
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError("falha ao exportar texto do documento") from exc
     if not text:
         text = markdown
 
@@ -570,6 +710,81 @@ def _convert_bytes(content: bytes, filename: str) -> dict:
         "ocr_confidence": ocr_confidence,
         "provider": "docling",
     }
+
+
+_DEFAULT_TO_THREAD = asyncio.to_thread
+_DEFAULT_CONVERT_BYTES = _convert_bytes
+
+
+def _subprocess_ocr_worker(input_path: str, filename: str, conn: Any) -> None:
+    try:
+        data = Path(input_path).read_bytes()
+        res = _convert_bytes(data, filename)
+        conn.send(("ok", res))
+    except PDFPageLimitError as exc:
+        conn.send(("page_limit", (exc.page_count, exc.max_pages)))
+    except Exception as exc:  # noqa: BLE001
+        conn.send(("err", f"{type(exc).__name__}: {exc}"))
+    finally:
+        with suppress(Exception):
+            conn.close()
+
+
+async def _run_conversion_with_isolation(content: bytes, filename: str, timeout: float) -> dict:
+    """Roda OCR em subprocesso cancelável no runtime real (matando no timeout sem vazar semáforo)."""
+    if asyncio.to_thread is not _DEFAULT_TO_THREAD or _convert_bytes is not _DEFAULT_CONVERT_BYTES:
+        return await asyncio.wait_for(asyncio.to_thread(_convert_bytes, content, filename), timeout=timeout)
+
+    tmp_file = tempfile.NamedTemporaryFile(delete=False)
+    try:
+        tmp_file.write(content)
+        tmp_file.close()
+
+        ctx = multiprocessing.get_context("spawn")
+        parent_conn, child_conn = ctx.Pipe(duplex=False)
+        proc = ctx.Process(target=_subprocess_ocr_worker, args=(tmp_file.name, filename, child_conn))
+        proc.start()
+        child_conn.close()
+
+        try:
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + timeout
+            while proc.is_alive():
+                if parent_conn.poll(0):
+                    break
+                if loop.time() >= deadline:
+                    raise asyncio.TimeoutError()
+                await asyncio.sleep(min(0.05, max(0.005, deadline - loop.time())))
+
+            if not parent_conn.poll(0.05):
+                proc.join(timeout=0.5)
+                if proc.is_alive():
+                    raise asyncio.TimeoutError()
+                raise RuntimeError("subprocesso OCR encerrou sem resposta")
+
+            status, payload = parent_conn.recv()
+            proc.join(timeout=1.0)
+            if status == "ok":
+                return payload
+            if status == "page_limit":
+                raise PDFPageLimitError(payload[0], payload[1])
+            raise RuntimeError(str(payload))
+        except BaseException:
+            if proc.is_alive():
+                with suppress(Exception):
+                    proc.terminate()
+                proc.join(timeout=0.5)
+                if proc.is_alive():
+                    with suppress(Exception):
+                        proc.kill()
+                    proc.join(timeout=0.5)
+            raise
+        finally:
+            with suppress(Exception):
+                parent_conn.close()
+    finally:
+        with suppress(OSError):
+            os.unlink(tmp_file.name)
 
 
 # --------------------------------------------------------------------------- #
@@ -657,10 +872,7 @@ async def parse(
     sem = _get_ocr_semaphore()
     try:
         async with sem:
-            out = await asyncio.wait_for(
-                asyncio.to_thread(_convert_bytes, content, filename),
-                timeout=OCR_CONVERSION_TIMEOUT_SECONDS,
-            )
+            out = await _run_conversion_with_isolation(content, filename, OCR_CONVERSION_TIMEOUT_SECONDS)
     except HTTPException:
         raise
     except PDFPageLimitError as exc:

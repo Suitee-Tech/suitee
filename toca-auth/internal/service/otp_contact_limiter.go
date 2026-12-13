@@ -107,11 +107,33 @@ func (l *OTPContactLimiter) Limit() (int, time.Duration) {
 	return l.limit, l.window
 }
 
+// normalizeContactForRateLimit unifica variações do mesmo destinatário antes de
+// calcular o hash da chave (ex.: "+55 (11) 99999-0000" e "5511999990000").
+func normalizeContactForRateLimit(contact string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(contact))
+	if trimmed == "" || strings.Contains(trimmed, "@") {
+		return trimmed
+	}
+	norm := normalizePhone(trimmed)
+	hasPlus := strings.HasPrefix(norm, "+")
+	digits := strings.TrimPrefix(norm, "+")
+	if !hasPlus && (len(digits) == 10 || len(digits) == 11) {
+		return "55" + digits
+	}
+	return digits
+}
+
 // contactRateLimitKey devolve a chave do contador: prefixo de hash, sem o
 // contato em claro.
 func contactRateLimitKey(contact string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(contact))))
+	normalized := normalizeContactForRateLimit(contact)
+	sum := sha256.Sum256([]byte(normalized))
 	return "otp:rl:" + hex.EncodeToString(sum[:8])
+}
+
+type atomicOTPStore interface {
+	Incr(ctx context.Context, key string) (int64, error)
+	Expire(ctx context.Context, key string, ttl time.Duration) error
 }
 
 // Allow consome uma unidade da cota do contato. Devolve false quando a janela
@@ -139,9 +161,21 @@ func (l *OTPContactLimiter) Allow(ctx context.Context, contact string) bool {
 	return l.allowInMemory(key)
 }
 
-// allowWithStore usa o Redis como contador. ok=false quando o armazenamento não
-// respondeu (o chamador cai para a memória).
+// allowWithStore usa o Redis como contador atômico quando Incr/Expire estão
+// disponíveis (fallback para Get/Set em dublês simples). ok=false quando o
+// armazenamento não respondeu (o chamador cai para a memória).
 func (l *OTPContactLimiter) allowWithStore(ctx context.Context, key string) (allowed bool, ok bool) {
+	if atomic, isAtomic := l.store.(atomicOTPStore); isAtomic {
+		count, err := atomic.Incr(ctx, key)
+		if err != nil {
+			return true, false
+		}
+		if err := atomic.Expire(ctx, key, l.window); err != nil {
+			return true, false
+		}
+		return int(count) <= l.limit, true
+	}
+
 	raw, err := l.store.Get(ctx, key)
 	if err != nil {
 		return true, false

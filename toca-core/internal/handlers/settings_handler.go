@@ -14,9 +14,11 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 )
 
 type SettingsHandler struct {
@@ -101,6 +103,19 @@ func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "company settings updated"})
 }
 
+func respondMediaUploadError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, virusscan.ErrVirusFound):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "uploaded file failed security scan"})
+	case errors.Is(err, virusscan.ErrFileTooLarge):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": err.Error()})
+	case errors.Is(err, virusscan.ErrScannerUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "virus scanner temporarily unavailable"})
+	default:
+		response.InternalError(c, err)
+	}
+}
+
 func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	tenantID := getTenantID(c)
 
@@ -142,7 +157,7 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 
 	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
-		response.InternalError(c, err)
+		respondMediaUploadError(c, err)
 		return
 	}
 
@@ -194,7 +209,7 @@ func (h *SettingsHandler) UploadLoginBanner(c *gin.Context) {
 
 	bannerURL, err := h.settingsService.UploadLoginBanner(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
-		response.InternalError(c, err)
+		respondMediaUploadError(c, err)
 		return
 	}
 
@@ -403,6 +418,10 @@ func (h *SettingsHandler) CreateWebhook(c *gin.Context) {
 		return
 	}
 	if err := h.settingsService.CreateWebhook(c.Request.Context(), tenantID, &req); err != nil {
+		if errors.Is(err, clients.ErrSSRFBlocked) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}
@@ -433,6 +452,10 @@ func (h *SettingsHandler) UpdateWebhook(c *gin.Context) {
 	if err := h.settingsService.UpdateWebhook(c.Request.Context(), tenantID, &req); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "webhook not found"})
+			return
+		}
+		if errors.Is(err, clients.ErrSSRFBlocked) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 		response.InternalError(c, err)

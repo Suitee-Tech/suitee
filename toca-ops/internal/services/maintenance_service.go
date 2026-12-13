@@ -204,6 +204,7 @@ func (s *MaintenanceService) withPresignedAttachments(ctx context.Context, ticke
 
 	view := *ticket
 	keys := append([]string(nil), ticket.Attachments...)
+	tenantPrefix := strings.TrimSpace(ticket.TenantID) + "/"
 	attachments := make([]string, 0, len(keys))
 	for _, key := range keys {
 		key = strings.TrimSpace(key)
@@ -218,6 +219,10 @@ func (s *MaintenanceService) withPresignedAttachments(ctx context.Context, ticke
 			// Keep already resolved/external URLs backward-compatible and avoid
 			// signing an URL a second time after a mixed-version deployment.
 			attachments = append(attachments, key)
+			continue
+		}
+		if strings.Contains(key, "..") || strings.TrimSpace(ticket.TenantID) == "" || !strings.HasPrefix(key, tenantPrefix) {
+			log.Printf("WARN: skipping maintenance attachment outside tenant scope (ticket=%s tenant=%s key=%q)", ticket.ID, ticket.TenantID, key)
 			continue
 		}
 		url, err := s.storage.GetPresignedURL(ctx, "toca-documents", key, 15*time.Minute)

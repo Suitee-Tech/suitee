@@ -301,18 +301,17 @@ export function WhatsAppSessionCard() {
     return () => clearInterval(interval);
   }, [session?.status, fetchSession]);
 
-  // P2-4: countdown do QR (60s a partir da geração)
+  // P2-4: countdown do QR (60s a partir da geração; reinicia ao trocar qr_code)
   useEffect(() => {
     if (session?.status !== "QR_REQUIRED" || !session.qr_code) {
       setQrSecondsLeft(null);
       qrGeneratedAt.current = null;
       return;
     }
-    if (qrGeneratedAt.current === null) {
-      qrGeneratedAt.current = Date.now();
-    }
+    const generatedAt = Date.now();
+    qrGeneratedAt.current = generatedAt;
     const tick = () => {
-      const elapsed = Math.floor((Date.now() - (qrGeneratedAt.current ?? Date.now())) / 1000);
+      const elapsed = Math.floor((Date.now() - generatedAt) / 1000);
       setQrSecondsLeft(Math.max(0, 60 - elapsed));
     };
     tick();

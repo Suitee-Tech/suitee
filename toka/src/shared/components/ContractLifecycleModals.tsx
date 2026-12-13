@@ -3,6 +3,7 @@ import { ShieldAlert, TrendingUp, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import type { Contract } from "../contracts/types";
+import { isRentalContractType } from "../contracts/contractSelection";
 import {
   contractService,
   TerminateContractRequest,
@@ -62,7 +63,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
   const [depositReturn, setDepositReturn] = useState<number>(contract.security_deposit || 0);
   const [deductions, setDeductions] = useState<number>(0);
   const [requireExit, setRequireExit] = useState(true);
-  const isRental = (contract.type || "").toLowerCase() === "locacao";
+  const isRental = isRentalContractType(contract.type);
   const [submitting, setSubmitting] = useState(false);
   const [previewBreakdown, setPreviewBreakdown] = useState<TerminationFeeBreakdown | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);

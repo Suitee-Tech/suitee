@@ -2,6 +2,7 @@ import type { AxiosInstance } from 'axios';
 import { reportClientError } from '../lib/errorDiagnostics';
 import { getEnv } from '../../lib/runtime-env';
 import { publishApiMutation } from '../lib/dataSync';
+import { isPublicAuthRedirectExemptPath } from '../lib/publicRoutes';
 import { normalizeStorageUrl } from '../media';
 import { isAbortedError } from '../lib/retry';
 import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
@@ -323,9 +324,9 @@ const api = createHttpClient({
       localStorage.removeItem("current_company_id");
     } catch {
     }
-    // Sem reload quando já estamos no /login: recarregar ali refaz o refresh,
-    // falha e recarrega de novo (o ciclo que travou a tela em "Carregando...").
-    if (typeof window !== "undefined" && window.location?.pathname !== "/login") {
+    // Sem reload em rotas públicas/de login: recarregar ali refaz o refresh,
+    // falha e recarrega de novo (ou expulsa usuário anônimo de /verify/:id).
+    if (typeof window !== "undefined" && !isPublicAuthRedirectExemptPath(window.location?.pathname)) {
       window.location.href = "/login";
     }
   },

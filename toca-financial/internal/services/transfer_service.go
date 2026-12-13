@@ -995,46 +995,48 @@ func (s *TransferService) ApplyDeductionDetailed(
 		return fmt.Errorf("deduction reference_id is required")
 	}
 	referenceID := detail.ReferenceID
-	if atomicRepo, ok := s.repo.(transferDeductionRepository); ok {
-		canonical, applied, err := atomicRepo.ApplyDeductionIdempotent(ctx, tenantID, contractID, referenceMonth, detail)
+	return runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		if atomicRepo, ok := s.repo.(transferDeductionRepository); ok {
+			canonical, applied, err := atomicRepo.ApplyDeductionIdempotent(txCtx, tenantID, contractID, referenceMonth, detail)
+			if err != nil {
+				return err
+			}
+			if canonical == nil {
+				return fmt.Errorf("pending owner transfer not found for contract %s month %s", contractID, referenceMonth)
+			}
+			if !applied {
+				// Dedução já registrada: a baixa contábil foi postada na primeira
+				// aplicação (o source_event é derivado da referência).
+				return nil
+			}
+			return s.postDeductionLedgerEntry(txCtx, tenantID, contractID, canonical, detail)
+		}
+
+		// Compatibility for lightweight fakes/adapters. PostgreSQL implements the
+		// atomic path above, which resolves reference_id globally and serializes
+		// deterministic selection when multiple SALE installments share a month.
+		t, err := s.repo.GetByContractMonth(txCtx, tenantID, contractID, referenceMonth)
 		if err != nil {
 			return err
 		}
-		if canonical == nil {
-			return fmt.Errorf("pending owner transfer not found for contract %s month %s", contractID, referenceMonth)
+		if t == nil {
+			return fmt.Errorf("owner transfer not found for contract %s month %s", contractID, referenceMonth)
 		}
-		if !applied {
-			// Dedução já registrada: a baixa contábil foi postada na primeira
-			// aplicação (o source_event é derivado da referência).
-			return nil
+		for _, detail := range t.DeductionDetails {
+			if detail.ReferenceID == referenceID {
+				return nil
+			}
 		}
-		return s.postDeductionLedgerEntry(ctx, tenantID, contractID, canonical, detail)
-	}
-
-	// Compatibility for lightweight fakes/adapters. PostgreSQL implements the
-	// atomic path above, which resolves reference_id globally and serializes
-	// deterministic selection when multiple SALE installments share a month.
-	t, err := s.repo.GetByContractMonth(ctx, tenantID, contractID, referenceMonth)
-	if err != nil {
-		return err
-	}
-	if t == nil {
-		return fmt.Errorf("owner transfer not found for contract %s month %s", contractID, referenceMonth)
-	}
-	for _, detail := range t.DeductionDetails {
-		if detail.ReferenceID == referenceID {
-			return nil
+		if t.Status != transfer.StatusPending {
+			return fmt.Errorf("owner transfer %s is not pending", t.ID)
 		}
-	}
-	if t.Status != transfer.StatusPending {
-		return fmt.Errorf("owner transfer %s is not pending", t.ID)
-	}
-	expectedVersion := t.UpdatedAt
-	applyTransferDeduction(t, detail)
-	if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
-		return err
-	}
-	return s.postDeductionLedgerEntry(ctx, tenantID, contractID, t, detail)
+		expectedVersion := t.UpdatedAt
+		applyTransferDeduction(t, detail)
+		if err := updateTransferIfCurrent(txCtx, s.repo, t, expectedVersion); err != nil {
+			return err
+		}
+		return s.postDeductionLedgerEntry(txCtx, tenantID, contractID, t, detail)
+	})
 }
 
 // postDeductionLedgerEntry baixa owner_payable no valor retido do proprietário
@@ -1644,10 +1646,14 @@ func (s *TransferService) ReleaseDelinquencyHold(ctx context.Context, tenantID, 
 	if t == nil {
 		return nil, fmt.Errorf("transfer not found")
 	}
-	if !t.ReleaseDelinquencyHold(time.Now()) {
+	if !t.IsHeldForDelinquency() {
 		return t, nil // sem retenção ativa: idempotente
 	}
-	if err := s.repo.Update(ctx, t); err != nil {
+	expectedVersion := t.UpdatedAt
+	if !t.ReleaseDelinquencyHold(time.Now()) {
+		return t, nil
+	}
+	if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -1680,10 +1686,11 @@ func (s *TransferService) ReleaseHoldsForContract(ctx context.Context, tenantID,
 		if t == nil || !t.IsHeldForDelinquency() {
 			continue
 		}
+		expectedVersion := t.UpdatedAt
 		if !t.ReleaseDelinquencyHold(time.Now()) {
 			continue
 		}
-		if err := s.repo.Update(ctx, t); err != nil {
+		if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
 			log.Printf("[TransferService] failed to release delinquency hold on transfer %s: %v", t.ID, err)
 			continue
 		}

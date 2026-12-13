@@ -84,7 +84,7 @@ func (h *DealHandler) AcceptMyDealProposal(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Proposal accepted successfully", d)
+	response.Success(c, "Proposal accepted successfully", filterDealForPortalCaller(c, d))
 }
 
 func (h *DealHandler) RejectMyDealProposal(c *gin.Context) {
@@ -109,7 +109,7 @@ func (h *DealHandler) RejectMyDealProposal(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Proposal rejected successfully", d)
+	response.Success(c, "Proposal rejected successfully", filterDealForPortalCaller(c, d))
 }
 
 func respondPortalProposalError(c *gin.Context, err error) {

@@ -38,7 +38,7 @@ func (l *CalendarLink) URL(appointmentID, tenantID string, expires time.Time) st
 	if !l.Enabled() || appointmentID == "" || tenantID == "" {
 		return ""
 	}
-	payload := tenantID + "|" + strconv.FormatInt(expires.UTC().Unix(), 10)
+	payload := tenantID + "|" + strconv.FormatInt(expires.UTC().Unix(), 10) + "|" + appointmentID
 	token := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." +
 		base64.RawURLEncoding.EncodeToString(l.sign(payload))
 	return fmt.Sprintf("%s/api/v1/calendar/public/appointments/%s/calendar.ics?token=%s",
@@ -47,36 +47,57 @@ func (l *CalendarLink) URL(appointmentID, tenantID string, expires time.Time) st
 
 // Verify confere assinatura e validade, devolvendo o tenant do link.
 func (l *CalendarLink) Verify(token string, now time.Time) (string, bool) {
-	if !l.Enabled() {
+	tenantID, _, ok := l.verifyParts(token, now)
+	return tenantID, ok
+}
+
+// VerifyForAppointment confere assinatura, validade e vínculo estrito ao appointmentID do path.
+func (l *CalendarLink) VerifyForAppointment(appointmentID, token string, now time.Time) (string, bool) {
+	if strings.TrimSpace(appointmentID) == "" {
 		return "", false
 	}
-	payloadPart, signaturePart, found := strings.Cut(token, ".")
-	if !found {
-		return "", false
-	}
-	rawPayload, err := base64.RawURLEncoding.DecodeString(payloadPart)
-	if err != nil {
-		return "", false
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(signaturePart)
-	if err != nil {
-		return "", false
-	}
-	if !hmac.Equal(signature, l.sign(string(rawPayload))) {
-		return "", false
-	}
-	tenantID, expiry, found := strings.Cut(string(rawPayload), "|")
-	if !found || tenantID == "" {
-		return "", false
-	}
-	seconds, err := strconv.ParseInt(expiry, 10, 64)
-	if err != nil {
-		return "", false
-	}
-	if !now.UTC().Before(time.Unix(seconds, 0).UTC()) {
+	tenantID, signedApptID, ok := l.verifyParts(token, now)
+	if !ok || signedApptID == "" || signedApptID != appointmentID {
 		return "", false
 	}
 	return tenantID, true
+}
+
+func (l *CalendarLink) verifyParts(token string, now time.Time) (tenantID, appointmentID string, ok bool) {
+	if !l.Enabled() {
+		return "", "", false
+	}
+	payloadPart, signaturePart, found := strings.Cut(token, ".")
+	if !found {
+		return "", "", false
+	}
+	rawPayload, err := base64.RawURLEncoding.DecodeString(payloadPart)
+	if err != nil {
+		return "", "", false
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(signaturePart)
+	if err != nil {
+		return "", "", false
+	}
+	if !hmac.Equal(signature, l.sign(string(rawPayload))) {
+		return "", "", false
+	}
+	tenantID, rest, found := strings.Cut(string(rawPayload), "|")
+	if !found || tenantID == "" {
+		return "", "", false
+	}
+	expiry, apptID, hasAppt := strings.Cut(rest, "|")
+	if hasAppt && apptID == "" {
+		return "", "", false
+	}
+	seconds, err := strconv.ParseInt(expiry, 10, 64)
+	if err != nil {
+		return "", "", false
+	}
+	if !now.UTC().Before(time.Unix(seconds, 0).UTC()) {
+		return "", "", false
+	}
+	return tenantID, apptID, true
 }
 
 func (l *CalendarLink) sign(payload string) []byte {

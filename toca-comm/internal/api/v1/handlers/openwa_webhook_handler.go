@@ -408,6 +408,21 @@ func (h *OpenWAWebhookHandler) processInboundMessage(c *gin.Context, event openW
 		// Erro real de banco — aborta para evitar criar canal duplicado.
 		return err
 	}
+	if ch == nil && hasRealPhone && isLidSender && rawFrom != "" && rawFrom != channelPhone {
+		// Reaproveita canal @lid previamente criado se o OpenWA passou a resolver o MSISDN.
+		lidCh, lidErr := h.repo.GetChannelByExternalPhone(ctx, tenantID, rawFrom)
+		if lidErr != nil && !errors.Is(lidErr, message.ErrChannelNotFound) {
+			return lidErr
+		}
+		if lidCh != nil {
+			if _, upErr := h.repo.UpdateChannel(ctx, lidCh.ID, tenantID, map[string]interface{}{
+				"external_phone": channelPhone,
+			}); upErr == nil {
+				lidCh.ExternalPhone = channelPhone
+			}
+			ch = lidCh
+		}
+	}
 
 	// Busca dados completos do lead no CRM apenas quando temos telefone real.
 	var lead *clients.LeadDTO
@@ -741,6 +756,11 @@ func (h *OpenWAWebhookHandler) ensureWhatsAppChannel(ctx context.Context, tenant
 
 	ctxWithTenant := pkgcontext.WithTenantID(ctx, tenantID)
 	if err := h.repo.CreateChannel(ctxWithTenant, ch); err != nil {
+		if isUniqueConflictError(err) {
+			if existing, findErr := h.repo.GetChannelByExternalPhone(ctxWithTenant, tenantID, channelPhone); findErr == nil && existing != nil {
+				return existing, nil
+			}
+		}
 		return nil, err
 	}
 
@@ -761,6 +781,14 @@ func containsString(slice []string, val string) bool {
 		}
 	}
 	return false
+}
+
+func isUniqueConflictError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "23505") || strings.Contains(msg, "duplicate key")
 }
 
 // ─────────────── Shapes do payload OpenWA ───────────────

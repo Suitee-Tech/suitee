@@ -27,9 +27,27 @@ func NewLocalStorage(baseDir, baseURL string) (*LocalStorage, error) {
 	}, nil
 }
 
+func (s *LocalStorage) resolveObjectPath(bucket, filename string) (string, error) {
+	if strings.TrimSpace(bucket) == "" || strings.TrimSpace(filename) == "" {
+		return "", fmt.Errorf("invalid storage object path")
+	}
+	if strings.ContainsRune(bucket, '/') || strings.ContainsRune(bucket, '\\') || bucket == "." || bucket == ".." {
+		return "", fmt.Errorf("invalid storage bucket")
+	}
+	bucketDir := filepath.Join(s.baseDir, bucket)
+	path := filepath.Join(bucketDir, filename)
+	rel, err := filepath.Rel(bucketDir, path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("invalid storage object path")
+	}
+	return path, nil
+}
+
 func (s *LocalStorage) Upload(ctx context.Context, bucket, filename string, contentType string, content io.Reader) (string, error) {
-	dir := filepath.Join(s.baseDir, bucket)
-	path := filepath.Join(dir, filename)
+	path, err := s.resolveObjectPath(bucket, filename)
+	if err != nil {
+		return "", err
+	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return "", err
@@ -49,7 +67,10 @@ func (s *LocalStorage) Upload(ctx context.Context, bucket, filename string, cont
 }
 
 func (s *LocalStorage) Delete(ctx context.Context, bucket, filename string) error {
-	path := filepath.Join(s.baseDir, bucket, filename)
+	path, err := s.resolveObjectPath(bucket, filename)
+	if err != nil {
+		return err
+	}
 	return os.Remove(path)
 }
 
@@ -67,10 +88,9 @@ func (s *LocalStorage) GetPresignedPutURL(ctx context.Context, bucket, filename 
 }
 
 func (s *LocalStorage) Download(_ context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
-	path := filepath.Join(s.baseDir, bucket, filename)
-	rel, err := filepath.Rel(s.baseDir, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return nil, "", 0, fmt.Errorf("invalid storage object path")
+	path, err := s.resolveObjectPath(bucket, filename)
+	if err != nil {
+		return nil, "", 0, err
 	}
 
 	file, err := os.Open(path)
@@ -96,8 +116,11 @@ func (s *LocalStorage) IsPrivate(bucket string) bool {
 
 // Exists returns true when the file at filename exists in the local bucket directory.
 func (s *LocalStorage) Exists(_ context.Context, bucket, filename string) (bool, error) {
-	path := filepath.Join(s.baseDir, bucket, filename)
-	_, err := os.Stat(path)
+	path, err := s.resolveObjectPath(bucket, filename)
+	if err != nil {
+		return false, err
+	}
+	_, err = os.Stat(path)
 	if err == nil {
 		return true, nil
 	}

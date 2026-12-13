@@ -338,7 +338,11 @@ func (s *SiteService) Save(ctx context.Context, tenantID string, in SaveSiteInpu
 	}
 	// Replica TODAS as páginas persistidas, não só as do payload: ligar o site
 	// depois de já ter conteúdo local não pode deixar o CMS vazio.
-	if stored, err := s.sites.ListPages(ctx, tenantID, record.ID); err == nil && len(stored) > 0 {
+	stored, err := s.sites.ListPages(ctx, tenantID, record.ID)
+	if err != nil {
+		return nil, wrap("carregar páginas para publicação", err)
+	}
+	if len(stored) > 0 {
 		if err := s.publishPages(ctx, record, stored); err != nil {
 			return nil, err
 		}
@@ -708,9 +712,10 @@ func (s *SiteService) revalidate(ctx context.Context, slug string, paths ...stri
 	if s.projection == nil || slug == "" {
 		return
 	}
-	// Revalidação é best-effort: o ISR expira sozinho e uma falha no Next não
-	// pode desfazer um save que já foi persistido.
-	_ = s.projection.Revalidate(ctx, slug, paths)
+	// Revalidação é best-effort para não reverter save persistido, mas registra falha no log.
+	if err := s.projection.Revalidate(ctx, slug, paths); err != nil {
+		log.Printf("[toca-sites] revalidação ISR falhou slug=%s paths=%v: %v", slug, paths, err)
+	}
 }
 
 func defaultPages(siteName string) []site.Page {

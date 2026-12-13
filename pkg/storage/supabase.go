@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,16 @@ import (
 	"strings"
 	"time"
 )
+
+type supabaseAPIError struct {
+	Op         string
+	StatusCode int
+	Body       string
+}
+
+func (e *supabaseAPIError) Error() string {
+	return fmt.Sprintf("supabase %s error: status %d body %s", e.Op, e.StatusCode, e.Body)
+}
 
 // SupabaseConfig contains configuration for the Supabase Storage Service
 type SupabaseConfig struct {
@@ -269,8 +280,8 @@ func (s *SupabaseStorage) signObject(ctx context.Context, bucket, filename strin
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		respBytes, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("supabase sign error: status %d body %s", resp.StatusCode, string(respBytes))
+		respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+		return "", &supabaseAPIError{Op: "sign", StatusCode: resp.StatusCode, Body: string(respBytes)}
 	}
 
 	var result struct {
@@ -352,11 +363,17 @@ func (s *SupabaseStorage) IsPrivate(bucket string) bool {
 
 // Exists returns true when the object at filename exists in the given bucket.
 func (s *SupabaseStorage) Exists(ctx context.Context, bucket, filename string) (bool, error) {
-	// Use GetPresignedURL as a proxy check — if it returns without error,
-	// the object exists. A 404 is surfaced as an error from the Supabase API.
 	_, err := s.GetPresignedURL(ctx, bucket, filename, 5*time.Second)
-	if err != nil {
-		return false, nil
+	if err == nil {
+		return true, nil
 	}
-	return true, nil
+	var apiErr *supabaseAPIError
+	if errors.As(err, &apiErr) {
+		bodyLower := strings.ToLower(apiErr.Body)
+		if apiErr.StatusCode == http.StatusNotFound ||
+			(apiErr.StatusCode == http.StatusBadRequest && (strings.Contains(bodyLower, "not_found") || strings.Contains(bodyLower, "not found"))) {
+			return false, nil
+		}
+	}
+	return false, err
 }

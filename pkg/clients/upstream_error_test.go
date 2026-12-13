@@ -33,7 +33,23 @@ func TestBaseClientDoPreservesUpstreamErrorMessage(t *testing.T) {
 	if !strings.Contains(got, "upstream returned status 500: load clicksign credentials: CLICKSIGN_ACCESS_TOKEN is required") {
 		t.Fatalf("error = %q", got)
 	}
-	if calls != 3 {
-		t.Fatalf("calls = %d, want 3 retries", calls)
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1 (POST must not retry 5xx blindly)", calls)
+	}
+
+	var getCalls int
+	getServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		getCalls++
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"transient upstream failure"}`))
+	}))
+	defer getServer.Close()
+
+	getClient := NewBaseClient(getServer.URL)
+	if _, err := getClient.Do(context.Background(), http.MethodGet, "/signature/envelopes/env-1", nil); err == nil {
+		t.Fatal("expected GET error")
+	}
+	if getCalls != 3 {
+		t.Fatalf("GET calls = %d, want 3 retries", getCalls)
 	}
 }

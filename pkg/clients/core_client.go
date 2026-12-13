@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -112,6 +113,9 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	if tenantID != "" {
+		req.Header.Set("X-Tenant-Id", tenantID)
+	}
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 
 	resp, err := c.HTTPClient.Do(req)
@@ -125,7 +129,7 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 	}
 
 	var out MyPermissions
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out); err != nil {
 		return nil, err
 	}
 
@@ -137,6 +141,14 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 	}
 
 	return &out, nil
+}
+
+// Close releases any underlying Redis connection held by CoreClient.
+func (c *CoreClient) Close() error {
+	if c != nil && c.rdb != nil {
+		return c.rdb.Close()
+	}
+	return nil
 }
 
 // InvalidatePermissionsCache remove a entrada de cache de um usuário. Usado nos

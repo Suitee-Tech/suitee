@@ -177,7 +177,7 @@ func (r *AuditReader) GetCertInfo(ctx context.Context, envelopeID, contractID, v
 	}
 
 	// Build verify URL (reject unsafe schemes).
-	verifyBase := sanitizeVerifyBaseURL(verifyBaseURL)
+	verifyBase := SanitizeVerifyBaseURL(verifyBaseURL)
 	verifyURL := verifyBase
 	if contractID != "" {
 		verifyURL = verifyBase + "/" + url.PathEscape(contractID)
@@ -199,7 +199,9 @@ func (r *AuditReader) GetCertInfo(ctx context.Context, envelopeID, contractID, v
 	}, nil
 }
 
-func sanitizeVerifyBaseURL(raw string) string {
+// SanitizeVerifyBaseURL normalizes an external verification base URL and falls
+// back to the canonical public suitee verify origin on unsafe or empty inputs.
+func SanitizeVerifyBaseURL(raw string) string {
 	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if trimmed != "" {
 		if parsed, err := url.Parse(trimmed); err == nil {

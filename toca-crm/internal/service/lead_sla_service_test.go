@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,11 +153,11 @@ func TestTriggerEscalation_UsesDefaultWhenCapZero(t *testing.T) {
 type quietRouletteRepo struct {
 	lead.RouletteRepository
 	tenants []string
-	calls   int
+	calls   atomic.Int64
 }
 
 func (r *quietRouletteRepo) ListEnabledTenantIDs(_ context.Context) ([]string, error) {
-	r.calls++
+	r.calls.Add(1)
 	return r.tenants, nil
 }
 
@@ -177,7 +178,7 @@ func TestRunSLAWorker_StopsOnContextCancel(t *testing.T) {
 
 	// Let it tick a few times so we know the loop is alive.
 	time.Sleep(40 * time.Millisecond)
-	if repo.calls == 0 {
+	if repo.calls.Load() == 0 {
 		t.Fatalf("worker never executed CheckSLAViolations")
 	}
 

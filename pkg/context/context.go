@@ -141,6 +141,19 @@ func WithUserType(ctx context.Context, userType string) context.Context {
 	return context.WithValue(ctx, UserTypeKey, userType)
 }
 
+// GetUserType retrieves the user type from the context
+func GetUserType(ctx context.Context) (string, error) {
+	val := ctx.Value(UserTypeKey)
+	if val == nil {
+		return "", errors.New("user type not found in context")
+	}
+	userType, ok := val.(string)
+	if !ok {
+		return "", errors.New("user type is not a string")
+	}
+	return userType, nil
+}
+
 // WithUserEmail adds the user email to the context
 func WithUserEmail(ctx context.Context, email string) context.Context {
 	return context.WithValue(ctx, UserEmailKey, email)

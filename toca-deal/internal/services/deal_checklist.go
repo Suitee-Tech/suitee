@@ -357,11 +357,32 @@ func (s *DealService) GetDealChecklist(ctx context.Context, tenantID, dealID str
 	return d.Checklist, nil
 }
 
-// GetChecklistItemDownloadURL returns a presigned URL or public URL for a checklist item.
+// GetChecklistItemDownloadURL returns a presigned URL or public URL for a checklist item (operator path).
 func (s *DealService) GetChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, brokerID, itemID string) (string, error) {
-	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	return s.getChecklistItemDownloadURL(ctx, tenantID, dealID, brokerID, itemID, false)
+}
+
+// GetPortalChecklistItemDownloadURL resolves the checklist item download URL
+// through the portal repository (service pool) after caller signer access was verified.
+func (s *DealService) GetPortalChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, itemID string) (string, error) {
+	return s.getChecklistItemDownloadURL(ctx, tenantID, dealID, "", itemID, true)
+}
+
+func (s *DealService) getChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, brokerID, itemID string, usePortal bool) (string, error) {
+	var (
+		d   *deal.Deal
+		err error
+	)
+	if usePortal {
+		d, err = s.portal().GetByID(ctx, tenantID, dealID)
+	} else {
+		d, err = s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	}
 	if err != nil {
 		return "", err
+	}
+	if d == nil {
+		return "", errors.New("deal not found")
 	}
 
 	var item *deal.ChecklistItem

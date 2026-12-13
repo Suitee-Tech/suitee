@@ -62,6 +62,12 @@ type DocumentStatusSyncer interface {
 	EnsureSignedPDFURL(ctx context.Context, tenantID, contractID string) (string, error)
 }
 
+// AutoReadjustQuoteFetcher resolves per-index 12M accumulated percentage for
+// automatic contract readjustments.
+type AutoReadjustQuoteFetcher interface {
+	FetchAccumulated12M(ctx context.Context, seriesCode int) (float64, error)
+}
+
 type ContractService struct {
 	contractRepo          contract.Repository
 	dealRepo              deal.Repository
@@ -71,6 +77,14 @@ type ContractService struct {
 	documents             DocumentStatusSyncer
 	exitInspectionChecker ExitInspectionChecker
 	financialPlanChecker  FinancialPlanChecker
+	autoReadjustQuotes    AutoReadjustQuoteFetcher
+}
+
+// WithAutoReadjustQuoteFetcher configures a BCB/index quote fetcher so
+// RunAutoReadjustments resolves each contract's configured AdjustIndex.
+func (s *ContractService) WithAutoReadjustQuoteFetcher(fetcher AutoReadjustQuoteFetcher) *ContractService {
+	s.autoReadjustQuotes = fetcher
+	return s
 }
 
 // WithDocumentSyncer wires a DocumentStatusSyncer (typically the
@@ -1528,7 +1542,17 @@ type PortalSignerView struct {
 // contract signatories so the user always finds themselves regardless of
 // how their email is stored upstream.
 func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, dealID, callerEmail string) (*PortalSignatureView, error) {
-	cs, err := s.contractRepo.GetByDealID(ctx, tenantID, dealID)
+	var (
+		cs  []*contract.Contract
+		err error
+	)
+	if sr, ok := s.contractRepo.(interface {
+		GetByDealIDService(context.Context, string, string) ([]*contract.Contract, error)
+	}); ok {
+		cs, err = sr.GetByDealIDService(ctx, tenantID, dealID)
+	} else {
+		cs, err = s.contractRepo.GetByDealID(ctx, tenantID, dealID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1561,7 +1585,18 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 	// EnsureSignedPDFURL downloads + caches the PDF server-side on first
 	// access; SignedDocURL stays empty until the contract is signed.
 	if s.documents != nil && (c.Status == contract.StatusSigned || c.Status == contract.StatusActive || c.Status == contract.StatusSuperseded || c.Status == contract.StatusExpired || c.Status == contract.StatusTerminated || c.SignedDocumentURL != "") {
-		if url, err := s.documents.EnsureSignedPDFURL(ctx, tenantID, c.ID); err == nil {
+		var (
+			url string
+			err error
+		)
+		if portalDocs, ok := s.documents.(interface {
+			EnsureSignedPDFURLService(context.Context, string, string) (string, error)
+		}); ok {
+			url, err = portalDocs.EnsureSignedPDFURLService(ctx, tenantID, c.ID)
+		} else {
+			url, err = s.documents.EnsureSignedPDFURL(ctx, tenantID, c.ID)
+		}
+		if err == nil {
 			view.SignedDocURL = url
 		}
 	}

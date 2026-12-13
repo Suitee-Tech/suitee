@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
@@ -153,6 +155,9 @@ func main() {
 
 	msgRepo := repository.NewMessagePostgresRepository(pgDB)
 	msgService := service.NewMessageService(msgRepo, hub, storageService, inAppService)
+	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
+		msgService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
+	}
 	msgHandler := handlers.NewMessageHandler(msgService)
 
 	// OpenWA — canal WhatsApp bidirecional por tenant.

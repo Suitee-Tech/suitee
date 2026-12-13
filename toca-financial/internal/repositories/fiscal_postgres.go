@@ -30,9 +30,18 @@ func (r *fiscalPostgresRepository) CreateNfse(ctx context.Context, n *fiscal.Nfs
 
 func (r *fiscalPostgresRepository) UpdateNfse(ctx context.Context, n *fiscal.Nfse) error {
 	n.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(n)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.nfse SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), n.ID, n.TenantID)
-	return err
+	metadata, err := json.Marshal(n)
+	if err != nil {
+		return fmt.Errorf("encode nfse metadata: %w", err)
+	}
+	res, err := r.db.ExecContext(ctx, "UPDATE financial.nfse SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), n.ID, n.TenantID)
+	if err != nil {
+		return err
+	}
+	if rows, rowsErr := res.RowsAffected(); rowsErr == nil && rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (r *fiscalPostgresRepository) ListNfse(ctx context.Context, tenantID, status, referenceMonth string, limit, offset int64) ([]*fiscal.Nfse, int64, error) {
@@ -99,9 +108,18 @@ func (r *fiscalPostgresRepository) CreateDimob(ctx context.Context, d *fiscal.Di
 }
 
 func (r *fiscalPostgresRepository) UpdateDimob(ctx context.Context, d *fiscal.DimobReport) error {
-	metadata, _ := json.Marshal(d)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.dimob SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), d.ID, d.TenantID)
-	return err
+	metadata, err := json.Marshal(d)
+	if err != nil {
+		return fmt.Errorf("encode dimob metadata: %w", err)
+	}
+	res, err := r.db.ExecContext(ctx, "UPDATE financial.dimob SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), d.ID, d.TenantID)
+	if err != nil {
+		return err
+	}
+	if rows, rowsErr := res.RowsAffected(); rowsErr == nil && rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (r *fiscalPostgresRepository) ListDimob(ctx context.Context, tenantID string) ([]*fiscal.DimobReport, error) {
@@ -141,7 +159,9 @@ func (r *fiscalPostgresRepository) GetDimobByID(ctx context.Context, tenantID, i
 		return nil, fmt.Errorf("dimob not found: %w", err)
 	}
 	var d fiscal.DimobReport
-	_ = json.Unmarshal(metadata, &d)
+	if err := json.Unmarshal(metadata, &d); err != nil {
+		return nil, err
+	}
 	return &d, nil
 }
 
@@ -153,9 +173,18 @@ func (r *fiscalPostgresRepository) CreateInforme(ctx context.Context, i *fiscal.
 }
 
 func (r *fiscalPostgresRepository) UpdateInforme(ctx context.Context, i *fiscal.Informe) error {
-	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.informes SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
-	return err
+	metadata, err := json.Marshal(i)
+	if err != nil {
+		return fmt.Errorf("encode informe metadata: %w", err)
+	}
+	res, err := r.db.ExecContext(ctx, "UPDATE financial.informes SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
+	if err != nil {
+		return err
+	}
+	if rows, rowsErr := res.RowsAffected(); rowsErr == nil && rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (r *fiscalPostgresRepository) ListInformes(ctx context.Context, tenantID string, year int) ([]*fiscal.Informe, error) {
@@ -202,7 +231,9 @@ func (r *fiscalPostgresRepository) GetInformeByID(ctx context.Context, tenantID,
 		return nil, fmt.Errorf("informe not found: %w", err)
 	}
 	var i fiscal.Informe
-	_ = json.Unmarshal(metadata, &i)
+	if err := json.Unmarshal(metadata, &i); err != nil {
+		return nil, err
+	}
 	return &i, nil
 }
 
@@ -426,6 +457,7 @@ func (r *fiscalPostgresRepository) CountChargesByYear(ctx context.Context, tenan
 		FROM financial.charges
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
+		  AND (metadata->>'status') = 'PAID'
 		  AND EXTRACT(YEAR FROM (metadata->>'due_date')::timestamptz)::int = $2
 		  AND ($3 = '' OR (metadata->>'type') = $3)
 	`, tenantID, year, t).Scan(&cnt, &total)

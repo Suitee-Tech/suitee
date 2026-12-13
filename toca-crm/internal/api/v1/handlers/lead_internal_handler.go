@@ -38,13 +38,14 @@ func NewLeadInternalHandler(svc *service.LeadService, rouletteService *service.L
 	return &LeadInternalHandler{service: svc, rouletteService: rouletteService}
 }
 
-// FindByPhoneInternal — GET /api/v1/crm/internal/leads?phone=&tenant_id=
-//
-// Busca lead pelo número de telefone. Retorna array com 0 ou 1 elemento para
-// manter compatibilidade com o crm_client.go (que espera []LeadDTO).
-// Status 404 quando não encontrado (o cliente trata como "criar novo").
-func (h *LeadInternalHandler) FindByPhoneInternal(c *gin.Context) {
-	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+// resolveInternalTenantID resolves tenant_id from ?tenant_id= or X-Tenant-Id
+// header via auth.ResolveTenantForInternalRequest and writes HTTP error on failure.
+func resolveInternalTenantID(c *gin.Context) (string, bool) {
+	requested := strings.TrimSpace(c.Query("tenant_id"))
+	if requested == "" {
+		requested = strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
+	}
+	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, requested)
 	if err != nil {
 		switch {
 		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
@@ -54,6 +55,27 @@ func (h *LeadInternalHandler) FindByPhoneInternal(c *gin.Context) {
 		default:
 			response.Unauthorized(c, err.Error())
 		}
+		return "", false
+	}
+	return tenantID, true
+}
+
+func maskPhoneForLog(raw string) string {
+	clean := strings.TrimSpace(raw)
+	if len(clean) <= 4 {
+		return "****"
+	}
+	return strings.Repeat("*", len(clean)-4) + clean[len(clean)-4:]
+}
+
+// FindByPhoneInternal — GET /api/v1/crm/internal/leads?phone=&tenant_id=
+//
+// Busca lead pelo número de telefone. Retorna array com 0 ou 1 elemento para
+// manter compatibilidade com o crm_client.go (que espera []LeadDTO).
+// Status 404 quando não encontrado (o cliente trata como "criar novo").
+func (h *LeadInternalHandler) FindByPhoneInternal(c *gin.Context) {
+	tenantID, ok := resolveInternalTenantID(c)
+	if !ok {
 		return
 	}
 
@@ -63,7 +85,8 @@ func (h *LeadInternalHandler) FindByPhoneInternal(c *gin.Context) {
 		return
 	}
 
-	l, err := h.service.GetByPhone(c.Request.Context(), tenantID, phone)
+	ctx := pkgcontext.WithTenantID(c.Request.Context(), tenantID)
+	l, err := h.service.GetByPhoneService(ctx, tenantID, phone)
 	if err != nil || l == nil {
 		response.NotFound(c, "lead not found")
 		return
@@ -89,22 +112,8 @@ type CreateInternalRequest struct {
 // Cria lead com payload mínimo. Sem email obrigatório (canal WhatsApp não tem).
 // Injeta roulette quando AssignedBrokerID está vazio (igual ao Create público).
 func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
-	// O tenant pode vir do ?tenant_id= (GET-style) ou do header X-Tenant-Id
-	// (padrão do BaseClient.DoWithTenant). Aceita ambos para interoperabilidade.
-	requested := c.Query("tenant_id")
-	if requested == "" {
-		requested = strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
-	}
-	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, requested)
-	if err != nil {
-		switch {
-		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
-			response.Forbidden(c, err.Error())
-		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
-			response.ValidationError(c, err.Error())
-		default:
-			response.Unauthorized(c, err.Error())
-		}
+	tenantID, ok := resolveInternalTenantID(c)
+	if !ok {
 		return
 	}
 
@@ -165,13 +174,19 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 
 	// Roulette: atribuição automática quando broker não definido.
 	if h.rouletteService != nil && strings.TrimSpace(l.AssignedBrokerID) == "" {
-		_, _ = h.rouletteService.AssignByRoulette(ctx, l, "")
+		if _, rerr := h.rouletteService.AssignByRoulette(ctx, l, ""); rerr != nil {
+			logger.Warn("lead_internal: roulette assignment failed",
+				"tenant_id", tenantID,
+				"lead_id", l.ID,
+				"error", rerr.Error(),
+			)
+		}
 	}
 
 	logger.InfoContext(ctx, "lead_internal: created lead via internal API",
 		"tenant_id", tenantID,
 		"lead_id", l.ID,
-		"phone", req.Phone,
+		"phone", maskPhoneForLog(rawPhone),
 		"source", string(src),
 	)
 
@@ -184,16 +199,8 @@ func (h *LeadInternalHandler) CreateInternal(c *gin.Context) {
 // enviar primeira resposta outbound em canal WhatsApp).
 // Não atualiza se o status atual já for CONTACTED ou superior na pipeline.
 func (h *LeadInternalHandler) UpdateStatusInternal(c *gin.Context) {
-	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
-	if err != nil {
-		switch {
-		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
-			response.Forbidden(c, err.Error())
-		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
-			response.ValidationError(c, err.Error())
-		default:
-			response.Unauthorized(c, err.Error())
-		}
+	tenantID, ok := resolveInternalTenantID(c)
+	if !ok {
 		return
 	}
 
@@ -212,25 +219,20 @@ func (h *LeadInternalHandler) UpdateStatusInternal(c *gin.Context) {
 	}
 
 	ctx := pkgcontext.WithTenantID(c.Request.Context(), tenantID)
-	l, err := h.service.GetByID(ctx, leadID)
-	if err != nil || l == nil {
-		response.NotFound(c, "lead not found")
+	l, changed, err := h.service.UpdateInternalStatus(ctx, tenantID, leadID, req.Status)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidLeadStatus):
+			response.ValidationError(c, err.Error())
+		case strings.Contains(err.Error(), "lead not found"):
+			response.NotFound(c, "lead not found")
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
-
-	// Não regride status — só avança se for NEW ou PENDING_ACCEPTANCE
-	if req.Status == "CONTACTED" && l.Status != "NEW" && l.Status != "PENDING_ACCEPTANCE" {
-		// Status já foi avançado anteriormente — retorna o lead atual sem erro
+	if !changed && l != nil {
 		response.Success(c, "Lead status unchanged (already advanced)", dto.MapLeadToDTO(l))
-		return
-	}
-
-	// Usa Patch para atualizar apenas o status, sem alterar outros campos.
-	// nil expected = sem verificação de versão (operação interna segura).
-	if _, _, err := h.service.Patch(ctx, leadID, tenantID, nil, map[string]interface{}{
-		"Status": req.Status,
-	}); err != nil {
-		response.InternalError(c, err)
 		return
 	}
 

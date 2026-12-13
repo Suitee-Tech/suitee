@@ -110,6 +110,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     [],
   );
 
+  const abortStreamRef = useRef<() => void>(() => {});
+  const resetStreamVisualsRef = useRef<() => void>(() => {});
+
   const history = useAIChatHistory({
     open,
     user,
@@ -119,6 +122,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       setMessages(loaded);
     }, []),
     onConversationLoaded: useCallback((_id: string, loaded: ChatMessage[]) => {
+      abortStreamRef.current();
+      resetStreamVisualsRef.current();
       setMessages(loaded);
       clearSurfaces();
       setShowSuggestions(false);
@@ -126,6 +131,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       inputRef.current?.focus();
     }, [clearSurfaces]),
     onResetConversation: useCallback(() => {
+      abortStreamRef.current();
+      resetStreamVisualsRef.current();
       setMessages([]);
       clearSurfaces();
       setShowSuggestions(true);
@@ -160,6 +167,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   });
 
   const { runStreamTurn, resetStreamVisuals, abortStream, isTyping, activeTools, executingActionId } = stream;
+  abortStreamRef.current = abortStream;
+  resetStreamVisualsRef.current = resetStreamVisuals;
 
   const sendMessage = useCallback(
     async (text: string, opts?: { retry?: boolean }) => {

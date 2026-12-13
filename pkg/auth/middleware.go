@@ -589,20 +589,17 @@ func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
 		// identidade da credencial (nome + allowlist de tenants).
 		provided := c.GetHeader("X-Internal-Key")
 		if provided != "" {
-			if identity, ok := ResolveServiceIdentity(provided); ok {
-				// Mesma proteção anti-força-bruta do RequireInternalKey. Sem
-				// isto, este ramo era a única superfície que validava segredo
-				// sem limite de tentativas.
-				if !getAdminLimiter().allow(c.ClientIP()) {
-					logger.Warn("admin.access_rate_limited",
-						"event", "admin.access_rate_limited",
-						"ip", c.ClientIP(), "path", c.Request.URL.Path, "method", c.Request.Method)
-					c.Header("Retry-After", "60")
-					response.Forbidden(c, "rate limit exceeded for admin endpoint")
-					c.Abort()
-					return
-				}
+			if !getAdminLimiter().allow(c.ClientIP()) {
+				logger.Warn("admin.access_rate_limited",
+					"event", "admin.access_rate_limited",
+					"ip", c.ClientIP(), "path", c.Request.URL.Path, "method", c.Request.Method)
+				c.Header("Retry-After", "60")
+				response.Forbidden(c, "rate limit exceeded for admin endpoint")
+				c.Abort()
+				return
+			}
 
+			if identity, ok := ResolveServiceIdentity(provided); ok {
 				tenantID := strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
 				if tenantID == "" {
 					response.Unauthorized(c, "missing X-Tenant-Id")
@@ -652,10 +649,20 @@ func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
 				c.Next()
 				return
 			}
+
+			logger.Warn("admin.access_denied",
+				"event", "admin.access_denied",
+				"ip", c.ClientIP(),
+				"path", c.Request.URL.Path,
+				"method", c.Request.Method,
+				"key_fingerprint", internalKeyFingerprint(provided),
+			)
+			response.Unauthorized(c, "unauthorized internal access")
+			c.Abort()
+			return
 		}
 
-		// Sem `X-Internal-Key` (ou com chave que não resolve para nenhuma
-		// credencial conhecida): segue para o JWT de usuário, como antes.
+		// Sem `X-Internal-Key`: segue para o JWT de usuário.
 		Middleware(cfg)(c)
 	}
 }

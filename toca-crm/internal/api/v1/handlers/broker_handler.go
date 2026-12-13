@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -609,20 +608,23 @@ func (h *BrokerHandler) publishBrokerChanged(c *gin.Context, b *broker.Broker) {
 func (h *BrokerHandler) GetByIDInternal(c *gin.Context) {
 	id := c.Param("id")
 
-	tenantID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
-	if err != nil {
-		switch {
-		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
-			response.Forbidden(c, err.Error())
-		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
-			response.ValidationError(c, err.Error())
-		default:
-			response.Unauthorized(c, err.Error())
-		}
+	tenantID, ok := resolveInternalTenantID(c)
+	if !ok {
 		return
 	}
 
-	b, err := h.repo.GetByID(c.Request.Context(), tenantID, id)
+	ctx := pkgcontext.WithTenantID(c.Request.Context(), tenantID)
+	var (
+		b   *broker.Broker
+		err error
+	)
+	if svcRepo, ok := h.repo.(interface {
+		GetByIDService(context.Context, string, string) (*broker.Broker, error)
+	}); ok {
+		b, err = svcRepo.GetByIDService(ctx, tenantID, id)
+	} else {
+		b, err = h.repo.GetByID(ctx, tenantID, id)
+	}
 	if err != nil || b == nil {
 		response.NotFound(c, "broker not found")
 		return

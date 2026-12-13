@@ -21,9 +21,11 @@ import (
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 )
 
 type TenantSettingsRepository interface {
@@ -51,14 +53,56 @@ type AuthService struct {
 	accountServiceRepo    account.ServiceRepository
 	credentialServiceRepo auth.ServiceRepository
 	// otpLimiter aplica a cota POR CONTATO do /auth/otp/request (M14).
-	otpLimiter *OTPContactLimiter
-	db         *database.PostgresDB
+	otpLimiter        *OTPContactLimiter
+	db                *database.PostgresDB
+	virusScanner      virusscan.Scanner
+	membershipRevoker pkgAuth.MembershipRevoker
 }
 
 // WithDB attaches the Postgres handle used for transactional FOR UPDATE locks.
 func (s *AuthService) WithDB(db *database.PostgresDB) *AuthService {
 	s.db = db
 	return s
+}
+
+// WithVirusScanner attaches a malware scanner used to inspect uploaded avatars.
+func (s *AuthService) WithVirusScanner(scanner virusscan.Scanner) *AuthService {
+	s.virusScanner = scanner
+	return s
+}
+
+// WithMembershipRevoker attaches a membership revoker for suspending sessions on deletion.
+func (s *AuthService) WithMembershipRevoker(revoker pkgAuth.MembershipRevoker) *AuthService {
+	s.membershipRevoker = revoker
+	return s
+}
+
+func ensureCredentialRecord(ctx context.Context, credRepo auth.ServiceRepository, acc *account.Account) {
+	if credRepo == nil || acc == nil || acc.Individual == nil || !acc.Individual.IsActive {
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(acc.Individual.Email))
+	if acc.ID == "" || email == "" {
+		return
+	}
+	if existing, err := credRepo.GetByAccountIDService(ctx, acc.ID); err == nil && existing != nil {
+		return
+	}
+	if existing, err := credRepo.GetByEmailService(ctx, email); err == nil && existing != nil {
+		return
+	}
+	role := strings.TrimSpace(acc.Individual.Role)
+	if role == "" {
+		role = "user"
+	}
+	_ = credRepo.CreateService(ctx, &auth.Credential{
+		AccountID:    acc.ID,
+		Email:        email,
+		PasswordHash: "supabase_managed",
+		Role:         role,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	})
 }
 
 type otpStore interface {
@@ -307,6 +351,7 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 			"event", "auth.login_denied_inactive", "account_id", session.UserID)
 		return nil, ErrAccountInactive
 	}
+	ensureCredentialRecord(ctx, s.credentialServiceRepo, acc)
 
 	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
 		if upstream := wrapAuthUpstreamErr(err); upstream != nil {
@@ -386,6 +431,7 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 			"event", "auth.login_denied_inactive", "account_id", session.UserID, "method", "oauth")
 		return nil, ErrAccountInactive
 	}
+	ensureCredentialRecord(ctx, s.credentialServiceRepo, acc)
 
 	appMeta := map[string]interface{}{
 		"account_id": acc.ID, // P2/M9: identidade em claim própria
@@ -459,16 +505,12 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 		return nil, err
 	}
 
-	// P0/A15 (reauditoria de 2026-09-20): o refresh reemite o `app_metadata` que
-	// está no Supabase — e a remoção de membro não o limpa. Sem esta revalidação
-	// o ex-membro volta a entrar quando a marca do A15 expira. Ver
-	// membership_refresh.go. O portal tem modelo de vínculo próprio (lead/deal,
-	// não CompanyMember), então a checagem vale só para o contexto de operador.
+	// Checa se a conta pessoal foi anonimizada/desativada em TODOS os contextos
+	// (portal e operador) antes de renovar a sessão; operadores também validam o
+	// vínculo vigente na empresa selecionada.
 	portal := len(isPortal) > 0 && isPortal[0]
-	var checkErr error
-	if portal {
-		checkErr = s.assertAccountActiveOnRefresh(ctx, session)
-	} else {
+	checkErr := s.assertAccountActiveOnRefresh(ctx, session)
+	if checkErr == nil && !portal {
 		checkErr = s.assertMembershipOnRefresh(ctx, session)
 	}
 	if checkErr != nil {
@@ -946,6 +988,7 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	if acc.Individual != nil && !acc.Individual.IsActive {
 		return nil, ErrAccountInactive
 	}
+	ensureCredentialRecord(ctx, s.credentialServiceRepo, acc)
 
 	appMeta := map[string]interface{}{
 		// P2/M9: aqui `acc.ID` é a CONTA LOCAL do cliente (não uma empresa). Ela
@@ -1064,7 +1107,16 @@ func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filena
 		return "", errors.New("account not found")
 	}
 
-	path, err := s.storage.Upload(ctx, "toca-avatars", filename, contentType, reader)
+	var uploadReader io.Reader = reader
+	if s.virusScanner != nil {
+		scanned, serr := virusscan.ScanReader(ctx, s.virusScanner, reader)
+		if serr != nil {
+			return "", serr
+		}
+		uploadReader = scanned
+	}
+
+	path, err := s.storage.Upload(ctx, "toca-avatars", filename, contentType, uploadReader)
 	if err != nil {
 		return "", err
 	}
@@ -1080,4 +1132,38 @@ func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filena
 	}
 
 	return path, nil
+}
+
+// FinalizeAccountDeletion suspends active company memberships in Redis, revokes
+// active Supabase sessions, and broadcasts an LGPD anonymization event so
+// sibling microservices anonymize user-linked PII asynchronously.
+func (s *AuthService) FinalizeAccountDeletion(ctx context.Context, accountID, bearerToken string) {
+	if s == nil {
+		return
+	}
+	if s.accountRepo != nil {
+		if companies, err := s.accountRepo.GetCompaniesByMemberID(ctx, accountID); err == nil {
+			for _, comp := range companies {
+				if comp != nil && strings.TrimSpace(comp.ID) != "" {
+					suspendMembershipMark(ctx, s.membershipRevoker, comp.ID, accountID)
+				}
+			}
+		}
+	}
+	if strings.TrimSpace(bearerToken) != "" {
+		_ = s.LogoutAll(ctx, bearerToken)
+	}
+	if s.eventBus != nil {
+		evt := contracts.LGPDAccountAnonymizationRequestedEvent{
+			Data: contracts.LGPDAccountAnonymizationRequestedEventPayload{
+				AccountID: accountID,
+				Timestamp: contracts.NowRFC3339(),
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			logger.Warn("lgpd.anonymization_event_publish_failed",
+				"event", "lgpd.anonymization_event_publish_failed",
+				"account_id", accountID, "error", err.Error())
+		}
+	}
 }

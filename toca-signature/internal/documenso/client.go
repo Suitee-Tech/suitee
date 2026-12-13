@@ -380,26 +380,40 @@ func (c *Client) AddSigner(ctx context.Context, tenantID, envelopeID string, req
 }
 
 // UpdateSigner atualiza nome/email de um recipient antes da assinatura.
-// API v2: PATCH /api/v2/envelope/recipient/{recipientId}
+// API v2: POST /api/v2/envelope/recipient/update-many
 func (c *Client) UpdateSigner(ctx context.Context, tenantID, envelopeID, signerKey string, req clicksign.SignerRequest) (*clicksign.SignerResource, error) {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	updateReq := map[string]any{
-		"envelopeId":  envelopeID,
-		"recipientId": signerKey,
-		"name":        req.Name,
-		"email":       req.Email,
-	}
-	var recipient RecipientResource
-	path := "/api/v2/envelope/recipient/update-many"
-	if err := doJSON(ctx, tc.http, http.MethodPost, path, updateReq, &recipient); err != nil {
-		return nil, fmt.Errorf("documenso UpdateSigner %s/%s: %w", envelopeID, signerKey, err)
+	recipientID, err := strconv.ParseInt(strings.TrimSpace(signerKey), 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("documenso UpdateSigner %s/%s: invalid numeric recipient id: %w", envelopeID, signerKey, err)
 	}
 
-	signer := recipientToSigner(recipient)
+	updateReq := map[string]any{
+		"envelopeId": envelopeID,
+		"data": []map[string]any{
+			{
+				"id":    recipientID,
+				"name":  req.Name,
+				"email": req.Email,
+			},
+		},
+	}
+	var resp struct {
+		Data []RecipientResource `json:"data"`
+	}
+	path := "/api/v2/envelope/recipient/update-many"
+	if err := doJSON(ctx, tc.http, http.MethodPost, path, updateReq, &resp); err != nil {
+		return nil, fmt.Errorf("documenso UpdateSigner %s/%s: %w", envelopeID, signerKey, err)
+	}
+	if len(resp.Data) == 0 {
+		return nil, fmt.Errorf("documenso UpdateSigner %s/%s: nenhum recipient retornado", envelopeID, signerKey)
+	}
+
+	signer := recipientToSigner(resp.Data[0])
 	return &signer, nil
 }
 
@@ -451,19 +465,10 @@ func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string
 	// pageNumber → page, pageX → positionX, pageY → positionY, pageWidth → width, pageHeight → height
 	// Os valores são percentuais (0-100) da dimensão da página.
 	//
-	// Posicionamento escalonado por signatário: cada índice ocupa uma linha
-	// diferente na parte inferior da página, evitando sobreposição quando há
-	// múltiplos signatários. O DATE é colocado à direita da assinatura.
-	type signerRow struct{ y float64 }
-	signerRows := []signerRow{{78}, {85}, {91}}
-	row := req.SignerIndex
-	if row < 0 || row >= len(signerRows) {
-		row = row % len(signerRows)
-		if row < 0 {
-			row = 0
-		}
-	}
-	posY := signerRows[row].y
+	// Posicionamento escalonado e sem sobreposição mesmo com 4+ signatários:
+	// índices 0..2 ficam na coluna esquerda (78/85/91), 3..5 na coluna direita
+	// e a partir do 6º signatário os pares sobem na página em degraus de 8%.
+	posX, dateX, posY, sigW, dateW := documensoSignatureSlot(req.SignerIndex)
 
 	fieldReq := map[string]any{
 		"envelopeId": envelopeID,
@@ -472,18 +477,18 @@ func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string
 				"recipientId": recipientID,
 				"type":        "SIGNATURE",
 				"page":        1,
-				"positionX":   5.0,  // 5% da largura (margem esquerda)
-				"positionY":   posY, // linha escalonada por índice
-				"width":       30.0, // 30% da largura
-				"height":      7.0,  // 7% da altura
+				"positionX":   posX,
+				"positionY":   posY,
+				"width":       sigW,
+				"height":      7.0,
 			},
 			{
 				"recipientId": recipientID,
 				"type":        "DATE",
 				"page":        1,
-				"positionX":   37.0, // à direita da assinatura
+				"positionX":   dateX,
 				"positionY":   posY,
-				"width":       20.0,
+				"width":       dateW,
 				"height":      7.0,
 			},
 		},
@@ -509,6 +514,34 @@ func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string
 		Type:       "fields",
 		Attributes: req,
 	}, nil
+}
+
+// documensoSignatureSlot calcula coordenadas percentuais não sobrepostas na
+// página para assinatura + data. Os 3 primeiros signatários mantêm a coluna
+// esquerda (y=78/85/91), 3 seguintes vão para a coluna direita (y=78/85/91) e
+// signatários adicionais sobem em pares na página sem colisão.
+func documensoSignatureSlot(index int) (posX, dateX, posY, sigW, dateW float64) {
+	if index < 0 {
+		index = 0
+	}
+	rows := [3]float64{78.0, 85.0, 91.0}
+	if index < 3 {
+		return 5.0, 37.0, rows[index], 30.0, 20.0
+	}
+	if index < 6 {
+		return 55.0, 79.0, rows[index-3], 22.0, 16.0
+	}
+	extra := index - 6
+	pair := extra / 2
+	col := extra % 2
+	y := 70.0 - float64(pair)*8.0
+	if y < 8.0 {
+		y = 8.0 + float64((extra/2)%7)*8.0
+	}
+	if col == 0 {
+		return 5.0, 29.0, y, 22.0, 16.0
+	}
+	return 55.0, 79.0, y, 22.0, 16.0
 }
 
 // ActivateEnvelope envia o envelope para assinatura via /api/v2/envelope/distribute.
@@ -801,10 +834,14 @@ func decodePDFContent(content string) ([]byte, error) {
 func recipientToSigner(r RecipientResource) clicksign.SignerResource {
 	signerID := strconv.FormatInt(r.ID, 10)
 	// A API v2 do Documenso usa signingStatus para o estado de assinatura do recipient.
-	// O campo status fica vazio em envelopes PENDING/COMPLETED; signingStatus é a fonte correta.
+	// Em envelopes PENDING/COMPLETED `status` pode vir vazio ou stale enquanto
+	// `signingStatus` reflete SIGNED/REJECTED/DECLINED.
 	effectiveStatus := r.Status
-	if effectiveStatus == "" && r.SigningStatus != "" {
-		effectiveStatus = RecipientStatus(r.SigningStatus)
+	if strings.EqualFold(r.SigningStatus, "SIGNED") ||
+		strings.EqualFold(r.SigningStatus, "DECLINED") ||
+		strings.EqualFold(r.SigningStatus, "REJECTED") ||
+		(effectiveStatus == "" && r.SigningStatus != "") {
+		effectiveStatus = RecipientStatus(strings.ToUpper(strings.TrimSpace(r.SigningStatus)))
 	}
 	status := mapRecipientStatus(effectiveStatus)
 
@@ -823,6 +860,7 @@ func recipientToSigner(r RecipientResource) clicksign.SignerResource {
 			Email:               r.Email,
 			Status:              status,
 			SignedAt:            signedAt,
+			RefusedReason:       r.RejectionReason,
 			RequestSignatureKey: r.SigningToken, // token de assinatura Documenso
 		},
 	}
@@ -831,14 +869,14 @@ func recipientToSigner(r RecipientResource) clicksign.SignerResource {
 // mapRecipientStatus converte RecipientStatus Documenso para o status string Clicksign.
 // A API v2 usa signingStatus quando status não está preenchido (ex: em DRAFT).
 func mapRecipientStatus(s RecipientStatus) string {
-	switch s {
+	switch RecipientStatus(strings.ToUpper(strings.TrimSpace(string(s)))) {
 	case RecipientStatusPending:
 		return "waiting"
 	case RecipientStatusViewed:
 		return "viewed"
 	case RecipientStatusSigned, RecipientStatusCompleted:
 		return "signed"
-	case RecipientStatusDeclined:
+	case RecipientStatusDeclined, RecipientStatus("REJECTED"):
 		return "refused"
 	case "":
 		// Em DRAFT, status pode ser vazio — tratamos como pending

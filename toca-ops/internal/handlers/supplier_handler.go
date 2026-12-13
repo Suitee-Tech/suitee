@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
@@ -154,6 +155,10 @@ func (h *SupplierHandler) Update(c *gin.Context) {
 	if err != nil {
 		if strings.Contains(err.Error(), "não encontrado") {
 			response.NotFound(c, err.Error())
+			return
+		}
+		if errors.Is(err, supplier.ErrDuplicate) {
+			response.Conflict(c, err.Error())
 			return
 		}
 		response.ValidationError(c, err.Error())

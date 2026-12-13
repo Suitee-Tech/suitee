@@ -330,57 +330,111 @@ func (h *Hub) GetTenantUserIDs(tenantID string) []string {
 // suppress emails for users who are seeing the in-app notification in real
 // time (docs/features/comunicacao/notificacoes-email-beta.md, regra 2).
 func (h *Hub) IsUserOnline(tenantID string, userID string) bool {
-	if h == nil || tenantID == "" || userID == "" {
+	if h == nil || userID == "" {
 		return false
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	tenantClients, ok := h.clients[tenantID]
-	if !ok {
-		return false
+	if tenantID != "" {
+		if tenantClients, ok := h.clients[tenantID]; ok {
+			if userClients, ok := tenantClients[userID]; ok && len(userClients) > 0 {
+				return true
+			}
+		}
 	}
-	userClients, ok := tenantClients[userID]
-	return ok && len(userClients) > 0
+	// Cliente do portal OTP conecta com tenant_id == account_id (ou role == "cliente"):
+	if selfClients, ok := h.clients[userID]; ok {
+		if userClients, ok := selfClients[userID]; ok && len(userClients) > 0 {
+			return true
+		}
+	}
+	for _, tenantClients := range h.clients {
+		for client := range tenantClients[userID] {
+			if strings.EqualFold(strings.TrimSpace(client.Role), "cliente") {
+				return true
+			}
+		}
+	}
+	return false
 }
+
+const (
+	wsWriteWait      = 10 * time.Second
+	wsPongWait       = 60 * time.Second
+	wsPingPeriod     = (wsPongWait * 9) / 10
+	wsMaxMessageSize = 64 * 1024
+)
 
 // Write pump for a client
 func (c *Client) WritePump() {
+	ticker := time.NewTicker(wsPingPeriod)
 	defer func() {
-		c.Conn.Close()
-	}()
-	for message := range c.Send {
-		w, err := c.Conn.NextWriter(websocket.TextMessage)
-		if err != nil {
-			return
+		ticker.Stop()
+		if c.Conn != nil {
+			_ = c.Conn.Close()
 		}
-		_, _ = w.Write(message)
-
-		// Add queued chat messages to the current websocket message
-		n := len(c.Send)
-		for i := 0; i < n; i++ {
-			_, _ = w.Write([]byte{'\n'})
-			_, _ = w.Write(<-c.Send)
-		}
-
-		if err := w.Close(); err != nil {
-			return
-		}
-	}
-
-	// If the channel is closed, send a close message to the websocket
-	_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
-}
-
-// Read pump for a client (mainly to handle ping/pong and disconnects)
-func (c *Client) ReadPump() {
-	defer func() {
-		c.Hub.Unregister <- c
-		c.Conn.Close()
 	}()
 	for {
-		_, _, err := c.Conn.ReadMessage()
-		if err != nil {
+		select {
+		case message, ok := <-c.Send:
+			if c.Conn != nil {
+				_ = c.Conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
+			}
+			if !ok {
+				if c.Conn != nil {
+					_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
+				}
+				return
+			}
+			w, err := c.Conn.NextWriter(websocket.TextMessage)
+			if err != nil {
+				return
+			}
+			_, _ = w.Write(message)
+
+			// Add queued chat messages to the current websocket message
+			n := len(c.Send)
+			for i := 0; i < n; i++ {
+				_, _ = w.Write([]byte{'\n'})
+				_, _ = w.Write(<-c.Send)
+			}
+
+			if err := w.Close(); err != nil {
+				return
+			}
+		case <-ticker.C:
+			if c.Conn == nil {
+				return
+			}
+			_ = c.Conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
+			if err := c.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// Read pump for a client (handles ping/pong deadlines, max payload size and disconnects)
+func (c *Client) ReadPump() {
+	defer func() {
+		if c.Hub != nil {
+			c.Hub.Unregister <- c
+		}
+		if c.Conn != nil {
+			_ = c.Conn.Close()
+		}
+	}()
+	if c.Conn == nil {
+		return
+	}
+	c.Conn.SetReadLimit(wsMaxMessageSize)
+	_ = c.Conn.SetReadDeadline(time.Now().Add(wsPongWait))
+	c.Conn.SetPongHandler(func(string) error {
+		return c.Conn.SetReadDeadline(time.Now().Add(wsPongWait))
+	})
+	for {
+		if _, _, err := c.Conn.ReadMessage(); err != nil {
 			break
 		}
 	}

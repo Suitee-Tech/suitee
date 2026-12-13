@@ -229,8 +229,8 @@ const refreshTokenCookiePath = "/api/v1/auth"
 //   - REFRESH_COOKIE_SAMESITE / REFRESH_COOKIE_DOMAIN can override the
 //     defaults if the deployment topology is different (single-origin behind
 //     a single host, custom CDN setup, etc.).
-func (h *AuthHandler) resolveCookieAttrs(c *gin.Context) (sameSite http.SameSite, secure bool, domain string) {
-	isDev := h.config.AppEnv == "development"
+func resolveCookieAttrsForConfig(c *gin.Context, cfg *app.Config) (sameSite http.SameSite, secure bool, domain string) {
+	isDev := cfg != nil && cfg.AppEnv == "development"
 	httpsCtx := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 	secure = !isDev && httpsCtx
 
@@ -267,6 +267,22 @@ func (h *AuthHandler) resolveCookieAttrs(c *gin.Context) (sameSite http.SameSite
 	return
 }
 
+func (h *AuthHandler) resolveCookieAttrs(c *gin.Context) (sameSite http.SameSite, secure bool, domain string) {
+	return resolveCookieAttrsForConfig(c, h.config)
+}
+
+func clearRefreshCookieWithConfig(c *gin.Context, cfg *app.Config, isPortal bool) {
+	sameSite, secure, domain := resolveCookieAttrsForConfig(c, cfg)
+	c.SetSameSite(sameSite)
+
+	cookieName := refreshTokenCookieName
+	if isPortal {
+		cookieName = portalRefreshTokenCookieName
+	}
+
+	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, domain, secure, true)
+}
+
 // setRefreshTokenCookie sets the refresh token as an HTTP-only secure cookie.
 func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string, isPortal bool) {
 	maxAge := int(h.config.JWT.RefreshTokenExpiration.Seconds())
@@ -285,15 +301,7 @@ func (h *AuthHandler) setRefreshTokenCookie(c *gin.Context, refreshToken string,
 // SameSite/Secure/Domain attributes used to set it — otherwise browsers won't
 // match the cookie to be deleted.
 func (h *AuthHandler) clearRefreshTokenCookie(c *gin.Context, isPortal bool) {
-	sameSite, secure, domain := h.resolveCookieAttrs(c)
-	c.SetSameSite(sameSite)
-
-	cookieName := refreshTokenCookieName
-	if isPortal {
-		cookieName = portalRefreshTokenCookieName
-	}
-
-	c.SetCookie(cookieName, "", -1, refreshTokenCookiePath, domain, secure, true)
+	clearRefreshCookieWithConfig(c, h.config, isPortal)
 }
 
 // getRefreshToken reads the refresh token from cookie (priority) or request body (legacy fallback).

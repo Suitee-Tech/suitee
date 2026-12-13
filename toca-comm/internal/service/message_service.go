@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/url"
+	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
@@ -29,6 +31,7 @@ type MessageService struct {
 	repo         repository.MessageRepository
 	hub          *Hub
 	storage      storage.Service
+	virusScanner virusscan.Scanner
 	inAppService *InAppNotificationService
 	openWASvc    *OpenWAService // nil quando OpenWA não está configurado
 	crmClient    *clients.CrmClient // nil quando CRM não está disponível
@@ -41,6 +44,12 @@ func NewMessageService(repo repository.MessageRepository, hub *Hub, storageServi
 		storage:      storageService,
 		inAppService: inAppService,
 	}
+}
+
+// WithVirusScanner configura o scanner antivírus (ClamAV) para uploads de anexos.
+func (s *MessageService) WithVirusScanner(scanner virusscan.Scanner) *MessageService {
+	s.virusScanner = scanner
+	return s
 }
 
 // WithOpenWA injeta o OpenWAService para despacho outbound em canais WhatsApp.
@@ -738,7 +747,7 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 			break
 		}
 	}
-	if !hasCreator && ch.CreatedBy != "" {
+	if !hasCreator && ch.CreatedBy != "" && ch.CreatedBy != "system" {
 		ch.Participants = append(ch.Participants, ch.CreatedBy)
 		go func(tenantID string, participants []string) {
 			_ = s.repo.UpdateChannelParticipants(context.Background(), channelID, tenantID, participants)
@@ -1428,11 +1437,21 @@ func (s *MessageService) CreateTemplate(ctx context.Context, name, category, con
 	return tmpl, nil
 }
 
+const maxMessageAttachmentBytes = 10 << 20 // 10 MiB (storage bucket limit)
+
+func isReleaseMode() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_MODE")), "release") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+}
+
 // UploadAttachment handles file upload and returns an attachment object
 func (s *MessageService) UploadAttachment(ctx context.Context, channelID string, filename string, displayName string, contentType string, size int64, content io.Reader) (*message.Attachment, error) {
 	cleanFilename, err := sanitizeAttachmentSegment(filename)
 	if err != nil {
 		return nil, err
+	}
+	if size < 0 || size > maxMessageAttachmentBytes {
+		return nil, fmt.Errorf("%w: file exceeds max upload size (%d bytes)", message.ErrInvalidAttachment, maxMessageAttachmentBytes)
 	}
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
@@ -1449,11 +1468,34 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	}
 	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+	if s.virusScanner == nil && isReleaseMode() {
+		return nil, fmt.Errorf("%w: virus scanner not configured for uploads", virusscan.ErrScannerUnavailable)
+	}
+
+	spooled, err := io.ReadAll(io.LimitReader(content, maxMessageAttachmentBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read attachment upload: %w", err)
+	}
+	if len(spooled) > maxMessageAttachmentBytes {
+		return nil, fmt.Errorf("%w: file exceeds max upload size (%d bytes)", message.ErrInvalidAttachment, maxMessageAttachmentBytes)
+	}
+	if err := storage.RejectDangerousPayload(cleanFilename, spooled); err != nil {
+		return nil, fmt.Errorf("%w: %v", message.ErrInvalidAttachment, err)
+	}
+	if s.virusScanner != nil {
+		if _, scanErr := s.virusScanner.Scan(ctx, bytes.NewReader(spooled)); scanErr != nil {
+			return nil, fmt.Errorf("virus scan failed for %s: %w", cleanFilename, scanErr)
+		}
+	}
+
 	// Upload to storage scoped by tenant and channel so attachments are never
 	// readable across channels or tenants even by guessing IDs.
 	bucket := "toca-message-attachments"
 	objectKey := attachmentStorageKey(ch.TenantID, channelID, cleanFilename)
-	_, err = s.storage.Upload(ctx, bucket, objectKey, contentType, content)
+	_, err = s.storage.Upload(ctx, bucket, objectKey, contentType, bytes.NewReader(spooled))
 	if err != nil {
 		return nil, err
 	}
@@ -1463,7 +1505,7 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 		Name: displayName,
 		URL:  attachmentDownloadPath(channelID, cleanFilename),
 		Type: contentType,
-		Size: size,
+		Size: int64(len(spooled)),
 	}
 
 	return attachment, nil
@@ -1567,8 +1609,61 @@ func (s *MessageService) GetMetrics(ctx context.Context) (*message.Metrics, erro
 	return s.repo.GetMetrics(ctx, tenantID)
 }
 
+// Autocomplete returns real tenant-scoped suggestions for mentions, hashtags, and slash commands.
+func (s *MessageService) Autocomplete(ctx context.Context, suggestionType, query string) ([]map[string]string, error) {
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	normRole := strings.ToLower(strings.TrimSpace(role))
+	if normRole == "cliente" {
+		return nil, message.ErrForbidden
+	}
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil || tenantID == "" {
+		return nil, errors.New("tenant ID is required")
+	}
+	userID, _ := pkgcontext.GetAccountID(ctx)
+
+	results := make([]map[string]string, 0)
+	switch strings.ToLower(strings.TrimSpace(suggestionType)) {
+	case "mention":
+		if ac, ok := s.repo.(repository.AutocompleteRepository); ok {
+			items, qErr := ac.AutocompleteMentions(ctx, tenantID, query)
+			if qErr != nil {
+				return nil, qErr
+			}
+			results = items
+		}
+	case "hashtag":
+		if ac, ok := s.repo.(repository.AutocompleteRepository); ok {
+			items, qErr := ac.AutocompleteHashtags(ctx, tenantID, userID, normRole, query)
+			if qErr != nil {
+				return nil, qErr
+			}
+			results = items
+		}
+	case "command":
+		cmds := []map[string]string{
+			{"id": "/encerrar", "name": "/encerrar", "description": "Encerra o canal atual"},
+			{"id": "/arquivar", "name": "/arquivar", "description": "Arquiva o canal atual"},
+			{"id": "/ping", "name": "/ping", "description": "Verifica se o bot está online"},
+		}
+		qLower := strings.ToLower(strings.TrimSpace(query))
+		for _, cmd := range cmds {
+			if qLower == "" || strings.Contains(strings.ToLower(cmd["name"]), qLower) {
+				results = append(results, cmd)
+			}
+		}
+	}
+	return results, nil
+}
+
 // SearchMessages performs a global search across channels
 func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, hashtag, mention string, limit, offset int) ([]*message.Message, int, error) {
+	role, _ := pkgcontext.GetFunctionalRole(ctx)
+	normRole := strings.ToLower(strings.TrimSpace(role))
+	if normRole == "cliente" {
+		return nil, 0, message.ErrForbidden
+	}
+
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
 		return nil, 0, errors.New("tenant ID is required")
@@ -1595,8 +1690,8 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 		effectiveTenantID = ch.TenantID
 		channelIDs = []string{channelID}
 	} else {
-		// Get all channels for user
-		channels, err := s.repo.ListChannels(ctx, tenantID, userID, "")
+		// Get all channels visible for user and functional role
+		channels, err := s.repo.ListChannels(ctx, tenantID, userID, normRole)
 		if err != nil {
 			return nil, 0, err
 		}

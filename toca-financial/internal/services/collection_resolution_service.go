@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -66,133 +67,133 @@ func (s *CollectionService) SettleGuarantee(
 		return nil, nil, fmt.Errorf("charge service is required for settlement")
 	}
 
-	caso, err := s.GetByID(ctx, tenantID, collectionID)
-	if err != nil {
-		return nil, nil, err
-	}
+	var (
+		caso      *collection.Collection
+		resultado *SettlementResult
+		garantia  *collection.GuaranteeActivation
+		baixadas  []string
+	)
 
-	garantia := caso.Guarantee
-	if garantia == nil {
-		return nil, nil, fmt.Errorf("%w: caso não tem garantia acionada", ErrInvalidSettlement)
-	}
-
-	// 1. Status da garantia registrado primeiro: se a baixa falhar no meio, o
-	// operador vê a garantia quitada com baixa incompleta (e reenvia) em vez de
-	// ver baixa feita sem registro do recebimento.
-	if _, err := s.UpdateGuaranteeStatus(ctx, tenantID, collectionID, collection.GuaranteeStatusPaid, insurerResponse, actor); err != nil {
-		return nil, nil, err
-	}
-	caso, err = s.GetByID(ctx, tenantID, collectionID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// 2. Cobranças do caso, da mais antiga para a mais nova.
-	charges, err := s.chargeRepo.ListByIDs(ctx, tenantID, caso.ChargeIDs)
-	if err != nil {
-		return nil, nil, err
-	}
-	abertas := make([]*charge.Charge, 0, len(charges))
-	for _, c := range charges {
-		if c != nil && charge.IsOutstandingStatus(c.Status) {
-			abertas = append(abertas, c)
-		}
-	}
-	sort.SliceStable(abertas, func(i, j int) bool { return abertas[i].DueDate.Before(abertas[j].DueDate) })
-
-	metodo := metodoDaGarantia(garantia.Type)
-	restante := amount
-	aplicado := 0.0
-	baixadas := make([]string, 0, len(abertas))
-	for _, c := range abertas {
-		if restante <= 0 {
-			break
-		}
-		saldo := c.TotalAmount.Float()
-		if c.PaidAmount != nil {
-			saldo -= c.PaidAmount.Float()
-		}
-		if saldo <= 0 {
-			continue
-		}
-		valor := saldo
-		if valor > restante {
-			valor = restante
-		}
-		paymentID := events.DeriveNotificationID(collectionID, "guarantee-settlement", c.ID, reference)
-		if _, err := s.chargeService.MarkPaidIdempotent(ctx, tenantID, c.ID, metodo, valor, paymentID, time.Now()); err != nil {
-			return nil, nil, fmt.Errorf("baixar cobrança %s: %w", c.ID, err)
-		}
-		baixadas = append(baixadas, c.ID)
-		aplicado += valor
-		restante -= valor
-	}
-
-	resultado := &SettlementResult{
-		AppliedAmount:    round2(aplicado),
-		SettledChargeIDs: baixadas,
-	}
-
-	// 3. Excedente: crédito do caso (dinheiro entrou e tem destino declarado).
-	//
-	// O valor é guardado em variável local porque o caso é RELIDO mais abaixo
-	// (para pegar a versão que a reconciliação dos pagamentos acabou de gravar), e
-	// a releitura descarta o que ainda não foi persistido. Era o que acontecia: a
-	// baixa informava "crédito de R$ 200" e o caso era gravado sem ele — dinheiro
-	// recebido a maior que desaparecia do registro. A validação no beta pegou.
-	credito := 0.0
-	if restante > 0 {
-		credito = round2(restante)
-		resultado.CreditAmount = credito
-	}
-
-	// 4. Caução: registra a dedução no contrato, que é o que o acerto da
-	// rescisão lê para calcular o que devolver ao inquilino.
-	if garantia.Type == collection.GuaranteeTypeCaucao {
-		deducao, err := s.registrarDeducaoCaucao(ctx, caso, aplicado, reference)
+	err := s.runTx(ctx, func(txCtx context.Context) error {
+		loaded, err := s.GetByID(txCtx, tenantID, collectionID)
 		if err != nil {
-			log.Printf("[Collections] failed to register security deposit deduction for collection %s: %v", collectionID, err)
-		} else if deducao != nil {
-			resultado.DepositDeductionID = deducao.ID
+			return err
 		}
-	}
+		if loaded.Guarantee == nil {
+			return fmt.Errorf("%w: caso não tem garantia acionada", ErrInvalidSettlement)
+		}
 
-	// 5. Saldo remanescente e estado final (leitura fresca, com o crédito
-	// reaplicado — ver comentário do passo 3).
-	caso, err = s.GetByID(ctx, tenantID, collectionID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if credito > 0 {
-		caso.CreditBalance = round2(caso.CreditBalance + credito)
-	}
-	if saldo, err := s.recalcularDividaDoCaso(ctx, caso); err == nil {
-		caso.TotalDebt = saldo
-		resultado.RemainingCaseBalance = round2(saldo)
-	}
-	{
-		caso.Actions = append(caso.Actions, collection.Action{
+		// 1. Status da garantia registrado primeiro dentro da mesma TX: se a baixa
+		// falhar no meio, toda a operação faz rollback atomico sem deixar crédito fantasma.
+		if _, err := s.UpdateGuaranteeStatus(txCtx, tenantID, collectionID, collection.GuaranteeStatusPaid, insurerResponse, actor); err != nil {
+			return err
+		}
+		loaded, err = s.GetByID(txCtx, tenantID, collectionID)
+		if err != nil {
+			return err
+		}
+		garantia = loaded.Guarantee
+
+		// 2. Cobranças do caso, da mais antiga para a mais nova.
+		charges, err := s.chargeRepo.ListByIDs(txCtx, tenantID, loaded.ChargeIDs)
+		if err != nil {
+			return err
+		}
+		abertas := make([]*charge.Charge, 0, len(charges))
+		for _, c := range charges {
+			if c != nil && charge.IsOutstandingStatus(c.Status) {
+				abertas = append(abertas, c)
+			}
+		}
+		sort.SliceStable(abertas, func(i, j int) bool { return abertas[i].DueDate.Before(abertas[j].DueDate) })
+
+		metodo := metodoDaGarantia(garantia.Type)
+		restante := amount
+		aplicado := 0.0
+		baixadas = make([]string, 0, len(abertas))
+		for _, c := range abertas {
+			if restante <= 0 {
+				break
+			}
+			saldo := c.TotalAmount.Float()
+			if c.PaidAmount != nil {
+				saldo -= c.PaidAmount.Float()
+			}
+			if saldo <= 0 {
+				continue
+			}
+			valor := saldo
+			if valor > restante {
+				valor = restante
+			}
+			paymentID := events.DeriveNotificationID(collectionID, "guarantee-settlement", c.ID, reference)
+			if _, err := s.chargeService.MarkPaidIdempotent(txCtx, tenantID, c.ID, metodo, valor, paymentID, time.Now()); err != nil {
+				return fmt.Errorf("baixar cobrança %s: %w", c.ID, err)
+			}
+			baixadas = append(baixadas, c.ID)
+			aplicado += valor
+			restante -= valor
+		}
+
+		resultado = &SettlementResult{
+			AppliedAmount:    round2(aplicado),
+			SettledChargeIDs: baixadas,
+		}
+
+		// 3. Excedente: crédito do caso.
+		credito := 0.0
+		if restante > 0 {
+			credito = round2(restante)
+			resultado.CreditAmount = credito
+		}
+
+		// 4. Caução: registra a dedução no contrato dentro da mesma TX (um erro
+		// abortaria a transação Postgres de qualquer forma — propague e reverta).
+		if garantia.Type == collection.GuaranteeTypeCaucao {
+			deducao, err := s.registrarDeducaoCaucao(txCtx, loaded, aplicado, reference)
+			if err != nil {
+				return fmt.Errorf("registrar dedução caução: %w", err)
+			}
+			if deducao != nil {
+				resultado.DepositDeductionID = deducao.ID
+			}
+		}
+
+		// 5. Saldo remanescente e estado final.
+		loaded, err = s.GetByID(txCtx, tenantID, collectionID)
+		if err != nil {
+			return err
+		}
+		if credito > 0 {
+			loaded.CreditBalance = round2(loaded.CreditBalance + credito)
+		}
+		if saldo, err := s.recalcularDividaDoCaso(txCtx, loaded); err == nil {
+			loaded.TotalDebt = saldo
+			resultado.RemainingCaseBalance = round2(saldo)
+		}
+		loaded.Actions = append(loaded.Actions, collection.Action{
 			Date: time.Now(),
 			Type: "guarantee_settled",
 			Description: fmt.Sprintf("Indenização de %s recebida: R$ %.2f (aplicado R$ %.2f, crédito R$ %.2f)",
 				garantia.Type, amount, resultado.AppliedAmount, resultado.CreditAmount),
 			UserID: actor,
 		})
-	}
-	// Quitou tudo: o caso é resolvido aqui também, e não só pelo caminho de
-	// pagamento da cobrança. A baixa por garantia é o evento que encerra a
-	// dívida; depender de um hook externo deixaria o caso aberto com saldo zero
-	// quando o resolver não estivesse ligado (foi o que o teste flagrou).
-	alvo := caso.Status
-	if resultado.RemainingCaseBalance <= 0 && caso.Status != collection.StatusResolved {
-		alvo = collection.StatusResolved
-	}
-	caso, err = s.UpdateDetails(ctx, caso, alvo, actor)
+		alvo := loaded.Status
+		if resultado.RemainingCaseBalance <= 0 && loaded.Status != collection.StatusResolved {
+			alvo = collection.StatusResolved
+		}
+		loaded, err = s.UpdateDetails(txCtx, loaded, alvo, actor)
+		if err != nil {
+			return err
+		}
+		caso = loaded
+		resultado.ResolvedCollection = caso.Status == collection.StatusResolved
+		resultado.RemainingCaseBalance = round2(caso.TotalDebt)
+		return nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	resultado.ResolvedCollection = caso.Status == collection.StatusResolved
-	resultado.RemainingCaseBalance = round2(caso.TotalDebt)
 
 	s.publishSettlementEvent(ctx, contracts.CollectionSettledEvent{
 		EventIDVal: events.DeriveNotificationID(collectionID, "collection.guarantee_settled", reference),
@@ -389,7 +390,7 @@ func collectionIDFromEvent(event events.Event) string {
 // float (o domínio faz o mesmo) e sem o arredondamento a soma das parcelas
 // acumula fração de centavo que aparece no extrato.
 func round2(v float64) float64 {
-	return float64(int64(v*100+0.5)) / 100
+	return math.Round(v*100) / 100
 }
 
 func metodoDaGarantia(t collection.GuaranteeType) string {

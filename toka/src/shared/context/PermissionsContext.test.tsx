@@ -5,6 +5,7 @@ import {
   usePermissionsContext,
   type PermissionsPayload,
 } from "./PermissionsContext";
+import { SessionRecoveryProvider } from "./SessionRecoveryContext";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -129,6 +130,33 @@ describe("PermissionsProvider — falha transitória", () => {
     );
 
     await waitFor(() => expect(screen.getByText(/"isLoading":false/)).toBeInTheDocument());
+    expect(getMyPermissions).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/"canA":false/)).toBeInTheDocument();
+  });
+
+  it("interrompe retentativa em 401 quando SessionRecoveryProvider ativo recusa a renovação", async () => {
+    const getMyPermissions = vi
+      .fn<() => Promise<PermissionsPayload>>()
+      .mockRejectedValue({ response: { status: 401 } });
+    const refreshAccessToken = vi.fn().mockRejectedValue({ response: { status: 400 } });
+
+    render(
+      <SessionRecoveryProvider
+        refreshAccessToken={refreshAccessToken}
+        hasSessionHint={() => true}
+        getAccessToken={() => null}
+        isRefreshActive={() => false}
+        subscribeRefresh={() => () => {}}
+        onRestoreFailed={vi.fn()}
+      >
+        <PermissionsProvider user={{ current_company_id: "tenant-a" }} getMyPermissions={getMyPermissions}>
+          <Probe />
+        </PermissionsProvider>
+      </SessionRecoveryProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/"isLoading":false/)).toBeInTheDocument());
+    expect(refreshAccessToken).toHaveBeenCalledTimes(1);
     expect(getMyPermissions).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/"canA":false/)).toBeInTheDocument();
   });

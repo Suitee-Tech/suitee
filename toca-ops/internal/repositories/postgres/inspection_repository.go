@@ -76,22 +76,19 @@ func (r *inspectionRepository) GetByID(ctx context.Context, tenantID, id string)
 }
 
 func (r *inspectionRepository) Update(ctx context.Context, i *inspection.Inspection) error {
-	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-		var lockedID string
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM ops.inspections WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`, i.ID, i.TenantID).Scan(&lockedID); err != nil {
+	return lockAndUpdateMetadata(
+		ctx,
+		r.db,
+		"ops.inspections",
+		i.ID,
+		i.TenantID,
+		&i.UpdatedAt,
+		func() ([]byte, error) { return json.Marshal(i) },
+		func(tx *sqlx.Tx) error {
+			_, err := events.EnqueueOutboxInTxService(pkgctx.WithTenantID(ctx, i.TenantID), tx, r.db, i.CalendarEvent())
 			return err
-		}
-		i.UpdatedAt = time.Now()
-		metadata, err := json.Marshal(i)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL`, string(metadata), i.ID, i.TenantID); err != nil {
-			return err
-		}
-		_, err = events.EnqueueOutboxInTxService(pkgctx.WithTenantID(ctx, i.TenantID), tx, r.db, i.CalendarEvent())
-		return err
-	})
+		},
+	)
 }
 
 func (r *inspectionRepository) List(ctx context.Context, f inspection.ListFilter) ([]*inspection.Inspection, int64, error) {

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
@@ -59,12 +58,7 @@ func (s *WithdrawalService) WithJournalService(j *JournalService) *WithdrawalSer
 // runTx envolve fn em uma transação SQL quando há banco e ainda não existe
 // transação no contexto. Repositórios tx-aware participam da mesma conexão.
 func (s *WithdrawalService) runTx(ctx context.Context, fn func(ctx context.Context) error) error {
-	if s.db != nil && database.TxFromCtx(ctx) == nil {
-		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return fn(database.WithTx(ctx, tx))
-		})
-	}
-	return fn(ctx)
+	return runInServiceOrFallbackTx(ctx, s.db, fn)
 }
 
 // Request creates a PENDING withdrawal awaiting approval.

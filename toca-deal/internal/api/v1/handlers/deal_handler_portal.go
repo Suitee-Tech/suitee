@@ -36,6 +36,15 @@ type ClientPortalDealDTO struct {
 	MyRole    deal.PartyRole `json:"my_role,omitempty"`
 }
 
+func filterDealForPortalCaller(c *gin.Context, d *deal.Deal) *deal.Deal {
+	if d == nil {
+		return nil
+	}
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	return dealForPortal(d, findMyParty(d, accountID, email))
+}
+
 func findMyParty(d *deal.Deal, accountID, email string) *deal.Party {
 	if d == nil {
 		return nil
@@ -397,7 +406,7 @@ func (h *DealHandler) AddMyDealFavorite(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Favorite added successfully", d)
+	response.Success(c, "Favorite added successfully", filterDealForPortalCaller(c, d))
 }
 
 func (h *DealHandler) RemoveMyDealFavorite(c *gin.Context) {
@@ -424,7 +433,7 @@ func (h *DealHandler) RemoveMyDealFavorite(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Favorite removed successfully", d)
+	response.Success(c, "Favorite removed successfully", filterDealForPortalCaller(c, d))
 }
 
 func (h *DealHandler) GetMyDealProperty(c *gin.Context) {

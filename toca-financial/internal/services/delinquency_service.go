@@ -504,7 +504,7 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 		// 3. Auto-create or update collection case if past threshold
 		// (política do tenant quando houver; padrão da plataforma caso contrário)
 		limiar, _ := s.AutoCaseDaysForTenant(chargeCtx, c.TenantID)
-		if c.DaysOverdue() >= limiar {
+		if chargeDaysOverdue(chargeCtx, c.TenantID, c) >= limiar {
 			if err := s.ensureCollectionCase(chargeCtx, c, result); err != nil {
 				log.Printf("[Delinquency Engine] Failed to ensure collection for charge %s: %v", c.ID, err)
 			}
@@ -585,13 +585,14 @@ func (s *DelinquencyService) recordChargeOverdue(ctx context.Context, c *charge.
 		return
 	}
 
+	daysOverdue := chargeDaysOverdue(ctx, c.TenantID, c)
 	audit.Record(ctx, audit.Entry{
 		Action:     "charge.overdue_processed",
 		EntityType: "Charge",
 		EntityID:   c.ID,
 		After: map[string]any{
 			"status":         string(c.Status),
-			"days_overdue":   c.DaysOverdue(),
+			"days_overdue":   daysOverdue,
 			"late_fee":       c.LateFee.Float(),
 			"interest":       c.Interest.Float(),
 			"total_amount":   c.TotalAmount.Float(),
@@ -615,7 +616,7 @@ func (s *DelinquencyService) recordChargeOverdue(ctx context.Context, c *charge.
 				OwnerLeadID:    c.OwnerID,
 				Amount:         c.TotalAmount.Float(),
 				DueDate:        c.DueDate.Format(time.RFC3339),
-				DaysOverdue:    c.DaysOverdue(),
+				DaysOverdue:    daysOverdue,
 				PropertyID:     c.PropertyID,
 				ContractID:     c.ContractID,
 				ReferenceMonth: c.ReferenceMonth,
@@ -637,7 +638,7 @@ func (s *DelinquencyService) recordChargeOverdue(ctx context.Context, c *charge.
 			DebtorID:    c.TenantPartyID,
 			Amount:      c.Amount.Float(),
 			TotalAmount: c.TotalAmount.Float(),
-			DaysOverdue: c.DaysOverdue(),
+			DaysOverdue: daysOverdue,
 			DueDate:     c.DueDate,
 			Timestamp:   now,
 		},
@@ -684,7 +685,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 			for _, ch := range charges {
 				if ch != nil && charge.IsOutstandingStatus(ch.Status) {
 					totalDebt += remainingChargeDebt(ch)
-					days := ch.DaysOverdue()
+					days := chargeDaysOverdue(ctx, c.TenantID, ch)
 					if days > maxDays {
 						maxDays = days
 					}
@@ -712,8 +713,8 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 		// Add charge to existing debtor collection
 		activeByDebtor.AddCharge(c.ID)
 		activeByDebtor.TotalDebt += remainingChargeDebt(c)
-		if c.DaysOverdue() > activeByDebtor.DaysOverdue {
-			activeByDebtor.DaysOverdue = c.DaysOverdue()
+		if daysOverdue := chargeDaysOverdue(ctx, c.TenantID, c); daysOverdue > activeByDebtor.DaysOverdue {
+			activeByDebtor.DaysOverdue = daysOverdue
 		}
 		if err := updateCollectionIfCurrent(ctx, s.collectionRepo, activeByDebtor, expectedUpdatedAt); err != nil {
 			return err
@@ -767,13 +768,14 @@ func (s *DelinquencyService) auditCollection(ctx context.Context, action string,
 // `SourceEventID` e o `Create` é um INSERT simples, sem chave única por
 // cobrança. Com a chave, o ON CONFLICT do repositório absorve a repetição.
 func (s *DelinquencyService) createCollectionCase(ctx context.Context, c *charge.Charge, result *ProcessResult) error {
+	daysOverdue := chargeDaysOverdue(ctx, c.TenantID, c)
 	coll := collection.New(
 		c.ContractID,
 		c.TenantPartyID,
 		c.TenantPartyID, // debtor_name - using ID as fallback, real name would come from CRM
 		c.TenantID,
 		remainingChargeDebt(c),
-		c.DaysOverdue(),
+		daysOverdue,
 		[]string{c.ID},
 	)
 	coll.SourceEventID = events.DeriveNotificationID(c.ContractID, "auto-collection", c.ID)
@@ -794,7 +796,7 @@ func (s *DelinquencyService) createCollectionCase(ctx context.Context, c *charge
 				TenantID:     c.TenantID,
 				DebtorID:     c.TenantPartyID,
 				TotalDebt:    remainingChargeDebt(c),
-				DaysOverdue:  c.DaysOverdue(),
+				DaysOverdue:  daysOverdue,
 				ChargeCount:  len(coll.ChargeIDs),
 				Timestamp:    time.Now().UTC().Format(time.RFC3339),
 			},
@@ -1079,7 +1081,7 @@ func (s *DelinquencyService) processTenantOverdueCharges(ctx context.Context, te
 		result.LateFessCalculated++
 
 		limiar, _ := s.AutoCaseDaysForTenant(ctx, c.TenantID)
-		if c.DaysOverdue() >= limiar {
+		if chargeDaysOverdue(ctx, c.TenantID, c) >= limiar {
 			if err := s.ensureCollectionCase(ctx, c, result); err != nil {
 				log.Printf("[Delinquency Engine] Failed to ensure collection for charge %s: %v", c.ID, err)
 			}
@@ -1121,7 +1123,7 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 				}
 			}
 			totalDebt += remaining
-			days := c.DaysOverdue()
+			days := chargeDaysOverdue(ctx, tenantID, c)
 			if days > maxDays {
 				maxDays = days
 			}

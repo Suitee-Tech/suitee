@@ -3,11 +3,13 @@ package privacy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/oginoino/toca/pkg/pii"
@@ -53,17 +55,88 @@ func NewEphemeralSession() *Session {
 	}
 }
 
-// Save persists modified vault entries to the backing store (no-op if unchanged).
+// Save persists modified vault entries to the backing store using optimistic CAS,
+// retrying with a non-destructive merge when concurrent turns modify the same vault.
 func (s *Session) Save(ctx context.Context) error {
-	s.mu.Lock()
-	if !s.changed || s.store == nil {
+	const maxCASRetries = 5
+	for attempt := 0; attempt < maxCASRetries; attempt++ {
+		s.mu.Lock()
+		if !s.changed || s.store == nil {
+			s.mu.Unlock()
+			return nil
+		}
+		snapshot := cloneVaultState(s.state)
+		s.changed = false
 		s.mu.Unlock()
-		return nil
+
+		err := s.store.Save(ctx, s.scope, snapshot)
+		if err == nil {
+			s.mu.Lock()
+			s.state.Version = snapshot.Version
+			s.state.casLoaded = snapshot.casLoaded
+			s.state.casEnv = snapshot.casEnv
+			s.mu.Unlock()
+			return nil
+		}
+		if !errors.Is(err, ErrVaultConflict) {
+			s.mu.Lock()
+			s.changed = true
+			s.mu.Unlock()
+			return err
+		}
+
+		remote, loadErr := s.store.Load(ctx, s.scope)
+		if loadErr != nil {
+			s.mu.Lock()
+			s.changed = true
+			s.mu.Unlock()
+			return loadErr
+		}
+		s.mu.Lock()
+		mergeVaultStatesLocked(remote, s.state)
+		s.state = remote
+		s.changed = true
+		s.mu.Unlock()
 	}
-	snapshot := cloneVaultState(s.state)
-	s.changed = false
-	s.mu.Unlock()
-	return s.store.Save(ctx, s.scope, snapshot)
+	return ErrVaultConflict
+}
+
+// TryClaimPendingAction atomically claims confirmation execution for actionID
+// so double-clicks or parallel requests cannot run non-idempotent tools twice.
+func (s *Session) TryClaimPendingAction(ctx context.Context, actionID string, ttl time.Duration) (bool, error) {
+	if s == nil || s.store == nil {
+		return true, nil
+	}
+	return s.store.TryClaimAction(ctx, s.scope, actionID, ttl)
+}
+
+func mergeVaultStatesLocked(dst *VaultState, src *VaultState) {
+	if dst == nil || src == nil {
+		return
+	}
+	ensureVaultMaps(dst)
+	for kind, seq := range src.NextSeq {
+		if seq > dst.NextSeq[kind] {
+			dst.NextSeq[kind] = seq
+		}
+	}
+	for tok, entry := range src.ByToken {
+		if _, exists := dst.ByToken[tok]; !exists {
+			dst.ByToken[tok] = entry
+		}
+	}
+	for vk, tok := range src.ByValueKey {
+		if _, exists := dst.ByValueKey[vk]; !exists {
+			dst.ByValueKey[vk] = tok
+		}
+	}
+	for actID, inputs := range src.PendingActions {
+		if _, exists := dst.PendingActions[actID]; !exists {
+			if cloned, ok := cloneAnyValue(inputs).(map[string]any); ok {
+				dst.PendingActions[actID] = cloned
+			}
+		}
+	}
 }
 
 // TokenizeText replaces sensitive spans in untrusted free text with stable
@@ -321,7 +394,7 @@ func (s *Session) preserveOrRecoverNodeLocked(key string, baseNode, subNode any)
 }
 
 // MaskArgsForPersistence converts tool arguments into an irreversibly masked map for
-// ai.tool_invocations and logs.
+// ai.tool_invocations and logs at any nesting depth.
 func (s *Session) MaskArgsForPersistence(args any) map[string]any {
 	if args == nil {
 		return map[string]any{}
@@ -331,18 +404,31 @@ func (s *Session) MaskArgsForPersistence(args any) map[string]any {
 		return map[string]any{}
 	}
 	maskedAny := pii.MaskAnyStrict(m)
-	if out, ok := maskedAny.(map[string]any); ok {
-		res := make(map[string]any, len(out))
-		for k, v := range out {
-			if str, ok := v.(string); ok {
-				res[k] = s.FormatForPersistence(str)
-			} else {
-				res[k] = v
-			}
-		}
-		return res
+	if out, ok := s.formatAnyForPersistence(maskedAny).(map[string]any); ok && out != nil {
+		return out
 	}
 	return map[string]any{}
+}
+
+func (s *Session) formatAnyForPersistence(node any) any {
+	switch val := node.(type) {
+	case map[string]any:
+		res := make(map[string]any, len(val))
+		for k, v := range val {
+			res[k] = s.formatAnyForPersistence(v)
+		}
+		return res
+	case []any:
+		res := make([]any, len(val))
+		for i, v := range val {
+			res[i] = s.formatAnyForPersistence(v)
+		}
+		return res
+	case string:
+		return s.FormatForPersistence(val)
+	default:
+		return node
+	}
 }
 
 func (s *Session) tokenizeNode(key string, node any, hintEntity, hintID string) any {

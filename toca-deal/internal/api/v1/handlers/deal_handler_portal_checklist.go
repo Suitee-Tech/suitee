@@ -125,7 +125,7 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 		return
 	}
 
-	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), foundTenantID, id, "", itemID)
+	url, err := h.service.GetPortalChecklistItemDownloadURL(c.Request.Context(), foundTenantID, id, itemID)
 	if err != nil {
 		response.InternalError(c, err)
 		return
@@ -242,7 +242,7 @@ func (h *DealHandler) UploadMyChecklistItem(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Checklist item uploaded", d)
+	response.Success(c, "Checklist item uploaded", filterDealForPortalCaller(c, d))
 }
 
 type GetMyChecklistItemUploadURLRequest struct {
@@ -353,7 +353,7 @@ func (h *DealHandler) CompleteMyChecklistItemUpload(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Checklist item upload completed", d)
+	response.Success(c, "Checklist item upload completed", filterDealForPortalCaller(c, d))
 }
 
 type UpdateMyChecklistPartyFieldsRequest struct {
@@ -393,9 +393,22 @@ func (h *DealHandler) UpdateMyChecklistPartyFields(c *gin.Context) {
 		req.CustomFields,
 	)
 	if err != nil {
-		response.InternalError(c, err)
+		switch {
+		case errors.Is(err, service.ErrPortalAccessDenied),
+			err.Error() == "access denied",
+			err.Error() == "party not found or access denied":
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, deal.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		case err.Error() == "checklist item not found" || err.Error() == "party not found":
+			response.NotFound(c, err.Error())
+		case strings.HasPrefix(err.Error(), "field '"):
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
 
-	response.Success(c, "Checklist party fields updated", d)
+	response.Success(c, "Checklist party fields updated", filterDealForPortalCaller(c, d))
 }

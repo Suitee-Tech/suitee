@@ -351,7 +351,7 @@ func (h *ChargeHandler) List(c *gin.Context) {
 
 	// A listagem principal também leva `days_overdue` (mesma regra do backend):
 	// é ela que alimenta a coluna de situação do financeiro.
-	response.Paginated(c, "Charges retrieved successfully", internalChargesComAtraso(charges, h.debtorNames(c.Request.Context(), tenantID, charges)), page, int(limit), total)
+	response.Paginated(c, "Charges retrieved successfully", internalChargesComAtraso(ctx, tenantID, charges, h.debtorNames(ctx, tenantID, charges)), page, int(limit), total)
 }
 
 func parseCSVFilterParam(c *gin.Context, keys ...string) []string {
@@ -737,7 +737,7 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 	// `days_overdue` acompanha a lista: a regra de atraso (vence no dia, atrasa no
 	// dia seguinte, no fuso do tenant) fica SÓ no backend. Sem isso cada tela
 	// reimplementava a conta e a do próprio dia aparecia como vencida.
-	response.Success(c, "Overdue charges retrieved successfully", internalChargesComAtraso(charges, h.debtorNames(c.Request.Context(), tenantID, charges)))
+	response.Success(c, "Overdue charges retrieved successfully", internalChargesComAtraso(ctx, tenantID, charges, h.debtorNames(ctx, tenantID, charges)))
 }
 
 func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
@@ -770,7 +770,8 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 		return
 	}
 
-	charges, err := h.service.ListInternalCharges(c.Request.Context(), tenantID, dealScope, accountID, role)
+	ctx := context.WithTenantID(c.Request.Context(), tenantID)
+	charges, err := h.service.ListInternalCharges(ctx, tenantID, dealScope, accountID, role)
 	if err != nil {
 		respondInternalError(c, err)
 		return
@@ -782,7 +783,7 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 	// réguas para o mesmo número. Vai como campo de RESPOSTA (DTO), não no struct
 	// do domínio: o repositório persiste o struct inteiro no metadata JSONB e um
 	// campo calculado ficaria congelado no banco.
-	response.Success(c, "Charges retrieved successfully", internalChargesComAtraso(charges, h.debtorNames(c.Request.Context(), tenantID, charges)))
+	response.Success(c, "Charges retrieved successfully", internalChargesComAtraso(ctx, tenantID, charges, h.debtorNames(ctx, tenantID, charges)))
 }
 
 // internalChargeResponse é a visão de cobrança para chamadores internos
@@ -872,7 +873,9 @@ func (h *ChargeHandler) debtorNames(ctx stdctx.Context, tenantID string, charges
 	return nomes
 }
 
-func internalChargesComAtraso(charges []*charge.Charge, nomes map[string]string) []internalChargeResponse {
+func internalChargesComAtraso(ctx stdctx.Context, tenantID string, charges []*charge.Charge, nomes map[string]string) []internalChargeResponse {
+	loc := timeutil.LocationForTenant(ctx, tenantID)
+	now := time.Now()
 	out := make([]internalChargeResponse, 0, len(charges))
 	for _, c := range charges {
 		if c == nil {
@@ -880,7 +883,7 @@ func internalChargesComAtraso(charges []*charge.Charge, nomes map[string]string)
 		}
 		out = append(out, internalChargeResponse{
 			Charge:      c,
-			DaysOverdue: c.DaysOverdue(),
+			DaysOverdue: c.OverdueDays(now, loc),
 			DebtorName:  nomes[c.TenantPartyID],
 		})
 	}

@@ -77,7 +77,7 @@ func SetupRouter(
 	// obrigação da imobiliária (competência, vencimento, baixa com comprovante e
 	// lançamento contábil do recolhimento).
 	brokerAdvanceRepo := repository.NewBrokerAdvancePostgresRepository(pgDB)
-	brokerAdvanceService := service.NewBrokerAdvanceService(brokerAdvanceRepo)
+	brokerAdvanceService := service.NewBrokerAdvanceService(brokerAdvanceRepo).WithDB(pgDB)
 	taxObligationRepo := repository.NewTaxObligationPostgresRepository(pgDB)
 	taxObligationService := service.NewTaxObligationService(taxObligationRepo, commRepo).WithDB(pgDB)
 	commHandler := NewCommissionHandler(commService)

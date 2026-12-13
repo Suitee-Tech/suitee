@@ -1344,11 +1344,25 @@ func (s *DocumentService) markPersistFailed(ctx context.Context, d *document.Doc
 // after PersistSignedContractPDF runs. Without the guard this returned the
 // DOCX storage key, so the "signed file" viewer (esteira + portal) opened the
 // draft in the SuperDoc editor instead of the signed PDF.
-func (s *DocumentService) getPresignedPDF(ctx context.Context, tenantID, contractID string, match func(*document.Document) bool) (string, error) {
+func (s *DocumentService) getPresignedPDF(ctx context.Context, tenantID, contractID string, service bool, match func(*document.Document) bool) (string, error) {
 	if s.storage == nil || tenantID == "" || contractID == "" {
 		return "", nil
 	}
-	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	var (
+		docs []*document.Document
+		err  error
+	)
+	if service {
+		if sr, ok := s.repo.(interface {
+			ListByContractService(context.Context, string, string) ([]*document.Document, error)
+		}); ok {
+			docs, err = sr.ListByContractService(ctx, contractID, tenantID)
+		} else {
+			docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
+		}
+	} else {
+		docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1366,7 +1380,7 @@ func (s *DocumentService) getPresignedPDF(ctx context.Context, tenantID, contrac
 }
 
 func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
-	return s.getPresignedPDF(ctx, tenantID, contractID, func(d *document.Document) bool {
+	return s.getPresignedPDF(ctx, tenantID, contractID, false, func(d *document.Document) bool {
 		return d.Category == document.CategoryContrato
 	})
 }
@@ -1374,7 +1388,7 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 // GetSignedDistratoFileURL returns a presigned MinIO URL for the signed
 // Termo de Distrato PDF once PersistSignedDistratoPDF has cached it (#436).
 func (s *DocumentService) GetSignedDistratoFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
-	return s.getPresignedPDF(ctx, tenantID, contractID, isSystemDistratoDocument)
+	return s.getPresignedPDF(ctx, tenantID, contractID, false, isSystemDistratoDocument)
 }
 
 // EnsureSignedDistratoPDFURL returns a browser-safe presigned MinIO URL for
@@ -1406,14 +1420,43 @@ func (s *DocumentService) EnsureSignedDistratoPDFURL(ctx context.Context, tenant
 // and the presigned link expires in ~5 min. Returns "" when the signed PDF
 // genuinely cannot be obtained yet — callers surface a "try again" state.
 func (s *DocumentService) EnsureSignedPDFURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	return s.ensureSignedPDFURL(ctx, tenantID, contractID, false)
+}
+
+// EnsureSignedPDFURLService is the service-pool variant of EnsureSignedPDFURL
+// used by the client portal after deal/signer authorization has succeeded.
+func (s *DocumentService) EnsureSignedPDFURLService(ctx context.Context, tenantID, contractID string) (string, error) {
+	return s.ensureSignedPDFURL(ctx, tenantID, contractID, true)
+}
+
+func (s *DocumentService) ensureSignedPDFURL(ctx context.Context, tenantID, contractID string, service bool) (string, error) {
 	if tenantID == "" || contractID == "" {
 		return "", nil
+	}
+	getSigned := func() (string, error) {
+		return s.getPresignedPDF(ctx, tenantID, contractID, service, func(d *document.Document) bool {
+			return d.Category == document.CategoryContrato
+		})
 	}
 	// Fast path: a cópia durável já existe E foi gerada por um PDF com origem
 	// versionada. Linhas antigas (source hash vazio) podem apontar para o PDF
 	// de uma tentativa cancelada; nesse caso forçamos o refresh abaixo.
-	if url, err := s.GetSignedFileURL(ctx, tenantID, contractID); err == nil && url != "" {
-		docs, listErr := s.repo.ListByContract(ctx, contractID, tenantID)
+	if url, err := getSigned(); err == nil && url != "" {
+		var (
+			docs    []*document.Document
+			listErr error
+		)
+		if service {
+			if sr, ok := s.repo.(interface {
+				ListByContractService(context.Context, string, string) ([]*document.Document, error)
+			}); ok {
+				docs, listErr = sr.ListByContractService(ctx, contractID, tenantID)
+			} else {
+				docs, listErr = s.repo.ListByContract(ctx, contractID, tenantID)
+			}
+		} else {
+			docs, listErr = s.repo.ListByContract(ctx, contractID, tenantID)
+		}
 		stale := false
 		if listErr == nil {
 			for _, d := range docs {
@@ -1444,7 +1487,7 @@ func (s *DocumentService) EnsureSignedPDFURL(ctx context.Context, tenantID, cont
 	if err := s.PersistSignedContractPDF(ctx, tenantID, contractID, src); err != nil {
 		return "", err
 	}
-	return s.GetSignedFileURL(ctx, tenantID, contractID)
+	return getSigned()
 }
 
 // ── Query methods ──

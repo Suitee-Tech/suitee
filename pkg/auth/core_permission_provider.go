@@ -39,7 +39,12 @@ func (p *CorePermissionProvider) GetRolesMap(ctx context.Context, tenantID, requ
 	profile, _ := appCtx.GetUserPermission(ctx)
 	if IsRootProfile(profile) {
 		auditRootBypass(ctx, tenantID, profile, requiredPermission)
-		return roleEntryMap(functionalRole), nil
+		if entries := roleEntryMap(functionalRole); len(entries) > 0 {
+			return entries, nil
+		}
+		entries := roleEntryMap(profile)
+		entries["admin"] = true
+		return entries, nil
 	}
 
 	if p.coreClient == nil {

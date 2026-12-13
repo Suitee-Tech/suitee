@@ -18,8 +18,10 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 )
 
 // PermissionsVersionInvalidator invalida o cache de permissões dos
@@ -37,6 +39,20 @@ type SettingsService struct {
 	webhookRepo            settings.WebhookRepository
 	apiKeyRepo             settings.APIKeyRepository
 	storageService         storage.Service
+	virusScanner           virusscan.Scanner
+}
+
+// WithVirusScanner attaches a malware scanner used to inspect logo and banner uploads.
+func (s *SettingsService) WithVirusScanner(scanner virusscan.Scanner) *SettingsService {
+	s.virusScanner = scanner
+	return s
+}
+
+func scanUploadedReader(ctx context.Context, scanner virusscan.Scanner, reader io.Reader) (io.Reader, error) {
+	if scanner == nil {
+		return reader, nil
+	}
+	return virusscan.ScanReader(ctx, scanner, reader)
 }
 
 func NewSettingsService(
@@ -214,8 +230,13 @@ func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string
 		}
 	}
 
+	scannedReader, err := scanUploadedReader(ctx, s.virusScanner, reader)
+	if err != nil {
+		return "", err
+	}
+
 	// Padrão de bucket: toca-logos
-	path, err := s.storageService.Upload(ctx, "toca-logos", filename, contentType, reader)
+	path, err := s.storageService.Upload(ctx, "toca-logos", filename, contentType, scannedReader)
 	if err != nil {
 		return "", err
 	}
@@ -250,7 +271,12 @@ func (s *SettingsService) UploadLoginBanner(ctx context.Context, tenantID string
 		appearance = &settings.AppearanceSettings{TenantID: tenantID}
 	}
 
-	path, err := s.storageService.Upload(ctx, "toca-logos", filename, contentType, reader)
+	scannedReader, err := scanUploadedReader(ctx, s.virusScanner, reader)
+	if err != nil {
+		return "", err
+	}
+
+	path, err := s.storageService.Upload(ctx, "toca-logos", filename, contentType, scannedReader)
 	if err != nil {
 		return "", err
 	}
@@ -688,6 +714,9 @@ func (s *SettingsService) UpdateNotificationSettings(ctx context.Context, tenant
 
 // Webhooks
 func (s *SettingsService) CreateWebhook(ctx context.Context, tenantID string, req *settings.WebhookEndpoint) error {
+	if _, err := clients.ValidateExternalURL(req.URL); err != nil {
+		return err
+	}
 	req.TenantID = tenantID
 	// Generate secret
 	b := make([]byte, 32)
@@ -713,6 +742,9 @@ func (s *SettingsService) ListWebhooks(ctx context.Context, tenantID string) ([]
 }
 
 func (s *SettingsService) UpdateWebhook(ctx context.Context, tenantID string, req *settings.WebhookEndpoint) error {
+	if _, err := clients.ValidateExternalURL(req.URL); err != nil {
+		return err
+	}
 	req.TenantID = tenantID
 	if err := s.webhookRepo.Update(ctx, req); err != nil {
 		return err
@@ -758,6 +790,16 @@ func (s *SettingsService) GenerateAPIKey(ctx context.Context, tenantID string, r
 	if err := s.apiKeyRepo.Create(ctx, req); err != nil {
 		return "", err
 	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "settings.api_key_created",
+		EntityType: "api_key",
+		EntityID:   fmt.Sprint(req.ID),
+		After: map[string]any{
+			"name":       req.Name,
+			"key_prefix": req.KeyPrefix,
+			"scopes":     req.Scopes,
+		},
+	})
 	return rawKey, nil
 }
 

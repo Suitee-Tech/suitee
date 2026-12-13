@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/money"
@@ -692,7 +694,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			notifBody = fmt.Sprintf("Cliente %s (valor do negócio: %s)", actionLabel, money.BRL(*payload.DealValue))
 		}
 
-		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
+		channels := c.findDealChannels(ctx, payload.TenantID, payload.DealID)
 		recipients := []string{}
 		seen := map[string]bool{}
 		for _, ch := range channels {
@@ -843,7 +845,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		b, _ := json.Marshal(evt.Payload())
 		_ = json.Unmarshal(b, &payload)
 
-		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
+		channels := c.findDealChannels(ctx, payload.TenantID, payload.DealID)
 		for _, ch := range channels {
 			if ch.Type == message.ChannelTypeDeal {
 				for _, p := range ch.Participants {
@@ -878,7 +880,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			return err
 		}
 
-		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
+		channels := c.findDealChannels(ctx, payload.TenantID, payload.DealID)
 		for _, ch := range channels {
 			if ch.Type != message.ChannelTypeDeal {
 				continue
@@ -1063,7 +1065,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			targets[payload.BrokerID] = struct{}{}
 		}
 
-		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
+		channels := c.findDealChannels(ctx, payload.TenantID, payload.DealID)
 		for _, ch := range channels {
 			if ch.Type != message.ChannelTypeDeal {
 				continue
@@ -1476,7 +1478,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		b, _ := json.Marshal(evt.Payload())
 		_ = json.Unmarshal(b, &payload)
 
-		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
+		channels := c.findDealChannels(ctx, payload.TenantID, payload.DealID)
 		for _, ch := range channels {
 			if ch.Type == message.ChannelTypeDeal {
 				for _, p := range ch.Participants {
@@ -2445,6 +2447,25 @@ type LeadSupervisorRequiredEvent struct {
 func (e LeadSupervisorRequiredEvent) EventID() string      { return e.LeadID }
 func (e LeadSupervisorRequiredEvent) Name() string         { return "lead.supervisor_required" }
 func (e LeadSupervisorRequiredEvent) Payload() interface{} { return e }
+
+func (c *EventConsumer) findDealChannels(ctx context.Context, tenantID, dealID string) []*message.Channel {
+	if c == nil || c.msgService == nil || c.msgService.repo == nil || tenantID == "" || dealID == "" {
+		return nil
+	}
+	tenantCtx := pkgcontext.WithTenantID(ctx, tenantID)
+	ch, err := c.msgService.repo.GetChannelByReference(tenantCtx, tenantID, dealID, "deal")
+	if err != nil {
+		if !errors.Is(err, message.ErrChannelNotFound) {
+			logger.WarnContext(ctx, "event consumer: lookup deal channel failed",
+				"tenant_id", tenantID, "deal_id", dealID, "error", err.Error())
+		}
+		return nil
+	}
+	if ch == nil || ch.Type != message.ChannelTypeDeal {
+		return nil
+	}
+	return []*message.Channel{ch}
+}
 
 func appointmentPortalLink(dealID string) string {
 	if dealID == "" {

@@ -315,7 +315,11 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 	}
 
 	// Remover do DB (best-effort — falha não bloqueia retorno).
+	var prevStatus string
 	if s.sessionRepo != nil {
+		if prev, prevErr := s.sessionRepo.GetByTenantID(ctx, tenantID); prevErr == nil && prev != nil {
+			prevStatus = prev.Status
+		}
 		if err := s.sessionRepo.Delete(ctx, tenantID); err != nil {
 			logger.WarnContext(ctx, "openwa.delete_session: db delete failed",
 				"tenant_id", tenantID,
@@ -324,6 +328,7 @@ func (s *OpenWAService) DeleteSession(ctx context.Context, tenantID string) erro
 		}
 	}
 
+	s.syncConnectedGauge(ctx, prevStatus, string(clients.OpenWASessionStatusDisconnected))
 	// Registrar evento de deleção (best-effort).
 	s.recordEvent(ctx, tenantID, message.WhatsAppSessionEventDeleted, "DISCONNECTED", "", nil)
 
@@ -398,14 +403,8 @@ func (s *OpenWAService) ListSessionEvents(ctx context.Context, tenantID string, 
 // recordEvent registra um evento de auditoria de sessão (best-effort).
 // Falha silenciosa — auditoria não bloqueia o fluxo principal.
 func (s *OpenWAService) recordEvent(ctx context.Context, tenantID, eventType, statusRaw, phone string, metadata map[string]any) {
-	// Atualizar métricas Prometheus (best-effort, sem I/O).
+	// Atualizar contador de eventos Prometheus (best-effort, sem I/O).
 	metrics.IncWhatsappSessionEvent(eventType)
-	switch eventType {
-	case message.WhatsAppSessionEventConnected:
-		metrics.SetWhatsappSessionsConnected(1)
-	case message.WhatsAppSessionEventDisconnected, message.WhatsAppSessionEventDeleted, message.WhatsAppSessionEventFailed:
-		metrics.SetWhatsappSessionsConnected(-1)
-	}
 
 	if s.eventRepo == nil {
 		return
@@ -482,9 +481,32 @@ func (s *OpenWAService) deleteSessionCache(ctx context.Context, tenantID string)
 	_ = s.redis.Del(ctx, s.cacheKey(tenantID)).Err()
 }
 
+func (s *OpenWAService) syncConnectedGauge(ctx context.Context, prevStatus, newStatus string) {
+	if s.sessionRepo != nil {
+		if counter, ok := s.sessionRepo.(repository.WhatsAppSessionCounter); ok {
+			if cnt, err := counter.CountConnected(ctx); err == nil {
+				metrics.SetWhatsappSessionsConnectedCount(cnt)
+				return
+			}
+		}
+	}
+	wasConnected := prevStatus == string(clients.OpenWASessionStatusConnected)
+	nowConnected := newStatus == string(clients.OpenWASessionStatusConnected)
+	if !wasConnected && nowConnected {
+		metrics.SetWhatsappSessionsConnected(1)
+	} else if wasConnected && !nowConnected {
+		metrics.SetWhatsappSessionsConnected(-1)
+	}
+}
+
 // persistSessionStatus salva/atualiza o status no DB.
 // Preserva o session_uuid existente (não sobrescreve com vazio).
 func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID string, sess *clients.OpenWASession) {
+	var prevStatus string
+	if prev, err := s.sessionRepo.GetByTenantID(ctx, tenantID); err == nil && prev != nil {
+			prevStatus = prev.Status
+	}
+
 	dbSess := sessionToDBModel(tenantID, sess, "")
 	if err := s.sessionRepo.Upsert(ctx, dbSess); err != nil {
 		logger.WarnContext(ctx, "openwa: db persist session failed",
@@ -492,7 +514,11 @@ func (s *OpenWAService) persistSessionStatus(ctx context.Context, tenantID strin
 			"error", err.Error(),
 		)
 	}
-	// Registrar evento de auditoria (best-effort).
+	if prevStatus == string(sess.Status) {
+		return
+	}
+	s.syncConnectedGauge(ctx, prevStatus, string(sess.Status))
+	// Registrar evento de auditoria apenas quando houve transição real de estado.
 	eventType := message.SessionStatusToEventType(string(sess.Status))
 	if eventType != "" {
 		s.recordEvent(ctx, tenantID, eventType, string(sess.Status), sess.Phone, map[string]any{

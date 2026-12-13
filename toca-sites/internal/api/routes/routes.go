@@ -41,6 +41,7 @@ func SetupRouter(deps Deps) *gin.Engine {
 	_ = validation.InitGin()
 
 	r := gin.New()
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-sites"))
 	r.Use(gin.Recovery())

@@ -91,9 +91,9 @@ func (g *StripeGateway) CreatePaymentLink(ctx context.Context, in PaymentLinkInp
 	if err := json.Unmarshal(raw, &out); err != nil || out.URL == "" {
 		return nil, fmt.Errorf("%w: stripe parse checkout session", ErrPaymentProviderUnavailable)
 	}
-	exp := time.Unix(out.ExpiresAt, 0)
-	if exp.IsZero() {
-		exp = time.Now().UTC().Add(24 * time.Hour)
+	exp := time.Now().UTC().Add(24 * time.Hour)
+	if out.ExpiresAt > 0 {
+		exp = time.Unix(out.ExpiresAt, 0).UTC()
 	}
 	return &PaymentLink{
 		URL:        out.URL,

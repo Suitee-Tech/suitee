@@ -56,7 +56,9 @@ func (r *brokerPostgresRepository) GetByID(ctx context.Context, tenantID, id str
 		return nil, fmt.Errorf("query broker: %w", err)
 	}
 	var b broker.Broker
-	_ = json.Unmarshal(metadata, &b)
+	if err := json.Unmarshal(metadata, &b); err != nil {
+		return nil, err
+	}
 	return &b, nil
 }
 
@@ -78,7 +80,9 @@ func (r *brokerPostgresRepository) GetByIDService(ctx context.Context, tenantID,
 		return nil, fmt.Errorf("query broker: %w", err)
 	}
 	var b broker.Broker
-	_ = json.Unmarshal(metadata, &b)
+	if err := json.Unmarshal(metadata, &b); err != nil {
+		return nil, err
+	}
 	return &b, nil
 }
 

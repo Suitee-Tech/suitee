@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/health"
@@ -258,18 +260,56 @@ func doGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, 
 	return resp.StatusCode, b, nil
 }
 
+func isMaskedPlaceholderString(v string) bool {
+	trimmed := strings.TrimSpace(v)
+	if trimmed == "" {
+		return false
+	}
+	return strings.Contains(trimmed, "*") || strings.Contains(trimmed, "•") ||
+		strings.Contains(trimmed, "«PII:") ||
+		trimmed == "<dado-protegido>" || trimmed == "<redacted>"
+}
+
+func containsMaskedPlaceholderRecursive(node any) bool {
+	switch val := node.(type) {
+	case string:
+		return isMaskedPlaceholderString(val)
+	case map[string]any:
+		for _, child := range val {
+			if containsMaskedPlaceholderRecursive(child) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range val {
+			if containsMaskedPlaceholderRecursive(child) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func rejectMaskedLeadArgs(args map[string]interface{}, keys ...string) string {
 	for _, k := range keys {
-		v := strings.TrimSpace(getStringArg(args, k))
-		if v == "" {
-			continue
-		}
-		if strings.Contains(v, "*") || strings.Contains(v, "•") || strings.Contains(v, "«PII:") ||
-			v == "<dado-protegido>" || v == "<redacted>" {
+		if containsMaskedPlaceholderRecursive(args[k]) {
 			return fmt.Sprintf("invalid %s: masked placeholder cannot be persisted; provide the complete value", k)
 		}
 	}
 	return ""
+}
+
+func pickAllowedArgs(args map[string]interface{}, allowedKeys ...string) map[string]interface{} {
+	out := make(map[string]interface{}, len(allowedKeys))
+	if args == nil {
+		return out
+	}
+	for _, k := range allowedKeys {
+		if v, ok := args[k]; ok && v != nil {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func normalizeCreateLeadArgs(args map[string]interface{}) {
@@ -550,7 +590,9 @@ func fetchCurrentBrokerID(ctx context.Context, gatewayURL string) (string, *mcp.
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	_ = json.Unmarshal(b, &meWrap)
+	if err := json.Unmarshal(b, &meWrap); err != nil {
+		return "", mcp.NewToolResultError("invalid broker response payload")
+	}
 	brokerID := strings.TrimSpace(meWrap.Data.ID)
 	if brokerID == "" {
 		return "", mcp.NewToolResultError("broker id missing")
@@ -585,7 +627,9 @@ func fetchPropertySummary(ctx context.Context, gatewayURL, propertyID string) (p
 			} `json:"pricing"`
 		} `json:"data"`
 	}
-	_ = json.Unmarshal(pb, &propWrap)
+	if err := json.Unmarshal(pb, &propWrap); err != nil {
+		return propertySummary{}, mcp.NewToolResultError("invalid property response payload")
+	}
 	ownerID := strings.TrimSpace(propWrap.Data.Owner.ID)
 	if ownerID == "" && len(propWrap.Data.Owners) > 0 {
 		ownerID = strings.TrimSpace(propWrap.Data.Owners[0].ID)
@@ -741,12 +785,19 @@ func rankFunctionalRole(role string) int {
 // valores extraídos de um token cuja assinatura foi verificada contra o JWKS do
 // Supabase por pkg/auth.
 func rankFromVerifiedClaims(userRole, permission, functionalRole string) int {
+	return rankFromVerifiedClaimsWithBase(userRole, permission, functionalRole, "")
+}
+
+func rankFromVerifiedClaimsWithBase(userRole, permission, functionalRole, baseRole string) int {
 	// Perfil root (owner/admin): mesma decisão de pkg/auth.IsRootProfile, que
 	// libera tudo nos demais serviços do monorepo.
 	if pkgAuth.IsRootProfile(permission) {
 		return roleRank("admin")
 	}
 	if r := rankFunctionalRole(functionalRole); r > 0 {
+		return r
+	}
+	if r := rankFunctionalRole(baseRole); r > 0 {
 		return r
 	}
 	return roleRank(userRole)
@@ -761,13 +812,18 @@ func rankFromVerifiedClaims(userRole, permission, functionalRole string) int {
 func verifiedSessionContext(ctx context.Context, r *http.Request) context.Context {
 	tenantID, _ := pkgcontext.GetTenantID(r.Context())
 	functionalRole, _ := pkgcontext.GetFunctionalRole(r.Context())
+	baseRole, _ := pkgcontext.GetBaseRole(r.Context())
 	permission, _ := pkgcontext.GetUserPermission(r.Context())
 	userRole, _ := pkgcontext.GetUserRole(r.Context())
 
-	rank := rankFromVerifiedClaims(userRole, permission, functionalRole)
+	rank := rankFromVerifiedClaimsWithBase(userRole, permission, functionalRole, baseRole)
+	effectiveRole := strings.ToLower(strings.TrimSpace(functionalRole))
+	if rankFunctionalRole(effectiveRole) == 0 && rankFunctionalRole(baseRole) > 0 {
+		effectiveRole = strings.ToLower(strings.TrimSpace(baseRole))
+	}
 
 	ctx = context.WithValue(ctx, tenantIDKey, tenantID)
-	ctx = context.WithValue(ctx, userRoleKey, strings.ToLower(strings.TrimSpace(functionalRole)))
+	ctx = context.WithValue(ctx, userRoleKey, effectiveRole)
 	ctx = context.WithValue(ctx, userPermKey, permission)
 	ctx = context.WithValue(ctx, userRankKey, rank)
 	if token, err := pkgcontext.GetAuthToken(r.Context()); err == nil && token != "" {
@@ -877,6 +933,12 @@ var toolPermissions = map[string]toolPermReq{
 	// Alinhado a PermissionCatalog brokers:read (admin, gestor, operacoes).
 	"get_broker_performance": {minRank: 2, allowedFunctionalRoles: []string{"operacoes", "gestor", "admin"}},
 	"get_company_settings":   {minRank: 3, allowedFunctionalRoles: nil},
+}
+
+// resourcePermissions enforces the same RBAC matrix on MCP resources as toolPermissions
+// (stored separately so tool metadata alignment tests remain focused on registered tools).
+var resourcePermissions = map[string]toolPermReq{
+	"toca://crm/dashboard": {minRank: 1, allowedFunctionalRoles: []string{"corretor", "operacoes", "financeiro", "marketing", "auditor", "gestor", "admin"}},
 }
 
 // sessionFunctionalRole devolve o papel funcional VERIFICADO da sessão
@@ -989,6 +1051,17 @@ func toolWithMeta(t mcp.Tool, domain, minRole string, readOnly bool, destructive
 	return t
 }
 
+func newMCPCorePermissionClient(gatewayURL string) *clients.CoreClient {
+	coreBaseURL := strings.TrimRight(os.Getenv("CORE_SERVICE_URL"), "/")
+	if coreBaseURL == "" {
+		coreBaseURL = strings.TrimRight(gatewayURL, "/")
+	}
+	return &clients.CoreClient{
+		BaseURL:    coreBaseURL,
+		HTTPClient: &http.Client{Timeout: 5 * time.Second},
+	}
+}
+
 func main() {
 	gatewayURL := os.Getenv("GATEWAY_URL")
 	if gatewayURL == "" {
@@ -1060,11 +1133,14 @@ func main() {
 	}
 
 	// Set up Gin Router
-	router := newRouter(newMCPSSEServer(s))
+	permissionProvider := pkgAuth.NewCorePermissionProvider(newMCPCorePermissionClient(gatewayURL))
+	router := newRouter(newMCPSSEServer(s), permissionProvider)
 
 	srv := &http.Server{
-		Addr:    ":" + port,
-		Handler: router,
+		Addr:              ":" + port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	go func() {
@@ -1203,9 +1279,15 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			nil,
 		)
 		if v, ok := args["min_bedrooms"].(float64); ok {
+			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) {
+				return mcp.NewToolResultError("invalid min_bedrooms: must be a non-negative whole integer"), nil
+			}
 			endpoint += fmt.Sprintf("&min_bedrooms=%d", int(v))
 		}
 		if v, ok := args["min_bathrooms"].(float64); ok {
+			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) || v != math.Trunc(v) {
+				return mcp.NewToolResultError("invalid min_bathrooms: must be a non-negative whole integer"), nil
+			}
 			endpoint += fmt.Sprintf("&min_bathrooms=%d", int(v))
 		}
 		return makeGatewayRequest(ctx, gatewayURL, "GET", endpoint, nil)
@@ -1983,13 +2065,15 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			return errRes, nil
 		}
 		dryRun, _ := args["dry_run"].(bool)
-		delete(args, "dry_run")
-		delete(args, "deal_id")
 		endpoint := fmt.Sprintf("/api/v1/deals/%s/checklist", url.PathEscape(dealID))
+		checklistPayload := pickAllowedArgs(args, "name", "category", "party_id", "required", "description")
 		if dryRun {
-			return dryRunResult("add_deal_checklist_item", "POST", endpoint, args), nil
+			return dryRunResult("add_deal_checklist_item", "POST", endpoint, checklistPayload), nil
 		}
-		body, _ := json.Marshal(args)
+		body, err := json.Marshal(checklistPayload)
+		if err != nil {
+			return mcp.NewToolResultError("failed to serialize request payload"), nil
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "POST", endpoint, body)
 	})
 
@@ -2158,7 +2242,9 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 						Type string `json:"type"`
 					} `json:"data"`
 				}
-				_ = json.Unmarshal(db, &dealWrap)
+				if err := json.Unmarshal(db, &dealWrap); err != nil {
+					logger.Warn("create_contract: failed to decode deal type", "deal_id", dealID, "error", err)
+				}
 				if strings.EqualFold(dealWrap.Data.Type, "RENT") {
 					contractType = "locacao"
 				} else if strings.EqualFold(dealWrap.Data.Type, "SALE") {
@@ -2219,7 +2305,7 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			return mcp.NewToolResultError("forbidden"), nil
 		}
 		args := requestArgs(request)
-		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name"); maskedErr != "" {
+		if maskedErr := rejectMaskedLeadArgs(args, "name", "email", "phone", "document", "address", "company_name", "qualification_json", "property_interest_json"); maskedErr != "" {
 			return mcp.NewToolResultError(maskedErr), nil
 		}
 		normalizeCreateLeadArgs(args)
@@ -2228,23 +2314,30 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			if err := json.Unmarshal([]byte(v), &q); err != nil {
 				return mcp.NewToolResultError("invalid qualification_json"), nil
 			}
+			if containsMaskedPlaceholderRecursive(q) {
+				return mcp.NewToolResultError("invalid qualification_json: masked placeholder cannot be persisted"), nil
+			}
 			args["qualification"] = q
-			delete(args, "qualification_json")
 		}
 		if v := strings.TrimSpace(getStringArg(args, "property_interest_json")); v != "" {
 			var pi any
 			if err := json.Unmarshal([]byte(v), &pi); err != nil {
 				return mcp.NewToolResultError("invalid property_interest_json"), nil
 			}
+			if containsMaskedPlaceholderRecursive(pi) {
+				return mcp.NewToolResultError("invalid property_interest_json: masked placeholder cannot be persisted"), nil
+			}
 			args["property_interest"] = pi
-			delete(args, "property_interest_json")
 		}
 		dryRun, _ := args["dry_run"].(bool)
-		delete(args, "dry_run")
+		payload := pickAllowedArgs(args, "name", "email", "phone", "source", "role", "type", "assigned_broker_id", "document", "company_name", "address", "qualification", "property_interest")
 		if dryRun {
-			return dryRunResult("create_lead", "POST", "/api/v1/leads", args), nil
+			return dryRunResult("create_lead", "POST", "/api/v1/leads", payload), nil
 		}
-		body, _ := json.Marshal(args)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return mcp.NewToolResultError("failed to serialize request payload"), nil
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "POST", "/api/v1/leads", body)
 	})
 
@@ -2479,12 +2572,15 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			return errRes, nil
 		}
 		dryRun, _ := args["dry_run"].(bool)
-		delete(args, "dry_run")
 		normalizeAppointmentArgs(args, false)
+		payload := pickAllowedArgs(args, "title", "date", "time", "end_time", "type", "priority", "lead_id", "property_id", "deal_id", "client", "description")
 		if dryRun {
-			return dryRunResult("create_appointment", "POST", "/api/v1/appointments", args), nil
+			return dryRunResult("create_appointment", "POST", "/api/v1/appointments", payload), nil
 		}
-		body, _ := json.Marshal(args)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return mcp.NewToolResultError("failed to serialize request payload"), nil
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "POST", "/api/v1/appointments", body)
 	})
 
@@ -2644,7 +2740,9 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 				ID string `json:"id"`
 			} `json:"data"`
 		}
-		_ = json.Unmarshal(created, &dealWrap)
+		if err := json.Unmarshal(created, &dealWrap); err != nil {
+			return mcp.NewToolResultError("invalid created deal response"), nil
+		}
 		dealID := strings.TrimSpace(dealWrap.Data.ID)
 		if dealID == "" {
 			return mcp.NewToolResultError("created deal id missing"), nil
@@ -2711,14 +2809,16 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 		}
 		dryRun, _ := args["dry_run"].(bool)
 
-		delete(args, "appointment_id")
-		delete(args, "dry_run")
 		normalizeAppointmentArgs(args, true)
+		payload := pickAllowedArgs(args, "title", "date", "time", "end_time", "type", "priority", "status", "property_id", "lead_id", "deal_id", "description")
 		endpoint := fmt.Sprintf("/api/v1/appointments/%s", url.PathEscape(appointmentID))
 		if dryRun {
-			return dryRunResult("update_appointment", "PUT", endpoint, args), nil
+			return dryRunResult("update_appointment", "PUT", endpoint, payload), nil
 		}
-		body, _ := json.Marshal(args)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return mcp.NewToolResultError("failed to serialize request payload"), nil
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "PUT", endpoint, body)
 	})
 
@@ -2744,12 +2844,15 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			}
 		}
 		dryRun, _ := args["dry_run"].(bool)
-		delete(args, "dry_run")
 		normalizeInspectionArgs(args, false)
+		payload := pickAllowedArgs(args, "property_id", "type", "scheduled_date", "inspector_id", "inspector_name", "contract_id", "time_zone", "notes")
 		if dryRun {
-			return dryRunResult("create_inspection", "POST", "/api/v1/inspections", args), nil
+			return dryRunResult("create_inspection", "POST", "/api/v1/inspections", payload), nil
 		}
-		body, _ := json.Marshal(args)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return mcp.NewToolResultError("failed to serialize request payload"), nil
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "POST", "/api/v1/inspections", body)
 	})
 
@@ -2776,22 +2879,23 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 			return errRes, nil
 		}
 		dryRun, _ := args["dry_run"].(bool)
-		delete(args, "inspection_id")
-		delete(args, "dry_run")
 		if v := strings.TrimSpace(getStringArg(args, "findings_json")); v != "" {
 			var findings any
 			if err := json.Unmarshal([]byte(v), &findings); err != nil {
 				return mcp.NewToolResultError("invalid findings_json"), nil
 			}
 			args["findings"] = findings
-			delete(args, "findings_json")
 		}
 		normalizeInspectionArgs(args, true)
+		payload := pickAllowedArgs(args, "status", "type", "scheduled_date", "completed_date", "inspector_id", "inspector_name", "report_url", "findings", "notes")
 		endpoint := fmt.Sprintf("/api/v1/inspections/%s", url.PathEscape(inspectionID))
 		if dryRun {
-			return dryRunResult("update_inspection", "PUT", endpoint, args), nil
+			return dryRunResult("update_inspection", "PUT", endpoint, payload), nil
 		}
-		body, _ := json.Marshal(args)
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return mcp.NewToolResultError("failed to serialize request payload"), nil
+		}
 		return makeGatewayRequest(ctx, gatewayURL, "PUT", endpoint, body)
 	})
 
@@ -2802,6 +2906,10 @@ func registerCoreToolsAndResources(s *server.MCPServer, gatewayURL string) {
 	s.AddResource(
 		mcp.NewResource("toca://crm/dashboard", "CRM Dashboard Summary", mcp.WithMIMEType("application/json"), mcp.WithResourceDescription("High-level dashboard metrics for the active tenant")),
 		func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+			if err := checkToolPermission(ctx, "toca://crm/dashboard", resourcePermissions["toca://crm/dashboard"]); err != nil {
+				logger.Warn("RBAC negou resource MCP", "uri", "toca://crm/dashboard", "motivo", err.Error())
+				return nil, fmt.Errorf("acesso negado: %w", err)
+			}
 			req, err := http.NewRequestWithContext(ctx, "GET", gatewayURL+"/api/v1/dashboard", nil)
 			if err != nil {
 				return nil, err
@@ -3019,7 +3127,7 @@ func (w *sseSessionCaptureWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
-func newRouter(sseServer *server.SSEServer) *gin.Engine {
+func newRouter(sseServer *server.SSEServer, permissionProvider pkgAuth.PermissionProvider) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())
@@ -3102,6 +3210,8 @@ func newRouter(sseServer *server.SSEServer) *gin.Engine {
 		c.Next()
 	})
 	mcpGroup.Use(requireVerifiedTenant())
+	mcpGroup.Use(pkgAuth.RejectFunctionalRole("cliente"))
+	mcpGroup.Use(pkgAuth.RequirePermission(permissionProvider, "ai:use"))
 
 	// Instrumentação e isolamento do ciclo de sessão SSE: cada sessionId emitido em
 	// GET /mcp/sse fica vinculado ao (tenant_id, account_id) verificado daquele
@@ -3177,7 +3287,9 @@ func newRouter(sseServer *server.SSEServer) *gin.Engine {
 				Name string `json:"name"`
 			} `json:"params"`
 		}
-		_ = json.Unmarshal(corpo, &envelope)
+		if err := json.Unmarshal(corpo, &envelope); err != nil {
+			logger.Warn("mcp post message invalid json", "session_id", sessionID, "error", err.Error())
+		}
 
 		logger.Info("post de mensagem",
 			"session_id", sessionID,

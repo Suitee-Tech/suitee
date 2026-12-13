@@ -216,7 +216,7 @@ func (e *ChatReminderEngine) sendReminder(ctx context.Context, cand repository.C
 		UserID:    cand.ParticipantID,
 		Recipient: email,
 		Subject:   "Mensagem não lida em " + channelName,
-		BodyHTML:  e.notifier.BuildEmail("Você tem uma mensagem não lida", body, "Responder", e.notifier.FrontendLink("/messages/"+cand.ChannelID), internalEmailDisclaimer()),
+		BodyHTML:  e.notifier.BuildEmail("Você tem uma mensagem não lida", body, "Responder", e.notifier.FrontendLink("/mensagens?channel="+cand.ChannelID), internalEmailDisclaimer()),
 		EventID:   eventID,
 	})
 	if dispatched {

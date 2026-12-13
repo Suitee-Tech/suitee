@@ -247,4 +247,18 @@ describe("AmendDocumentPanel", () => {
     );
     expect(screen.getByRole("button", { name: /Salvar e revisar assinatura/ })).toBeInTheDocument();
   });
+
+  it("exibe todas as opções de índice alinhadas ao reajuste na renovação", () => {
+    render(
+      <AmendDocumentPanel
+        open
+        preset="renew"
+        onClose={vi.fn()}
+        contract={{ id: "c1", type: "RENT", content: "Y29udHJhdG8=", status: ContractStatus.ACTIVE } as unknown as Contract}
+      />,
+    );
+    const select = screen.getByLabelText("Índice de reajuste") as HTMLSelectElement;
+    const values = Array.from(select.options).map((o) => o.value);
+    expect(values).toEqual(expect.arrayContaining(["", "IGPM", "IPCA", "INPC", "INCC", "IGP-DI", "IPC-FIPE", "OUTROS"]));
+  });
 });

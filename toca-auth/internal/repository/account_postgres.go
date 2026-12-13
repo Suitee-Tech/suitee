@@ -114,7 +114,12 @@ func (r *accountPostgresRepository) GetCompaniesByMemberID(ctx context.Context, 
 		WHERE a.metadata->>'Type' = 'company'
 		  AND EXISTS (
 				SELECT 1
-				FROM jsonb_array_elements(a.metadata->'Company'->'Members') m
+				FROM jsonb_array_elements(
+					CASE
+						WHEN jsonb_typeof(a.metadata->'Company'->'Members') = 'array' THEN a.metadata->'Company'->'Members'
+						ELSE '[]'::jsonb
+					END
+				) m
 				WHERE m->>'account_id' = $1
 		  )
 	`, memberID)

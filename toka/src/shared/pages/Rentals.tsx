@@ -146,7 +146,6 @@ export function Rentals() {
  }, [contractsRaw, leads, properties]);
 
  // State for filtering / sorting
- const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao'>('Todos');
  const [statusFilter, setStatusFilter] = useState<'Todos' | 'Ativos'>('Todos');
  const [sortBy, setSortBy] = useState<'Inquilino' | 'Valor'>('Inquilino');
  const [searchInput, setSearchInput] = useState('');
@@ -1611,8 +1610,6 @@ export function Rentals() {
  formatCurrency={formatCurrency}
  searchInput={searchInput}
  setSearchInput={setSearchInput}
- contractTypeFilter={contractTypeFilter}
- setContractTypeFilter={setContractTypeFilter}
  statusFilter={statusFilter}
  setStatusFilter={setStatusFilter}
  sortBy={sortBy}

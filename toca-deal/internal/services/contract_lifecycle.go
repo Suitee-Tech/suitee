@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/indices"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 )
 
@@ -456,6 +457,18 @@ func (s *ContractService) ReadjustContract(ctx context.Context, tenantID, contra
 	}
 	if req.NextAdjustment != "" {
 		c.NextAdjustment = req.NextAdjustment
+	} else {
+		refDay := req.EffectiveFrom
+		if refDay.IsZero() {
+			refDay = time.Now()
+		}
+		if curNext, perr := time.Parse("2006-01-02", strings.TrimSpace(c.NextAdjustment)); perr == nil {
+			if !refDay.Before(curNext) {
+				c.NextAdjustment = curNext.AddDate(1, 0, 0).Format("2006-01-02")
+			}
+		} else if strings.TrimSpace(c.NextAdjustment) == "" && c.AutoAdjust {
+			c.NextAdjustment = refDay.AddDate(1, 0, 0).Format("2006-01-02")
+		}
 	}
 
 	evt := pkgevents.ContractReadjustedEvent{
@@ -691,6 +704,11 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 		},
 	}
 	if err := s.saveContractWithEvents(ctx, original, false, evt); err != nil {
+		// Compensate so a partial save failure never leaves an orphan DRAFT
+		// amendment blocking subsequent amendment attempts.
+		if delErr := s.contractRepo.Delete(ctx, amendment.ID, tenantID); delErr != nil {
+			log.Printf("WARN: failed to roll back orphan amendment %s after original update failure: %v", amendment.ID, delErr)
+		}
 		return nil, err
 	}
 
@@ -908,6 +926,11 @@ func (s *ContractService) RunAutoReadjustments(ctx context.Context, today time.T
 	if err != nil {
 		return 0, fmt.Errorf("list auto-adjust due: %w", err)
 	}
+	type cachedSeriesQuote struct {
+		val float64
+		ok  bool
+	}
+	seriesCache := make(map[int]cachedSeriesQuote)
 	count := 0
 	for _, c := range all {
 		if c == nil || !c.AutoAdjust || !c.IsActive() {
@@ -919,6 +942,22 @@ func (s *ContractService) RunAutoReadjustments(ctx context.Context, today time.T
 			continue
 		}
 		indexValue := defaultIndexValue
+		if s.autoReadjustQuotes != nil {
+			if code, supported := indices.SeriesCodeForIndex(c.AdjustIndex); supported {
+				cached, seen := seriesCache[code]
+				if !seen {
+					if q, qerr := s.autoReadjustQuotes.FetchAccumulated12M(ctx, code); qerr == nil && q > 0 {
+						cached = cachedSeriesQuote{val: q, ok: true}
+					} else if qerr != nil {
+						log.Printf("auto-readjust: quote lookup failed for contract %s (%s): %v", c.ID, c.AdjustIndex, qerr)
+					}
+					seriesCache[code] = cached
+				}
+				if cached.ok {
+					indexValue = cached.val
+				}
+			}
+		}
 		if indexValue <= 0 {
 			log.Printf("auto-readjust: skipping contract %s — no default index value configured", c.ID)
 			continue

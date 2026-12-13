@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/app"
@@ -17,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 
 	_ "github.com/oginoino/toca-core/docs"
 	swaggerFiles "github.com/swaggo/files"
@@ -68,6 +70,9 @@ func SetupRouter(
 	// InternalOrMiddleware + RejectFunctionalRole("cliente").
 	// Dependencies
 	propertyHandler := NewPropertyHandler(propertyService, storageSvc, eventBus)
+	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
+		propertyHandler.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
+	}
 	partnershipHandler := NewPartnershipHandler(partnershipService)
 	healthHandler := NewHealthHandler()
 	settingsHandler := NewSettingsHandler(settingsService)

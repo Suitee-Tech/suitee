@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/opserrors"
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
@@ -245,7 +246,11 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		if errors.Is(err, services.ErrInvalidInspector) {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrInvalidInspector) || errors.Is(err, services.ErrInvalidInspectionStatus) {
 			response.ValidationError(c, err.Error())
 			return
 		}

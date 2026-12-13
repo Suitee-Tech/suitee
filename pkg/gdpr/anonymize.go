@@ -24,14 +24,44 @@ package gdpr
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/oginoino/toca/pkg/logger"
 )
+
+var (
+	releasePepperOnce sync.Once
+	releasePepperVal  string
+)
+
+func resolveAnonPepper() string {
+	if pepper := os.Getenv("LGPD_ANON_PEPPER"); pepper != "" {
+		return pepper
+	}
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv("APP_MODE")))
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	if mode == "release" || env == "production" || env == "prod" {
+		releasePepperOnce.Do(func() {
+			var buf [32]byte
+			if _, err := rand.Read(buf[:]); err == nil {
+				releasePepperVal = hex.EncodeToString(buf[:])
+			} else {
+				releasePepperVal = fmt.Sprintf("ephemeral-%d", os.Getpid())
+			}
+			logger.Warn("lgpd.anon_pepper_missing",
+				"event", "lgpd.anon_pepper_missing",
+				"hint", "configure LGPD_ANON_PEPPER in production")
+		})
+		return releasePepperVal
+	}
+	return "toca-lgpd-default-pepper-rotate-me" // dev fallback only
+}
 
 const (
 	// AnonPrefix marks values produced by HashIdentifier. UI / reports
@@ -49,10 +79,7 @@ const (
 // fits in TEXT columns. Deterministic: same input always maps to the
 // same output, which keeps audit/billing joins working.
 func HashIdentifier(raw string) string {
-	pepper := os.Getenv("LGPD_ANON_PEPPER")
-	if pepper == "" {
-		pepper = "toca-lgpd-default-pepper-rotate-me" // dev fallback only
-	}
+	pepper := resolveAnonPepper()
 	sum := sha256.Sum256([]byte(pepper + ":" + raw))
 	return AnonPrefix + hex.EncodeToString(sum[:16]) // 32 hex chars
 }

@@ -87,13 +87,29 @@ func (s *LeadService) AcceptAssignment(ctx context.Context, leadID, brokerID str
 	}
 
 	oldStatus := l.Status
-	l.Status = lead.LeadStatusContacted
-	// ExpiresAt zera — o SLA de aceite foi cumprido. SLA de primeiro
-	// contato (1h) é responsabilidade de outro worker e usa AssignedAt
-	// como referência. Manter AssignedAt para histórico.
-	l.ExpiresAt = time.Time{}
-	if err := s.repo.Update(ctx, l); err != nil {
+	expected := &lead.LeadExpectedVersion{
+		UpdatedSeq: &l.UpdatedSeq,
+	}
+	if !l.UpdatedAt.IsZero() {
+		u := l.UpdatedAt
+		expected.UpdatedAt = &u
+	}
+	// CAS prevents overwriting concurrent SLA expiry or reassignment.
+	patched, ok, err := s.repo.Patch(ctx, l.ID, tenantID, expected, map[string]interface{}{
+		"Status":    lead.LeadStatusContacted,
+		"ExpiresAt": time.Time{},
+	})
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("lead status %q changed concurrently during acceptance", l.Status)
+	}
+	if patched != nil {
+		l = patched
+	} else {
+		l.Status = lead.LeadStatusContacted
+		l.ExpiresAt = time.Time{}
 	}
 
 	if s.historyRepo != nil {
@@ -188,14 +204,32 @@ func (s *LeadService) RejectAssignment(ctx context.Context, leadID, brokerID, re
 
 	oldStatus := l.Status
 	previousBroker := l.AssignedBrokerID
+	expected := &lead.LeadExpectedVersion{
+		UpdatedSeq: &l.UpdatedSeq,
+	}
+	if !l.UpdatedAt.IsZero() {
+		u := l.UpdatedAt
+		expected.UpdatedAt = &u
+	}
 
-	l.Status = lead.LeadStatusNew
-	l.AssignedBrokerID = ""
-	l.ExpiresAt = time.Time{}
-	// AssignedAt fica preservado em histórico via RouletteHistory —
-	// não zeramos para evitar perder métrica de tempo da primeira atribuição.
-	if err := s.repo.Update(ctx, l); err != nil {
+	// CAS prevents overwriting concurrent acceptance or SLA escalation.
+	patched, ok, err := s.repo.Patch(ctx, l.ID, tenantID, expected, map[string]interface{}{
+		"Status":           lead.LeadStatusNew,
+		"AssignedBrokerID": "",
+		"ExpiresAt":        time.Time{},
+	})
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("lead status %q changed concurrently during rejection", l.Status)
+	}
+	if patched != nil {
+		l = patched
+	} else {
+		l.Status = lead.LeadStatusNew
+		l.AssignedBrokerID = ""
+		l.ExpiresAt = time.Time{}
 	}
 
 	if s.historyRepo != nil {

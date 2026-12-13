@@ -150,11 +150,11 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	permissionProvider := pkgauth.NewCorePermissionProvider(clients.NewCoreClient())
 	requireMessagesRead := pkgauth.RequirePermission(permissionProvider, "messages:read")
 
-	// Autocomplete endpoint
-	v1.GET("/autocomplete", authMiddleware, requireMessagesRead, msgHandler.Autocomplete)
+	// Autocomplete e busca global: superfícies do tenant fechadas ao `cliente`.
+	v1.GET("/autocomplete", authMiddleware, pkgauth.RejectFunctionalRole("cliente"), requireMessagesRead, msgHandler.Autocomplete)
 
 	// Authenticated messaging endpoints
-	v1.GET("/messages/search", authMiddleware, requireMessagesRead, msgHandler.SearchMessages)
+	v1.GET("/messages/search", authMiddleware, pkgauth.RejectFunctionalRole("cliente"), requireMessagesRead, msgHandler.SearchMessages)
 
 	// Superfícies do TENANT: criar e listar todos os canais. Continuam fechadas
 	// ao `cliente` do portal (P0/A11).
@@ -181,7 +181,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	{
 		channels.GET("/mine", msgHandler.ListMyChannels)
 		channels.GET("/:id", msgHandler.GetChannel)
-		channels.PATCH("/:id", msgHandler.UpdateChannel)
+		channels.PATCH("/:id", pkgauth.RejectFunctionalRole("cliente"), msgHandler.UpdateChannel)
 		channels.POST("/:id/messages", msgHandler.SendMessage)
 		channels.POST("/:id/messages/upload", msgHandler.UploadAttachment)
 		channels.GET("/:id/messages/attachments/:attachmentId/download", msgHandler.DownloadAttachment)

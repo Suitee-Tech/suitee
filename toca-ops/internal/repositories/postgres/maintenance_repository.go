@@ -57,10 +57,16 @@ func (r *maintenanceRepository) GetByID(ctx context.Context, tenantID, id string
 }
 
 func (r *maintenanceRepository) Update(ctx context.Context, m *maintenance.MaintenanceTicket) error {
-	m.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(m)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), m.ID, m.TenantID)
-	return err
+	return lockAndUpdateMetadata(
+		ctx,
+		r.db,
+		"ops.maintenance",
+		m.ID,
+		m.TenantID,
+		&m.UpdatedAt,
+		func() ([]byte, error) { return json.Marshal(m) },
+		nil,
+	)
 }
 
 func (r *maintenanceRepository) Delete(ctx context.Context, tenantID, id string) error {

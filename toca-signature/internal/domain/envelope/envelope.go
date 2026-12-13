@@ -193,16 +193,38 @@ func NewWithKind(tenantID, contractID, dealID, environment string, kind Envelope
 // SIGNED não volta para VIEWED se a Clicksign reentregar o evento de view
 // fora de ordem). Retorna o signer atualizado ou nil se a chave não casa.
 func (e *SignatureEnvelope) MarkSignerViewed(clicksignKey string, viewedAt time.Time) *Signer {
+	if strings.TrimSpace(clicksignKey) == "" {
+		return nil
+	}
 	for i := range e.Signers {
 		if e.Signers[i].ClicksignSignerKey == clicksignKey {
-			if e.Signers[i].Status == SignerStatusPending {
-				e.Signers[i].Status = SignerStatusViewed
-				e.UpdatedAt = time.Now()
-			}
-			return &e.Signers[i]
+			return e.markSignerViewedAt(i)
 		}
 	}
 	return nil
+}
+
+// MarkSignerViewedByEmail marca o signatário como VIEWED buscando por email (case-insensitive)
+// quando a chave do provedor não corresponde exatamente.
+func (e *SignatureEnvelope) MarkSignerViewedByEmail(email string, _ time.Time) *Signer {
+	lower := strings.ToLower(strings.TrimSpace(email))
+	if lower == "" {
+		return nil
+	}
+	for i := range e.Signers {
+		if strings.ToLower(strings.TrimSpace(e.Signers[i].Email)) == lower {
+			return e.markSignerViewedAt(i)
+		}
+	}
+	return nil
+}
+
+func (e *SignatureEnvelope) markSignerViewedAt(idx int) *Signer {
+	if e.Signers[idx].Status == SignerStatusPending {
+		e.Signers[idx].Status = SignerStatusViewed
+		e.UpdatedAt = time.Now()
+	}
+	return &e.Signers[idx]
 }
 
 // MarkSignerSigned localiza o signer pela ClicksignSignerKey e o marca como
@@ -222,6 +244,13 @@ func (e *SignatureEnvelope) MarkSignerSigned(clicksignKey string, signedAt time.
 // MarkRefused marca o envelope inteiro como REFUSED e o signer (se identificado)
 // como REFUSED. Se clicksignKey for vazio, apenas o envelope é marcado.
 func (e *SignatureEnvelope) MarkRefused(clicksignKey, _ string) *Signer {
+	return e.MarkRefusedWithEmailFallback(clicksignKey, "", "")
+}
+
+// MarkRefusedWithEmailFallback marca o envelope como REFUSED tentando casar o
+// signatário por clicksignKey e, caso não encontre, por email (case-insensitive)
+// antes de travar o envelope como terminal.
+func (e *SignatureEnvelope) MarkRefusedWithEmailFallback(clicksignKey, email, _ string) *Signer {
 	if e.IsTerminal() {
 		return nil
 	}
@@ -232,6 +261,17 @@ func (e *SignatureEnvelope) MarkRefused(clicksignKey, _ string) *Signer {
 			if e.Signers[i].ClicksignSignerKey == clicksignKey {
 				e.Signers[i].Status = SignerStatusRefused
 				sig = &e.Signers[i]
+			}
+		}
+	}
+	if sig == nil {
+		lower := strings.ToLower(strings.TrimSpace(email))
+		if lower != "" {
+			for i := range e.Signers {
+				if strings.ToLower(strings.TrimSpace(e.Signers[i].Email)) == lower {
+					e.Signers[i].Status = SignerStatusRefused
+					sig = &e.Signers[i]
+				}
 			}
 		}
 	}

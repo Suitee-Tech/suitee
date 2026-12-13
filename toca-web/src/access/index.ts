@@ -1,5 +1,5 @@
 import type { Access, FieldAccess, PayloadRequest, TypedUser, Where } from 'payload'
-import { getSiteSlugFromHost, getPublicSiteSuffix } from '@/lib/site-host'
+import { getCustomDomainHost, getSiteSlugFromHost, getPublicSiteSuffix } from '@/lib/site-host'
 import { getInternalServiceUser } from './internal-auth'
 
 export function isSuperAdminUser(user: unknown): boolean {
@@ -53,7 +53,16 @@ function publicTenantSlug(req: PayloadRequest): string | null {
  */
 async function publicTenantDocId(req: PayloadRequest): Promise<number | string | null> {
   const slug = publicTenantSlug(req)
-  if (!slug) {
+  const host = req.headers.get('host')
+  let customDomain: string | null = null
+  if (!slug && host) {
+    try {
+      customDomain = getCustomDomainHost(host, getPublicSiteSuffix())
+    } catch {
+      customDomain = null
+    }
+  }
+  if (!slug && !customDomain) {
     return null
   }
 
@@ -64,9 +73,14 @@ async function publicTenantDocId(req: PayloadRequest): Promise<number | string |
       limit: 1,
       overrideAccess: true,
       pagination: false,
-      where: {
-        and: [{ slug: { equals: slug } }, { enabled: { equals: true } }],
-      },
+      where: slug
+        ? { and: [{ slug: { equals: slug } }, { enabled: { equals: true } }] }
+        : {
+            and: [
+              { enabled: { equals: true } },
+              { or: [{ domain: { equals: customDomain! } }, { 'domains.domain': { equals: customDomain! } }] },
+            ],
+          },
     })
 
     return result.docs[0]?.id ?? null

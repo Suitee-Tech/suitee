@@ -31,6 +31,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
+	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/gdpr"
@@ -41,10 +42,15 @@ import (
 type LGPDHandler struct {
 	authService  *service.AuthService
 	prefsService *service.PreferencesService
+	config       *app.Config
 }
 
-func NewLGPDHandler(authSvc *service.AuthService, prefsSvc *service.PreferencesService) *LGPDHandler {
-	return &LGPDHandler{authService: authSvc, prefsService: prefsSvc}
+func NewLGPDHandler(authSvc *service.AuthService, prefsSvc *service.PreferencesService, cfgs ...*app.Config) *LGPDHandler {
+	var cfg *app.Config
+	if len(cfgs) > 0 {
+		cfg = cfgs[0]
+	}
+	return &LGPDHandler{authService: authSvc, prefsService: prefsSvc, config: cfg}
 }
 
 // PersonalDataResponse — shape do payload retornado por GET
@@ -287,6 +293,14 @@ func (h *LGPDHandler) DeleteMyAccount(c *gin.Context) {
 		})
 		return
 	}
+
+	if h.authService != nil {
+		accessToken, _ := c.Get("auth_token")
+		tokenStr, _ := accessToken.(string)
+		h.authService.FinalizeAccountDeletion(c.Request.Context(), userID, tokenStr)
+	}
+	clearRefreshCookieWithConfig(c, h.config, false)
+	clearRefreshCookieWithConfig(c, h.config, true)
 
 	response.Success(c, "Account anonymized. Você foi deslogado.", gin.H{
 		"summary":       domainSummary,

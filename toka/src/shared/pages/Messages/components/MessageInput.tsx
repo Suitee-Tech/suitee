@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useEffect, useState } from "react";
 import {
   Send,
@@ -120,9 +121,9 @@ export function MessageInput({
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>
             Sessão WhatsApp desconectada — a mensagem não será entregue.{" "}
-            <a href="/configuracoes?tab=integrations" className="underline font-medium hover:opacity-80">
+            <Link to="/configuracoes?tab=integrations" className="underline font-medium hover:opacity-80">
               Reconectar em Configurações
-            </a>
+            </Link>
           </span>
         </div>
       </div>

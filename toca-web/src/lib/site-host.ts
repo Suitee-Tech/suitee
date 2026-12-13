@@ -216,6 +216,32 @@ export function internalSitePath(slug: string, pathname = '/'): string {
   return pathname === '/' ? base : `${base}${pathname.startsWith('/') ? pathname : `/${pathname}`}`
 }
 
+const CUSTOM_DOMAIN_PATTERN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+
+export function isValidPublicCustomDomain(hostname: string, suffix?: string): boolean {
+  const host = hostname.trim().toLowerCase()
+  if (!CUSTOM_DOMAIN_PATTERN.test(host)) {
+    return false
+  }
+  if (host === 'localhost' || host.endsWith('.localhost')) {
+    return false
+  }
+  const siteSuffix = suffix ? normalizeSiteHostSuffix(suffix) : getPublicSiteSuffix()
+  if (host === siteSuffix || host.endsWith(`.${siteSuffix}`)) {
+    return false
+  }
+  return true
+}
+
+export function getCustomDomainHost(rawHost: string | null | undefined, suffix?: string): string | null {
+  const normalizedHost = normalizeHostHeader(rawHost)
+  if (!normalizedHost) {
+    return null
+  }
+  const hostname = hostnameFromHost(normalizedHost)
+  return isValidPublicCustomDomain(hostname, suffix) ? hostname : null
+}
+
 export function isInternalSitePath(pathname: string): boolean {
   return pathname === '/site' || pathname.startsWith('/site/')
 }

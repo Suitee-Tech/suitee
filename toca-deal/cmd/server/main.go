@@ -404,8 +404,11 @@ func main() {
 	if services.Contract != nil {
 		if interval := autoReadjustInterval(); interval > 0 {
 			defaultIdx := autoReadjustDefaultIndex()
-			if defaultIdx == 0 && os.Getenv("AUTO_READJUST_BCB_FETCH") == "true" {
-				defaultIdx = fetchBCBDefaultIndex(reconcileCtx)
+			if os.Getenv("AUTO_READJUST_BCB_FETCH") == "true" {
+				services.Contract.WithAutoReadjustQuoteFetcher(indices.NewBCBClient(indices.WithTimeout(5 * time.Second)))
+				if defaultIdx == 0 {
+					defaultIdx = fetchBCBDefaultIndex(reconcileCtx)
+				}
 			}
 			services.Contract.RunAutoReadjustLoop(reconcileCtx, interval, defaultIdx)
 			switch {

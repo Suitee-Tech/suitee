@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
@@ -608,7 +607,7 @@ func (s *ManagedBillService) mutateWithoutBalance(ctx context.Context, tenantID,
 
 func (s *ManagedBillService) runManagedBillTx(ctx context.Context, work func(context.Context) error) error {
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
-		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error { return work(database.WithTx(ctx, tx)) })
+		return runInServiceOrFallbackTx(ctx, s.db, work)
 	}
 	if s.atomicTxRunner != nil && database.TxFromCtx(ctx) == nil {
 		return s.atomicTxRunner(ctx, work)

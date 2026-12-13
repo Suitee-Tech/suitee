@@ -10,10 +10,16 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-sites/internal/client/core"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 )
+
+type atomicOutboxListingRepo interface {
+	UpsertWithOutbox(ctx context.Context, l *site.Listing, docID string, buildEvent func(saved *site.Listing) events.Event) (*site.Listing, error)
+	MarkUnpublishedWithOutbox(ctx context.Context, tenantID, propertyID string, buildEvent func(l *site.Listing) events.Event) (*site.Listing, error)
+}
 
 // SyncService materializa a regra de publicação na vitrine:
 //
@@ -180,10 +186,30 @@ func (s *SyncService) publish(ctx context.Context, siteRec *site.Site, property 
 	}
 
 	var (
-		projection *site.Listing
-		saved      *site.Listing
-		docID      string
+		projection        *site.Listing
+		saved             *site.Listing
+		docID             string
+		publishedViaOutbox bool
 	)
+	_, isNopBus := s.bus.(nopPublisher)
+	atomicRepo, hasAtomicOutbox := s.listings.(atomicOutboxListingRepo)
+	useAtomicOutbox := hasAtomicOutbox && s.bus != nil && !isNopBus
+
+	buildPublishedEvent := func(savedRec *site.Listing) events.Event {
+		return contracts.SiteListingPublishedEvent{
+			EventIDVal: uuid.New().String(),
+			Data: contracts.SiteListingPublishedEventPayload{
+				SiteID:     siteRec.ID,
+				TenantID:   siteRec.TenantID,
+				ListingID:  savedRec.ID,
+				PropertyID: property.ID,
+				SeoSlug:    savedRec.SeoSlug,
+				PublicURL:  savedRec.PublicURL(s.publicBaseURL(siteRec)),
+				Timestamp:  s.now().Format(time.RFC3339),
+			},
+		}
+	}
+
 	// Corrida de slug: dois imóveis com o mesmo título podem escolher o mesmo
 	// candidato entre o SELECT de disponibilidade e o INSERT. O índice único
 	// do banco vence; recalculamos o sufixo e regravamos a projeção/Payload.
@@ -197,9 +223,17 @@ func (s *SyncService) publish(ctx context.Context, siteRec *site.Site, property 
 			return wrap("publicar listing no Payload", err)
 		}
 
-		saved, err = s.listings.Upsert(ctx, projection)
-		if err == nil {
-			break
+		if !wasPublished && useAtomicOutbox {
+			saved, err = atomicRepo.UpsertWithOutbox(ctx, projection, docID, buildPublishedEvent)
+			if err == nil {
+				publishedViaOutbox = true
+				break
+			}
+		} else {
+			saved, err = s.listings.Upsert(ctx, projection)
+			if err == nil {
+				break
+			}
 		}
 		if errors.Is(err, site.ErrSlugTaken) && (existing == nil || existing.SeoSlug == "") && attempt < 5 {
 			seoSlug, err = s.uniqueSeoSlug(ctx, siteRec.TenantID, property.ID, property.Title)
@@ -213,7 +247,7 @@ func (s *SyncService) publish(ctx context.Context, siteRec *site.Site, property 
 	if saved == nil {
 		return fmt.Errorf("não foi possível persistir projeção do imóvel %s após colisões de slug", property.ID)
 	}
-	if docID != "" {
+	if docID != "" && !publishedViaOutbox {
 		if err := s.listings.SetPayloadDocID(ctx, siteRec.TenantID, saved.ID, docID); err != nil {
 			return wrap("gravar doc id do Payload", err)
 		}
@@ -221,20 +255,12 @@ func (s *SyncService) publish(ctx context.Context, siteRec *site.Site, property 
 
 	// Só transição entra no bus: cada re-sync de um anúncio já publicado não
 	// pode gerar notificação duplicada para a imobiliária.
-	if !wasPublished {
-		event := contracts.SiteListingPublishedEvent{
-			EventIDVal: uuid.New().String(),
-			Data: contracts.SiteListingPublishedEventPayload{
-				SiteID:     siteRec.ID,
-				TenantID:   siteRec.TenantID,
-				ListingID:  saved.ID,
-				PropertyID: property.ID,
-				SeoSlug:    seoSlug,
-				PublicURL:  saved.PublicURL(s.publicBaseURL(siteRec)),
-				Timestamp:  s.now().Format(time.RFC3339),
-			},
-		}
-		if err := s.bus.PublishReliable(ctx, event); err != nil {
+	if !wasPublished && !publishedViaOutbox {
+		if err := s.bus.PublishReliable(ctx, buildPublishedEvent(saved)); err != nil {
+			// Compensa se não houver repositório transacional: não deixar `published` sem evento.
+			if _, rbErr := s.listings.MarkUnpublished(ctx, siteRec.TenantID, property.ID); rbErr != nil {
+				log.Printf("[toca-sites] falha ao compensar listing publicado após erro de outbox property=%s: %v", property.ID, rbErr)
+			}
 			return wrap("publicar site.listing.published", err)
 		}
 	}
@@ -259,27 +285,48 @@ func (s *SyncService) unpublish(ctx context.Context, siteRec *site.Site, propert
 		}
 	}
 
-	if _, err := s.listings.MarkUnpublished(ctx, siteRec.TenantID, propertyID); err != nil {
-		if errors.Is(err, site.ErrNotFound) {
-			return nil
-		}
-		return wrap("despublicar projeção local", err)
-	}
-
-	if wasPublished {
-		event := contracts.SiteListingUnpublishedEvent{
+	buildUnpublishedEvent := func(l *site.Listing) events.Event {
+		return contracts.SiteListingUnpublishedEvent{
 			EventIDVal: uuid.New().String(),
 			Data: contracts.SiteListingUnpublishedEventPayload{
 				SiteID:     siteRec.ID,
 				TenantID:   siteRec.TenantID,
-				ListingID:  existing.ID,
+				ListingID:  l.ID,
 				PropertyID: propertyID,
 				Reason:     reason,
 				Timestamp:  s.now().Format(time.RFC3339),
 			},
 		}
-		if err := s.bus.PublishReliable(ctx, event); err != nil {
-			return wrap("publicar site.listing.unpublished", err)
+	}
+
+	_, isNopBus := s.bus.(nopPublisher)
+	atomicRepo, hasAtomicOutbox := s.listings.(atomicOutboxListingRepo)
+	useAtomicOutbox := hasAtomicOutbox && s.bus != nil && !isNopBus
+
+	if wasPublished && useAtomicOutbox {
+		if _, err := atomicRepo.MarkUnpublishedWithOutbox(ctx, siteRec.TenantID, propertyID, buildUnpublishedEvent); err != nil {
+			if errors.Is(err, site.ErrNotFound) {
+				return nil
+			}
+			return wrap("despublicar projeção local", err)
+		}
+	} else {
+		updated, err := s.listings.MarkUnpublished(ctx, siteRec.TenantID, propertyID)
+		if err != nil {
+			if errors.Is(err, site.ErrNotFound) {
+				return nil
+			}
+			return wrap("despublicar projeção local", err)
+		}
+		if wasPublished {
+			if err := s.bus.PublishReliable(ctx, buildUnpublishedEvent(updated)); err != nil {
+				// Compensa restaurando `published` se o repo não suporta TX atômica com outbox.
+				existing.Status = site.ListingPublished
+				if _, rbErr := s.listings.Upsert(ctx, existing); rbErr != nil {
+					log.Printf("[toca-sites] falha ao restaurar listing após erro de outbox property=%s: %v", propertyID, rbErr)
+				}
+				return wrap("publicar site.listing.unpublished", err)
+			}
 		}
 	}
 
@@ -327,7 +374,9 @@ func (s *SyncService) revalidate(slug string, paths ...string) {
 	if s.projection == nil || slug == "" {
 		return
 	}
-	_ = s.projection.Revalidate(context.Background(), slug, paths)
+	if err := s.projection.Revalidate(context.Background(), slug, paths); err != nil {
+		log.Printf("[toca-sites] revalidação ISR falhou slug=%s paths=%v: %v", slug, paths, err)
+	}
 }
 
 func buildListing(siteRec *site.Site, p *site.PropertySnapshot, seoSlug string, publishedAt time.Time) *site.Listing {

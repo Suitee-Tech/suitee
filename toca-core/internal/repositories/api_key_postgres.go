@@ -4,10 +4,57 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca/pkg/database"
 )
+
+// apiKeyMetadata preserva o KeyHash (`json:"-"` no modelo de domínio) dentro do
+// JSONB em core.api_keys.metadata, espelhando webhookMetadata.
+type apiKeyMetadata struct {
+	ID        interface{} `json:"id,omitempty"`
+	TenantID  string      `json:"tenant_id"`
+	Name      string      `json:"name"`
+	KeyPrefix string      `json:"keyPrefix"`
+	KeyHash   string      `json:"key_hash"`
+	Scopes    []string    `json:"scopes"`
+	IsActive  bool        `json:"isActive"`
+	LastUsed  time.Time   `json:"lastUsed"`
+	ExpiresAt time.Time   `json:"expiresAt"`
+}
+
+func toAPIKeyMetadata(k *settings.APIKey) apiKeyMetadata {
+	return apiKeyMetadata{
+		ID:        k.ID,
+		TenantID:  k.TenantID,
+		Name:      k.Name,
+		KeyPrefix: k.KeyPrefix,
+		KeyHash:   k.KeyHash,
+		Scopes:    k.Scopes,
+		IsActive:  k.IsActive,
+		LastUsed:  k.LastUsed,
+		ExpiresAt: k.ExpiresAt,
+	}
+}
+
+func (m apiKeyMetadata) toDomain(rowID string) settings.APIKey {
+	k := settings.APIKey{
+		ID:        m.ID,
+		TenantID:  m.TenantID,
+		Name:      m.Name,
+		KeyPrefix: m.KeyPrefix,
+		KeyHash:   m.KeyHash,
+		Scopes:    m.Scopes,
+		IsActive:  m.IsActive,
+		LastUsed:  m.LastUsed,
+		ExpiresAt: m.ExpiresAt,
+	}
+	if idMeta, ok := k.ID.(string); !ok || idMeta == "" {
+		k.ID = rowID
+	}
+	return k
+}
 
 type apiKeyPostgresRepository struct {
 	db *database.PostgresDB
@@ -18,10 +65,12 @@ func NewAPIKeyPostgresRepository(db *database.PostgresDB) settings.APIKeyReposit
 }
 
 func (r *apiKeyPostgresRepository) Create(ctx context.Context, key *settings.APIKey) error {
-	metadata, _ := json.Marshal(key)
+	metadata, err := json.Marshal(toAPIKeyMetadata(key))
+	if err != nil {
+		return err
+	}
 	query := `INSERT INTO core.api_keys (tenant_id, metadata) VALUES ($1, $2) RETURNING id`
-	err := r.db.QueryRowContext(ctx, query, key.TenantID, metadata).Scan(&key.ID)
-	return err
+	return r.db.QueryRowContext(ctx, query, key.TenantID, string(metadata)).Scan(&key.ID)
 }
 
 func (r *apiKeyPostgresRepository) ListByTenantID(ctx context.Context, tenantID string) ([]settings.APIKey, error) {
@@ -43,17 +92,11 @@ func (r *apiKeyPostgresRepository) ListByTenantID(ctx context.Context, tenantID 
 		if err := rows.Scan(&id, &metadata); err != nil {
 			return nil, err
 		}
-		var k settings.APIKey
-		if err := json.Unmarshal(metadata, &k); err != nil {
+		var m apiKeyMetadata
+		if err := json.Unmarshal(metadata, &m); err != nil {
 			return nil, err
 		}
-		// O metadata é gravado antes do RETURNING, então `id` costuma vir null:
-		// sem esta checagem (nil-safe) a listagem devolvia "id": null e a
-		// revogação pela UI era impossível.
-		if idMeta, ok := k.ID.(string); !ok || idMeta == "" {
-			k.ID = id
-		}
-		out = append(out, k)
+		out = append(out, m.toDomain(id))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

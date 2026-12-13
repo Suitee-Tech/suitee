@@ -84,10 +84,11 @@ type DeepseekChatUsage struct {
 }
 
 type DeepseekClient struct {
-	httpClient *clients.HTTPClient
-	apiKey     string
-	model      string
-	thinking   *deepseekThinking
+	httpClient   *clients.HTTPClient
+	streamClient *clients.HTTPClient
+	apiKey       string
+	model        string
+	thinking     *deepseekThinking
 }
 
 func NewDeepseekClient(apiKey, baseURL, model string, timeout time.Duration) *DeepseekClient {
@@ -99,17 +100,33 @@ func NewDeepseekClient(apiKey, baseURL, model string, timeout time.Duration) *De
 		thinking = &deepseekThinking{Type: "disabled"}
 	}
 
-	httpClient := clients.NewHTTPClient(strings.TrimRight(baseURL, "/"),
+	cleanBase := strings.TrimRight(baseURL, "/")
+	authHeaders := func(h http.Header) {
+		h.Set("Authorization", "Bearer "+apiKey)
+	}
+	httpClient := clients.NewHTTPClient(cleanBase,
 		clients.WithTimeout(timeout),
-		clients.WithHeaders(func(h http.Header) {
-			h.Set("Authorization", "Bearer "+apiKey)
-		}),
+		clients.WithHeaders(authHeaders),
 	)
+	// SSE streaming must NOT use http.Client.Timeout (total body deadline), which
+	// aborts active streams past 120s. Instead bound header negotiation and rely on
+	// request context for lifecycle cancellation.
+	streamClient := clients.NewHTTPClient(cleanBase,
+		clients.WithTimeout(0),
+		clients.WithHeaders(authHeaders),
+	)
+	if timeout > 0 {
+		streamClient.HTTPClient.Transport = &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			ResponseHeaderTimeout: timeout,
+		}
+	}
 	return &DeepseekClient{
-		httpClient: httpClient,
-		apiKey:     apiKey,
-		model:      model,
-		thinking:   thinking,
+		httpClient:   httpClient,
+		streamClient: streamClient,
+		apiKey:       apiKey,
+		model:        model,
+		thinking:     thinking,
 	}
 }
 
@@ -176,7 +193,11 @@ func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, t
 		Thinking:    c.thinking,
 	}
 
-	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
+	sc := c.streamClient
+	if sc == nil {
+		sc = c.httpClient
+	}
+	resp, err := sc.Do(ctx, http.MethodPost, "/chat/completions", req)
 	if err != nil {
 		return DeepseekMessage{}, DeepseekChatUsage{}, err
 	}
@@ -204,7 +225,11 @@ func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, t
 // doBlocking executa uma requisição não-streaming e devolve a primeira choice.
 // Compartilhado por ChatJSON (ver Chat/ChatNoTools, que mantêm o corpo próprio).
 func (c *DeepseekClient) doBlocking(ctx context.Context, req deepseekChatRequest) (DeepseekMessage, DeepseekChatUsage, error) {
-	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
+	sc := c.streamClient
+	if sc == nil {
+		sc = c.httpClient
+	}
+	resp, err := sc.Do(ctx, http.MethodPost, "/chat/completions", req)
 	if err != nil {
 		return DeepseekMessage{}, DeepseekChatUsage{}, err
 	}
@@ -261,7 +286,11 @@ func (c *DeepseekClient) ChatStream(
 		Thinking:    c.thinking,
 	}
 
-	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
+	sc := c.streamClient
+	if sc == nil {
+		sc = c.httpClient
+	}
+	resp, err := sc.Do(ctx, http.MethodPost, "/chat/completions", req)
 	if err != nil {
 		return DeepseekMessage{}, DeepseekChatUsage{}, err
 	}
@@ -362,7 +391,11 @@ func (c *DeepseekClient) ChatNoTools(ctx context.Context, messages []DeepseekMes
 		Thinking:    c.thinking,
 	}
 
-	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
+	sc := c.streamClient
+	if sc == nil {
+		sc = c.httpClient
+	}
+	resp, err := sc.Do(ctx, http.MethodPost, "/chat/completions", req)
 	if err != nil {
 		return DeepseekMessage{}, DeepseekChatUsage{}, err
 	}

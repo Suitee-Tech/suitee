@@ -190,21 +190,28 @@ func scanPropertySummary(row interface {
 	); err != nil {
 		return nil, err
 	}
-	decodePropertySummaryJSON(&scanned)
+	if err := decodePropertySummaryJSON(&scanned); err != nil {
+		return nil, err
+	}
 	return &scanned.summary, nil
 }
 
 // decodePropertySummaryJSON desserializa os campos JSON da projeção.
-func decodePropertySummaryJSON(scanned *propertySummaryRow) {
+func decodePropertySummaryJSON(scanned *propertySummaryRow) error {
 	if scanned == nil {
-		return
+		return nil
 	}
 	if scanned.amenitiesJSON != "" {
-		_ = json.Unmarshal([]byte(scanned.amenitiesJSON), &scanned.summary.Amenities)
+		if err := json.Unmarshal([]byte(scanned.amenitiesJSON), &scanned.summary.Amenities); err != nil {
+			return err
+		}
 	}
 	if scanned.imagesJSON != "" {
-		_ = json.Unmarshal([]byte(scanned.imagesJSON), &scanned.summary.Images)
+		if err := json.Unmarshal([]byte(scanned.imagesJSON), &scanned.summary.Images); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func (r *propertyPostgresRepository) GetSummaryByID(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error) {
@@ -313,7 +320,9 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 		); err != nil {
 			return nil, err
 		}
-		decodePropertySummaryJSON(&scanned)
+		if err := decodePropertySummaryJSON(&scanned); err != nil {
+			return nil, err
+		}
 		if len(availableForRaw) > 0 {
 			if err := json.Unmarshal(availableForRaw, &scanned.summary.AvailableFor); err != nil {
 				return nil, fmt.Errorf("decode property available_for: %w", err)
@@ -541,7 +550,9 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 		); err != nil {
 			return nil, err
 		}
-		decodePropertySummaryJSON(&scanned)
+		if err := decodePropertySummaryJSON(&scanned); err != nil {
+			return nil, err
+		}
 		// Vitrine (busca do portal): sem identificação exata do imóvel.
 		out = append(out, portal.MaskPropertyPrivacy(&scanned.summary))
 	}

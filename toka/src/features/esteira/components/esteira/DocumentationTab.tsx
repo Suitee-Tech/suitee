@@ -288,8 +288,9 @@ export function DocumentationTab({
         queryClient.invalidateQueries({ queryKey: ["deal-analysis-documents", tenantId, dealId] }),
       ]);
       toast.success(`Documento associado ao critério ${ANALYSIS_CRITERION_LABELS[criterion]} na Análise.`);
-    } catch {
+    } catch (err) {
       toast.error("Não foi possível associar o documento à análise.");
+      throw err;
     }
   };
 
@@ -1090,7 +1091,7 @@ export function DocumentationTab({
                           onOpenFormReview={() => openFormReview(item)}
                           onLinkToAnalysis={
                             item.partyId
-                              ? (criterion) => void linkItemToAnalysis(item, item.partyId!, criterion, linkedDocument)
+                              ? (criterion) => void linkItemToAnalysis(item, item.partyId!, criterion, linkedDocument).catch(() => {})
                               : undefined
                           }
                           onApprove={() => {

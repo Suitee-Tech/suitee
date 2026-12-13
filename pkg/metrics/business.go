@@ -395,11 +395,27 @@ func IncWhatsappSessionEvent(eventType string) {
 	incEventCounter(&commWhatsappSessionEventsTotal, eventType)
 }
 
-// SetWhatsappSessionsConnected atualiza o gauge de sessões CONNECTED.
-// Chame com o snapshot atual do total de sessões conectadas no tenant.
-// delta=+1 ao conectar, delta=-1 ao desconectar.
+// SetWhatsappSessionsConnected atualiza o gauge de sessões CONNECTED por delta,
+// garantindo que o contador nunca fique negativo em desconexões repetidas.
 func SetWhatsappSessionsConnected(delta int64) {
-	commWhatsappSessionsConnected.Add(delta)
+	for {
+		cur := commWhatsappSessionsConnected.Load()
+		next := cur + delta
+		if next < 0 {
+			next = 0
+		}
+		if commWhatsappSessionsConnected.CompareAndSwap(cur, next) {
+			return
+		}
+	}
+}
+
+// SetWhatsappSessionsConnectedCount grava o snapshot exato de sessões CONNECTED.
+func SetWhatsappSessionsConnectedCount(count int64) {
+	if count < 0 {
+		count = 0
+	}
+	commWhatsappSessionsConnected.Store(count)
 }
 
 // normalizeResult — clampa resultado para {success, error} (similar a normalizeTickResult).

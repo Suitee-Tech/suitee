@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +27,7 @@ import (
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
@@ -96,6 +98,9 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	}
 
 	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient, accountServiceRepo, credentialServiceRepo).WithDB(pgDB)
+	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
+		authService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
+	}
 	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
 
 	regService := service.NewRegistrationService(
@@ -103,7 +108,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		supabaseClient,
 		eventBus,
 		cfg,
-	)
+	).WithCredentialRepo(credentialServiceRepo)
 
 	// A lista de equipe e os avatares dos membros dos grupos precisam ler a
 	// conta/credencial de OUTROS membros — o que a RLS nega ao pool de aplicação
@@ -153,7 +158,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	approvalPolicyHandler := handlers.NewApprovalPolicyHandler(approvalPolicyService)
 	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
 	// direito ao esquecimento) virá em PR separado.
-	lgpdHandler := handlers.NewLGPDHandler(authService, prefsService)
+	lgpdHandler := handlers.NewLGPDHandler(authService, prefsService, cfg)
 
 	// Permission provider — Core fica em outro serviço, falamos com ele
 	// via HTTP. Cache interno do CorePermissionProvider lida com a

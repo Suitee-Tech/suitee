@@ -69,7 +69,7 @@ export function PermissionsProvider({
   const refreshSequenceRef = useRef(0);
   const currentScope = user?.current_company_id ?? "";
   const beginScopedRequest = useRequestScopeGuard(currentScope);
-  const { isRecovering: sessionRecovering, recover } = useSessionRecovery();
+  const { isRecovering: sessionRecovering, recover, hasProvider: hasRecoveryProvider } = useSessionRecovery();
 
   const refresh = useCallback(async () => {
     const isCurrentScope = beginScopedRequest();
@@ -111,11 +111,14 @@ export function PermissionsProvider({
           const canRetry = attempt < maxAttempts - 1 && isRecoverableStatus(status);
           if (!canRetry) throw error;
           if (status === 401) {
-            // A sessão pode ser renovável: tenta renovar antes de repetir. Se a
-            // renovação não estiver disponível (fora do provider) ou falhar, a
-            // tentativa seguinte ainda acontece — o estado vazio só é assumido
-            // depois de esgotar as tentativas, e não na primeira resposta 401.
-            await recover();
+            // A sessão pode ser renovável: tenta renovar antes de repetir. Se o
+            // SessionRecoveryProvider estiver ativo e recusar/falhar a renovação,
+            // não insistimos em novo 401. Fora do provider (ex.: testes isolados),
+            // mantém uma tentativa de retry.
+            const recovered = await recover();
+            if (hasRecoveryProvider && !recovered) {
+              throw error;
+            }
           }
           await new Promise((resolve) => setTimeout(resolve, recoveryRetryDelay(attempt)));
         }
@@ -131,7 +134,7 @@ export function PermissionsProvider({
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
-  }, [beginScopedRequest, currentScope, getMyPermissions, recover]);
+  }, [beginScopedRequest, currentScope, getMyPermissions, hasRecoveryProvider, recover]);
 
   useEffect(() => {
     refresh();

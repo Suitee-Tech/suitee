@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
@@ -31,6 +32,28 @@ type MessageHandler struct {
 
 func NewMessageHandler(service *service.MessageService) *MessageHandler {
 	return &MessageHandler{service: service}
+}
+
+func respondChannelError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, message.ErrForbidden):
+		response.Forbidden(c, "permission denied")
+	case errors.Is(err, message.ErrChannelNotFound),
+		strings.Contains(err.Error(), "channel not found"),
+		strings.Contains(err.Error(), "message not found"):
+		response.NotFound(c, err.Error())
+	case errors.Is(err, message.ErrInvalidAttachment),
+		errors.Is(err, message.ErrInvalidChannelInput):
+		response.ValidationError(c, err.Error())
+	case errors.Is(err, virusscan.ErrVirusFound):
+		response.UnprocessableEntity(c, "file rejected by virus scanner")
+	case errors.Is(err, virusscan.ErrScannerUnavailable):
+		response.Error(c, http.StatusServiceUnavailable, "antivirus scanner unavailable")
+	case strings.Contains(err.Error(), "only the sender can"):
+		response.Forbidden(c, err.Error())
+	default:
+		response.InternalError(c, err)
+	}
 }
 
 // CreateChannelRequest holds the payload for creating a channel
@@ -244,7 +267,7 @@ func (h *MessageHandler) GetChannel(c *gin.Context) {
 
 	ch, err := h.service.GetChannel(c.Request.Context(), id)
 	if err != nil {
-		response.NotFound(c, err.Error())
+		respondChannelError(c, err)
 		return
 	}
 
@@ -298,11 +321,7 @@ func (h *MessageHandler) UpdateChannel(c *gin.Context) {
 
 	ch, err := h.service.UpdateChannel(c.Request.Context(), channelID, updates)
 	if err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 
@@ -341,14 +360,7 @@ func (h *MessageHandler) EditMessage(c *gin.Context) {
 
 	msg, err := h.service.EditMessage(c.Request.Context(), channelID, messageID, req.Content)
 	if err != nil {
-		switch err.Error() {
-		case "channel not found", "message not found":
-			response.NotFound(c, err.Error())
-		case "only the sender can edit this message":
-			response.Forbidden(c, err.Error())
-		default:
-			response.InternalError(c, err)
-		}
+		respondChannelError(c, err)
 		return
 	}
 
@@ -374,14 +386,7 @@ func (h *MessageHandler) DeleteMessage(c *gin.Context) {
 
 	err := h.service.DeleteMessage(c.Request.Context(), channelID, messageID)
 	if err != nil {
-		switch err.Error() {
-		case "channel not found", "message not found":
-			response.NotFound(c, err.Error())
-		case "only the sender can delete this message":
-			response.Forbidden(c, err.Error())
-		default:
-			response.InternalError(c, err)
-		}
+		respondChannelError(c, err)
 		return
 	}
 
@@ -486,11 +491,7 @@ func (h *MessageHandler) GetMessages(c *gin.Context) {
 
 	msgs, total, err := h.service.GetMessages(c.Request.Context(), channelID, limit, offset)
 	if err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 	if msgs == nil {
@@ -520,11 +521,7 @@ func (h *MessageHandler) MarkRead(c *gin.Context) {
 	channelID := c.Param("id")
 
 	if err := h.service.MarkRead(c.Request.Context(), channelID); err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 
@@ -561,11 +558,7 @@ func (h *MessageHandler) AddReaction(c *gin.Context) {
 	}
 
 	if err := h.service.AddReaction(c.Request.Context(), channelID, messageID, req.Emoji); err != nil {
-		if err.Error() == "channel not found" || err.Error() == "message not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 
@@ -591,11 +584,7 @@ func (h *MessageHandler) RemoveReaction(c *gin.Context) {
 	emoji := c.Param("emoji")
 
 	if err := h.service.RemoveReaction(c.Request.Context(), channelID, messageID, emoji); err != nil {
-		if err.Error() == "channel not found" || err.Error() == "message not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 
@@ -617,11 +606,7 @@ func (h *MessageHandler) SendTyping(c *gin.Context) {
 	channelID := c.Param("id")
 
 	if err := h.service.SendTyping(c.Request.Context(), channelID); err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 
@@ -642,54 +627,13 @@ func (h *MessageHandler) Autocomplete(c *gin.Context) {
 	suggestionType := c.Query("type")
 	query := c.Query("query")
 
-	// Mocking suggestions for Phase 6.
-	// In production, this would query the User or Message/Tag collections.
-	var results []map[string]string
-
-	switch suggestionType {
-	case "mention":
-		// Mock users
-		users := []map[string]string{
-			{"id": "usr_1", "name": "João Corretor", "username": "joao.corretor"},
-			{"id": "usr_2", "name": "Maria Silva", "username": "maria.silva"},
-			{"id": "usr_3", "name": "Carlos Admin", "username": "carlos.admin"},
-		}
-		for _, u := range users {
-			if query == "" || containsIgnoreCase(u["username"], query) || containsIgnoreCase(u["name"], query) {
-				results = append(results, u)
-			}
-		}
-	case "hashtag":
-		// Mock hashtags
-		tags := []map[string]string{
-			{"id": "urgente", "name": "urgente"},
-			{"id": "contrato", "name": "contrato"},
-			{"id": "proposta", "name": "proposta"},
-			{"id": "documentacao", "name": "documentacao"},
-		}
-		for _, t := range tags {
-			if query == "" || containsIgnoreCase(t["name"], query) {
-				results = append(results, t)
-			}
-		}
-	case "command":
-		cmds := []map[string]string{
-			{"id": "/encerrar", "name": "/encerrar", "description": "Encerra o canal atual"},
-			{"id": "/arquivar", "name": "/arquivar", "description": "Arquiva o canal atual"},
-			{"id": "/ping", "name": "/ping", "description": "Verifica se o bot está online"},
-		}
-		for _, cmd := range cmds {
-			if query == "" || containsIgnoreCase(cmd["name"], query) {
-				results = append(results, cmd)
-			}
-		}
+	results, err := h.service.Autocomplete(c.Request.Context(), suggestionType, query)
+	if err != nil {
+		respondChannelError(c, err)
+		return
 	}
 
 	response.Success(c, "Suggestions retrieved", results)
-}
-
-func containsIgnoreCase(s, substr string) bool {
-	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
 
 // @Summary      Upload an attachment
@@ -745,16 +689,7 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 		multiFile,
 	)
 	if err != nil {
-		switch {
-		case errors.Is(err, message.ErrForbidden):
-			response.Forbidden(c, "permission denied")
-		case errors.Is(err, message.ErrChannelNotFound):
-			response.NotFound(c, "channel not found")
-		case errors.Is(err, message.ErrInvalidAttachment):
-			response.ValidationError(c, err.Error())
-		default:
-			response.InternalError(c, err)
-		}
+		respondChannelError(c, err)
 		return
 	}
 
@@ -767,16 +702,7 @@ func (h *MessageHandler) DownloadAttachment(c *gin.Context) {
 
 	url, err := h.service.GetAttachmentDownloadURL(c.Request.Context(), channelID, attachmentID)
 	if err != nil {
-		switch {
-		case errors.Is(err, message.ErrForbidden):
-			response.Forbidden(c, "permission denied")
-		case errors.Is(err, message.ErrChannelNotFound):
-			response.NotFound(c, "channel not found")
-		case errors.Is(err, message.ErrInvalidAttachment):
-			response.ValidationError(c, err.Error())
-		default:
-			response.InternalError(c, err)
-		}
+		respondChannelError(c, err)
 		return
 	}
 
@@ -876,7 +802,7 @@ func (h *MessageHandler) SearchMessages(c *gin.Context) {
 
 	msgs, total, err := h.service.SearchMessages(c.Request.Context(), query, channelID, hashtag, mention, limit, offset)
 	if err != nil {
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 

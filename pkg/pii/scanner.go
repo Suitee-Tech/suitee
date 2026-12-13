@@ -31,6 +31,9 @@ var (
 	reCEPLabeled    = regexp.MustCompile(`(?i)\bcep\s*[:#\-]?\s*([0-9]{5}-?[0-9]{3})\b`)
 	rePIXLabeled    = regexp.MustCompile(`(?i)\b(?:chave\s+pix|pix_key|pix)\s*[:#\-=]\s*([^\s,;"'}\]]+)`)
 	reBankLabeled   = regexp.MustCompile(`(?i)\b(?:ag[eê]ncia|ag\.?)\s*[:#\-]?\s*[0-9]{3,5}(?:-[0-9Xx])?\s*(?:[,;/\s]+(?:conta|c/c|cc)\s*[:#\-]?\s*[0-9]{4,12}(?:-[0-9Xx])?)`)
+	reBirthLabeled  = regexp.MustCompile(`(?i)\b(?:data\s+de\s+nascimento|dt\.?\s*nasc\.?|nascimento|nascid[oa]\s+em)\s*[:#\-]?\s*(\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})\b`)
+	reIncomeLabeled = regexp.MustCompile(`(?i)\b(?:renda(?:\s+(?:mensal|bruta|l[íi]quida|familiar|comprovada))?|sal[áa]rio(?:\s+(?:mensal|bruto|l[íi]quido))?|proventos)\s*(?:mensais|de)?\s*[:#\-=]?\s*(?:R\$\s*)?([0-9]{1,3}(?:\.[0-9]{3})+(?:,[0-9]{2})?|[0-9]+(?:[.,][0-9]{2})?)\b`)
+	reAddrLabeled   = regexp.MustCompile(`(?i)\b(?:endere[çc]o(?:\s+(?:residencial|pessoal|completo))?|residente\s+(?:na|no|em|à)|reside\s+(?:na|no|em|à)|moro\s+(?:na|no|em)|domiciliad[oa]\s+(?:na|no|em)|logradouro)\s*[:#\-]?\s*([^\n.;!?|]{5,90})`)
 )
 
 var signedURLIndicators = []string{
@@ -124,6 +127,31 @@ func ScanText(text string) []Match {
 	for _, loc := range reBankLabeled.FindAllStringIndex(text, -1) {
 		val := text[loc[0]:loc[1]]
 		candidates = append(candidates, Match{Kind: KindBankAccount, Start: loc[0], End: loc[1], Value: val})
+	}
+	for _, sub := range reBirthLabeled.FindAllStringSubmatchIndex(text, -1) {
+		if len(sub) >= 4 && sub[2] >= 0 && sub[3] > sub[2] {
+			val := text[sub[2]:sub[3]]
+			candidates = append(candidates, Match{Kind: KindBirthDate, Start: sub[2], End: sub[3], Value: val})
+		}
+	}
+	for _, sub := range reIncomeLabeled.FindAllStringSubmatchIndex(text, -1) {
+		if len(sub) >= 4 && sub[2] >= 0 && sub[3] > sub[2] {
+			if isAlreadyMaskedAt(text, sub[2]) {
+				continue
+			}
+			val := text[sub[2]:sub[3]]
+			candidates = append(candidates, Match{Kind: KindIncome, Start: sub[2], End: sub[3], Value: val})
+		}
+	}
+	for _, sub := range reAddrLabeled.FindAllStringSubmatchIndex(text, -1) {
+		if len(sub) >= 4 && sub[2] >= 0 && sub[3] > sub[2] {
+			val := strings.TrimSpace(text[sub[2]:sub[3]])
+			if val == "" || strings.HasPrefix(val, "<address-redacted>") || strings.HasPrefix(val, "«PII:") {
+				continue
+			}
+			end := sub[2] + len(val)
+			candidates = append(candidates, Match{Kind: KindAddress, Start: sub[2], End: end, Value: val})
+		}
 	}
 
 	if len(candidates) == 0 {
@@ -378,9 +406,13 @@ func kindPrecedence(k Kind) int {
 		return 7
 	case KindRG:
 		return 8
-	case KindAddress:
+	case KindBirthDate:
 		return 9
-	default:
+	case KindIncome:
 		return 10
+	case KindAddress:
+		return 11
+	default:
+		return 12
 	}
 }

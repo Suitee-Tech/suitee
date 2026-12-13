@@ -180,14 +180,17 @@ func (s *ChatService) authorizeToolCall(ctx context.Context, toolName string) er
 		return ErrToolPermissionDenied
 	}
 
+	userPerm, _ := pkgcontext.GetUserPermission(ctx)
+	if pkgAuth.IsRootProfile(userPerm) {
+		return nil
+	}
+
 	role, _ := pkgcontext.GetFunctionalRole(ctx)
 	role = strings.ToLower(strings.TrimSpace(role))
-	// O mapa é "quais papéis têm a permissão": o papel do CHAMADOR precisa estar
-	// nele. O perfil root (owner/admin) já vem resolvido pelo próprio provider,
-	// que devolve o papel do chamador marcado como permitido — não cabe a este
-	// código inventar bypass a partir do mapa.
-	if allowed, ok := roles[role]; ok && allowed {
-		return nil
+	if role != "" {
+		if allowed, ok := roles[role]; ok && allowed {
+			return nil
+		}
 	}
 
 	logger.Warn("ai.tool_permission_denied",

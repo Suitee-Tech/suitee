@@ -16,6 +16,42 @@ const (
 	StatusCancelada   = "Cancelada"
 )
 
+// ValidateStatusTransition enforces valid forward state transitions for inspections.
+func ValidateStatusTransition(from, to string) error {
+	from = strings.TrimSpace(from)
+	to = strings.TrimSpace(to)
+	if to == "" {
+		return fmt.Errorf("inspection status cannot be empty")
+	}
+	if from == "" {
+		from = StatusAgendada
+	}
+	allowed := map[string]map[string]bool{
+		StatusAgendada: {
+			StatusAgendada:    true,
+			StatusEmAndamento: true,
+			StatusConcluida:   true,
+			StatusCancelada:   true,
+		},
+		StatusEmAndamento: {
+			StatusEmAndamento: true,
+			StatusConcluida:   true,
+			StatusCancelada:   true,
+		},
+		StatusConcluida: {
+			StatusConcluida: true,
+		},
+		StatusCancelada: {
+			StatusCancelada: true,
+		},
+	}
+	targets, ok := allowed[from]
+	if !ok || !targets[to] {
+		return fmt.Errorf("invalid inspection status transition from %q to %q", from, to)
+	}
+	return nil
+}
+
 const (
 	ConditionBom     = "Bom"
 	ConditionRegular = "Regular"

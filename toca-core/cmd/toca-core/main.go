@@ -27,6 +27,7 @@ import (
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 )
 
 // @title           Toca Core API
@@ -141,6 +142,9 @@ func main() {
 	apiKeyRepo := repository.NewAPIKeyPostgresRepository(pgDB)
 
 	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo, storageService)
+	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
+		settingsService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
+	}
 	// A5: invalidação do cache de permissões ao salvar a matriz (opcional;
 	// sem REDIS_URI o serviço opera normalmente, com propagação por TTL).
 	if inv := cache.FromEnv(); inv != nil {

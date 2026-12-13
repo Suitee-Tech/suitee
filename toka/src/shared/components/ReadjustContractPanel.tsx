@@ -42,7 +42,7 @@ interface ReadjustContractPanelProps {
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value || 0);
 
-const READJUST_INDEX_OPTIONS = ["IGPM", "IPCA", "INPC", "INCC", "IGP-DI", "IPC-FIPE", "OUTROS"] as const;
+export const READJUST_INDEX_OPTIONS = ["IGPM", "IPCA", "INPC", "INCC", "IGP-DI", "IPC-FIPE", "OUTROS"] as const;
 const MANUAL_ONLY_INDICES = new Set(["OUTROS", "MANUAL", "FIXED"]);
 
 function normalizeReadjustIndexName(raw?: string | null): string {

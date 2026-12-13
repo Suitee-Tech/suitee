@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
@@ -157,6 +158,16 @@ func (r *inAppNotificationPostgresRepository) Update(ctx context.Context, notif 
 	return err
 }
 
+func isPortalInAppScope(ctx context.Context, tenantID, accountID string) bool {
+	if accountID == "" {
+		return false
+	}
+	if role, _ := pkgcontext.GetFunctionalRole(ctx); strings.EqualFold(strings.TrimSpace(role), "cliente") {
+		return true
+	}
+	return tenantID != "" && tenantID == accountID
+}
+
 func (r *inAppNotificationPostgresRepository) List(ctx context.Context, tenantID, accountID string, limit, offset int) ([]*notification.InAppNotification, int, error) {
 	if limit <= 0 {
 		limit = 20
@@ -165,28 +176,68 @@ func (r *inAppNotificationPostgresRepository) List(ctx context.Context, tenantID
 		offset = 0
 	}
 
+	portalScope := isPortalInAppScope(ctx, tenantID, accountID)
 	var total int
-	if err := r.db.QueryRowContext(ctx, `
-		SELECT COUNT(1)
-		FROM comm.inapp_notifications
-		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2
-	`, tenantID, accountID).Scan(&total); err != nil {
+	var err error
+	if portalScope {
+		err = r.db.QueryServiceRow(ctx, `
+			SELECT COUNT(1)
+			FROM comm.inapp_notifications
+			WHERE deleted_at IS NULL AND (metadata->>'user_id') = $1
+		`, accountID).Scan(&total)
+	} else {
+		err = r.db.QueryRowContext(ctx, `
+			SELECT COUNT(1)
+			FROM comm.inapp_notifications
+			WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2
+		`, tenantID, accountID).Scan(&total)
+	}
+	if err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
+	out := make([]*notification.InAppNotification, 0)
+	if portalScope {
+		rows, qErr := r.db.QueryServiceRows(ctx, `
+			SELECT metadata
+			FROM comm.inapp_notifications
+			WHERE deleted_at IS NULL AND (metadata->>'user_id') = $1
+			ORDER BY created_at DESC
+			LIMIT $2 OFFSET $3
+		`, accountID, limit, offset)
+		if qErr != nil {
+			return nil, 0, qErr
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var metadata []byte
+			if err := rows.Scan(&metadata); err != nil {
+				return nil, 0, err
+			}
+			var n notification.InAppNotification
+			if err := json.Unmarshal(metadata, &n); err != nil {
+				return nil, 0, err
+			}
+			out = append(out, &n)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, 0, err
+		}
+		return out, total, nil
+	}
+
+	rows, qErr := r.db.QueryContext(ctx, `
 		SELECT metadata
 		FROM comm.inapp_notifications
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2
 		ORDER BY created_at DESC
 		LIMIT $3 OFFSET $4
 	`, tenantID, accountID, limit, offset)
-	if err != nil {
-		return nil, 0, err
+	if qErr != nil {
+		return nil, 0, qErr
 	}
 	defer rows.Close()
 
-	out := make([]*notification.InAppNotification, 0)
 	for rows.Next() {
 		var metadata []byte
 		if err := rows.Scan(&metadata); err != nil {
@@ -206,15 +257,37 @@ func (r *inAppNotificationPostgresRepository) List(ctx context.Context, tenantID
 
 func (r *inAppNotificationPostgresRepository) GetUnreadCount(ctx context.Context, tenantID, accountID string) (int, error) {
 	var total int
-	err := r.db.QueryRowContext(ctx, `
-		SELECT COUNT(1)
-		FROM comm.inapp_notifications
-		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2 AND COALESCE(metadata->>'is_read','false') = 'false'
-	`, tenantID, accountID).Scan(&total)
+	var err error
+	if isPortalInAppScope(ctx, tenantID, accountID) {
+		err = r.db.QueryServiceRow(ctx, `
+			SELECT COUNT(1)
+			FROM comm.inapp_notifications
+			WHERE deleted_at IS NULL AND (metadata->>'user_id') = $1 AND COALESCE(metadata->>'is_read','false') = 'false'
+		`, accountID).Scan(&total)
+	} else {
+		err = r.db.QueryRowContext(ctx, `
+			SELECT COUNT(1)
+			FROM comm.inapp_notifications
+			WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2 AND COALESCE(metadata->>'is_read','false') = 'false'
+		`, tenantID, accountID).Scan(&total)
+	}
 	return total, err
 }
 
 func (r *inAppNotificationPostgresRepository) MarkAllAsRead(ctx context.Context, tenantID, accountID string) error {
+	if isPortalInAppScope(ctx, tenantID, accountID) {
+		return r.db.ExecService(ctx, `
+			UPDATE comm.inapp_notifications
+			SET metadata = jsonb_set(
+				jsonb_set(metadata, '{is_read}', 'true'::jsonb, true),
+				'{read_at}',
+				to_jsonb(NOW()),
+				true
+			),
+			updated_at = NOW()
+			WHERE deleted_at IS NULL AND (metadata->>'user_id') = $1 AND COALESCE(metadata->>'is_read','false') = 'false'
+		`, accountID)
+	}
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE comm.inapp_notifications
 		SET metadata = jsonb_set(
@@ -230,6 +303,19 @@ func (r *inAppNotificationPostgresRepository) MarkAllAsRead(ctx context.Context,
 }
 
 func (r *inAppNotificationPostgresRepository) MarkAsRead(ctx context.Context, id, tenantID, accountID string) error {
+	if isPortalInAppScope(ctx, tenantID, accountID) {
+		return r.db.ExecService(ctx, `
+			UPDATE comm.inapp_notifications
+			SET metadata = jsonb_set(
+				jsonb_set(metadata, '{is_read}', 'true'::jsonb, true),
+				'{read_at}',
+				to_jsonb(NOW()),
+				true
+			),
+			updated_at = NOW()
+			WHERE id = $1 AND deleted_at IS NULL AND (metadata->>'user_id') = $2
+		`, id, accountID)
+	}
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE comm.inapp_notifications
 		SET metadata = jsonb_set(
@@ -254,6 +340,12 @@ type IdempotentMessageSaver interface {
 // MessageDeliveryUpdater persiste status/erro de entrega outbound (ex.: WhatsApp/OpenWA).
 type MessageDeliveryUpdater interface {
 	UpdateMessageDelivery(ctx context.Context, id, tenantID, status, deliveryError string) error
+}
+
+// AutocompleteRepository provê sugestões reais de menções e hashtags do tenant.
+type AutocompleteRepository interface {
+	AutocompleteMentions(ctx context.Context, tenantID, query string) ([]map[string]string, error)
+	AutocompleteHashtags(ctx context.Context, tenantID, accountID, role, query string) ([]map[string]string, error)
 }
 
 type messagePostgresRepository struct {
@@ -995,7 +1087,7 @@ func (r *messagePostgresRepository) SaveMessageIfNew(ctx context.Context, msg *m
 	res, err := r.db.ExecContext(ctx, `
 		INSERT INTO comm.messages (id, tenant_id, metadata)
 		VALUES ($1, $2, $3)
-		ON CONFLICT ((metadata->>'channel_id'), (metadata->>'external_id'))
+		ON CONFLICT (tenant_id, (metadata->>'channel_id'), (metadata->>'external_id'))
 		WHERE deleted_at IS NULL AND NULLIF(metadata->>'external_id', '') IS NOT NULL
 		DO NOTHING
 	`, msg.ID, msg.TenantID, string(metadata))
@@ -1188,4 +1280,104 @@ func (r *messagePostgresRepository) GetMetrics(ctx context.Context, tenantID str
 
 func (r *messagePostgresRepository) GetTemplate(ctx context.Context, id, tenantID string) (*message.Template, error) {
 	return r.GetTemplateByID(ctx, tenantID, id)
+}
+
+func (r *messagePostgresRepository) AutocompleteMentions(ctx context.Context, tenantID, query string) ([]map[string]string, error) {
+	if r.db == nil || r.db.ServicePool == nil || tenantID == "" {
+		return []map[string]string{}, nil
+	}
+	pattern := "%" + strings.TrimSpace(query) + "%"
+	rows, err := r.db.QueryServiceRows(ctx, `
+		WITH candidates AS (
+			SELECT
+				b.id::text AS id,
+				COALESCE(NULLIF(b.metadata->>'Name', ''), NULLIF(b.metadata->>'Email', ''), '') AS name,
+				COALESCE(NULLIF(b.metadata->>'Email', ''), b.id::text) AS username
+			FROM crm.brokers b
+			WHERE b.tenant_id = $1::uuid AND b.deleted_at IS NULL
+			UNION ALL
+			SELECT
+				COALESCE(NULLIF(m->>'account_id', ''), m->>'AccountID') AS id,
+				COALESCE(
+					NULLIF(a.metadata->'Individual'->>'FullName', ''),
+					NULLIF(trim(concat_ws(' ', a.metadata->'Individual'->>'FirstName', a.metadata->'Individual'->>'LastName')), ''),
+					NULLIF(a.metadata->'Individual'->>'Email', ''),
+					''
+				) AS name,
+				COALESCE(NULLIF(a.metadata->'Individual'->>'Email', ''), COALESCE(NULLIF(m->>'account_id', ''), m->>'AccountID')) AS username
+			FROM toca_auth.accounts comp
+			CROSS JOIN LATERAL jsonb_array_elements(COALESCE(comp.metadata->'Company'->'Members', '[]'::jsonb)) m
+			LEFT JOIN toca_auth.accounts a ON a.id::text = COALESCE(NULLIF(m->>'account_id', ''), m->>'AccountID')
+			WHERE comp.id = $1::uuid
+			  AND COALESCE(m->>'is_active', 'true') <> 'false'
+		),
+		dedup AS (
+			SELECT DISTINCT ON (id) id, name, username
+			FROM candidates
+			WHERE id <> '' AND name <> ''
+			ORDER BY id, name
+		)
+		SELECT id, name, username
+		FROM dedup
+		WHERE ($2 = '%%' OR name ILIKE $2 OR username ILIKE $2)
+		ORDER BY name ASC
+		LIMIT 15
+	`, tenantID, pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]map[string]string, 0)
+	for rows.Next() {
+		var id, name, username string
+		if err := rows.Scan(&id, &name, &username); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]string{"id": id, "name": name, "username": username})
+	}
+	return out, rows.Err()
+}
+
+func (r *messagePostgresRepository) AutocompleteHashtags(ctx context.Context, tenantID, accountID, role, query string) ([]map[string]string, error) {
+	if r.db == nil || tenantID == "" {
+		return []map[string]string{}, nil
+	}
+	channels, err := r.ListChannels(ctx, tenantID, accountID, role)
+	if err != nil {
+		return nil, err
+	}
+	if len(channels) == 0 {
+		return []map[string]string{}, nil
+	}
+	chIDs := make([]string, 0, len(channels))
+	for _, ch := range channels {
+		chIDs = append(chIDs, ch.ID)
+	}
+	pattern := "%" + strings.TrimSpace(query) + "%"
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT DISTINCT tag
+		FROM comm.messages m,
+		     LATERAL jsonb_array_elements_text(COALESCE(m.metadata->'hashtags', '[]'::jsonb)) AS tag
+		WHERE m.tenant_id = $1
+		  AND m.deleted_at IS NULL
+		  AND (m.metadata->>'channel_id') = ANY($2)
+		  AND ($3 = '%%' OR tag ILIKE $3)
+		ORDER BY tag ASC
+		LIMIT 15
+	`, tenantID, chIDs, pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]map[string]string, 0)
+	for rows.Next() {
+		var tag string
+		if err := rows.Scan(&tag); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]string{"id": tag, "name": tag})
+	}
+	return out, rows.Err()
 }

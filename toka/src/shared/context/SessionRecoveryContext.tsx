@@ -43,6 +43,8 @@ export type SessionRecoveryState = {
   recover: (options?: { force?: boolean }) => Promise<boolean>;
   /** Registra interação do usuário — usado para medir inatividade. */
   touch: () => void;
+  /** Indica se existe SessionRecoveryProvider ativo na árvore (false no contexto default). */
+  hasProvider?: boolean;
 };
 
 const SessionRecoveryContext = createContext<SessionRecoveryState>({
@@ -50,6 +52,7 @@ const SessionRecoveryContext = createContext<SessionRecoveryState>({
   lastRecoveredAt: 0,
   recover: async () => false,
   touch: () => {},
+  hasProvider: false,
 });
 
 const MAX_RECOVERY_ATTEMPTS = 3;
@@ -201,7 +204,7 @@ export function SessionRecoveryProvider({
   }, [recover, touch]);
 
   const value = useMemo<SessionRecoveryState>(
-    () => ({ isRecovering, lastRecoveredAt, recover, touch }),
+    () => ({ isRecovering, lastRecoveredAt, recover, touch, hasProvider: true }),
     [isRecovering, lastRecoveredAt, recover, touch],
   );
 

@@ -1,7 +1,9 @@
+import { isIP } from 'node:net'
 import { getSitesInternalApiUrl } from './env'
 import {
   getSiteSlugFromHost,
   hostnameFromHost,
+  isValidPublicCustomDomain,
   normalizeHostHeader,
   normalizeSiteHostSuffix,
 } from './site-host'
@@ -10,6 +12,42 @@ type ProxyResource = 'views' | 'leads'
 
 const MAX_BODY_BYTES = 32 * 1024
 const ALLOWED_RESOURCES: ReadonlySet<ProxyResource> = new Set(['views', 'leads'])
+
+function extractSingleValidIp(rawHeader: string | null): string | null {
+  if (!rawHeader) {
+    return null
+  }
+  const candidate = rawHeader.trim()
+  if (!candidate || candidate.includes(',')) {
+    return null
+  }
+  return isIP(candidate) ? candidate : null
+}
+
+function isSameOriginPost(request: Request, host: string): { ok: true; origin: string | null } | { ok: false } {
+  const secFetchSite = (request.headers.get('sec-fetch-site') || '').trim().toLowerCase()
+  if (secFetchSite === 'cross-site') {
+    return { ok: false }
+  }
+
+  const rawOrigin = request.headers.get('origin')?.trim()
+  if (!rawOrigin) {
+    return { ok: true, origin: null }
+  }
+
+  try {
+    const parsedOrigin = new URL(rawOrigin)
+    if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
+      return { ok: false }
+    }
+    if (parsedOrigin.host.toLowerCase() !== host.toLowerCase()) {
+      return { ok: false }
+    }
+    return { ok: true, origin: parsedOrigin.origin }
+  } catch {
+    return { ok: false }
+  }
+}
 
 export async function readBoundedUtf8Body(
   request: Request,
@@ -86,16 +124,27 @@ export async function proxyPublicSiteRequest(
     })
   }
 
+  const contentType = (request.headers.get('content-type') || '').toLowerCase()
+  if (!contentType.includes('application/json')) {
+    return jsonResponse(415, { error: 'unsupported_media_type' })
+  }
+
   const host = normalizeHostHeader(request.headers.get('host'))
   if (!host) {
     return jsonResponse(404, { error: 'not_found' })
+  }
+
+  const originCheck = isSameOriginPost(request, host)
+  if (!originCheck.ok) {
+    return jsonResponse(403, { error: 'invalid_origin' })
   }
 
   try {
     const suffix = normalizeSiteHostSuffix(
       process.env.PUBLIC_SITE_HOST_SUFFIX || process.env.NEXT_PUBLIC_SITE_HOST_SUFFIX || '',
     )
-    if (!getSiteSlugFromHost(host, suffix)) {
+    const slug = getSiteSlugFromHost(host, suffix)
+    if (!slug && !isValidPublicCustomDomain(hostnameFromHost(host), suffix)) {
       return jsonResponse(404, { error: 'not_found' })
     }
   } catch {
@@ -125,6 +174,14 @@ export async function proxyPublicSiteRequest(
     Accept: 'application/json',
     'X-Site-Host': hostnameFromHost(host),
   })
+  if (originCheck.origin) {
+    headers.set('Origin', originCheck.origin)
+  }
+  const realIp = extractSingleValidIp(request.headers.get('x-real-ip'))
+  if (realIp) {
+    headers.set('X-Real-IP', realIp)
+    headers.set('X-Forwarded-For', realIp)
+  }
 
   try {
     const upstream = await fetch(target, {

@@ -17,6 +17,7 @@ var (
 	ErrRevealRateLimited = errors.New("pii reveal rate limit exceeded")
 	ErrTokenNotFound     = errors.New("pii token not found or expired")
 	ErrRevealForbidden   = errors.New("pii kind cannot be revealed in chat")
+	ErrVaultConflict     = errors.New("pii vault concurrent modification")
 )
 
 // VaultStore persists encrypted per-conversation PII vaults and reveal rate limits.
@@ -26,11 +27,14 @@ type VaultStore interface {
 	Delete(ctx context.Context, scope Scope) error
 	DeleteAllAccount(ctx context.Context, tenantID, accountID string) error
 	AllowReveal(ctx context.Context, tenantID, accountID string, limit int, window time.Duration) (bool, error)
+	TryClaimAction(ctx context.Context, scope Scope, actionID string, ttl time.Duration) (bool, error)
 }
 
 type redisKV interface {
 	Get(ctx context.Context, key string) (string, error)
 	Set(ctx context.Context, key string, value string, ttl time.Duration) error
+	CASSet(ctx context.Context, key string, hasExpected bool, expected string, value string, ttl time.Duration) (bool, error)
+	SetNX(ctx context.Context, key string, value string, ttl time.Duration) (bool, error)
 	Del(ctx context.Context, keys ...string) error
 	ScanKeys(ctx context.Context, pattern string) ([]string, error)
 	IncrWithWindow(ctx context.Context, key string, window time.Duration) (int64, error)
@@ -50,6 +54,44 @@ func (a goRedisAdapter) Get(ctx context.Context, key string) (string, error) {
 
 func (a goRedisAdapter) Set(ctx context.Context, key string, value string, ttl time.Duration) error {
 	return a.c.Set(ctx, key, value, ttl).Err()
+}
+
+const casSetLua = `
+local cur = redis.call("GET", KEYS[1])
+if ARGV[1] == "0" then
+	if not cur then
+		redis.call("SET", KEYS[1], ARGV[3], "PX", tonumber(ARGV[4]))
+		return 1
+	end
+	return 0
+end
+if cur == ARGV[2] then
+	redis.call("SET", KEYS[1], ARGV[3], "PX", tonumber(ARGV[4]))
+	return 1
+end
+return 0
+`
+
+var casSetScript = redis.NewScript(casSetLua)
+
+func (a goRedisAdapter) CASSet(ctx context.Context, key string, hasExpected bool, expected string, value string, ttl time.Duration) (bool, error) {
+	flag := "0"
+	if hasExpected {
+		flag = "1"
+	}
+	ttlMs := ttl.Milliseconds()
+	if ttlMs <= 0 {
+		ttlMs = DefaultTTL.Milliseconds()
+	}
+	res, err := casSetScript.Run(ctx, a.c, []string{key}, flag, expected, value, ttlMs).Int64()
+	if err != nil {
+		return false, err
+	}
+	return res == 1, nil
+}
+
+func (a goRedisAdapter) SetNX(ctx context.Context, key string, value string, ttl time.Duration) (bool, error) {
+	return a.c.SetNX(ctx, key, value, ttl).Result()
 }
 
 func (a goRedisAdapter) Del(ctx context.Context, keys ...string) error {
@@ -126,13 +168,20 @@ func revealRateLimitKey(tenantID, accountID string) string {
 	return fmt.Sprintf("ai:pii:rl:%s:%s", tenantID, accountID)
 }
 
+func actionClaimKey(scope Scope, actionID string) string {
+	return fmt.Sprintf("ai:pii:claim:%s:%s:%s:%s", scope.TenantID, scope.AccountID, scope.ConversationID, strings.TrimSpace(actionID))
+}
+
 func (s *RedisVaultStore) Load(ctx context.Context, scope Scope) (*VaultState, error) {
 	if scope.TenantID == "" || scope.AccountID == "" || scope.ConversationID == "" {
 		return newVaultState(), nil
 	}
 	env, err := s.kv.Get(ctx, vaultRedisKey(scope))
 	if errors.Is(err, redis.Nil) {
-		return newVaultState(), nil
+		st := newVaultState()
+		st.casLoaded = true
+		st.casEnv = ""
+		return st, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("load redis pii vault: %w", err)
@@ -146,6 +195,8 @@ func (s *RedisVaultStore) Load(ctx context.Context, scope Scope) (*VaultState, e
 		return nil, fmt.Errorf("unmarshal redis pii vault: %w", err)
 	}
 	ensureVaultMaps(state)
+	state.casLoaded = true
+	state.casEnv = env
 	return state, nil
 }
 
@@ -154,7 +205,9 @@ func (s *RedisVaultStore) Save(ctx context.Context, scope Scope, state *VaultSta
 		return nil
 	}
 	ensureVaultMaps(state)
-	raw, err := json.Marshal(state)
+	next := cloneVaultState(state)
+	next.Version++
+	raw, err := json.Marshal(next)
 	if err != nil {
 		return fmt.Errorf("marshal pii vault: %w", err)
 	}
@@ -162,10 +215,28 @@ func (s *RedisVaultStore) Save(ctx context.Context, scope Scope, state *VaultSta
 	if err != nil {
 		return fmt.Errorf("encrypt pii vault: %w", err)
 	}
-	if err := s.kv.Set(ctx, vaultRedisKey(scope), env, s.ttl); err != nil {
+	hasExpected := state.casEnv != ""
+	ok, err := s.kv.CASSet(ctx, vaultRedisKey(scope), hasExpected, state.casEnv, env, s.ttl)
+	if err != nil {
 		return fmt.Errorf("save redis pii vault: %w", err)
 	}
+	if !ok {
+		return ErrVaultConflict
+	}
+	state.Version = next.Version
+	state.casLoaded = true
+	state.casEnv = env
 	return nil
+}
+
+func (s *RedisVaultStore) TryClaimAction(ctx context.Context, scope Scope, actionID string, ttl time.Duration) (bool, error) {
+	if scope.TenantID == "" || scope.AccountID == "" || scope.ConversationID == "" || strings.TrimSpace(actionID) == "" {
+		return true, nil
+	}
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	return s.kv.SetNX(ctx, actionClaimKey(scope, actionID), "1", ttl)
 }
 
 func (s *RedisVaultStore) Delete(ctx context.Context, scope Scope) error {
@@ -211,12 +282,14 @@ type MemoryVaultStore struct {
 	mu      sync.Mutex
 	vaults  map[string]*VaultState
 	reveals map[string][]time.Time
+	claims  map[string]time.Time
 }
 
 func NewMemoryVaultStore() *MemoryVaultStore {
 	return &MemoryVaultStore{
 		vaults:  make(map[string]*VaultState),
 		reveals: make(map[string][]time.Time),
+		claims:  make(map[string]time.Time),
 	}
 }
 
@@ -236,8 +309,36 @@ func (m *MemoryVaultStore) Save(_ context.Context, scope Scope, state *VaultStat
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.vaults[vaultRedisKey(scope)] = cloneVaultState(state)
+	key := vaultRedisKey(scope)
+	if cur, exists := m.vaults[key]; exists && cur.Version != state.Version {
+		return ErrVaultConflict
+	}
+	next := cloneVaultState(state)
+	next.Version++
+	m.vaults[key] = next
+	state.Version = next.Version
 	return nil
+}
+
+func (m *MemoryVaultStore) TryClaimAction(_ context.Context, scope Scope, actionID string, ttl time.Duration) (bool, error) {
+	if scope.TenantID == "" || scope.AccountID == "" || scope.ConversationID == "" || strings.TrimSpace(actionID) == "" {
+		return true, nil
+	}
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.claims == nil {
+		m.claims = make(map[string]time.Time)
+	}
+	now := time.Now()
+	k := actionClaimKey(scope, actionID)
+	if exp, ok := m.claims[k]; ok && now.Before(exp) {
+		return false, nil
+	}
+	m.claims[k] = now.Add(ttl)
+	return true, nil
 }
 
 func (m *MemoryVaultStore) Delete(_ context.Context, scope Scope) error {
@@ -307,6 +408,9 @@ func cloneVaultState(src *VaultState) *VaultState {
 	if src == nil {
 		return dst
 	}
+	dst.Version = src.Version
+	dst.casLoaded = src.casLoaded
+	dst.casEnv = src.casEnv
 	for k, v := range src.NextSeq {
 		dst.NextSeq[k] = v
 	}

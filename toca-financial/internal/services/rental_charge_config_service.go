@@ -427,6 +427,9 @@ func (s *RentalChargeConfigService) RegenerateChargesFrom(ctx context.Context, c
 	for _, current := range existing {
 		dueInLoc := current.DueDate.In(loc)
 		dueDay := time.Date(dueInLoc.Year(), dueInLoc.Month(), dueInLoc.Day(), 0, 0, 0, 0, loc)
+		// Cobranças PARTIALLY_PAID e OVERDUE são posições jurídicas em curso
+		// (invariante em rental_financial_invariants_test.go): apenas PENDING
+		// futuras/vigentes são recalculadas automaticamente no reajuste.
 		if current.Status != charge.StatusPending || dueDay.Before(effectiveDay) {
 			continue
 		}
@@ -747,7 +750,7 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 	// Each bundled item scales with the charge/monthly ratio so a half-month
 	// pro-rata first charge ends up with half-condomínio and half-rent.
 	for _, it := range enabled {
-		scaled := (it.AmountCents * chargeCents) / monthlyTotal
+		scaled, _ := mulDivRemBig(it.AmountCents, chargeCents, monthlyTotal)
 		if scaled <= 0 {
 			continue
 		}

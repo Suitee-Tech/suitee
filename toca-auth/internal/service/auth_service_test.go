@@ -18,14 +18,25 @@ import (
 )
 
 type fakeCredentialRepo struct {
+	mu      sync.Mutex
 	byEmail map[string]*auth.Credential
 }
 
 func (r *fakeCredentialRepo) Create(ctx context.Context, cred *auth.Credential) error {
-	panic("unexpected Create")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byEmail == nil {
+		r.byEmail = make(map[string]*auth.Credential)
+	}
+	if cred != nil {
+		r.byEmail[cred.Email] = cred
+	}
+	return nil
 }
 
 func (r *fakeCredentialRepo) GetByEmail(ctx context.Context, email string) (*auth.Credential, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.byEmail == nil {
 		return nil, nil
 	}
@@ -33,6 +44,13 @@ func (r *fakeCredentialRepo) GetByEmail(ctx context.Context, email string) (*aut
 }
 
 func (r *fakeCredentialRepo) GetByAccountID(ctx context.Context, accountID string) (*auth.Credential, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, cred := range r.byEmail {
+		if cred != nil && cred.AccountID == accountID {
+			return cred, nil
+		}
+	}
 	return nil, nil
 }
 

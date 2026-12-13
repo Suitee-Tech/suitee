@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
+	"github.com/oginoino/toca/toca-ops/internal/models/opserrors"
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
@@ -443,6 +446,10 @@ func (h *MaintenanceHandler) ChangeStatus(c *gin.Context) {
 
 	ticket, err := h.service.ChangeStatus(c.Request.Context(), tenantID, id, req.Status)
 	if err != nil {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}
@@ -472,6 +479,10 @@ func (h *MaintenanceHandler) AddComment(c *gin.Context) {
 	userID, _ := context.GetAccountID(c.Request.Context())
 	ticket, err := h.service.AddComment(c.Request.Context(), tenantID, id, userID, req.AuthorName, req.AuthorRole, req.Body)
 	if err != nil {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		if strings.Contains(err.Error(), "not found") {
 			response.NotFound(c, err.Error())
 			return

@@ -30,6 +30,9 @@
   --color-status-ok: hsl(var(--status-ok));
   --color-status-ok-foreground: hsl(var(--status-ok-foreground));
   --color-status-ok-soft: hsl(var(--status-ok-soft));
+  --color-status-success: hsl(var(--status-ok));
+  --color-status-success-foreground: hsl(var(--status-ok-foreground));
+  --color-status-success-soft: hsl(var(--status-ok-soft));
   --color-status-warning: hsl(var(--status-warning));
   --color-status-warning-foreground: hsl(var(--status-warning-foreground));
   --color-status-warning-soft: hsl(var(--status-warning-soft));
@@ -39,6 +42,15 @@
   --color-status-critical: hsl(var(--status-critical));
   --color-status-critical-foreground: hsl(var(--status-critical-foreground));
   --color-status-critical-soft: hsl(var(--status-critical-soft));
+  --color-status-error: hsl(var(--status-critical));
+  --color-status-error-foreground: hsl(var(--status-critical-foreground));
+  --color-status-error-soft: hsl(var(--status-critical-soft));
+  --color-status-danger: hsl(var(--status-critical));
+  --color-status-danger-foreground: hsl(var(--status-critical-foreground));
+  --color-status-danger-soft: hsl(var(--status-critical-soft));
+  --color-status-destructive: hsl(var(--status-critical));
+  --color-status-destructive-foreground: hsl(var(--status-critical-foreground));
+  --color-status-destructive-soft: hsl(var(--status-critical-soft));
   --color-status-info: hsl(var(--status-info));
   --color-status-info-foreground: hsl(var(--status-info-foreground));
   --color-status-info-soft: hsl(var(--status-info-soft));

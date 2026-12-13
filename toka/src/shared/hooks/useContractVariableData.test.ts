@@ -338,4 +338,62 @@ describe("useContractVariableData", () => {
     expect(result.current.data.sale_payment_mode).toBe("À vista");
     expect(result.current.data.property_keys_count).toBe("1");
   });
+
+  it("resolve múltiplos proprietários declarados em property.owners via leadService.getById", async () => {
+    hookMocks.getDealById.mockResolvedValueOnce({
+      data: {
+        data: {
+          id: "deal-multi-owner",
+          type: "SALE",
+          status: "CONTRACT",
+          value: 800000,
+          property_id: "prop-multi",
+          owner_id: "owner-1",
+          parties: [],
+        },
+      },
+    });
+    hookMocks.getPropertyById.mockResolvedValueOnce({
+      data: {
+        data: {
+          id: "prop-multi",
+          title: "Sobrado Multi",
+          owners: [
+            { id: "owner-1", type: "person", percentage: 60 },
+            { id: "owner-2", type: "person", percentage: 40 },
+          ],
+        },
+      },
+    });
+    hookMocks.getLeadById.mockImplementation(async (id: string) => {
+      if (id === "owner-1") return { id: "owner-1", name: "Maria Sócia", document: "11122233344" };
+      if (id === "owner-2") return { id: "owner-2", name: "João Coproprietário", document: "55566677788" };
+      return null;
+    });
+
+    const contract: Contract = {
+      id: "ctr-multi",
+      deal_id: "deal-multi-owner",
+      property_id: "prop-multi",
+      status: ContractStatus.ACTIVE,
+      content: "",
+      signatories: [],
+      start_date: "2026-10-01T00:00:00Z",
+      type: "SALE",
+      created_at: "2026-10-01T00:00:00Z",
+      updated_at: "2026-10-01T00:00:00Z",
+      tenant_id: "comp-1",
+    };
+
+    const { result } = renderHook(() => useContractVariableData(contract));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(hookMocks.getLeadById).toHaveBeenCalledWith("owner-1");
+    expect(hookMocks.getLeadById).toHaveBeenCalledWith("owner-2");
+    expect(result.current.data.property_owners_count).toBe("2");
+    expect(result.current.data.property_owner_names).toContain("Maria Sócia");
+    expect(result.current.data.property_owner_names).toContain("João Coproprietário");
+  });
 });

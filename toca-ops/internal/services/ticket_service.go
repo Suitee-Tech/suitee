@@ -58,13 +58,17 @@ func (s *TicketService) Create(ctx context.Context, req CreateTicketRequest) (*t
 		return nil, fmt.Errorf("subject is required")
 	}
 
-	tType := req.Type
+	tType := ticket.TicketType(strings.TrimSpace(string(req.Type)))
 	if tType == "" {
 		tType = ticket.TicketTypeGeneral
+	} else if !tType.IsValid() {
+		return nil, fmt.Errorf("invalid ticket type %q", req.Type)
 	}
-	priority := req.Priority
+	priority := ticket.TicketPriority(strings.TrimSpace(string(req.Priority)))
 	if priority == "" {
 		priority = ticket.TicketPriorityMedium
+	} else if !priority.IsValid() {
+		return nil, fmt.Errorf("invalid ticket priority %q", req.Priority)
 	}
 	category := strings.TrimSpace(req.Category)
 	if category == "" {
@@ -167,6 +171,7 @@ func (s *TicketService) withPresignedAttachments(ctx context.Context, t *ticket.
 			continue
 		}
 
+		tenantPrefix := strings.TrimSpace(t.TenantID) + "/"
 		attachments := make([]string, 0, len(keys))
 		for _, key := range keys {
 			key = strings.TrimSpace(key)
@@ -181,6 +186,10 @@ func (s *TicketService) withPresignedAttachments(ctx context.Context, t *ticket.
 				// Keep already resolved/external URLs backward-compatible and avoid
 				// signing an URL a second time after a mixed-version deployment.
 				attachments = append(attachments, key)
+				continue
+			}
+			if strings.Contains(key, "..") || strings.TrimSpace(t.TenantID) == "" || !strings.HasPrefix(key, tenantPrefix) {
+				log.Printf("WARN: skipping ticket attachment outside tenant scope (ticket=%s tenant=%s key=%q)", t.ID, t.TenantID, key)
 				continue
 			}
 			url, err := s.storage.GetPresignedURL(ctx, "toca-documents", key, 15*time.Minute)
@@ -206,12 +215,18 @@ func (s *TicketService) GetByIDInternal(ctx context.Context, tenantID, id string
 }
 
 func (s *TicketService) UpdateStatus(ctx context.Context, tenantID, id string, newStatus ticket.TicketStatus) (*ticket.Ticket, error) {
+	if !newStatus.IsValid() {
+		return nil, fmt.Errorf("invalid ticket status %q", newStatus)
+	}
 	t, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
 
 	oldStatus := t.Status
+	if !oldStatus.CanTransitionTo(newStatus) {
+		return nil, fmt.Errorf("invalid ticket status transition from %q to %q", oldStatus, newStatus)
+	}
 	t.Status = newStatus
 	now := time.Now()
 	if newStatus == ticket.TicketStatusResolved && t.ResolvedAt == nil {
@@ -348,9 +363,15 @@ func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req
 	if authorType == "" {
 		authorType = "operator"
 	}
-	visibility := ticket.CommentVisibility(strings.TrimSpace(req.Visibility))
-	if !visibility.IsValid() {
+	rawVisibility := strings.TrimSpace(req.Visibility)
+	var visibility ticket.CommentVisibility
+	if rawVisibility == "" {
 		visibility = ticket.CommentVisibilityPublic
+	} else {
+		visibility = ticket.CommentVisibility(rawVisibility)
+		if !visibility.IsValid() {
+			return nil, fmt.Errorf("invalid comment visibility %q: expected public or internal", req.Visibility)
+		}
 	}
 	c := ticket.NewCommentFull(
 		strings.TrimSpace(req.AuthorID),

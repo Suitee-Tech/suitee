@@ -57,43 +57,64 @@ func (s *SupplierService) Update(ctx context.Context, tenantID, id string, chang
 	if err != nil {
 		return nil, err
 	}
+	// Copy before applying mutations so failed validation/duplicate checks never
+	// corrupt shared or cached entity pointers held by callers/repositories.
+	updated := *current
 
 	if changes.Name != nil {
-		current.Name = *changes.Name
+		updated.Name = *changes.Name
 	}
 	if changes.ServiceType != nil {
-		current.ServiceType = *changes.ServiceType
+		updated.ServiceType = *changes.ServiceType
 	}
 	if changes.Kind != nil {
-		current.Kind = *changes.Kind
+		updated.Kind = *changes.Kind
 	}
 	if changes.Document != nil {
-		current.Document = *changes.Document
+		updated.Document = *changes.Document
 	}
 	if changes.Email != nil {
-		current.Email = *changes.Email
+		updated.Email = *changes.Email
 	}
 	if changes.Phone != nil {
-		current.Phone = *changes.Phone
+		updated.Phone = *changes.Phone
 	}
 	if changes.Notes != nil {
-		current.Notes = *changes.Notes
+		updated.Notes = *changes.Notes
 	}
 	if changes.City != nil {
-		current.City = *changes.City
+		updated.City = *changes.City
 	}
 	if changes.Active != nil {
-		current.Active = *changes.Active
+		updated.Active = *changes.Active
 	}
 
-	current.Normalize()
-	if err := current.Validate(); err != nil {
+	updated.Normalize()
+	if err := updated.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, current); err != nil {
+	for _, probe := range []struct {
+		doc, phone, email string
+	}{
+		{doc: updated.Document},
+		{phone: updated.Phone},
+		{email: updated.Email},
+	} {
+		if probe.doc == "" && probe.phone == "" && probe.email == "" {
+			continue
+		}
+		dup, dupErr := s.repo.FindDuplicate(ctx, tenantID, probe.doc, probe.phone, probe.email)
+		if dupErr != nil {
+			return nil, dupErr
+		}
+		if dup != nil && dup.ID != updated.ID {
+			return nil, supplier.ErrDuplicate
+		}
+	}
+	if err := s.repo.Update(ctx, &updated); err != nil {
 		return nil, err
 	}
-	return current, nil
+	return &updated, nil
 }
 
 // Deactivate tira o prestador da seleção sem apagar o histórico.

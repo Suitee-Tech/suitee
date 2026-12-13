@@ -41,21 +41,33 @@
 
 /* Texto de status legível sobre card/soft. */
 .text-status-ok { color: hsl(var(--status-ok-text)); }
+.text-status-success { color: hsl(var(--status-ok-text)); }
 .text-status-warning { color: hsl(var(--status-warning-text)); }
 .text-status-pending { color: hsl(var(--status-pending-text)); }
 .text-status-critical { color: hsl(var(--status-critical-text)); }
+.text-status-error { color: hsl(var(--status-critical-text)); }
+.text-status-danger { color: hsl(var(--status-critical-text)); }
+.text-status-destructive { color: hsl(var(--status-critical-text)); }
 .text-status-info { color: hsl(var(--status-info-text)); }
 .text-status-neutral { color: hsl(var(--status-neutral-text)); }
 
 /* Preenchimento + texto no MESMO elemento: o par do preenchimento manda. */
 .bg-status-ok.text-status-ok { color: hsl(var(--status-ok-foreground)); }
 .bg-status-ok .text-status-ok { color: hsl(var(--status-ok-foreground)); }
+.bg-status-success.text-status-success { color: hsl(var(--status-ok-foreground)); }
+.bg-status-success .text-status-success { color: hsl(var(--status-ok-foreground)); }
 .bg-status-warning.text-status-warning { color: hsl(var(--status-warning-foreground)); }
 .bg-status-warning .text-status-warning { color: hsl(var(--status-warning-foreground)); }
 .bg-status-pending.text-status-pending { color: hsl(var(--status-pending-foreground)); }
 .bg-status-pending .text-status-pending { color: hsl(var(--status-pending-foreground)); }
 .bg-status-critical.text-status-critical { color: hsl(var(--status-critical-foreground)); }
 .bg-status-critical .text-status-critical { color: hsl(var(--status-critical-foreground)); }
+.bg-status-error.text-status-error { color: hsl(var(--status-critical-foreground)); }
+.bg-status-error .text-status-error { color: hsl(var(--status-critical-foreground)); }
+.bg-status-danger.text-status-danger { color: hsl(var(--status-critical-foreground)); }
+.bg-status-danger .text-status-danger { color: hsl(var(--status-critical-foreground)); }
+.bg-status-destructive.text-status-destructive { color: hsl(var(--status-critical-foreground)); }
+.bg-status-destructive .text-status-destructive { color: hsl(var(--status-critical-foreground)); }
 .bg-status-info.text-status-info { color: hsl(var(--status-info-foreground)); }
 .bg-status-info .text-status-info { color: hsl(var(--status-info-foreground)); }
 .bg-status-neutral.text-status-neutral { color: hsl(var(--status-neutral-foreground)); }
@@ -63,17 +75,25 @@
 
 /* Botão com hover de preenchimento: o texto acompanha o fundo no hover. */
 .hover\:bg-status-ok:hover.text-status-ok { color: hsl(var(--status-ok-foreground)); }
+.hover\:bg-status-success:hover.text-status-success { color: hsl(var(--status-ok-foreground)); }
 .hover\:bg-status-warning:hover.text-status-warning { color: hsl(var(--status-warning-foreground)); }
 .hover\:bg-status-pending:hover.text-status-pending { color: hsl(var(--status-pending-foreground)); }
 .hover\:bg-status-critical:hover.text-status-critical { color: hsl(var(--status-critical-foreground)); }
+.hover\:bg-status-error:hover.text-status-error { color: hsl(var(--status-critical-foreground)); }
+.hover\:bg-status-danger:hover.text-status-danger { color: hsl(var(--status-critical-foreground)); }
+.hover\:bg-status-destructive:hover.text-status-destructive { color: hsl(var(--status-critical-foreground)); }
 .hover\:bg-status-info:hover.text-status-info { color: hsl(var(--status-info-foreground)); }
 .hover\:bg-status-neutral:hover.text-status-neutral { color: hsl(var(--status-neutral-foreground)); }
 
 /* Variantes `hover:text-status-*` também precisam do token de texto, não do
  * preenchimento. */
 .hover\:text-status-ok:hover { color: hsl(var(--status-ok-text)); }
+.hover\:text-status-success:hover { color: hsl(var(--status-ok-text)); }
 .hover\:text-status-warning:hover { color: hsl(var(--status-warning-text)); }
 .hover\:text-status-pending:hover { color: hsl(var(--status-pending-text)); }
 .hover\:text-status-critical:hover { color: hsl(var(--status-critical-text)); }
+.hover\:text-status-error:hover { color: hsl(var(--status-critical-text)); }
+.hover\:text-status-danger:hover { color: hsl(var(--status-critical-text)); }
+.hover\:text-status-destructive:hover { color: hsl(var(--status-critical-text)); }
 .hover\:text-status-info:hover { color: hsl(var(--status-info-text)); }
 .hover\:text-status-neutral:hover { color: hsl(var(--status-neutral-text)); }
