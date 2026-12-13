@@ -28,6 +28,21 @@ func TestHashIdentifierDifferentInputsDiffer(t *testing.T) {
 	}
 }
 
+func TestHashIdentifierReleaseNeverUsesDevFallback(t *testing.T) {
+	t.Setenv("LGPD_ANON_PEPPER", "")
+	devHash := HashIdentifier("maria@cutia.tech")
+
+	t.Setenv("APP_MODE", "release")
+	prodHash1 := HashIdentifier("maria@cutia.tech")
+	prodHash2 := HashIdentifier("maria@cutia.tech")
+	if prodHash1 != prodHash2 {
+		t.Fatalf("expected deterministic per-process release hash, got %q != %q", prodHash1, prodHash2)
+	}
+	if prodHash1 == devHash {
+		t.Fatalf("release mode must not reuse hardcoded dev pepper (%q)", devHash)
+	}
+}
+
 type stubAnonymizer struct {
 	domain  string
 	touched int

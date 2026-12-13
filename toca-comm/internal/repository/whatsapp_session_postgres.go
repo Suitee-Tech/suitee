@@ -35,6 +35,11 @@ type WhatsAppSessionRepository interface {
 // ErrWhatsAppSessionNotFound é o sentinel de "sessão não existe para o tenant".
 var ErrWhatsAppSessionNotFound = errors.New("whatsapp session not found")
 
+// WhatsAppSessionCounter permite ler o snapshot de sessões atualmente conectadas.
+type WhatsAppSessionCounter interface {
+	CountConnected(ctx context.Context) (int64, error)
+}
+
 // whatsAppSessionPostgresRepository implementa WhatsAppSessionRepository.
 type whatsAppSessionPostgresRepository struct {
 	db *database.PostgresDB
@@ -129,6 +134,16 @@ func (r *whatsAppSessionPostgresRepository) Upsert(ctx context.Context, sess *me
 		return fmt.Errorf("whatsapp_session.upsert (tenant=%s): %w", sess.TenantID, err)
 	}
 	return nil
+}
+
+// CountConnected retorna o total de sessões atualmente conectadas (para snapshot do gauge).
+func (r *whatsAppSessionPostgresRepository) CountConnected(ctx context.Context) (int64, error) {
+	var count int64
+	err := r.db.QueryServiceRow(ctx, `SELECT COUNT(1) FROM comm.whatsapp_sessions WHERE status = 'CONNECTED'`).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("whatsapp_session.count_connected: %w", err)
+	}
+	return count, nil
 }
 
 // GetTenantIDBySessionUUID resolve o UUID interno do OpenWA para o tenantID do sistema.

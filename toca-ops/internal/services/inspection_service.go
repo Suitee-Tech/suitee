@@ -53,6 +53,7 @@ func (s *InspectionService) WithSuppliers(repo supplier.Repository) *InspectionS
 }
 
 var ErrInvalidInspector = errors.New("selecione um profissional ativo do tipo Vistoria ou Vistoriador")
+var ErrInvalidInspectionStatus = errors.New("invalid inspection status transition")
 
 func (s *InspectionService) validateInspector(ctx context.Context, insp *inspection.Inspection) error {
 	if s.suppliers == nil {
@@ -219,6 +220,11 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 	existing, err := s.loadTenantInspection(ctx, insp.TenantID, insp.ID)
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(insp.Status) == "" {
+		insp.Status = existing.Status
+	} else if err := inspection.ValidateStatusTransition(existing.Status, insp.Status); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidInspectionStatus, err)
 	}
 	if insp.Type != "" {
 		if err := inspection.ValidateType(insp.Type); err != nil {

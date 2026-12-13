@@ -168,3 +168,28 @@ func TestMaskAnyStrict_MasksClientKey(t *testing.T) {
 		t.Fatalf("non-PII fields mutated: %#v", c0)
 	}
 }
+
+func TestMaskText_DetectsLabeledBirthDateIncomeAndAddress(t *testing.T) {
+	input := "Cliente data de nascimento: 15/03/1990, renda mensal: R$ 12.500,00, endereço: Rua das Acácias, 120 - Centro. Apartamento à venda por R$ 850.000,00."
+	got := MaskText(input)
+	for _, leak := range []string{"15/03/1990", "12.500,00", "Rua das Acácias, 120"} {
+		if strings.Contains(got, leak) {
+			t.Fatalf("expected %q masked in %q", leak, got)
+		}
+	}
+	if !strings.Contains(got, "**/**/1990") {
+		t.Fatalf("expected birth year preserved in mask: %q", got)
+	}
+	if !strings.Contains(got, "R$ ••••") {
+		t.Fatalf("expected masked income in output: %q", got)
+	}
+	if !strings.Contains(got, "<address-redacted>") {
+		t.Fatalf("expected redacted address in output: %q", got)
+	}
+	if !strings.Contains(got, "R$ 850.000,00") {
+		t.Fatalf("property listing price must not be masked as personal income: %q", got)
+	}
+	if MaskText(got) != got {
+		t.Fatalf("MaskText must stay idempotent on birth/income/address masks: %q", MaskText(got))
+	}
+}

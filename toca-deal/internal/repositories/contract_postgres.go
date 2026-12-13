@@ -38,39 +38,64 @@ func (r *contractPostgresRepository) GetByID(ctx context.Context, tenantID, id s
 		return nil, fmt.Errorf("contract not found: %w", err)
 	}
 	var c contract.Contract
-	_ = json.Unmarshal(metadata, &c)
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 
 func (r *contractPostgresRepository) GetByDealID(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	return r.queryByDealID(ctx, tenantID, dealID, false)
+}
+
+// GetByDealIDService resolves deal contracts on the service pool for portal
+// signature lookups once signer ownership of the deal has been verified.
+func (r *contractPostgresRepository) GetByDealIDService(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
+	return r.queryByDealID(ctx, tenantID, dealID, true)
+}
+
+func (r *contractPostgresRepository) queryByDealID(ctx context.Context, tenantID, dealID string, service bool) ([]*contract.Contract, error) {
+	const q = `
 		SELECT metadata
 		FROM deal.contracts
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND deal_id = $2
 		ORDER BY created_at DESC
 		LIMIT 500
-	`, tenantID, dealID)
+	`
+	scanContracts := func(next func() bool, scan func(...any) error, errFn func() error) ([]*contract.Contract, error) {
+		out := make([]*contract.Contract, 0)
+		for next() {
+			var metadata []byte
+			if err := scan(&metadata); err != nil {
+				return nil, err
+			}
+			var c contract.Contract
+			if err := json.Unmarshal(metadata, &c); err != nil {
+				return nil, err
+			}
+			out = append(out, &c)
+		}
+		if err := errFn(); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+
+	if service {
+		rows, err := r.db.QueryServiceRows(ctx, q, tenantID, dealID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanContracts(rows.Next, rows.Scan, rows.Err)
+	}
+
+	rows, err := r.db.QueryContext(ctx, q, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	out := make([]*contract.Contract, 0)
-	for rows.Next() {
-		var metadata []byte
-		if err := rows.Scan(&metadata); err != nil {
-			return nil, err
-		}
-		var c contract.Contract
-		if err := json.Unmarshal(metadata, &c); err != nil {
-			return nil, err
-		}
-		out = append(out, &c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return scanContracts(rows.Next, rows.Scan, rows.Err)
 }
 
 func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Contract) error {

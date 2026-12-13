@@ -123,8 +123,9 @@ type RecipientResource struct {
 	SigningToken   string          `json:"token"`          // API v2: campo "token" (não "signingToken")
 	SigningURL     string          `json:"signingUrl"`     // URL da signing page (disponível após distribute)
 	SignedAt       *time.Time      `json:"signedAt,omitempty"`
-	ReadStatus     string          `json:"readStatus,omitempty"`    // "OPENED" | "NOT_OPENED"
-	SigningStatus  string          `json:"signingStatus,omitempty"` // "SIGNED" | "NOT_SIGNED"
+	ReadStatus      string `json:"readStatus,omitempty"`      // "OPENED" | "NOT_OPENED"
+	SigningStatus   string `json:"signingStatus,omitempty"`   // "SIGNED" | "NOT_SIGNED"
+	RejectionReason string `json:"rejectionReason,omitempty"` // motivo informado ao recusar no Documenso
 }
 
 // ─── Fields (campos de assinatura) ───────────────────────────────────────────
@@ -219,7 +220,8 @@ type WebhookData struct {
 	Status            DocumentStatus `json:"status,omitempty"`
 	Title             string         `json:"title,omitempty"`
 	ExternalID        string         `json:"externalId,omitempty"`
-	SignedDocumentURL string         `json:"signedDocumentUrl,omitempty"`
+	SignedDocumentURL string `json:"signedDocumentUrl,omitempty"`
+	RejectionReason   string `json:"rejectionReason,omitempty"`
 	// RawRecipient é o JSON bruto de "recipient" — pode ser objeto ou array.
 	// Nunca acesse diretamente; use EffectiveRecipient().
 	RawRecipient json.RawMessage `json:"recipient,omitempty"`

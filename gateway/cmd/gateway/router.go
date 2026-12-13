@@ -17,6 +17,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -65,7 +66,21 @@ var gatewayCORSAllowedHeaders = []string{
 // buildPublicEngine monta a engine que a borda expõe (porta 8080). Nenhuma
 // rota administrativa/de observabilidade é registrada aqui.
 func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Client) *gin.Engine {
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.LoggerWithFormatter(func(param gin.LogFormatterParams) string {
+		path := param.Path
+		if idx := strings.IndexByte(path, '?'); idx >= 0 {
+			path = path[:idx]
+		}
+		return fmt.Sprintf("[GIN] %s | %3d | %13v | %15s | %-7s %q\n",
+			param.TimeStamp.Format("2006/01/02 - 15:04:05"),
+			param.StatusCode,
+			param.Latency,
+			param.ClientIP,
+			param.Method,
+			path,
+		)
+	}), gin.Recovery())
 	r.RedirectTrailingSlash = false
 
 	// P2/A16: sem TRUSTED_PROXIES nenhum proxy é confiado e os cabeçalhos de
@@ -121,6 +136,7 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 	r.Use(gwmiddleware.RejectInternalPaths())
 
 	r.Use(gwmiddleware.RedisCache(rdb))
+	r.Use(maxRequestBodyMiddleware(32 << 20))
 	r.Use(gwmiddleware.NewIPRateLimiter().Middleware())
 	r.Use(gwmiddleware.RequireActiveSubscription(cfg.FinancialServiceURL, cfg.PlanAccessEnabled))
 
@@ -191,4 +207,13 @@ func metricsPortFromEnv() string {
 		return v
 	}
 	return defaultMetricsPort
+}
+
+func maxRequestBodyMiddleware(limitBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request != nil && c.Request.Body != nil {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limitBytes)
+		}
+		c.Next()
+	}
 }

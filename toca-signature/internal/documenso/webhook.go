@@ -54,12 +54,12 @@ func ParsePayload(body []byte) (*WebhookPayload, error) {
 // clicksign.WebhookPayload antes de entregar ao service layer.
 //
 // Mapeamento:
-//   document.sent       → "envelope_started"  (envelope ativado)
-//   document.opened     → "envelope_opened"   (recipient abriu a signing page)
+//   document.sent       → "signature_started" (envelope ativado)
+//   document.opened     → "view"              (recipient abriu a signing page)
 //   document.signed     → "sign"              (recipient assinou)
 //   document.completed  → "auto_close"        (todos assinaram — envelope fechado)
 //   document.declined   → "refusal"           (recipient recusou)
-//   document.cancelled  → "envelope_canceled" (cancelado manualmente)
+//   document.cancelled  → "cancel"            (cancelado manualmente)
 
 // ToClicksignPayload traduz um WebhookPayload Documenso para o formato interno
 // clicksign.WebhookPayload. Retorna nil e um erro descritivo se o evento não
@@ -78,7 +78,6 @@ func ToClicksignPayload(p *WebhookPayload) (*clicksign.WebhookPayload, error) {
 		Event: clicksign.WebhookEvent{
 			Name:       csEvent,
 			OccurredAt: p.CreatedAt,
-			DeliveryID: p.WebhookID,
 		},
 	}
 
@@ -109,14 +108,23 @@ func ToClicksignPayload(p *WebhookPayload) (*clicksign.WebhookPayload, error) {
 
 	// Recipient (signatário Documenso → signer Clicksign)
 	if r := data.EffectiveRecipientForEvent(p.Event); r != nil {
+		reason := r.RejectionReason
+		if reason == "" {
+			reason = data.RejectionReason
+		}
 		out.Signer = &clicksign.WebhookSigner{
-			Key:   fmt.Sprintf("%d", r.ID),
-			Email: r.Email,
-			Name:  r.Name,
+			Key:           fmt.Sprintf("%d", r.ID),
+			Email:         r.Email,
+			Name:          r.Name,
+			RefusedReason: reason,
 		}
 		if r.SignedAt != nil {
 			s := r.SignedAt.Format("2006-01-02T15:04:05Z07:00")
 			out.Signer.SignAt = &s
+		}
+	} else if data.RejectionReason != "" {
+		out.Signer = &clicksign.WebhookSigner{
+			RefusedReason: data.RejectionReason,
 		}
 	}
 
@@ -129,9 +137,9 @@ func mapEventName(evt WebhookEventType) (string, error) {
 	switch evt {
 	// Formato legado v1 (lowercase com ponto)
 	case WebhookEventDocumentSent:
-		return "envelope_started", nil
+		return "signature_started", nil
 	case WebhookEventDocumentOpened:
-		return "envelope_opened", nil
+		return "view", nil
 	case WebhookEventDocumentSigned:
 		return "sign", nil
 	case WebhookEventDocumentCompleted:
@@ -139,16 +147,16 @@ func mapEventName(evt WebhookEventType) (string, error) {
 	case WebhookEventDocumentDeclined:
 		return "refusal", nil
 	case WebhookEventDocumentCancelled:
-		return "envelope_canceled", nil
+		return "cancel", nil
 	case WebhookEventDocumentCreated, WebhookEventRecipientCompleted:
 		// Eventos informativos — sem ação no EnvelopeService.
 		return "noop", nil
 
 	// Formato atual v2 (uppercase com underscore)
 	case WebhookEventV2DocumentSent:
-		return "envelope_started", nil
+		return "signature_started", nil
 	case WebhookEventV2DocumentOpened:
-		return "envelope_opened", nil
+		return "view", nil
 	case WebhookEventV2DocumentSigned:
 		return "sign", nil
 	case WebhookEventV2DocumentCompleted:
@@ -156,7 +164,7 @@ func mapEventName(evt WebhookEventType) (string, error) {
 	case WebhookEventV2DocumentDeclined:
 		return "refusal", nil
 	case WebhookEventV2DocumentCancelled:
-		return "envelope_canceled", nil
+		return "cancel", nil
 	case WebhookEventV2DocumentCreated, WebhookEventV2RecipientCompleted:
 		return "noop", nil
 

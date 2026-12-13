@@ -93,7 +93,7 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 	}
 	if status == deal.StatusConverted && !actorCanApprove {
 		policy := s.resolveApprovalPolicy(ctx, tenantID)
-		if requiresApprovalWithPolicy(d, deal.StatusContract, policy) {
+		if requiresApprovalWithPolicy(d, status, policy) || requiresApprovalWithPolicy(d, deal.StatusContract, policy) {
 			return nil, fmt.Errorf("%w: deal_value=%.2f threshold=%.2f target=%s policy_revision=%d policy_source=%s",
 				ErrApprovalRequired, d.Value, policy.ThresholdBRL, status, policy.Revision, policy.Source)
 		}

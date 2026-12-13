@@ -41,6 +41,7 @@ import { MoneyInput } from "../ui/money-input";
 import { NativeSelect } from "../ui/native-select";
 import { addMonthsClamped } from "../lib/finance/rentalProration";
 import { formatDateISOBRT } from "../utils/format";
+import { READJUST_INDEX_OPTIONS } from "./ReadjustContractPanel";
 
 /**
  * Painel lateral do aditivo.
@@ -467,11 +468,15 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
                         onChange={(event) => setAdjustIndex(event.target.value)}
                       >
                         <option value="">Manter atual</option>
-                        <option value="IGPM">IGP-M</option>
-                        <option value="IPCA">IPCA</option>
-                        <option value="INPC">INPC</option>
-                        <option value="SELIC">SELIC</option>
-                        <option value="FIXED">Fixo</option>
+                        {READJUST_INDEX_OPTIONS.map((idx) => (
+                          <option key={idx} value={idx}>
+                            {idx === "IGPM" ? "IGP-M" : idx === "OUTROS" ? "Outros" : idx}
+                          </option>
+                        ))}
+                        {adjustIndex &&
+                          !READJUST_INDEX_OPTIONS.includes(
+                            adjustIndex as (typeof READJUST_INDEX_OPTIONS)[number],
+                          ) && <option value={adjustIndex}>{adjustIndex}</option>}
                       </NativeSelect>
                     </div>
                     <div className="sm:col-span-2">

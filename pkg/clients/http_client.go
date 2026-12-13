@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/sony/gobreaker"
 	"go.opentelemetry.io/otel"
@@ -184,6 +185,11 @@ func (c *HTTPClient) Do(ctx context.Context, method, path string, body interface
 
 			if c.headers != nil {
 				c.headers(req.Header)
+			}
+			if req.Header.Get("X-Request-ID") == "" {
+				if reqID := appCtx.GetRequestID(ctx); reqID != "" {
+					req.Header.Set("X-Request-ID", reqID)
+				}
 			}
 
 			otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))

@@ -486,7 +486,13 @@ func TestCalendarFileRouteServesOnlyEligibleAppointmentsOfTheTenant(t *testing.T
 	if got := get(r, "/public/appointments/marked/calendar.ics?token=adulterado").Code; got != http.StatusNotFound {
 		t.Errorf("token inválido: esperado 404, veio %d", got)
 	}
-	if got := get(r, "/public/appointments/pending/calendar.ics?token=" + token).Code; got != http.StatusConflict {
+	// Token válido de outro compromisso ("marked") não pode ser reutilizado em "pending".
+	if got := get(r, "/public/appointments/pending/calendar.ics?token=" + token).Code; got != http.StatusNotFound {
+		t.Errorf("token de outro compromisso em pendente: esperado 404, veio %d", got)
+	}
+	pendingURL := link.URL("pending", "agency", time.Now().Add(time.Hour))
+	pendingToken := pendingURL[strings.Index(pendingURL, "token=")+len("token="):]
+	if got := get(r, "/public/appointments/pending/calendar.ics?token=" + pendingToken).Code; got != http.StatusConflict {
 		t.Errorf("pendente por link: esperado 409, veio %d", got)
 	}
 }

@@ -229,6 +229,9 @@ func (s *WebhookService) ProcessWebhook(ctx context.Context, integrationID strin
 // autenticação. Grupo OLX usa Authorization: Basic; o modo HMAC permanece para
 // integrações legadas e contratos que o definirem explicitamente.
 func (s *WebhookService) ProcessWebhookWithHeaders(ctx context.Context, integrationID string, rawBody []byte, signature, authorization string) (*lead.PortalLead, error) {
+	if strings.TrimSpace(integrationID) == "" || len(integrationID) > 128 {
+		return nil, integration.ErrNotFound
+	}
 	// 1. Pelo menos um mecanismo de autenticação deve estar presente antes de
 	// consultar o banco. O contrato específico é resolvido após carregar a
 	// integração, pois cada provedor pode escolher HMAC ou Basic Auth.
@@ -398,7 +401,7 @@ func (s *WebhookService) ProcessWebhookWithHeaders(ctx context.Context, integrat
 			PropertyID:   portalLead.PropertyID,
 			Timestamp:    time.Now(),
 		}
-		if err := s.eventBus.Publish(ctx, evt); err != nil {
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 			log.Printf("[WebhookService] Failed to publish portal.lead_received event: %v", err)
 		}
 	}
@@ -450,15 +453,23 @@ func (s *WebhookService) createCRMLead(ctx context.Context, integ *integration.P
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusConflict {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		var result struct {
-			Data struct {
+			ID   string `json:"id"`
+			Data *struct {
 				ID string `json:"id"`
 			} `json:"data"`
+			Error string `json:"error"`
 		}
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&result); err == nil && result.Data.ID != "" {
-			return result.Data.ID, nil
+		if decErr := json.Unmarshal(raw, &result); decErr == nil {
+			if result.Data != nil && strings.TrimSpace(result.Data.ID) != "" {
+				return strings.TrimSpace(result.Data.ID), nil
+			}
+			if strings.TrimSpace(result.ID) != "" {
+				return strings.TrimSpace(result.ID), nil
+			}
 		}
-		return "", nil
+		return "", fmt.Errorf("%w: crm 409 conflict without existing lead id: %s", ErrCRMUpstreamFailed, strings.TrimSpace(string(raw)))
 	}
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {

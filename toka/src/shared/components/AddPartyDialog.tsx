@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { NativeSelect } from "../ui/native-select";
 import { Button } from "../ui/button";
@@ -85,6 +85,9 @@ export function AddPartyDialog({
   } | null>(null);
   const [searchingLeads, setSearchingLeads] = useState(false);
   const [initialFetched, setInitialFetched] = useState(false);
+  const initialFetchedRef = useRef(false);
+  const suggestedLeadsLenRef = useRef(suggestedLeads.length);
+  suggestedLeadsLenRef.current = suggestedLeads.length;
 
   const normalizeLeadSourceForApi = (raw?: string): string | undefined => {
     if (!raw) return undefined;
@@ -123,6 +126,7 @@ export function AddPartyDialog({
     setSuggestedLeads(initialLeads);
     setSearchingLeads(false);
     setLeadComboOpen(false);
+    initialFetchedRef.current = false;
     setInitialFetched(false);
   };
 
@@ -138,7 +142,8 @@ export function AddPartyDialog({
     if (!open || !leadComboOpen) return;
 
     if (!searchLeadTerm || searchLeadTerm.length < 2) {
-      if (!initialFetched && initialLeads.length === 0) {
+      if (!initialFetchedRef.current && initialLeads.length === 0) {
+        initialFetchedRef.current = true;
         setInitialFetched(true);
         setSearchingLeads(true);
         leadService
@@ -152,7 +157,7 @@ export function AddPartyDialog({
           .finally(() => setSearchingLeads(false));
         return;
       }
-      if (suggestedLeads.length === 0) setSuggestedLeads(initialLeads);
+      if (suggestedLeadsLenRef.current === 0 && initialLeads.length > 0) setSuggestedLeads(initialLeads);
       return;
     }
 
@@ -172,7 +177,7 @@ export function AddPartyDialog({
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [open, leadComboOpen, searchLeadTerm, initialLeads, suggestedLeads.length, initialFetched]);
+  }, [open, leadComboOpen, searchLeadTerm, initialLeads]);
 
   return (
     <ExpandableSidePanel

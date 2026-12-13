@@ -1,12 +1,15 @@
 package handlers
 
 import (
+	"errors"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/pagination"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/toca-ops/internal/models/opserrors"
 	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
@@ -157,6 +160,10 @@ func (h *TicketHandler) UpdateStatus(c *gin.Context) {
 
 	t, err := h.service.UpdateStatus(c.Request.Context(), tenantID, id, req.Status)
 	if err != nil {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}
@@ -177,6 +184,10 @@ func (h *TicketHandler) Assign(c *gin.Context) {
 
 	t, err := h.service.Assign(c.Request.Context(), tenantID, id, req.AssigneeID, req.AssigneeName)
 	if err != nil {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}
@@ -205,6 +216,10 @@ func (h *TicketHandler) AddComment(c *gin.Context) {
 		ClientRequestID: req.ClientRequestID,
 	})
 	if err != nil {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}

@@ -114,3 +114,35 @@ func TestIPRateLimiter_WindowReset(t *testing.T) {
 		t.Errorf("after window reset: got %d, want 200", code)
 	}
 }
+
+func TestRateLimitMiddleware_EnforcesSustainedRPSAndBurst(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(RateLimitMiddleware(20, 3))
+	router.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	sendReq := func() int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = "6.6.6.6:1234"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	for i := 0; i < 3; i++ {
+		if code := sendReq(); code != http.StatusOK {
+			t.Fatalf("burst request %d got %d, want 200", i+1, code)
+		}
+	}
+	if code := sendReq(); code != http.StatusTooManyRequests {
+		t.Fatalf("exceeded burst got %d, want 429", code)
+	}
+
+	time.Sleep(65 * time.Millisecond) // 20 rps => ~1.3 tokens refilled
+	if code := sendReq(); code != http.StatusOK {
+		t.Fatalf("after token refill got %d, want 200", code)
+	}
+	if code := sendReq(); code != http.StatusTooManyRequests {
+		t.Fatalf("only 1 token should have refilled; got %d, want 429", code)
+	}
+}

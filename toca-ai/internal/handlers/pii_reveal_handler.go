@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
@@ -125,9 +126,13 @@ func (h *ConversationHandler) hasDomainReadPermission(ctx context.Context, tenan
 		logger.Warn("ai.pii.reveal permission lookup failed", "error", err.Error(), "permission", perm, "tenant_id", tenantID)
 		return false
 	}
+	userPerm, _ := appCtx.GetUserPermission(ctx)
+	if pkgAuth.IsRootProfile(userPerm) {
+		return true
+	}
 	role, _ := appCtx.GetFunctionalRole(ctx)
 	role = strings.ToLower(strings.TrimSpace(role))
-	return roles[role]
+	return role != "" && roles[role]
 }
 
 func domainReadPermission(targetEntity string) (string, bool) {
@@ -144,6 +149,10 @@ func domainReadPermission(targetEntity string) (string, bool) {
 		return "properties:read", true
 	case "financial":
 		return "finance:read", true
+	case "broker":
+		return "brokers:read", true
+	case "ticket":
+		return "tickets:read", true
 	default:
 		return "", false
 	}
@@ -165,6 +174,8 @@ func auditEntityTypeForTarget(targetEntity string) string {
 		return "FinancialRecord"
 	case "broker":
 		return "Broker"
+	case "ticket":
+		return "Ticket"
 	default:
 		return "AIConversation"
 	}

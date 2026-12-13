@@ -482,6 +482,18 @@ func (r *envelopePostgresRepository) MarkWebhookProcessed(ctx context.Context, w
 	return r.db.ExecService(ctx, query, webhookID, processError)
 }
 
+// RecordWebhookError registra a falha sem marcar o evento como processado,
+// mantendo `processed = FALSE` visível para auditoria e reprocessamento.
+func (r *envelopePostgresRepository) RecordWebhookError(ctx context.Context, webhookID string, processError string) error {
+	query := `
+		UPDATE signature.webhook_events
+		   SET processed = FALSE,
+		       process_error = NULLIF($2, '')
+		 WHERE id = $1
+	`
+	return r.db.ExecService(ctx, query, webhookID, processError)
+}
+
 // ListWebhookEvents projeta as últimas linhas de signature.webhook_events
 // para um envelope. raw_body é INTENCIONALMENTE omitido — contém PII e nunca
 // deve sair via endpoint de operador. Pool service-role: a UI já valida o

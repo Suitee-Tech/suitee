@@ -19,10 +19,15 @@ import (
 )
 
 type RegistrationService struct {
-	accountRepo  account.ServiceRepository
-	supabaseAuth supabaseauth.Client
-	eventBus     events.EventBus
-	config       *app.Config
+	accountRepo    account.ServiceRepository
+	credentialRepo auth.ServiceRepository
+	supabaseAuth   supabaseauth.Client
+	eventBus       events.EventBus
+	config         *app.Config
+}
+
+type companyTaxIDLookupService interface {
+	GetCompanyByTaxIDOrEmailService(ctx context.Context, taxID, email string) (*account.Account, error)
 }
 
 func NewRegistrationService(
@@ -37,6 +42,13 @@ func NewRegistrationService(
 		eventBus:     eventBus,
 		config:       cfg,
 	}
+}
+
+// WithCredentialRepo attaches the service-role credential repository so
+// registered email/password accounts persist an entry in toca_auth.credentials.
+func (s *RegistrationService) WithCredentialRepo(credRepo auth.ServiceRepository) *RegistrationService {
+	s.credentialRepo = credRepo
+	return s
 }
 
 func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRequest) (*auth.TokenPair, error) {
@@ -58,6 +70,13 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	if req.Type == "individual" && strings.TrimSpace(req.Phone) != "" {
 		if existing, _ := s.accountRepo.GetByIndividualPhoneService(ctx, req.Phone); existing != nil {
 			return nil, auth.ErrPhoneAlreadyExists
+		}
+	}
+	if req.Type == "company" && strings.TrimSpace(req.TaxID) != "" {
+		if taxLookup, ok := s.accountRepo.(companyTaxIDLookupService); ok {
+			if existing, _ := taxLookup.GetCompanyByTaxIDOrEmailService(ctx, req.TaxID, ""); existing != nil {
+				return nil, errors.New("company with this Tax ID already exists")
+			}
 		}
 	}
 
@@ -172,6 +191,7 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 			return nil, err
 		}
 	}
+	ensureCredentialRecord(ctx, s.credentialRepo, userAcc)
 
 	if s.eventBus != nil && userAcc.Individual != nil {
 		eventPayload := domainevents.UserRegisteredEvent{

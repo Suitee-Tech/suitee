@@ -6,6 +6,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -133,7 +134,7 @@ func (h *DocumensoProxyHandler) ServeSignedPDF(c *gin.Context) {
 	// certifier is wired. Graceful degradation: on any error, the original
 	// signed PDF is served without certification and the error is logged.
 	if h.certifier != nil && h.auditReader != nil {
-		pdfBytes = h.certifyPDF(c, envelopeID, pdfBytes)
+		pdfBytes = h.certifyPDF(c, envelopeID, env, pdfBytes)
 	}
 
 	safeFilename := strings.NewReplacer("\r", "", "\n", "", "/", "_", "\\", "_").Replace(filepath.Base("signed-" + envelopeID + ".pdf"))
@@ -146,21 +147,21 @@ func (h *DocumensoProxyHandler) ServeSignedPDF(c *gin.Context) {
 // certifyPDF enriches pdfBytes with the certification page. It extracts the
 // contractID from the envelope title or query param, then delegates to
 // Certifier.Certify. On any error it returns the original pdfBytes.
-func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pdfBytes []byte) []byte {
+func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, env *envelope.SignatureEnvelope, pdfBytes []byte) []byte {
 	// Use a background context with a generous timeout so that Gotenberg can
 	// finish even if the original HTTP request context is cancelled (e.g. client
 	// proxy timeout). Chromium cold-start can take ~90 s.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	verifyBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("VERIFY_BASE_URL")), "/")
-	if verifyBaseURL == "" {
-		verifyBaseURL = "https://app.suitee.com.br/verify"
-	}
+	verifyBaseURL := documenso.SanitizeVerifyBaseURL(os.Getenv("VERIFY_BASE_URL"))
 
-	// Resolve contractID upfront via ?contract_id= or local envelope lookup so
+	// Resolve contractID upfront via fetched envelope or local repository so
 	// descriptive titles ("Contrato - Apartamento ...") never leak into VerifyURL.
-	contractID := ResolveDocumensoContractID(ctx, "", envelopeID, "", h.repo)
+	contractID := resolveContractIDFromEnvelope(env)
+	if contractID == "" {
+		contractID = ResolveDocumensoContractID(ctx, "", envelopeID, "", h.repo)
+	}
 
 	info, err := h.auditReader.GetCertInfo(ctx, envelopeID, contractID, verifyBaseURL)
 	if err != nil {
@@ -172,7 +173,7 @@ func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pd
 		info.ContractID = ResolveDocumensoContractID(ctx, "", envelopeID, info.Title, h.repo)
 	}
 	if info.ContractID != "" {
-		info.VerifyURL = verifyBaseURL + "/" + info.ContractID
+		info.VerifyURL = verifyBaseURL + "/" + url.PathEscape(info.ContractID)
 	} else {
 		info.VerifyURL = verifyBaseURL
 	}
@@ -185,6 +186,19 @@ func (h *DocumensoProxyHandler) certifyPDF(c *gin.Context, envelopeID string, pd
 	log.Printf("certify: PDF certified successfully envelope=%s contract=%s bytes_in=%d bytes_out=%d",
 		envelopeID, info.ContractID, len(pdfBytes), len(certified))
 	return certified
+}
+
+func resolveContractIDFromEnvelope(env *envelope.SignatureEnvelope) string {
+	if env == nil {
+		return ""
+	}
+	if id, ok := parseCanonicalUUID(env.ContractID); ok {
+		return id
+	}
+	if id, ok := parseCanonicalUUID(env.ID); ok {
+		return id
+	}
+	return ""
 }
 
 var embeddedUUIDPattern = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)

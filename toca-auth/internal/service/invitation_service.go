@@ -512,6 +512,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 			return nil, err
 		}
 	}
+	ensureCredentialRecord(ctx, s.credentialServiceRepo, userAcc)
 
 	acceptReq := &invitation.AcceptInvitationRequest{Token: token}
 	if err := s.AcceptInvitation(ctx, userID, acceptReq); err != nil {

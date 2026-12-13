@@ -393,8 +393,8 @@ export function LeadsProvider({
       for (const [leadId] of pendingLeadRefreshes.current.entries()) {
         clearPendingRefresh(leadId);
       }
-      queryClient.removeQueries({ queryKey: ["leads"] });
-      queryClient.removeQueries({ queryKey: ["lead"] });
+      queryClient.removeQueries({ queryKey: ["leads", prev] });
+      queryClient.removeQueries({ queryKey: ["lead", prev] });
     }
     previousCompanyId.current = companyId;
   }, [clearPendingRefresh, companyId, queryClient]);

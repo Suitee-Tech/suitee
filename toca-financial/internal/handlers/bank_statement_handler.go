@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -46,7 +47,13 @@ func (h *BankStatementHandler) ImportBankStatement(c *gin.Context) {
 
 	// Limite de 5 MB para evitar uploads abusivos.
 	const maxUploadBytes = 5 << 20
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadBytes)
 	if err := c.Request.ParseMultipartForm(maxUploadBytes); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			response.Error(c, http.StatusRequestEntityTooLarge, "arquivo muito grande (máximo 5 MB)")
+			return
+		}
 		response.Error(c, http.StatusBadRequest, "arquivo muito grande (máximo 5 MB) ou formulário inválido")
 		return
 	}

@@ -98,10 +98,37 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 			}
 			cutoff := now.Add(-time.Duration(tier.TimeLimitMin) * time.Minute)
 
-			// Find expired leads for this tier that haven't exhausted retries
-			leads, err := s.leadRepo.ListForSLARedirect(tenantCtx, tenantID, []string{string(lead.LeadStatusPendingAcceptance)}, tier.MaxRetries, cutoff, 50)
-			if err != nil {
-				logger.Error("Error finding SLA violations", "tenant_id", tenantID, "error", err.Error())
+			// Paginate beyond 50 rows so long-tier leads behind shorter-tier leads
+			// in earlier pages do not suffer starvation.
+			const slaPageSize int64 = 50
+			type slaRedirectPager interface {
+				ListForSLARedirectPage(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit, offset int64) ([]*lead.Lead, error)
+			}
+			pager, hasPager := s.leadRepo.(slaRedirectPager)
+			offset := int64(0)
+			var leads []*lead.Lead
+			for page := 0; page < 20; page++ {
+				var (
+					batch []*lead.Lead
+					berr  error
+				)
+				if hasPager {
+					batch, berr = pager.ListForSLARedirectPage(tenantCtx, tenantID, []string{string(lead.LeadStatusPendingAcceptance)}, tier.MaxRetries, cutoff, slaPageSize, offset)
+				} else {
+					batch, berr = s.leadRepo.ListForSLARedirect(tenantCtx, tenantID, []string{string(lead.LeadStatusPendingAcceptance)}, tier.MaxRetries, cutoff, slaPageSize)
+				}
+				if berr != nil {
+					logger.Error("Error finding SLA violations", "tenant_id", tenantID, "error", berr.Error())
+					leads = nil
+					break
+				}
+				leads = append(leads, batch...)
+				if !hasPager || int64(len(batch)) < slaPageSize {
+					break
+				}
+				offset += slaPageSize
+			}
+			if len(leads) == 0 {
 				continue
 			}
 

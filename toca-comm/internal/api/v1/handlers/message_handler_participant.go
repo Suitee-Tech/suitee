@@ -38,11 +38,7 @@ func (h *MessageHandler) AddParticipant(c *gin.Context) {
 	}
 
 	if err := h.service.AddParticipant(c.Request.Context(), channelID, req.ParticipantID); err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 
@@ -66,11 +62,7 @@ func (h *MessageHandler) RemoveParticipant(c *gin.Context) {
 	participantID := c.Param("participantId")
 
 	if err := h.service.RemoveParticipant(c.Request.Context(), channelID, participantID); err != nil {
-		if err.Error() == "channel not found" {
-			response.NotFound(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondChannelError(c, err)
 		return
 	}
 

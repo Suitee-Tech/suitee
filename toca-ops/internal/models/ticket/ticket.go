@@ -16,6 +16,14 @@ const (
 	TicketTypeGeneral       TicketType = "general"
 )
 
+func (t TicketType) IsValid() bool {
+	switch t {
+	case TicketTypeSupport, TicketTypeMaintenance, TicketTypeBilling, TicketTypeDocumentation, TicketTypeGeneral:
+		return true
+	}
+	return false
+}
+
 type TicketStatus string
 
 const (
@@ -27,6 +35,55 @@ const (
 	TicketStatusClosed         TicketStatus = "closed"
 )
 
+func (s TicketStatus) IsValid() bool {
+	switch s {
+	case TicketStatusOpen, TicketStatusAssigned, TicketStatusInProgress, TicketStatusAwaitingClient, TicketStatusResolved, TicketStatusClosed:
+		return true
+	}
+	return false
+}
+
+func (s TicketStatus) CanTransitionTo(next TicketStatus) bool {
+	if !next.IsValid() {
+		return false
+	}
+	if s == next {
+		return true
+	}
+	allowed := map[TicketStatus]map[TicketStatus]bool{
+		TicketStatusOpen: {
+			TicketStatusAssigned:       true,
+			TicketStatusInProgress:     true,
+			TicketStatusAwaitingClient: true,
+			TicketStatusResolved:       true,
+			TicketStatusClosed:         true,
+		},
+		TicketStatusAssigned: {
+			TicketStatusInProgress:     true,
+			TicketStatusAwaitingClient: true,
+			TicketStatusResolved:       true,
+			TicketStatusClosed:         true,
+		},
+		TicketStatusInProgress: {
+			TicketStatusAwaitingClient: true,
+			TicketStatusResolved:       true,
+			TicketStatusClosed:         true,
+		},
+		TicketStatusAwaitingClient: {
+			TicketStatusInProgress: true,
+			TicketStatusResolved:   true,
+			TicketStatusClosed:     true,
+		},
+		TicketStatusResolved: {
+			TicketStatusInProgress: true,
+			TicketStatusClosed:     true,
+		},
+		TicketStatusClosed: {},
+	}
+	targets, ok := allowed[s]
+	return ok && targets[next]
+}
+
 type TicketPriority string
 
 const (
@@ -35,6 +92,14 @@ const (
 	TicketPriorityHigh   TicketPriority = "high"
 	TicketPriorityUrgent TicketPriority = "urgent"
 )
+
+func (p TicketPriority) IsValid() bool {
+	switch p {
+	case TicketPriorityLow, TicketPriorityMedium, TicketPriorityHigh, TicketPriorityUrgent:
+		return true
+	}
+	return false
+}
 
 type Ticket struct {
 	ID         string `json:"id" bson:"_id"`

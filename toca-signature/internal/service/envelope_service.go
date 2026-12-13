@@ -1235,6 +1235,19 @@ func (s *EnvelopeService) reconcile(ctx context.Context, tenantID, envelopeID st
 			return env, err
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_reconciled", env, map[string]any{"source": "reconcile", "remote_status": remoteStatus})
+	case "refused", "declined":
+		if env.Status == envelope.StatusRefused && env.TerminalEventAnnounced() {
+			return env, nil
+		}
+		evts, _ := s.reconcileSignersFromRemote(ctx, tenantID, env, now, deliveryID)
+		env.MarkRefused("", "envelope refused (reconciled)")
+		if len(evts) == 0 {
+			evts = []events.Event{s.buildRefusedReconcile(env, "envelope refused (reconciled)", now, deliveryID)}
+		}
+		if err := s.saveEnvelopeAndPublishScoped(ctx, scope, env, evts...); err != nil {
+			return env, err
+		}
+		recordEnvelopeAudit(ctx, "signature.envelope_reconciled", env, map[string]any{"source": "reconcile", "remote_status": remoteStatus})
 	case "running":
 		// Remote says running and local says something else — promote local
 		// to RUNNING + emit envelope_started so toca-deal can move the

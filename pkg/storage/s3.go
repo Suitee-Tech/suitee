@@ -23,6 +23,21 @@ type S3Config struct {
 	UseSSL         bool
 }
 
+var (
+	s3PublicBuckets = map[string]bool{
+		"toca-avatars":         true,
+		"toca-logos":           true,
+		"toca-property-images": true,
+	}
+
+	s3PrivateBuckets = map[string]bool{
+		"toca-message-attachments": true,
+		"toca-documents":           true,
+		InspectionsBucket:          true,
+		FinancialProofsBucket:      true,
+	}
+)
+
 type S3Storage struct {
 	client         *minio.Client
 	presignClient  *minio.Client
@@ -61,18 +76,8 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 		}
 	}
 
-	publicBuckets := map[string]bool{
-		"toca-avatars":             true,
-		"toca-logos":               true,
-		"toca-message-attachments": true,
-		"toca-property-images":     true,
-	}
-
-	privateBuckets := map[string]bool{
-		"toca-documents":      true,
-		InspectionsBucket:     true,
-		FinancialProofsBucket: true,
-	}
+	publicBuckets := s3PublicBuckets
+	privateBuckets := s3PrivateBuckets
 
 	ctx := context.Background()
 

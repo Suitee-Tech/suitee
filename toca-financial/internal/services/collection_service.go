@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	valueobjects "github.com/oginoino/toca/pkg/domain/valueobjects"
@@ -85,12 +84,7 @@ func (s *CollectionService) WithDB(db *database.PostgresDB) *CollectionService {
 }
 
 func (s *CollectionService) runTx(ctx context.Context, fn func(context.Context) error) error {
-	if s.db != nil && database.TxFromCtx(ctx) == nil {
-		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return fn(database.WithTx(ctx, tx))
-		})
-	}
-	return fn(ctx)
+	return runInServiceOrFallbackTx(ctx, s.db, fn)
 }
 
 // WithTransferHoldReleaser injeta quem libera a retenção de repasse do contrato.

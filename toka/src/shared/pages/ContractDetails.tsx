@@ -237,24 +237,39 @@ export function ContractDetails() {
   // passa a acompanhar durante todo o estado parcial.
   const progresso = useMemo(() => signatureProgress(envelope), [envelope]);
 
+  const reconciledTerminalRef = useRef<{ key: string; attempts: number }>({ key: "", attempts: 0 });
+  const contractId = contract?.id;
+  const contractStatus = contract?.status;
+
   useEffect(() => {
     // A assinatura em andamento inclui o estado PARCIAL: o contrato vira
     // PARTIALLY_SIGNED no primeiro signatário e continua assim até o último.
-    if (!contract || !isSignatureInFlight(contract.status)) return;
+    if (!contractId || !contractStatus || !isSignatureInFlight(contractStatus)) return;
+    const stateKey = `${contractId}:${contractStatus}`;
+    if (reconciledTerminalRef.current.key !== stateKey) {
+      reconciledTerminalRef.current = { key: stateKey, attempts: 0 };
+    }
+
     let cancelled = false;
     let timer: number | undefined;
     let rapidAttempts = 0;
 
     const tick = async () => {
       try {
-        const env = await signatureService.getByContract(contract.id);
+        const env = await signatureService.getByContract(contractId);
         if (cancelled) return;
         setEnvelope(env);
         if (isEnvelopeTerminal(env?.status)) {
-          loadContract(contract.id);
+          if (reconciledTerminalRef.current.attempts < 3) {
+            reconciledTerminalRef.current = {
+              key: stateKey,
+              attempts: reconciledTerminalRef.current.attempts + 1,
+            };
+            loadContract(contractId);
+          }
           return;
         }
-        if (!env && contract.status !== ContractStatus.DRAFT && rapidAttempts < 10) {
+        if (!env && contractStatus !== ContractStatus.DRAFT && rapidAttempts < 10) {
           rapidAttempts += 1;
           timer = window.setTimeout(() => void tick(), 1500);
         }
@@ -269,7 +284,7 @@ export function ContractDetails() {
       if (timer !== undefined) window.clearTimeout(timer);
       window.clearInterval(interval);
     };
-  }, [contract, loadContract]);
+  }, [contractId, contractStatus, loadContract]);
 
   useEffect(() => {
     if (!contract || contract.status !== ContractStatus.TERMINATED || contract.termination?.distrato_status !== "PENDING") {

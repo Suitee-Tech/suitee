@@ -86,14 +86,14 @@ func (h *NotificationHandler) Send(c *gin.Context) {
 
 	// Atribuição da mensagem: resolvida pela credencial quando há tenant; sem
 	// tenant só a credencial de serviço passa (sistema).
-	_, ok := resolveSendNotificationTenant(c, req.TenantID)
+	resolvedTenant, ok := resolveSendNotificationTenant(c, req.TenantID)
 	if !ok {
 		return
 	}
 
 	n := notification.New(req.Type, req.Recipient, req.Subject, req.Content)
 	// Para TypeWhatsApp via OpenWA o TenantID é obrigatório (seleciona a sessão).
-	n.TenantID = req.TenantID
+	n.TenantID = resolvedTenant
 
 	// In a real system, we might enqueue this for background processing
 	if err := h.service.Send(c.Request.Context(), n); err != nil {

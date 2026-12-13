@@ -65,10 +65,13 @@ func (m webhookMetadata) toDomain(rowID string) settings.WebhookEndpoint {
 }
 
 func (r *webhookPostgresRepository) Create(ctx context.Context, w *settings.WebhookEndpoint) error {
-	metadata, _ := json.Marshal(toWebhookMetadata(w))
+	metadata, err := json.Marshal(toWebhookMetadata(w))
+	if err != nil {
+		return err
+	}
 	query := `INSERT INTO core.webhooks (tenant_id, metadata) VALUES ($1, $2) RETURNING id`
 	// Assuming ID is generated via PostgreSQL UUID
-	err := r.db.QueryRowContext(ctx, query, w.TenantID, string(metadata)).Scan(&w.ID)
+	err = r.db.QueryRowContext(ctx, query, w.TenantID, string(metadata)).Scan(&w.ID)
 	return err
 }
 
@@ -76,10 +79,15 @@ func (r *webhookPostgresRepository) GetByID(ctx context.Context, id string) (*se
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM core.webhooks WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
-		return nil, nil
+		if database.IsNoRows(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var m webhookMetadata
-	_ = json.Unmarshal(metadata, &m)
+	if err := json.Unmarshal(metadata, &m); err != nil {
+		return nil, err
+	}
 	w := m.toDomain(id)
 	return &w, nil
 }

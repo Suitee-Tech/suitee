@@ -965,6 +965,8 @@ func respondUploadError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrPortalAccessDenied):
 		response.Forbidden(c, "access denied")
+	case errors.Is(err, service.ErrInvalidUploadMetadata):
+		response.ValidationError(c, err.Error())
 	case errors.Is(err, deal.ErrConcurrentModification):
 		response.Conflict(c, err.Error())
 	case err.Error() == "checklist item not found":

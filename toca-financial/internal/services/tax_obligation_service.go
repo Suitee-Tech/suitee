@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
@@ -51,12 +50,7 @@ func (s *TaxObligationService) WithDB(db *database.PostgresDB) *TaxObligationSer
 }
 
 func (s *TaxObligationService) runTx(ctx context.Context, fn func(context.Context) error) error {
-	if s.db != nil && database.TxFromCtx(ctx) == nil {
-		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return fn(database.WithTx(ctx, tx))
-		})
-	}
-	return fn(ctx)
+	return runInServiceOrFallbackTx(ctx, s.db, fn)
 }
 
 // WithJournal liga o lançamento contábil da baixa (débito em tributos retidos /

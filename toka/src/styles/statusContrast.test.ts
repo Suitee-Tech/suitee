@@ -85,5 +85,9 @@ describe("aplicação de texto de marca e status", () => {
       expect(contrast).toContain(`.text-status-${name} { color: hsl(var(--status-${name}-text)); }`);
       expect(contrast).toContain(`.bg-status-${name}.text-status-${name} { color: hsl(var(--status-${name}-foreground)); }`);
     }
+    for (const alias of ["success", "error", "danger", "destructive"]) {
+      expect(contrast).toContain(`.text-status-${alias}`);
+      expect(contrast).toContain(`.bg-status-${alias}.text-status-${alias}`);
+    }
   });
 });

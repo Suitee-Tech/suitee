@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -9,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/models/key"
+	"github.com/oginoino/toca/toca-ops/internal/models/opserrors"
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
@@ -136,6 +139,10 @@ func (h *KeyHandler) CheckOut(c *gin.Context) {
 
 	k, err := h.service.CheckOut(c.Request.Context(), tenantID, id, req.CheckedOutBy)
 	if err != nil {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}
@@ -158,6 +165,10 @@ func (h *KeyHandler) CheckIn(c *gin.Context) {
 
 	k, err := h.service.CheckIn(c.Request.Context(), tenantID, id)
 	if err != nil {
+		if errors.Is(err, opserrors.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}

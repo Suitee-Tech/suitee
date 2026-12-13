@@ -114,17 +114,28 @@ func (r *leadPostgresRepository) GetByEmail(ctx context.Context, tenantID, email
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	_ = json.Unmarshal(metadata, &l)
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, err
+	}
 	return &l, nil
 }
 
 func (r *leadPostgresRepository) GetByPhone(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
+	return r.getByPhone(ctx, tenantID, phone, false)
+}
+
+// GetByPhoneService resolve o lead pelo pool de serviço (ignora RLS quando
+// chamadas internas sem JWT chegam via X-Internal-Key com tenant já validado).
+func (r *leadPostgresRepository) GetByPhoneService(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
+	return r.getByPhone(ctx, tenantID, phone, true)
+}
+
+func (r *leadPostgresRepository) getByPhone(ctx context.Context, tenantID, phone string, service bool) (*lead.Lead, error) {
 	variants := pkgvalidation.PhoneLookupVariants(phone)
 	if len(variants) == 0 {
 		variants = []string{phone}
 	}
-	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	const q = `
 		SELECT metadata
 		FROM crm.leads
 		WHERE tenant_id = $1
@@ -132,12 +143,21 @@ func (r *leadPostgresRepository) GetByPhone(ctx context.Context, tenantID, phone
 		  AND (metadata->>'Phone') = ANY($2)
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, tenantID, variants).Scan(&metadata)
+	`
+	var metadata []byte
+	var err error
+	if service {
+		err = r.db.QueryServiceRow(ctx, q, tenantID, variants).Scan(&metadata)
+	} else {
+		err = r.db.QueryRowContext(ctx, q, tenantID, variants).Scan(&metadata)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	_ = json.Unmarshal(metadata, &l)
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, err
+	}
 	return &l, nil
 }
 
@@ -156,7 +176,9 @@ func (r *leadPostgresRepository) GetByDisplayID(ctx context.Context, tenantID, d
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	_ = json.Unmarshal(metadata, &l)
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, err
+	}
 	return &l, nil
 }
 
@@ -1070,8 +1092,15 @@ func scanServiceLeadVersionedRows(rows pgx.Rows, withSeq bool) ([]*lead.Lead, er
 }
 
 func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	return r.ListForSLARedirectPage(ctx, tenantID, statuses, maxRetries, cutoff, limit, 0)
+}
+
+func (r *leadPostgresRepository) ListForSLARedirectPage(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit, offset int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	if len(statuses) == 0 {
 		statuses = []string{string(lead.LeadStatusPendingAcceptance)}
@@ -1086,7 +1115,8 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 		  AND (metadata->>'AssignedAt')::timestamptz <= $4
 		ORDER BY (metadata->>'AssignedAt')::timestamptz ASC
 		LIMIT $5
-	`, tenantID, statuses, maxRetries, cutoff, limit)
+		OFFSET $6
+	`, tenantID, statuses, maxRetries, cutoff, limit, offset)
 }
 
 // ListFirstContactSLABreaches — Issue #427. Filtra leads que cruzaram
@@ -1238,8 +1268,15 @@ func (r *leadPostgresRepository) CountUnassigned(ctx context.Context, tenantID s
 }
 
 func (r *leadPostgresRepository) ListUnassigned(ctx context.Context, tenantID string, limit int64) ([]*lead.Lead, error) {
+	return r.ListUnassignedPage(ctx, tenantID, limit, 0)
+}
+
+func (r *leadPostgresRepository) ListUnassignedPage(ctx context.Context, tenantID string, limit, offset int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
@@ -1250,7 +1287,8 @@ func (r *leadPostgresRepository) ListUnassigned(ctx context.Context, tenantID st
 		  AND COALESCE(metadata->>'IsClient','false') = 'false'
 		ORDER BY created_at DESC
 		LIMIT $2
-	`, tenantID, limit)
+		OFFSET $3
+	`, tenantID, limit, offset)
 	if err != nil {
 		return nil, err
 	}

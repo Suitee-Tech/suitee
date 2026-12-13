@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/apidocs"
@@ -59,8 +60,9 @@ func SetupRouter(
 		// XML Feed endpoint - crawled by portal bots (ZAP, OLX, VivaReal)
 		public.GET("/feed/:token", feedHandler.ServeFeed)
 
-		// Webhook receiver for incoming portal leads
-		public.POST("/webhook/:integrationID", webhookHandler.ReceiveLead)
+		// Webhook receiver for incoming portal leads (IP rate-limited before DB lookup)
+		webhookLimiter := pkgmw.NewIPRateLimiter(120, time.Minute)
+		public.POST("/webhook/:integrationID", webhookLimiter.Middleware(), webhookHandler.ReceiveLead)
 	}
 
 	// Swagger — P2/M16: só fora de release (pkg/apidocs). Antes era registrado

@@ -11,4 +11,5 @@ var (
 	ErrContactRequired     = errors.New("informe telefone ou e-mail de contato")
 	ErrInvalidKind         = errors.New("tipo de profissional deve ser externo ou interno")
 	ErrNotFound            = errors.New("profissional não encontrado")
+	ErrDuplicate           = errors.New("já existe outro profissional cadastrado com este documento, telefone ou e-mail")
 )

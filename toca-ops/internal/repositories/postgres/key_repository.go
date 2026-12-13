@@ -87,10 +87,16 @@ func (r *keyRepository) GetByPropertyID(ctx context.Context, propertyID string) 
 }
 
 func (r *keyRepository) Update(ctx context.Context, k *key.Key) error {
-	k.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(k)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), k.ID, k.TenantID)
-	return err
+	return lockAndUpdateMetadata(
+		ctx,
+		r.db,
+		"ops.keys",
+		k.ID,
+		k.TenantID,
+		&k.UpdatedAt,
+		func() ([]byte, error) { return json.Marshal(k) },
+		nil,
+	)
 }
 
 func (r *keyRepository) List(ctx context.Context, tenantID string, propertyID string, status string, limit, offset int64) ([]*key.Key, int64, error) {

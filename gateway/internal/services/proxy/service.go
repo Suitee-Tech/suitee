@@ -83,11 +83,13 @@ func (s *Service) getOrCreateProxy(target string, streaming bool) gin.HandlerFun
 	proxy.ModifyResponse = stripUpstreamCORS
 
 	handler := func(c *gin.Context) {
-		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
+		if host := strings.TrimSpace(c.Request.Host); host != "" {
+			c.Request.Header.Set("X-Forwarded-Host", host)
+		}
 		sanitizeForwardedChain(c)
 		sanitizeSpoofableInternalHeaders(c)
 
-		if !streaming && c.GetHeader("Upgrade") == "websocket" {
+		if !streaming && strings.EqualFold(c.GetHeader("Upgrade"), "websocket") {
 			c.Request.Header.Set("Connection", "Upgrade")
 			c.Request.Header.Set("Upgrade", "websocket")
 		}

@@ -227,7 +227,8 @@ export function useContractSignatureEnvelope({
       contractService
         .listByDeal(dealId)
         .then((contracts) => {
-          if (contracts?.length) onContractChange(contracts[0]);
+          const matched = contracts?.find((c) => c.id === contract?.id);
+          if (matched) onContractChange(matched);
         })
         .catch(() => {
           // Keep the last known contract when realtime reconciliation fails.

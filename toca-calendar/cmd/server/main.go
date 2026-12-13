@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -74,14 +75,10 @@ func main() {
 
 	// Setup services
 	//
-	// Link assinado do .ics no e-mail: usa CALENDAR_LINK_SECRET quando existe e
-	// cai para a chave interna (já presente em todos os ambientes) para o CTA
-	// funcionar sem exigir configuração nova. Sem URL pública o link fica
-	// inerte e o e-mail sai sem o botão.
-	calendarSecret := os.Getenv("CALENDAR_LINK_SECRET")
-	if calendarSecret == "" {
-		calendarSecret = os.Getenv("INTERNAL_API_KEY")
-	}
+	// Link assinado do .ics no e-mail usa segredo próprio (CALENDAR_LINK_SECRET),
+	// nunca reutilizando INTERNAL_API_KEY. Sem segredo ou URL pública o assinador
+	// fica inerte e o e-mail sai sem CTA.
+	calendarSecret := strings.TrimSpace(os.Getenv("CALENDAR_LINK_SECRET"))
 	apptService := services.NewAppointmentService(apptRepo, eventBus).
 		WithCalendarLinks(services.NewCalendarLink(calendarSecret, os.Getenv("PUBLIC_API_URL")))
 

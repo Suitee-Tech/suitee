@@ -743,7 +743,19 @@ export function LeadRoulette() {
   const redirecionadosHojeCount = historyHoje.filter((h) => h.status === "redirecionado").length;
   const leadsHojeReal = historyHoje.length > 0 ? historyHoje.length : leadsHoje;
   const pctRedirecionados = leadsHojeReal > 0 ? Math.round((redirecionadosHojeCount / leadsHojeReal) * 100) : 0;
-  const slaMedioHoje = leadsHojeReal > 0 ? "1m 15s" : "0s";
+  // Sem timestamp individual de aceite separado no contrato da roleta, não fabricamos média fictícia.
+  const slaMedioHoje = useMemo(() => {
+    const measuredDurations = historyHoje
+      .map((item) => {
+        const match = /^(\d+)s$/.exec(item.sla.trim());
+        return match ? Number(match[1]) : null;
+      })
+      .filter((seconds): seconds is number => seconds !== null && Number.isFinite(seconds));
+    if (measuredDurations.length === 0) return leadsHojeReal > 0 ? "N/D" : "0s";
+    const avgSec = Math.round(measuredDurations.reduce((a, b) => a + b, 0) / measuredDurations.length);
+    if (avgSec < 60) return `${avgSec}s`;
+    return `${Math.floor(avgSec / 60)}m ${avgSec % 60}s`;
+  }, [historyHoje, leadsHojeReal]);
 
   const handleSavePools = async () => {
     try {

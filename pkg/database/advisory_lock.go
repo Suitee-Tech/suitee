@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"hash/fnv"
+	"time"
 )
 
 // AdvisoryLockResult representa o desfecho de uma tentativa de
@@ -95,7 +96,11 @@ func (r *Releaser) Release(ctx context.Context) error {
 	if r.conn == nil {
 		return nil
 	}
-	if _, err := r.conn.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", r.hash); err != nil {
+	// Desacopla do cancelamento do tick para não deixar advisory locks presos
+	// quando uma rotina estoura o deadline do contexto.
+	unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if _, err := r.conn.ExecContext(unlockCtx, "SELECT pg_advisory_unlock($1)", r.hash); err != nil {
 		return fmt.Errorf("advisory unlock(%d): %w", r.hash, err)
 	}
 	return nil

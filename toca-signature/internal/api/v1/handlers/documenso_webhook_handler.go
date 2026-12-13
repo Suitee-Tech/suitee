@@ -16,10 +16,14 @@ package handlers
 //   - 401: X-Documenso-Secret ausente ou inválido
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/response"
@@ -99,7 +103,17 @@ func (h *DocumensoWebhookHandler) Receive(c *gin.Context) {
 	}
 
 	// 5. Entregar ao WebhookService (mesmo caminho do Clicksign).
-	deliveryID := payload.WebhookID
+	// WebhookID do Documenso é o ID fixo da inscrição de webhook e colidiria
+	// entre entregas diferentes. Usamos header explícito de delivery quando
+	// presente; caso contrário, o hash criptográfico do raw body.
+	deliveryID := strings.TrimSpace(c.GetHeader("X-Delivery-Id"))
+	if deliveryID == "" {
+		deliveryID = strings.TrimSpace(c.GetHeader("X-Documenso-Delivery-Id"))
+	}
+	if deliveryID == "" {
+		sum := sha256.Sum256(body)
+		deliveryID = fmt.Sprintf("documenso:%s", hex.EncodeToString(sum[:16]))
+	}
 	sigHeader := c.GetHeader(documenso.WebhookSecretHeader)
 	if err := h.svc.Process(c.Request.Context(), *csPayload, body, deliveryID, c.ClientIP(), sigHeader); err != nil {
 		// Logar e ack com 200: o evento já está em signature.webhook_events

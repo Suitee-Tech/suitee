@@ -30,7 +30,6 @@ import { formatISODateBR } from "../../utils/format";
 import type { ModalState } from "./presentation";
 import { NativeSelect } from "../../ui/native-select";
 
-type ContractTypeFilter = "Todos" | "locacao";
 type ContractStatusFilter = "Todos" | "Ativos";
 type ContractSort = "Inquilino" | "Valor";
 
@@ -54,8 +53,6 @@ export interface RentalListViewProps {
  formatCurrency: (value: number) => string;
  searchInput: string;
  setSearchInput: Dispatch<SetStateAction<string>>;
- contractTypeFilter: ContractTypeFilter;
- setContractTypeFilter: Dispatch<SetStateAction<ContractTypeFilter>>;
  statusFilter: ContractStatusFilter;
  setStatusFilter: Dispatch<SetStateAction<ContractStatusFilter>>;
  sortBy: ContractSort;
@@ -81,8 +78,6 @@ export function RentalListView({
  formatCurrency,
  searchInput,
  setSearchInput,
- contractTypeFilter,
- setContractTypeFilter,
  statusFilter,
  setStatusFilter,
  sortBy,
@@ -165,17 +160,6 @@ export function RentalListView({
  />
  </div>
  <div className="flex items-center gap-3">
- <div className="flex items-center gap-2">
- <span className="text-xs font-medium text-muted-foreground">Tipo:</span>
- <NativeSelect
- value={contractTypeFilter}
- onChange={(e) => setContractTypeFilter(e.target.value as any)}
- className="bg-card border border-border text-foreground text-sm font-medium rounded-lg pl-3 pr-8 py-2 outline-none"
- >
- <option value="Todos">Todos</option>
- <option value="locacao">Locação</option>
- </NativeSelect>
- </div>
  <div className="flex items-center gap-2">
  <span className="text-xs font-medium text-muted-foreground">Status:</span>
  <NativeSelect

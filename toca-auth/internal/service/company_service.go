@@ -710,7 +710,8 @@ func (s *CompanyService) UpdateCompanyMember(ctx context.Context, requestorID, c
 	// (perfil) — os dois viram bypass de root ou autorização de catálogo no
 	// middleware. Invalidar o vínculo é o que impede o portador de continuar com
 	// o papel ANTIGO até o token expirar (mesma decisão de group_service).
-	if beforeRole != updated.FunctionalRole || beforeProfile != updated.Profile {
+	// Nunca sobrescrever marca durável de suspensão (TTL=0) por revogação de 1h.
+	if !deactivating && updated.Active() && (beforeRole != updated.FunctionalRole || beforeProfile != updated.Profile) {
 		audit.Record(ctx, audit.Entry{
 			Action:     "company.member_role_changed",
 			EntityType: "company_member",

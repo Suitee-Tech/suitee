@@ -735,28 +735,40 @@ func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, te
 		ORDER BY (metadata->>'due_date')::timestamptz DESC
 	`, whereRole)
 
-	rows, err := r.db.Query(ctx, query, scopeIDs, tenantID, customerIDs)
+	scanChargeRows := func(next func() bool, scan func(...any) error, errFn func() error) ([]*charge.Charge, error) {
+		out := make([]*charge.Charge, 0)
+		for next() {
+			var metadata []byte
+			if err := scan(&metadata); err != nil {
+				return nil, err
+			}
+			var c charge.Charge
+			if err := json.Unmarshal(metadata, &c); err != nil {
+				return nil, err
+			}
+			out = append(out, &c)
+		}
+		if err := errFn(); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+
+	if database.TxFromCtx(ctx) != nil {
+		rows, err := r.db.Query(ctx, query, scopeIDs, tenantID, customerIDs)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanChargeRows(rows.Next, rows.Scan, rows.Err)
+	}
+
+	rows, err := r.db.QueryServiceRows(ctx, query, scopeIDs, tenantID, customerIDs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	out := make([]*charge.Charge, 0)
-	for rows.Next() {
-		var metadata []byte
-		if err := rows.Scan(&metadata); err != nil {
-			return nil, err
-		}
-		var c charge.Charge
-		if err := json.Unmarshal(metadata, &c); err != nil {
-			return nil, err
-		}
-		out = append(out, &c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return scanChargeRows(rows.Next, rows.Scan, rows.Err)
 }
 
 func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {

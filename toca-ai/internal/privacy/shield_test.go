@@ -364,6 +364,7 @@ func TestPendingActionVaultBindingDisambiguatesCollidingMasksAndBRPhonePrefix(t 
 type stubRedisKV struct {
 	data    map[string]string
 	counts  map[string]int64
+	claims  map[string]bool
 	lastTTL time.Duration
 }
 
@@ -378,6 +379,29 @@ func (s *stubRedisKV) Set(_ context.Context, key string, value string, ttl time.
 	s.data[key] = value
 	s.lastTTL = ttl
 	return nil
+}
+func (s *stubRedisKV) CASSet(_ context.Context, key string, hasExpected bool, expected string, value string, ttl time.Duration) (bool, error) {
+	cur, exists := s.data[key]
+	if !hasExpected {
+		if exists {
+			return false, nil
+		}
+	} else if !exists || cur != expected {
+		return false, nil
+	}
+	s.data[key] = value
+	s.lastTTL = ttl
+	return true, nil
+}
+func (s *stubRedisKV) SetNX(_ context.Context, key string, _ string, _ time.Duration) (bool, error) {
+	if s.claims == nil {
+		s.claims = make(map[string]bool)
+	}
+	if s.claims[key] {
+		return false, nil
+	}
+	s.claims[key] = true
+	return true, nil
 }
 func (s *stubRedisKV) Del(_ context.Context, keys ...string) error {
 	for _, k := range keys {

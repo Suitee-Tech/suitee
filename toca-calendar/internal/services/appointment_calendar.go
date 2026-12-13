@@ -40,13 +40,14 @@ func (s *AppointmentService) CalendarFile(ctx context.Context, tenantID, appoint
 	return s.renderCalendar(ctx, appt)
 }
 
-// PublicCalendarFile atende o link assinado do e-mail: sem sessão, o tenant vem
-// do próprio token e o compromisso é revalidado (inclusive status e data).
+// PublicCalendarFile atende o link assinado do e-mail: sem sessão, o tenant e
+// o id do compromisso vêm validados do próprio token e o compromisso é
+// revalidado (inclusive status, visibilidade e data).
 func (s *AppointmentService) PublicCalendarFile(ctx context.Context, appointmentID, token string) ([]byte, string, error) {
 	if s.links == nil || !s.links.Enabled() {
 		return nil, "", ErrNotFound
 	}
-	tenantID, ok := s.links.Verify(token, time.Now())
+	tenantID, ok := s.links.VerifyForAppointment(appointmentID, token, time.Now())
 	if !ok {
 		return nil, "", ErrCalendarLinkInvalid
 	}
@@ -56,16 +57,16 @@ func (s *AppointmentService) PublicCalendarFile(ctx context.Context, appointment
 	if err != nil {
 		return nil, "", ErrNotFound
 	}
-	if appt == nil || appt.TenantID != tenantID {
+	if appt == nil || appt.TenantID != tenantID || appt.Visibility == appointment.VisibilityPrivate {
 		return nil, "", ErrNotFound
 	}
 	return s.renderCalendar(ctx, appt)
 }
 
 // CalendarURL monta o link assinado que acompanha os eventos de agenda. Vazio
-// quando o compromisso não é elegível ou o assinador não está configurado.
+// quando o compromisso não é elegível, privado ou o assinador não está configurado.
 func (s *AppointmentService) CalendarURL(ctx context.Context, appt *appointment.Appointment) string {
-	if s.links == nil || !s.links.Enabled() || appt == nil {
+	if s.links == nil || !s.links.Enabled() || appt == nil || appt.Visibility == appointment.VisibilityPrivate {
 		return ""
 	}
 	projection, ok := s.calendarCopy(ctx, appt)

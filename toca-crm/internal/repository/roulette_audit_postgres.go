@@ -92,7 +92,11 @@ func (r *rouletteAuditPostgresRepository) List(ctx context.Context, tenantID str
 			return nil, 0, err
 		}
 		var diff map[string]interface{}
-		_ = json.Unmarshal(diffBytes, &diff)
+		if len(diffBytes) > 0 {
+			if err := json.Unmarshal(diffBytes, &diff); err != nil {
+				return nil, 0, err
+			}
+		}
 		e.Diff = diff
 		out = append(out, &e)
 	}

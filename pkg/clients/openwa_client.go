@@ -350,7 +350,10 @@ func (c *OpenWAClient) GetSessionStatus(ctx context.Context, sessionID string) (
 		return nil, fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return nil, err
+	}
 
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrOpenWASessionNotFound
@@ -412,7 +415,10 @@ func (c *OpenWAClient) fetchQRCode(ctx context.Context, sessionUUID string) stri
 		return ""
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return ""
+	}
 
 	var result struct {
 		QRCode string `json:"qrCode"` // OpenWA retorna camelCase, pode vir com prefixo data URI
@@ -466,7 +472,10 @@ func (c *OpenWAClient) CreateSession(ctx context.Context, sessionID string) (*Op
 		return nil, fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return nil, err
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("%w: status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(respBody), 200))
@@ -518,7 +527,10 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 		return nil, fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("%w: list sessions status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(body), 200))
+	}
 
 	var sessions []struct {
 		ID     string `json:"id"`
@@ -559,7 +571,10 @@ func (c *OpenWAClient) startExistingSession(ctx context.Context, sessionName str
 		return nil, fmt.Errorf("%w: http start: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer startResp.Body.Close()
-	startBody, _ := io.ReadAll(startResp.Body)
+	startBody, err := readOpenWAResponseBody(startResp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return nil, err
+	}
 
 	if startResp.StatusCode < 200 || startResp.StatusCode >= 300 {
 		// 400 "Session is already starting" — estado transitório válido.
@@ -621,38 +636,49 @@ func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookUR
 	c.applyAuth(listReq)
 	listReq.Header.Set("Accept", "application/json")
 	if listResp, err := c.httpClient.Do(listReq); err == nil {
-		defer listResp.Body.Close()
-		var existing []struct {
-			ID     string   `json:"id"`
-			URL    string   `json:"url"`
-			Events []string `json:"events"`
-		}
-		if body, _ := io.ReadAll(listResp.Body); json.Unmarshal(body, &existing) == nil {
-			for _, wh := range existing {
-				if wh.URL == webhookURL {
-					if hasAllWebhookEvents(wh.Events, events) {
-						return wh.ID, nil
-					}
-					putPayload := map[string]any{
-						"url":    webhookURL,
-						"events": events,
-						"active": true,
-					}
-					if secret != "" {
-						putPayload["secret"] = secret
-					}
-					putBody, _ := json.Marshal(putPayload)
-					putURL := fmt.Sprintf("%s/api/sessions/%s/webhooks/%s", c.baseURL, uuid, url.PathEscape(wh.ID))
-					putReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPut, putURL, bytes.NewReader(putBody))
-					if reqErr == nil {
+		listStatus := listResp.StatusCode
+		body, readErr := io.ReadAll(io.LimitReader(listResp.Body, 1<<20))
+		listResp.Body.Close()
+		if listStatus >= 200 && listStatus < 300 && readErr == nil {
+			var existing []struct {
+				ID     string   `json:"id"`
+				URL    string   `json:"url"`
+				Events []string `json:"events"`
+			}
+			if json.Unmarshal(body, &existing) == nil {
+				for _, wh := range existing {
+					if wh.URL == webhookURL {
+						if hasAllWebhookEvents(wh.Events, events) && strings.TrimSpace(secret) == "" {
+							return wh.ID, nil
+						}
+						putPayload := map[string]any{
+							"url":    webhookURL,
+							"events": events,
+							"active": true,
+						}
+						if secret != "" {
+							putPayload["secret"] = secret
+						}
+						putBody, _ := json.Marshal(putPayload)
+						putURL := fmt.Sprintf("%s/api/sessions/%s/webhooks/%s", c.baseURL, uuid, url.PathEscape(wh.ID))
+						putReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPut, putURL, bytes.NewReader(putBody))
+						if reqErr != nil {
+							return "", fmt.Errorf("%w: build update webhook request: %s", ErrOpenWAAPIError, reqErr.Error())
+						}
 						c.applyAuth(putReq)
 						putReq.Header.Set("Content-Type", "application/json")
 						putReq.Header.Set("Accept", "application/json")
-						if putResp, putErr := c.httpClient.Do(putReq); putErr == nil {
-							putResp.Body.Close()
+						putResp, putErr := c.httpClient.Do(putReq)
+						if putErr != nil {
+							return "", fmt.Errorf("%w: update webhook http: %s", ErrOpenWAAPIError, putErr.Error())
 						}
+						putRespBody, _ := io.ReadAll(io.LimitReader(putResp.Body, 64<<10))
+						putResp.Body.Close()
+						if putResp.StatusCode < 200 || putResp.StatusCode >= 300 {
+							return "", fmt.Errorf("%w: update webhook status=%d raw=%s", ErrOpenWAAPIError, putResp.StatusCode, truncate(string(putRespBody), 200))
+						}
+						return wh.ID, nil
 					}
-					return wh.ID, nil
 				}
 			}
 		}
@@ -680,7 +706,10 @@ func (c *OpenWAClient) RegisterWebhook(ctx context.Context, sessionID, webhookUR
 		return "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return "", err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", fmt.Errorf("%w: register webhook status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(respBody), 200))
 	}
@@ -708,7 +737,10 @@ func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) erro
 		return fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer listResp.Body.Close()
-	listBody, _ := io.ReadAll(listResp.Body)
+	listBody, err := readOpenWAResponseBody(listResp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return err
+	}
 
 	if listResp.StatusCode == http.StatusNotFound {
 		return ErrOpenWASessionNotFound
@@ -751,7 +783,7 @@ func (c *OpenWAClient) DeleteSession(ctx context.Context, sessionID string) erro
 		return ErrOpenWASessionNotFound
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
 		return fmt.Errorf("%w: status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(body), 200))
 	}
 	// Fix S5: invalidar o UUID cacheado — a sessão foi deletada e um novo
@@ -782,7 +814,10 @@ func (c *OpenWAClient) ResolveContactPhone(ctx context.Context, sessionID, conta
 		return "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return "", err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", fmt.Errorf("%w: resolve phone status=%d", ErrOpenWAAPIError, resp.StatusCode)
 	}
@@ -828,7 +863,10 @@ func (c *OpenWAClient) FetchMessageMedia(ctx context.Context, sessionID, chatID,
 		return nil, "", "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readOpenWAResponseBody(resp.Body, maxOpenWAMediaEnvelopeBytes)
+	if err != nil {
+		return nil, "", "", err
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, "", "", fmt.Errorf("%w: fetch media status=%d", ErrOpenWAAPIError, resp.StatusCode)
 	}
@@ -852,10 +890,33 @@ func (c *OpenWAClient) FetchMessageMedia(ctx context.Context, sessionID, chatID,
 			if decErr != nil {
 				return nil, "", "", decErr
 			}
+			if len(raw) > maxOpenWAMediaDecodedBytes {
+				return nil, "", "", fmt.Errorf("%w: decoded media exceeds %d bytes", ErrOpenWAAPIError, maxOpenWAMediaDecodedBytes)
+			}
 			return raw, strings.TrimSpace(m.Media.Mimetype), strings.TrimSpace(m.Media.Filename), nil
 		}
 	}
 	return nil, "", "", fmt.Errorf("%w: media not returned by OpenWA", ErrOpenWAAPIError)
+}
+
+const (
+	maxOpenWAResponseBytes      int64 = 2 << 20
+	maxOpenWAMediaEnvelopeBytes int64 = 32 << 20
+	maxOpenWAMediaDecodedBytes  int   = 25 << 20
+)
+
+func readOpenWAResponseBody(r io.Reader, limit int64) ([]byte, error) {
+	if r == nil {
+		return nil, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read body: %s", ErrOpenWAAPIError, err.Error())
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("%w: response body exceeds %d bytes", ErrOpenWAAPIError, limit)
+	}
+	return b, nil
 }
 
 // DecodeBase64Payload decodifica base64 puro ou data URI (data:...;base64,...).
@@ -921,7 +982,10 @@ func (c *OpenWAClient) resolveSessionUUID(ctx context.Context, sessionName strin
 		return "", fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("%w: resolve session uuid status=%d raw=%s", ErrOpenWAAPIError, resp.StatusCode, truncate(string(body), 200))
+	}
 
 	var sessions []struct {
 		ID   string `json:"id"`
@@ -984,7 +1048,10 @@ func (c *OpenWAClient) postSendPath(ctx context.Context, sessionID, actionPath, 
 		return nil, fmt.Errorf("%w: http: %s", ErrOpenWAAPIError, err.Error())
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := readOpenWAResponseBody(resp.Body, maxOpenWAResponseBytes)
+	if err != nil {
+		return nil, err
+	}
 
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, fmt.Errorf("%w: session=%s", ErrOpenWASessionNotFound, sessionID)

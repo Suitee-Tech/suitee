@@ -1,6 +1,25 @@
-import type { Access, CollectionConfig } from 'payload'
+import { APIError, type Access, type CollectionBeforeChangeHook, type CollectionConfig, type PayloadRequest } from 'payload'
 import { isSuperAdminUser } from '@/access'
 import { internalServiceStrategy } from '@/access/internal-auth'
+
+let bootstrapQueue: Promise<unknown> = Promise.resolve()
+
+async function runSerializedBootstrap<T>(fn: () => Promise<T>): Promise<T> {
+  const next = bootstrapQueue.then(fn, fn)
+  bootstrapQueue = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
+}
+
+async function hasAnyUser(req: PayloadRequest): Promise<boolean> {
+  const existing = await req.payload.count({
+    collection: 'users',
+    overrideAccess: true,
+  })
+  return existing.totalDocs > 0
+}
 
 /**
  * Users are Suitee internal staff only, never agencies. The agency panel lives
@@ -16,12 +35,31 @@ const bootstrapOrSuperAdminCreate: Access = async ({ req }) => {
     return false
   }
 
-  const existing = await req.payload.count({
-    collection: 'users',
-    overrideAccess: true,
-  })
+  return !(await hasAnyUser(req))
+}
 
-  return existing.totalDocs === 0
+const preventAnonymousBootstrapRace: CollectionBeforeChangeHook = async ({
+  data,
+  operation,
+  req,
+}) => {
+  if (operation !== 'create' || isSuperAdminUser(req.user)) {
+    return data
+  }
+  if (req.user) {
+    throw new APIError('Forbidden', 403)
+  }
+
+  return runSerializedBootstrap(async () => {
+    const dbExecute = (req.payload.db as unknown as { drizzle?: { execute?: (query: string) => Promise<unknown> } } | undefined)?.drizzle?.execute
+    if (typeof dbExecute === 'function') {
+      await dbExecute('SELECT pg_advisory_xact_lock(7842101)')
+    }
+    if (await hasAnyUser(req)) {
+      throw new APIError('Initial super-admin bootstrap has already completed.', 403)
+    }
+    return data
+  })
 }
 
 export const Users: CollectionConfig = {
@@ -43,6 +81,9 @@ export const Users: CollectionConfig = {
     cookies: {
       sameSite: 'Lax',
     },
+  },
+  hooks: {
+    beforeChange: [preventAnonymousBootstrapRace],
   },
   access: {
     admin: ({ req }) => (req.user ? isSuperAdminUser(req.user) : true),

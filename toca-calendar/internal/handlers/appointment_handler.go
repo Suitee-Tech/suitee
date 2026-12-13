@@ -595,6 +595,7 @@ func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	if !ok {
 		return
 	}
+	c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), tenantID))
 	filters := []appointment.ListFilters{{DealID: dealID}}
 	leadIDs := map[string]bool{}
 	for _, id := range c.QueryArray("lead_id") {
@@ -771,6 +772,7 @@ func (h *AppointmentHandler) InternalDelete(c *gin.Context) {
 	if !ok {
 		return
 	}
+	c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), tenantID))
 	existing, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
 		response.NotFound(c, err.Error())

@@ -193,7 +193,13 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	}
 
 	if h.rouletteService != nil && strings.TrimSpace(l.AssignedBrokerID) == "" {
-		_, _ = h.rouletteService.AssignByRoulette(c.Request.Context(), l, "")
+		if _, rerr := h.rouletteService.AssignByRoulette(c.Request.Context(), l, ""); rerr != nil {
+			logger.Warn("lead: roulette assignment failed on create",
+				"tenant_id", l.TenantID,
+				"lead_id", l.ID,
+				"error", rerr.Error(),
+			)
+		}
 	}
 
 	c.Header("ETag", formatLeadETag(l))
@@ -1107,6 +1113,9 @@ func canReadLead(c *gin.Context, l *lead.Lead, provider auth.PermissionProvider)
 	if l == nil {
 		return false
 	}
+	if ctxTenantID, terr := pkgcontext.GetTenantID(c.Request.Context()); terr == nil && ctxTenantID != "" && l.TenantID != "" && l.TenantID != ctxTenantID {
+		return false
+	}
 	if provider != nil && auth.HasPermission(c, provider, "leads:reassign") {
 		return true
 	}
@@ -1162,20 +1171,13 @@ func (h *LeadHandler) GetByIDInternal(c *gin.Context) {
 	// numa rota interna não existe). Agora o tenant vem da credencial resolvida:
 	// JWT de usuário ⇒ tenant do token; chave de serviço ⇒ tenant explícito,
 	// restrito à allowlist quando configurada.
-	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
-	if err != nil {
-		switch {
-		case errors.Is(err, auth.ErrInternalCrossTenant):
-			response.Forbidden(c, err.Error())
-		case errors.Is(err, auth.ErrInternalTenantRequired):
-			response.ValidationError(c, err.Error())
-		default:
-			response.Unauthorized(c, err.Error())
-		}
+	tenantID, ok := resolveInternalTenantID(c)
+	if !ok {
 		return
 	}
 
-	l, err := h.service.GetByIDForTenant(c.Request.Context(), tenantID, id)
+	ctx := pkgcontext.WithTenantID(c.Request.Context(), tenantID)
+	l, err := h.service.GetByIDForTenant(ctx, tenantID, id)
 	if err != nil || l == nil {
 		response.NotFound(c, "lead not found")
 		return

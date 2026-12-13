@@ -18,9 +18,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jmoiron/sqlx"
 
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-sites/internal/domain/site"
 )
 
@@ -413,6 +415,56 @@ func scanPage(row pageScanner) (*site.Page, error) {
 // ---------------------------------------------------------------------------
 
 func (r *Repository) Upsert(ctx context.Context, l *site.Listing) (*site.Listing, error) {
+	return r.upsertExec(ctx, l, r.db)
+}
+
+// UpsertWithOutbox persists the listing projection (and docID when provided) and
+// enqueues the outbox event in the same database transaction so a crash or outbox
+// failure never leaves the listing marked published without its event.
+func (r *Repository) UpsertWithOutbox(
+	ctx context.Context,
+	l *site.Listing,
+	docID string,
+	buildEvent func(saved *site.Listing) events.Event,
+) (*site.Listing, error) {
+	if strings.TrimSpace(l.TenantID) == "" {
+		return nil, site.ErrNotFound
+	}
+	ctx = withTenant(ctx, l.TenantID)
+	var saved *site.Listing
+	err := r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		txCtx := database.WithTx(ctx, tx)
+		var err error
+		saved, err = r.upsertExec(txCtx, l, tx)
+		if err != nil {
+			return err
+		}
+		if docID != "" {
+			if _, err := tx.ExecContext(txCtx, listingPayloadDocQuery, l.TenantID, saved.ID, docID); err != nil {
+				return err
+			}
+			saved.PayloadDocID = docID
+		}
+		if buildEvent != nil {
+			if ev := buildEvent(saved); ev != nil {
+				if _, err := events.EnqueueOutboxInTxService(txCtx, tx, r.db, ev); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
+}
+
+type sqlQueryRunner interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (r *Repository) upsertExec(ctx context.Context, l *site.Listing, q sqlQueryRunner) (*site.Listing, error) {
 	if strings.TrimSpace(l.TenantID) == "" {
 		return nil, site.ErrNotFound
 	}
@@ -439,7 +491,7 @@ func (r *Repository) Upsert(ctx context.Context, l *site.Listing) (*site.Listing
 	if l.Images == nil {
 		images = []byte("[]")
 	}
-	row := r.db.QueryRowContext(ctx, listingUpsertQuery,
+	row := q.QueryRowContext(ctx, listingUpsertQuery,
 		l.TenantID, l.SiteID, l.PropertyID, l.SeoSlug, string(l.Status), l.Title, l.Description,
 		l.ListingType, l.PropertyType, l.SalePrice, l.RentPrice, l.CondoFee, l.PropertyTax,
 		string(address), string(features), string(amenities), string(images), l.SourceUpdatedAt, l.PublishedAt)
@@ -478,12 +530,50 @@ func (r *Repository) SeoSlugTaken(ctx context.Context, tenantID, seoSlug, proper
 }
 
 func (r *Repository) MarkUnpublished(ctx context.Context, tenantID, propertyID string) (*site.Listing, error) {
+	return r.markUnpublishedExec(ctx, tenantID, propertyID, r.db)
+}
+
+// MarkUnpublishedWithOutbox marks the listing unpublished and enqueues the outbox
+// event in the same DB transaction so outbox errors roll back atomically.
+func (r *Repository) MarkUnpublishedWithOutbox(
+	ctx context.Context,
+	tenantID, propertyID string,
+	buildEvent func(l *site.Listing) events.Event,
+) (*site.Listing, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, site.ErrNotFound
+	}
+	ctx = withTenant(ctx, tenantID)
+	var saved *site.Listing
+	err := r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		txCtx := database.WithTx(ctx, tx)
+		var err error
+		saved, err = r.markUnpublishedExec(txCtx, tenantID, propertyID, tx)
+		if err != nil {
+			return err
+		}
+		if buildEvent != nil {
+			if ev := buildEvent(saved); ev != nil {
+				if _, err := events.EnqueueOutboxInTxService(txCtx, tx, r.db, ev); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
+}
+
+func (r *Repository) markUnpublishedExec(ctx context.Context, tenantID, propertyID string, q sqlQueryRunner) (*site.Listing, error) {
 	if strings.TrimSpace(tenantID) == "" {
 		return nil, site.ErrNotFound
 	}
 	ctx = withTenant(ctx, tenantID)
 	var l site.Listing
-	row := r.db.QueryRowContext(ctx, listingUnpublishQuery, tenantID, propertyID)
+	row := q.QueryRowContext(ctx, listingUnpublishQuery, tenantID, propertyID)
 	if err := row.Scan(&l.ID, &l.TenantID, &l.SiteID, &l.PropertyID, &l.SeoSlug); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, site.ErrNotFound

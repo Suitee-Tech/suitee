@@ -111,6 +111,11 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		if strings.HasPrefix(path, "/api/v1/auth/login") ||
 			strings.HasPrefix(path, "/api/v1/auth/register") ||
 			strings.HasPrefix(path, "/api/v1/auth/forgot-password") ||
+			strings.HasPrefix(path, "/api/v1/auth/reset-password") ||
+			strings.HasPrefix(path, "/api/v1/auth/oauth/") ||
+			strings.HasPrefix(path, "/api/v1/auth/refresh") ||
+			strings.HasPrefix(path, "/api/v1/auth/portal/refresh") ||
+			strings.HasPrefix(path, "/api/v1/auth/invitations/") ||
 			strings.HasPrefix(path, "/api/v1/auth/check-email") ||
 			strings.HasPrefix(path, "/api/v1/auth/check-phone") ||
 			strings.HasPrefix(path, "/api/v1/auth/otp/") {
@@ -151,15 +156,22 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		// Refill before consuming so newly added tokens are available
 		// immediately. This is especially important for concurrent requests
 		// arriving within the same sub-interval (e.g. dashboard page load).
-		elapsed := time.Since(v.lastSeen)
-		refill := int(elapsed / (interval / time.Duration(limit)))
+		now := time.Now()
+		step := interval / time.Duration(limit)
+		if step <= 0 {
+			step = time.Millisecond
+		}
+		elapsed := now.Sub(v.lastSeen)
+		refill := int(elapsed / step)
 		if refill > 0 {
 			v.tokens += refill
-			if v.tokens > limit {
+			if v.tokens >= limit {
 				v.tokens = limit
+				v.lastSeen = now
+			} else {
+				v.lastSeen = v.lastSeen.Add(time.Duration(refill) * step)
 			}
 		}
-		v.lastSeen = time.Now()
 
 		if v.tokens <= 0 {
 			// `Retry-After` é o tempo até o PRÓXIMO token (interval/limit), não

@@ -126,6 +126,15 @@ func (c *BaseClient) DoWithTenant(ctx context.Context, method, path string, body
 	return c.do(ctx, method, path, body, tenantID)
 }
 
+func isRetryableInternalMethod(method string) bool {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *BaseClient) do(ctx context.Context, method, path string, body interface{}, tenantID string) (*http.Response, error) {
 	internalKey := c.InternalAPIKey
 	if internalKey == "" {
@@ -149,7 +158,10 @@ func (c *BaseClient) do(ctx context.Context, method, path string, body interface
 	out, err := c.breaker.Execute(func() (interface{}, error) {
 		var resp *http.Response
 		var doErr error
-		maxRetries := 3
+		maxRetries := 1
+		if isRetryableInternalMethod(method) {
+			maxRetries = 3
+		}
 		for attempt := 0; attempt < maxRetries; attempt++ {
 			var reqBody io.Reader
 			if body != nil {
@@ -164,6 +176,9 @@ func (c *BaseClient) do(ctx context.Context, method, path string, body interface
 			req.Header.Set("X-Internal-Key", internalKey)
 			if tenantID != "" {
 				req.Header.Set("X-Tenant-Id", tenantID)
+			}
+			if reqID := appCtx.GetRequestID(ctx); reqID != "" {
+				req.Header.Set("X-Request-ID", reqID)
 			}
 			// P1/A3: quando a chamada interna acontece DENTRO de uma requisição
 			// de usuário, encaminhamos também o JWT dele. O serviço de destino
@@ -209,7 +224,11 @@ func (c *BaseClient) do(ctx context.Context, method, path string, body interface
 			for i := 0; i < attempt; i++ {
 				backoff *= 4
 			}
-			time.Sleep(backoff)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(backoff):
+			}
 		}
 
 		if doErr != nil {

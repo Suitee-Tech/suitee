@@ -372,6 +372,10 @@ func (s *LeadRouletteService) CountUnassignedLeads(ctx context.Context, tenantID
 	return s.leadRepo.CountUnassigned(ctx, tenantID)
 }
 
+type unassignedLeadPager interface {
+	ListUnassignedPage(ctx context.Context, tenantID string, limit, offset int64) ([]*lead.Lead, error)
+}
+
 func (s *LeadRouletteService) AssignUnassignedLeads(ctx context.Context, tenantID string, max int) (int, error) {
 	if max <= 0 {
 		max = 1000
@@ -379,9 +383,20 @@ func (s *LeadRouletteService) AssignUnassignedLeads(ctx context.Context, tenantI
 
 	assigned := 0
 	batchSize := int64(200)
+	offset := int64(0)
+	seen := make(map[string]struct{})
+	pager, hasPager := s.leadRepo.(unassignedLeadPager)
 
 	for assigned < max {
-		batch, err := s.leadRepo.ListUnassigned(ctx, tenantID, batchSize)
+		var (
+			batch []*lead.Lead
+			err   error
+		)
+		if hasPager {
+			batch, err = pager.ListUnassignedPage(ctx, tenantID, batchSize, offset)
+		} else {
+			batch, err = s.leadRepo.ListUnassigned(ctx, tenantID, int64(max))
+		}
 		if err != nil {
 			return assigned, err
 		}
@@ -389,8 +404,16 @@ func (s *LeadRouletteService) AssignUnassignedLeads(ctx context.Context, tenantI
 			break
 		}
 
-		assignedInBatch := 0
+		unassignedInBatch := int64(0)
 		for _, l := range batch {
+			if l == nil {
+				continue
+			}
+			if _, dup := seen[l.ID]; dup {
+				unassignedInBatch++
+				continue
+			}
+			seen[l.ID] = struct{}{}
 			if assigned >= max {
 				break
 			}
@@ -400,13 +423,17 @@ func (s *LeadRouletteService) AssignUnassignedLeads(ctx context.Context, tenantI
 			}
 			if ok {
 				assigned++
-				assignedInBatch++
+			} else {
+				unassignedInBatch++
 			}
 		}
 
-		if assignedInBatch == 0 {
+		if !hasPager || int64(len(batch)) < batchSize {
 			break
 		}
+		// Assigned leads leave the unassigned view, so advance offset only by
+		// skipped rows to avoid rescanning or skipping subsequent leads.
+		offset += unassignedInBatch
 	}
 
 	return assigned, nil
@@ -706,6 +733,11 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	if strings.TrimSpace(l.AssignedBrokerID) != "" {
 		return false, nil
 	}
+	// Pre-check persisted assignment before advancing any roulette pointer so
+	// duplicate event + inline calls do not waste a broker turn.
+	if fresh, ferr := s.leadRepo.GetByID(ctx, l.TenantID, l.ID); ferr == nil && fresh != nil && strings.TrimSpace(fresh.AssignedBrokerID) != "" {
+		return false, nil
+	}
 
 	cfg, err := s.rouletteRepo.GetConfig(ctx, l.TenantID)
 	if err != nil {
@@ -721,8 +753,12 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	}
 	stage = normalizeStageKey(stage)
 
-	var brokerID string
-	var method lead.DistMethod
+	var (
+		brokerID     string
+		method       lead.DistMethod
+		claimedIdx   int
+		prevExpected int
+	)
 	maxAttempts := 10
 
 	for attempts := 0; attempts < maxAttempts; attempts++ {
@@ -778,6 +814,8 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 		if ok {
 			brokerID = chosenID
 			method = m
+			claimedIdx = idx
+			prevExpected = expected
 			break
 		}
 	}
@@ -801,10 +839,12 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	// Apply assignment via repo (idempotent)
 	ok, err := s.leadRepo.AssignBrokerIfUnassigned(ctx, l.ID, l.TenantID, brokerID, string(method))
 	if err != nil {
+		_, _ = s.rouletteRepo.SetIndexCAS(ctx, l.TenantID, stage, claimedIdx, prevExpected)
 		metrics.IncRouletteAssignment(l.TenantID, string(method), "error")
 		return false, err
 	}
 	if !ok {
+		_, _ = s.rouletteRepo.SetIndexCAS(ctx, l.TenantID, stage, claimedIdx, prevExpected)
 		// Lead já estava atribuído por um caminho concorrente — não emite
 		// métrica de erro porque é resultado normal de idempotência.
 		return false, nil

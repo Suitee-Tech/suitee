@@ -24,9 +24,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
@@ -154,6 +156,8 @@ func recordNow(ctx context.Context, e Entry) {
 		"entity_id", e.EntityID,
 	)
 
+	actorType, aid := resolveAuditActor(ctx, actorID, e.Metadata)
+
 	if r == nil || r.db == nil || r.db.ServicePool == nil {
 		return
 	}
@@ -161,18 +165,9 @@ func recordNow(ctx context.Context, e Entry) {
 	afterJSON, _ := json.Marshal(e.After)
 	metaJSON, _ := json.Marshal(e.Metadata)
 
-	actorType := "user"
-	if actorID == "" {
-		actorType = "service"
-	}
-
 	var tid any = nil
 	if tenantID != "" {
 		tid = tenantID
-	}
-	var aid any = nil
-	if actorID != "" {
-		aid = actorID
 	}
 
 	const query = `
@@ -509,4 +504,22 @@ func equalAny(a, b any) bool {
 func (e Entry) String() string {
 	b, _ := json.MarshalIndent(e, "", "  ")
 	return fmt.Sprintf("audit.Entry%s", string(b))
+}
+
+func resolveAuditActor(ctx context.Context, actorID string, metadata map[string]any) (string, any) {
+	userType, _ := pkgctx.GetUserType(ctx)
+	trimmedActor := strings.TrimSpace(actorID)
+	if trimmedActor == "" || trimmedActor == "internal" || userType == "service" {
+		if metadata != nil && trimmedActor != "" {
+			metadata["actor_ref"] = trimmedActor
+		}
+		return "service", nil
+	}
+	if parsedUID, err := uuid.Parse(trimmedActor); err == nil {
+		return "user", parsedUID.String()
+	}
+	if metadata != nil {
+		metadata["actor_ref"] = trimmedActor
+	}
+	return "service", nil
 }

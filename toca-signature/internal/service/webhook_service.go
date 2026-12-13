@@ -52,6 +52,23 @@ func NewWebhookService(repo envelope.Repository, bus events.EventBus) *WebhookSe
 	return &WebhookService{repo: repo, eventBus: bus, now: time.Now}
 }
 
+// webhookErrorRecorder is implemented by repositories that distinguish fatal/
+// retryable delivery failures (processed=FALSE) from terminal/informational acks.
+type webhookErrorRecorder interface {
+	RecordWebhookError(ctx context.Context, webhookID string, processError string) error
+}
+
+func (s *WebhookService) recordWebhookFailure(ctx context.Context, webhookID string, err error) {
+	if s == nil || s.repo == nil || webhookID == "" || err == nil {
+		return
+	}
+	if rec, ok := s.repo.(webhookErrorRecorder); ok {
+		_ = rec.RecordWebhookError(ctx, webhookID, err.Error())
+		return
+	}
+	_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+}
+
 // WithDB opts the webhook handler into the atomic publish+commit path.
 // Returns the receiver to enable chaining at the construction site.
 func (s *WebhookService) WithDB(db *database.PostgresDB) *WebhookService {
@@ -195,13 +212,13 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 	// "envelope not found locally" even though the envelope was right there.
 	env, err := s.repo.GetByExternalID(ctx, externalEnvelopeID)
 	if err != nil {
-		_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+		s.recordWebhookFailure(ctx, webhookID, err)
 		return err
 	}
 	if env == nil && payload.Document != nil && payload.Document.Key != "" {
 		env, err = s.repo.GetByDocumentKey(ctx, payload.Document.Key)
 		if err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 	}
@@ -272,7 +289,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			evts = append(evts, s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, s.resolveSignedDocURL(ctx, env, payload.Document)))
 		}
 		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 		recordEnvelopeAudit(ctx, "signature.signer_signed", env, map[string]any{
@@ -312,7 +329,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		}
 		evt := s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, s.resolveSignedDocURL(ctx, env, payload.Document))
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_finished", env, map[string]any{"source": "webhook", "event": "auto_close"})
@@ -322,19 +339,21 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
 		}
 		signerKey := ""
+		signerEmail := ""
 		reason := ""
 		if payload.Signer != nil {
 			signerKey = payload.Signer.Key
+			signerEmail = payload.Signer.Email
 			reason = payload.Signer.RefusedReason
 		}
-		signer := env.MarkRefused(signerKey, reason)
+		signer := env.MarkRefusedWithEmailFallback(signerKey, signerEmail, reason)
 		signerID := ""
 		if signer != nil {
 			signerID = signer.SignerID
 		}
 		evt := s.buildRefusedEvent(env, signerID, reason, occurredAt, deliveryID)
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 		recordEnvelopeAudit(ctx, "signature.signer_refused", env, map[string]any{
@@ -343,7 +362,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			"reason":    reason,
 		})
 
-	case "cancel":
+	case "cancel", "envelope_canceled":
 		if env.IsTerminal() {
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
 		}
@@ -352,7 +371,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		// the lock with the same handler.
 		evt := s.buildRefusedEvent(env, "", "envelope canceled", occurredAt, deliveryID)
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_canceled", env, map[string]any{"source": "webhook"})
@@ -368,12 +387,12 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		env.MarkExpired(occurredAt)
 		evt := s.buildExpiredEvent(env, occurredAt, deliveryID)
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_expired", env, map[string]any{"source": "webhook", "event": eventName})
 
-	case "signature_started":
+	case "signature_started", "envelope_started":
 		// Envelope went from DRAFT to RUNNING — first signers are being
 		// notified. Promote the local envelope status and emit the new
 		// envelope_started event so toca-deal can move the contract from
@@ -384,12 +403,12 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		}
 		evt := s.buildEnvelopeStartedEvent(env, occurredAt, deliveryID)
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_started", env, map[string]any{"source": "webhook"})
 
-	case "view":
+	case "view", "envelope_opened":
 		if env.IsTerminal() {
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope already in terminal state")
 		}
@@ -400,12 +419,15 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "view event without signer")
 		}
 		signer := env.MarkSignerViewed(payload.Signer.Key, occurredAt)
+		if signer == nil && payload.Signer.Email != "" {
+			signer = env.MarkSignerViewedByEmail(payload.Signer.Email, occurredAt)
+		}
 		if signer == nil {
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "signer key not found for view")
 		}
 		evt := s.buildSignerViewedEvent(env, signer, occurredAt, deliveryID)
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			s.recordWebhookFailure(ctx, webhookID, err)
 			return err
 		}
 

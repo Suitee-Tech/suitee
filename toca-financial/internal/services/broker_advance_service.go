@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/money"
@@ -29,11 +30,17 @@ import (
 type BrokerAdvanceService struct {
 	repo    broker_advance.Repository
 	journal *JournalService
+	db      *database.PostgresDB
 	now     func() time.Time
 }
 
 func NewBrokerAdvanceService(repo broker_advance.Repository) *BrokerAdvanceService {
 	return &BrokerAdvanceService{repo: repo, now: time.Now}
+}
+
+func (s *BrokerAdvanceService) WithDB(db *database.PostgresDB) *BrokerAdvanceService {
+	s.db = db
+	return s
 }
 
 func (s *BrokerAdvanceService) WithJournal(journalService *JournalService) *BrokerAdvanceService {
@@ -47,24 +54,27 @@ func (s *BrokerAdvanceService) Grant(ctx context.Context, tenantID, brokerID str
 	if err != nil {
 		return nil, err
 	}
-	if s.journal != nil {
-		entry, err := journal.New(tenantID, "", "Adiantamento ao corretor "+brokerID, advance.GrantedAt, []journal.Leg{
-			{Account: journal.AccountAccountsReceivable, Direction: journal.Debit, AmountCents: advance.AmountCents, BeneficiaryPartyID: brokerID},
-			{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: advance.AmountCents},
-		})
-		if err != nil {
-			return nil, err
+	err = runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		if s.journal != nil {
+			entry, err := journal.New(tenantID, "", "Adiantamento ao corretor "+brokerID, advance.GrantedAt, []journal.Leg{
+				{Account: journal.AccountAccountsReceivable, Direction: journal.Debit, AmountCents: advance.AmountCents, BeneficiaryPartyID: brokerID},
+				{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: advance.AmountCents},
+			})
+			if err != nil {
+				return err
+			}
+			entry.OperationID = advance.ID
+			created, err := s.journal.CreateCanonicalWithSourceEventID(txCtx, "broker_advance.granted:"+advance.ID, entry)
+			if err != nil {
+				return fmt.Errorf("escriturar adiantamento no razão: %w", err)
+			}
+			if created != nil {
+				advance.JournalEntryID = created.ID
+			}
 		}
-		entry.OperationID = advance.ID
-		created, err := s.journal.CreateCanonicalWithSourceEventID(ctx, "broker_advance.granted:"+advance.ID, entry)
-		if err != nil {
-			return nil, fmt.Errorf("escriturar adiantamento no razão: %w", err)
-		}
-		if created != nil {
-			advance.JournalEntryID = created.ID
-		}
-	}
-	if err := s.repo.Create(ctx, advance); err != nil {
+		return s.repo.Create(txCtx, advance)
+	})
+	if err != nil {
 		return nil, err
 	}
 	_ = actor
@@ -84,41 +94,47 @@ func (s *BrokerAdvanceService) SettleFromDeduction(ctx context.Context, c *commi
 	if remaining <= 0 {
 		return nil
 	}
-	advances, err := s.repo.ListByBroker(ctx, c.TenantID, c.BrokerID, broker_advance.ListFilter{OpenOnly: true})
-	if err != nil {
-		return err
-	}
-	settledAny := false
-	for _, advance := range advances {
-		if remaining <= 0 {
-			break
-		}
-		if advance.OutstandingCents() <= 0 {
-			continue
-		}
-		expected := advance.UpdatedAt
-		applied, err := advance.ApplySettlement(broker_advance.Settlement{
-			CommissionID: c.ID,
-			DeductionID:  d.ID,
-			ContractID:   c.ContractID,
-			AmountCents:  remaining,
-		}, s.now())
+	var settledAny bool
+	err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		advances, err := s.repo.ListByBroker(txCtx, c.TenantID, c.BrokerID, broker_advance.ListFilter{OpenOnly: true})
 		if err != nil {
 			return err
 		}
-		if applied == 0 {
-			continue
+		for _, advance := range advances {
+			if remaining <= 0 {
+				break
+			}
+			if advance.OutstandingCents() <= 0 {
+				continue
+			}
+			expected := advance.UpdatedAt
+			applied, err := advance.ApplySettlement(broker_advance.Settlement{
+				CommissionID: c.ID,
+				DeductionID:  d.ID,
+				ContractID:   c.ContractID,
+				AmountCents:  remaining,
+			}, s.now())
+			if err != nil {
+				return err
+			}
+			if applied == 0 {
+				continue
+			}
+			if err := s.repo.Update(txCtx, advance, expected); err != nil {
+				return err
+			}
+			remaining -= applied
+			settledAny = true
 		}
-		if err := s.repo.Update(ctx, advance, expected); err != nil {
-			return err
+		if remaining > 0 {
+			// Abater mais do que o saldo deixaria o corretor "devendo" um desconto que
+			// não existe: o operador precisa saber antes de salvar a comissão.
+			return fmt.Errorf("desconto de adiantamento excede o saldo do corretor em %s", money.BRL(float64(remaining)/100))
 		}
-		remaining -= applied
-		settledAny = true
-	}
-	if remaining > 0 {
-		// Abater mais do que o saldo deixaria o corretor "devendo" um desconto que
-		// não existe: o operador precisa saber antes de salvar a comissão.
-		return fmt.Errorf("desconto de adiantamento excede o saldo do corretor em %s", money.BRL(float64(remaining)/100))
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if settledAny {
 		logger.FromContext(ctx).Info("broker_advance.settled",
@@ -133,45 +149,52 @@ func (s *BrokerAdvanceService) ReverseFromDeduction(ctx context.Context, tenantI
 	if s == nil || s.repo == nil || strings.TrimSpace(brokerID) == "" {
 		return nil
 	}
-	advances, err := s.repo.ListByBroker(ctx, tenantID, brokerID, broker_advance.ListFilter{})
-	if err != nil {
-		return err
-	}
-	for _, advance := range advances {
-		expected := advance.UpdatedAt
-		reversed, err := advance.ReverseSettlement(commissionID, deductionID, s.now())
+	return runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		advances, err := s.repo.ListByBroker(txCtx, tenantID, brokerID, broker_advance.ListFilter{})
 		if err != nil {
 			return err
 		}
-		if reversed == 0 {
-			continue
+		for _, advance := range advances {
+			expected := advance.UpdatedAt
+			reversed, err := advance.ReverseSettlement(commissionID, deductionID, s.now())
+			if err != nil {
+				return err
+			}
+			if reversed == 0 {
+				continue
+			}
+			if err := s.repo.Update(txCtx, advance, expected); err != nil {
+				return err
+			}
 		}
-		if err := s.repo.Update(ctx, advance, expected); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // Cancel encerra um adiantamento sem abatimentos e estorna a saída de caixa.
 func (s *BrokerAdvanceService) Cancel(ctx context.Context, tenantID, id, actor, reason string) (*broker_advance.Advance, error) {
-	advance, err := s.repo.GetByID(ctx, tenantID, id)
-	if err != nil {
-		return nil, err
-	}
-	if advance == nil {
-		return nil, broker_advance.ErrNotFound
-	}
-	expected := advance.UpdatedAt
-	if err := advance.Cancel(actor, reason, s.now()); err != nil {
-		return nil, err
-	}
-	if s.journal != nil && advance.JournalEntryID != "" {
-		if _, err := s.journal.Reverse(ctx, advance.JournalEntryID, tenantID, "cancelamento do adiantamento: "+reason, actor); err != nil {
-			return nil, fmt.Errorf("estornar adiantamento no razão: %w", err)
+	var advance *broker_advance.Advance
+	err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
+		var err error
+		advance, err = s.repo.GetByID(txCtx, tenantID, id)
+		if err != nil {
+			return err
 		}
-	}
-	if err := s.repo.Update(ctx, advance, expected); err != nil {
+		if advance == nil {
+			return broker_advance.ErrNotFound
+		}
+		expected := advance.UpdatedAt
+		if err := advance.Cancel(actor, reason, s.now()); err != nil {
+			return err
+		}
+		if s.journal != nil && advance.JournalEntryID != "" {
+			if _, err := s.journal.Reverse(txCtx, advance.JournalEntryID, tenantID, "cancelamento do adiantamento: "+reason, actor); err != nil {
+				return fmt.Errorf("estornar adiantamento no razão: %w", err)
+			}
+		}
+		return s.repo.Update(txCtx, advance, expected)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return advance, nil

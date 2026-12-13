@@ -229,7 +229,7 @@ func (r *conversationPostgresRepository) ListMessages(ctx context.Context, conve
 			JOIN ai.conversations c ON c.id = m.conversation_id
 			WHERE m.conversation_id = $2 AND m.tenant_id = $3 AND c.account_id = $4 AND c.deleted_at IS NULL
 				AND EXISTS (SELECT 1 FROM __jwt)
-			ORDER BY m.created_at ASC
+			ORDER BY m.created_at DESC
 			LIMIT $5
 		`, claims, conversationID, tenantID, accountID, limit)
 	} else {
@@ -238,7 +238,7 @@ func (r *conversationPostgresRepository) ListMessages(ctx context.Context, conve
 			FROM ai.messages m
 			JOIN ai.conversations c ON c.id = m.conversation_id
 			WHERE m.conversation_id = $1 AND m.tenant_id = $2 AND c.account_id = $3 AND c.deleted_at IS NULL
-			ORDER BY m.created_at ASC
+			ORDER BY m.created_at DESC
 			LIMIT $4
 		`, conversationID, tenantID, accountID, limit)
 	}
@@ -263,6 +263,10 @@ func (r *conversationPostgresRepository) ListMessages(ctx context.Context, conve
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// Restore chronological ascending order after fetching the most recent `limit` messages.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
 	}
 	return out, nil
 }

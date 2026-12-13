@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
@@ -346,9 +345,9 @@ func (s *TransactionService) batchCreatePosting(ctx context.Context, tenantID, o
 			return work(ctx)
 		}
 		var outputs []BatchCreateOutput
-		err = s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
+		err = runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 			var err error
-			outputs, err = work(database.WithTx(ctx, dbTx))
+			outputs, err = work(txCtx)
 			return err
 		})
 		return outputs, err
@@ -505,9 +504,9 @@ func (s *TransactionService) batchCreatePosting(ctx context.Context, tenantID, o
 		return nil, fmt.Errorf("atomic manual posting requires a database transaction")
 	}
 	var outputs []BatchCreateOutput
-	err = s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
+	err = runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 		var err error
-		outputs, err = work(database.WithTx(ctx, dbTx))
+		outputs, err = work(txCtx)
 		return err
 	})
 	return outputs, err
@@ -846,9 +845,9 @@ func (s *TransactionService) BatchCreate(ctx context.Context, tenantID string, o
 	}
 
 	var outputs []BatchCreateOutput
-	err := s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
+	err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 		var err error
-		outputs, _, err = s.batchCreate(database.WithTx(ctx, dbTx), tenantID, operationKey, items, nil, nil, nil, "")
+		outputs, _, err = s.batchCreate(txCtx, tenantID, operationKey, items, nil, nil, nil, "")
 		return err
 	})
 	return outputs, err
@@ -1290,9 +1289,9 @@ func (s *TransactionService) Settle(ctx context.Context, id, tenantID string, pa
 func (s *TransactionService) SettleWithProof(ctx context.Context, id, tenantID string, paymentDate *time.Time, method, proofURL, note string) (*transaction.Transaction, error) {
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		var settled *transaction.Transaction
-		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 			var err error
-			settled, err = s.settleAndSync(database.WithTx(ctx, tx), id, tenantID, paymentDate, method, proofURL, note)
+			settled, err = s.settleAndSync(txCtx, id, tenantID, paymentDate, method, proofURL, note)
 			return err
 		})
 		return settled, err
@@ -1591,9 +1590,9 @@ func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) er
 func (s *TransactionService) Reverse(ctx context.Context, id, tenantID, reason string, operatorID string) (*transaction.Transaction, error) {
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		var reversed *transaction.Transaction
-		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 			var err error
-			reversed, err = s.reverseAndSync(database.WithTx(ctx, tx), id, tenantID, reason, operatorID)
+			reversed, err = s.reverseAndSync(txCtx, id, tenantID, reason, operatorID)
 			return err
 		})
 		return reversed, err
@@ -1765,8 +1764,8 @@ func (s *TransactionService) postPlainCashJournal(ctx context.Context, t *transa
 
 func newPlainCashJournalEntry(t *transaction.Transaction) (*journal.Entry, error) {
 	cents := int64(math.Round(t.Value * 100))
-	if cents <= 0 {
-		return nil, fmt.Errorf("transaction %s has non-positive value", t.ID)
+	if cents == 0 {
+		return nil, fmt.Errorf("transaction %s has zero value", t.ID)
 	}
 	flow := ""
 	if t.EconomicBreakdown != nil {
@@ -1880,9 +1879,9 @@ func (s *TransactionService) reverseJournalBySource(ctx context.Context, origina
 func (s *TransactionService) Cancel(ctx context.Context, id, tenantID, reason string) (*transaction.Transaction, error) {
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		var cancelled *transaction.Transaction
-		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		err := runInServiceOrFallbackTx(ctx, s.db, func(txCtx context.Context) error {
 			var err error
-			cancelled, err = s.cancelAndCascade(database.WithTx(ctx, tx), id, tenantID, reason)
+			cancelled, err = s.cancelAndCascade(txCtx, id, tenantID, reason)
 			return err
 		})
 		return cancelled, err

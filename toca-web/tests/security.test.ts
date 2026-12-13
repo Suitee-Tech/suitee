@@ -217,6 +217,8 @@ test('proxyPublicSiteRequest drops spoofed X-Forwarded-For and rejects non-JSON 
       method: 'POST',
       headers: {
         Host: 'cariri.imoveis.localhost',
+        'Content-Type': 'application/json',
+        Origin: 'http://cariri.imoveis.localhost',
         'X-Forwarded-For': '1.2.3.4, 5.6.7.8',
       },
       body: JSON.stringify({ name: 'Ana', phone: '11999990000' }),
@@ -226,7 +228,42 @@ test('proxyPublicSiteRequest drops spoofed X-Forwarded-For and rejects non-JSON 
     assert.equal(res.status, 502)
     assert.equal(capturedHeaders?.get('x-forwarded-for'), null)
     assert.equal(capturedHeaders?.get('x-site-host'), 'cariri.imoveis.localhost')
+    assert.equal(capturedHeaders?.get('origin'), 'http://cariri.imoveis.localhost')
     assert.deepEqual(await res.json(), { error: 'upstream_invalid_response' })
+
+    const nonJsonReq = new Request('http://cariri.imoveis.localhost/api/site-proxy/leads', {
+      method: 'POST',
+      headers: {
+        Host: 'cariri.imoveis.localhost',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: 'name=Ana',
+    })
+    assert.equal((await proxyPublicSiteRequest(nonJsonReq, 'leads')).status, 415)
+
+    const crossOriginReq = new Request('http://cariri.imoveis.localhost/api/site-proxy/leads', {
+      method: 'POST',
+      headers: {
+        Host: 'cariri.imoveis.localhost',
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example',
+      },
+      body: JSON.stringify({ name: 'Ana' }),
+    })
+    assert.equal((await proxyPublicSiteRequest(crossOriginReq, 'leads')).status, 403)
+
+    const trustedIpReq = new Request('http://cariri.imoveis.localhost/api/site-proxy/leads', {
+      method: 'POST',
+      headers: {
+        Host: 'cariri.imoveis.localhost',
+        'Content-Type': 'application/json',
+        'X-Real-IP': '198.51.100.42',
+      },
+      body: JSON.stringify({ name: 'Ana' }),
+    })
+    await proxyPublicSiteRequest(trustedIpReq, 'leads')
+    assert.equal(capturedHeaders?.get('x-forwarded-for'), '198.51.100.42')
+    assert.equal(capturedHeaders?.get('x-real-ip'), '198.51.100.42')
   } finally {
     globalThis.fetch = originalFetch
     process.env.PUBLIC_SITE_HOST_SUFFIX = prevSuffix
@@ -234,7 +271,7 @@ test('proxyPublicSiteRequest drops spoofed X-Forwarded-For and rejects non-JSON 
   }
 })
 
-test('proxy rewrites public tenant hosts and hides internal site paths', () => {
+test('proxy rewrites public tenant hosts, custom domains, and hides internal site paths', () => {
   const prevSuffix = process.env.PUBLIC_SITE_HOST_SUFFIX
   process.env.PUBLIC_SITE_HOST_SUFFIX = 'imoveis.localhost'
 
@@ -249,6 +286,17 @@ test('proxy rewrites public tenant hosts and hides internal site paths', () => {
     })
     const res = proxy(tenantReq)
     assert.equal(res.headers.get('x-middleware-rewrite'), 'https://cariri.imoveis.localhost/site/cariri/imoveis')
+
+    const customDomainReq = new NextRequest('https://imobiliariax.com.br/imoveis', {
+      headers: { host: 'imobiliariax.com.br' },
+    })
+    const customRes = proxy(customDomainReq)
+    assert.equal(customRes.headers.get('x-middleware-rewrite'), 'https://imobiliariax.com.br/site/imobiliariax.com.br/imoveis')
+
+    const localhostReq = new NextRequest('http://localhost:3000/imoveis', {
+      headers: { host: 'localhost:3000' },
+    })
+    assert.equal(proxy(localhostReq).headers.get('x-middleware-rewrite'), null)
   } finally {
     process.env.PUBLIC_SITE_HOST_SUFFIX = prevSuffix
   }

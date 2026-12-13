@@ -24,6 +24,7 @@ import {
 import { settingsService } from '../services/settings.service';
 import { isRecoverableStatus, recoveryRetryDelay } from '../lib/sessionRecovery';
 import { publishTenantChange } from '../lib/dataSync';
+import { isPublicAuthRedirectExemptPath } from '../lib/publicRoutes';
 import { useDataChangeRefresh } from '../hooks/useDataChangeRefresh';
 import { wsManager } from '../ws/wsManager';
 
@@ -64,7 +65,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     publishTenantChange("");
     wsManager.disconnect();
     logoutInProgress.current = false;
-    window.location.href = '/login';
+    if (typeof window !== 'undefined' && !isPublicAuthRedirectExemptPath(window.location?.pathname)) {
+      window.location.href = '/login';
+    }
   }, []);
 
   useEffect(() => {

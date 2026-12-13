@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
@@ -30,7 +31,10 @@ func (r *toolInvocationPostgresRepository) Create(ctx context.Context, inv *doma
 	if args == nil {
 		args = map[string]any{}
 	}
-	argsJSON, _ := json.Marshal(args)
+	argsJSON, err := json.Marshal(args)
+	if err != nil {
+		return fmt.Errorf("marshal tool invocation args: %w", err)
+	}
 	argsJSONString := string(argsJSON)
 
 	if claims, ok := jwtClaimsFromContext(ctx); ok {
@@ -43,7 +47,7 @@ func (r *toolInvocationPostgresRepository) Create(ctx context.Context, inv *doma
 		return err
 	}
 
-	_, err := r.db.ExecContext(ctx, `
+	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO ai.tool_invocations (
 			id, conversation_id, tenant_id, account_id, tool_name, args, result_preview, success, has_error, duration_ms, created_at
 		) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)

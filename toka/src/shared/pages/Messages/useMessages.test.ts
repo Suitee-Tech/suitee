@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useMessages } from "./useMessages";
 
 const mocks = vi.hoisted(() => ({
+  companyId: "comp-1",
   listChannels: vi.fn(),
   getMessages: vi.fn(),
   listTemplates: vi.fn(),
   markRead: vi.fn(),
+  sendMessage: vi.fn(),
+  uploadAttachment: vi.fn(),
   getLeadById: vi.fn(),
   getBrokerById: vi.fn(),
   wsHandler: null as null | ((evt: { type: string; payload: unknown }) => void),
@@ -22,6 +25,8 @@ vi.mock("../../services/message.service", () => ({
     getMessages: mocks.getMessages,
     listTemplates: mocks.listTemplates,
     markRead: mocks.markRead,
+    sendMessage: mocks.sendMessage,
+    uploadAttachment: mocks.uploadAttachment,
     getMetrics: vi.fn().mockResolvedValue(null),
   },
   normalizeMessageChannel: (c: unknown) => c,
@@ -43,7 +48,7 @@ vi.mock("../../services/api", () => ({
   withGatewayToken: (u: string) => u,
 }));
 vi.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "user-1", firstname: "Rafael", current_company_id: "comp-1" } }),
+  useAuth: () => ({ user: { id: "user-1", firstname: "Rafael", current_company_id: mocks.companyId } }),
 }));
 vi.mock("../../context/DealsContext", () => ({
   useOptionalDealsContext: () => ({
@@ -64,6 +69,7 @@ vi.mock("../../hooks/useConfirmAction", () => ({
 describe("useMessages", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.companyId = "comp-1";
     mocks.markRead.mockResolvedValue(undefined);
     mocks.listTemplates.mockResolvedValue([]);
     mocks.getMessages.mockResolvedValue([]);
@@ -169,5 +175,129 @@ describe("useMessages", () => {
     });
 
     expect(result.current.channels[0].session_status).toBe("CONNECTED");
+  });
+
+  it("isola canais/mensagens por empresa e zera estado na troca de tenant", async () => {
+    mocks.getMessages.mockResolvedValue({
+      messages: [
+        {
+          id: "msg-t1",
+          channel_id: "ch-1",
+          tenant_id: "comp-1",
+          sender_id: "user-2",
+          sender_name: "Ana",
+          content: "Mensagem tenant 1",
+          content_type: "text",
+          sent_at: "2026-12-03T10:00:00Z",
+        },
+      ],
+    });
+
+    const { result, rerender } = renderHook(() => useMessages());
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+
+    mocks.companyId = "comp-2";
+    mocks.listChannels.mockResolvedValueOnce([
+      {
+        id: "ch-comp2",
+        type: "direct",
+        name: "Canal Tenant 2",
+        status: "active",
+        participants: [],
+        updated_at: "2026-12-03T11:00:00Z",
+      },
+    ]);
+    mocks.getMessages.mockResolvedValueOnce({ messages: [] });
+
+    rerender();
+
+    await waitFor(() => {
+      expect(result.current.channels.map((c) => c.id)).toEqual(["ch-comp2"]);
+    });
+    expect(result.current.activeChannelId).toBe("ch-comp2");
+  });
+
+  it("atualiza reações via WS sem mutação in-place e deduplica anexo otimista", async () => {
+    const initialMsg = {
+      id: "msg-1",
+      channel_id: "ch-1",
+      tenant_id: "comp-1",
+      sender_id: "user-2",
+      sender_name: "Ana",
+      content: "Oi",
+      content_type: "text" as const,
+      reactions: [{ emoji: "👍", user_ids: ["user-2"] }],
+      sent_at: "2026-12-03T10:00:00Z",
+    };
+    mocks.getMessages.mockResolvedValue({ messages: [initialMsg] });
+    mocks.uploadAttachment.mockResolvedValue({ id: "att-1", url: "/files/1.pdf", filename: "1.pdf", size: 120 });
+
+    let resolveSend!: (msg: typeof initialMsg) => void;
+    mocks.sendMessage.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve as (msg: typeof initialMsg) => void;
+        }),
+    );
+
+    const { result } = renderHook(() => useMessages());
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+
+    const prevReactionObj = initialMsg.reactions[0];
+    act(() => {
+      mocks.wsHandler?.({
+        type: "reaction_added",
+        payload: { channel_id: "ch-1", message_id: "msg-1", emoji: "👍", user_id: "user-1" },
+      });
+    });
+    expect(result.current.messages[0].reactions?.[0].user_ids).toEqual(["user-2", "user-1"]);
+    expect(prevReactionObj.user_ids).toEqual(["user-2"]);
+
+    act(() => {
+      mocks.wsHandler?.({
+        type: "reaction_removed",
+        payload: { channel_id: "ch-1", message_id: "msg-1", emoji: "👍", user_id: "user-2" },
+      });
+    });
+    expect(result.current.messages[0].reactions?.[0].user_ids).toEqual(["user-1"]);
+
+    act(() => {
+      result.current.setAttachments([new File(["pdf"], "contrato.pdf", { type: "application/pdf" })]);
+    });
+
+    let sendPromise!: Promise<void>;
+    act(() => {
+      sendPromise = result.current.handleSendMessage(vi.fn());
+    });
+
+    await waitFor(() =>
+      expect(result.current.messages.some((m) => m.id.startsWith("temp-"))).toBe(true),
+    );
+
+    const serverAttachmentMsg = {
+      id: "msg-real-att",
+      channel_id: "ch-1",
+      tenant_id: "comp-1",
+      sender_id: "user-1",
+      sender_name: "Rafael",
+      content: "Arquivo enviado",
+      content_type: "file" as const,
+      attachments: [{ id: "att-1", url: "/files/1.pdf", filename: "1.pdf", size: 120 }],
+      sent_at: "2026-12-03T10:02:00Z",
+    };
+
+    act(() => {
+      mocks.wsHandler?.({ type: "new_message", payload: serverAttachmentMsg });
+    });
+    expect(result.current.messages.filter((m) => m.id.startsWith("temp-"))).toHaveLength(0);
+    expect(result.current.messages.filter((m) => m.id === "msg-real-att")).toHaveLength(1);
+
+    await act(async () => {
+      resolveSend(serverAttachmentMsg as unknown as typeof initialMsg);
+      await sendPromise;
+    });
+
+    expect(result.current.messages.filter((m) => m.id === "msg-real-att")).toHaveLength(1);
+    expect(result.current.messages.filter((m) => m.id.startsWith("temp-"))).toHaveLength(0);
   });
 });

@@ -413,17 +413,54 @@ func (s *LeadService) findDuplicateLead(ctx context.Context, tenantID, currentID
 	return nil, ""
 }
 
+// ErrInvalidLeadStatus is returned when an internal caller supplies an unknown lead status.
+var ErrInvalidLeadStatus = errors.New("invalid lead status")
+
+type internalPhoneLookupRepo interface {
+	GetByPhoneService(ctx context.Context, tenantID, phone string) (*lead.Lead, error)
+}
+
+type internalPatchRepo interface {
+	PatchService(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error)
+}
+
+func isValidLeadStatus(status string) bool {
+	switch lead.LeadStatus(status) {
+	case lead.LeadStatusNew,
+		lead.LeadStatusPendingAcceptance,
+		lead.LeadStatusContacted,
+		lead.LeadStatusQualified,
+		lead.LeadStatusVisitScheduled,
+		lead.LeadStatusProposal,
+		lead.LeadStatusNegotiation,
+		lead.LeadStatusConverted,
+		lead.LeadStatusLost,
+		lead.LeadStatusDisqualified:
+		return true
+	default:
+		return false
+	}
+}
+
+// normalizeLeadPhone validates BR numbers by default while permitting WhatsApp
+// variants and explicit international E.164 inputs prefixed with '+'.
+func normalizeLeadPhone(raw string, source lead.LeadSource) (string, error) {
+	if strings.EqualFold(string(source), "whatsapp") {
+		return pkgvalidation.NormalizeWhatsAppPhone(raw)
+	}
+	if br, err := pkgvalidation.NormalizeBRPhone(raw); err == nil {
+		return br, nil
+	}
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "+") {
+		return pkgvalidation.NormalizeWhatsAppPhone(trimmed)
+	}
+	return "", pkgvalidation.ErrInvalidBRPhone
+}
+
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 	if l.Phone != "" {
-		var (
-			normalized string
-			err        error
-		)
-		if strings.EqualFold(string(l.Source), "whatsapp") {
-			normalized, err = pkgvalidation.NormalizeWhatsAppPhone(l.Phone)
-		} else {
-			normalized, err = pkgvalidation.NormalizeBRPhone(l.Phone)
-		}
+		normalized, err := normalizeLeadPhone(l.Phone, l.Source)
 		if err != nil {
 			return fmt.Errorf("invalid phone: %w", err)
 		}
@@ -651,6 +688,102 @@ func (s *LeadService) GetByPhone(ctx context.Context, tenantID, phone string) (*
 	return s.repo.GetByPhone(ctx, tenantID, phone)
 }
 
+// GetByPhoneService resolves a lead by phone through the service pool so
+// internal routes authenticated via X-Internal-Key bypass RLS cleanly.
+func (s *LeadService) GetByPhoneService(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, errors.New("tenant is required")
+	}
+	if sr, ok := s.repo.(internalPhoneLookupRepo); ok {
+		return sr.GetByPhoneService(ctx, tenantID, phone)
+	}
+	return s.repo.GetByPhone(ctx, tenantID, phone)
+}
+
+// UpdateInternalStatus updates lead status from trusted internal services,
+// enforcing valid status enums and registering FirstContactAt when moving to CONTACTED.
+func (s *LeadService) UpdateInternalStatus(ctx context.Context, tenantID, leadID, status string) (*lead.Lead, bool, error) {
+	cleanStatus := strings.TrimSpace(status)
+	if !isValidLeadStatus(cleanStatus) {
+		return nil, false, fmt.Errorf("%w: %q", ErrInvalidLeadStatus, status)
+	}
+	l, err := s.GetByIDForTenant(ctx, tenantID, leadID)
+	if err == nil && l == nil {
+		// Compatibility fallback for in-memory test stubs that implement GetByID
+		// without stubbing GetByIDForTenantService (Postgres returns sql.ErrNoRows).
+		l, err = s.repo.GetByID(ctx, tenantID, leadID)
+	}
+	if err != nil || l == nil {
+		return nil, false, fmt.Errorf("lead not found")
+	}
+
+	target := lead.LeadStatus(cleanStatus)
+	if target == lead.LeadStatusContacted &&
+		l.Status != lead.LeadStatusNew &&
+		l.Status != lead.LeadStatusPendingAcceptance &&
+		l.FirstContactAt != nil {
+		return l, false, nil
+	}
+
+	updates := map[string]interface{}{}
+	firstContactMarked := false
+	now := time.Now().UTC()
+	if target == lead.LeadStatusContacted {
+		alreadyAdvanced := l.Status != lead.LeadStatusNew && l.Status != lead.LeadStatusPendingAcceptance
+		firstContactMarked = l.MarkFirstContact(now)
+		if !alreadyAdvanced {
+			updates["Status"] = string(lead.LeadStatusContacted)
+		}
+		if firstContactMarked {
+			updates["FirstContactAt"] = now
+		}
+	} else {
+		updates["Status"] = string(target)
+	}
+	if len(updates) == 0 {
+		return l, false, nil
+	}
+
+	patchFn := s.repo.Patch
+	if sr, ok := s.repo.(internalPatchRepo); ok {
+		patchFn = sr.PatchService
+	}
+	patched, ok, err := patchFn(ctx, leadID, tenantID, nil, updates)
+	if err != nil {
+		return nil, false, err
+	}
+	if firstContactMarked && s.eventBus != nil {
+		s.publishAsync(ctx, LeadFirstContactRegisteredEvent{
+			LeadID:           l.ID,
+			TenantID:         tenantID,
+			AssignedBrokerID: l.AssignedBrokerID,
+			ContactedAt:      now.Format(time.RFC3339),
+		})
+	}
+	return patched, ok, nil
+}
+
+// NewLGPDAnonymizationHandler returns a RabbitMQ handler that anonymizes CRM
+// leads belonging to an account deleted in toca-auth.
+func NewLGPDAnonymizationHandler(pgDB *database.PostgresDB) func(context.Context, events.Event) error {
+	anonymizer := NewLeadAnonymizer(pgDB)
+	return func(ctx context.Context, event events.Event) error {
+		var payload contracts.LGPDAccountAnonymizationRequestedEventPayload
+		raw, err := json.Marshal(event.Payload())
+		if err != nil {
+			return fmt.Errorf("marshal lgpd anonymization payload: %w", err)
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return fmt.Errorf("unmarshal lgpd anonymization payload: %w", err)
+		}
+		if strings.TrimSpace(payload.AccountID) == "" {
+			return nil
+		}
+		_, err = anonymizer.Anonymize(ctx, payload.AccountID)
+		return err
+	}
+}
+
 func (s *LeadService) GetByDisplayID(ctx context.Context, tenantID, displayID string) (*lead.Lead, error) {
 	return s.repo.GetByDisplayID(ctx, tenantID, displayID)
 }
@@ -683,16 +816,26 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 			updates["Name"] = clean
 		}
 	}
+	existing, _ := s.repo.GetByID(ctx, tenantID, leadID)
 	if raw, present := updates["Phone"]; present {
 		if rawStr, isStr := raw.(string); isStr && rawStr != "" {
-			normalized, err := pkgvalidation.NormalizeBRPhone(rawStr)
+			source := lead.LeadSource("")
+			if srcRaw, hasSrc := updates["Source"]; hasSrc {
+				if srcTyped, ok := srcRaw.(lead.LeadSource); ok {
+					source = srcTyped
+				} else if srcStr, ok := srcRaw.(string); ok {
+					source = lead.LeadSource(srcStr)
+				}
+			} else if existing != nil {
+				source = existing.Source
+			}
+			normalized, err := normalizeLeadPhone(rawStr, source)
 			if err != nil {
 				return nil, false, fmt.Errorf("invalid phone: %w", err)
 			}
 			updates["Phone"] = normalized
 		}
 	}
-	existing, _ := s.repo.GetByID(ctx, tenantID, leadID)
 	updated, ok, err := s.repo.Patch(ctx, leadID, tenantID, expected, updates)
 	if err != nil || !ok || updated == nil {
 		return updated, ok, err

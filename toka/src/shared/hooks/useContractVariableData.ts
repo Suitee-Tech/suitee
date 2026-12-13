@@ -185,11 +185,12 @@ export function useContractVariableData(contract: Contract | null, overrides?: C
             if (!cancelled && lead) setBuyerLead(lead);
           }
           const ownerLeadId = (loadedDeal as { owner_id?: string } | null)?.owner_id;
+          let dealOwnerLead: ApiLead | null = null;
           if (ownerLeadId) {
-            const lead = await leadService.getById(ownerLeadId).catch(() => null);
-            if (!cancelled && lead) {
-              setSellerLead(lead);
-              setOwnerLeadsById((current) => ({ ...current, [ownerLeadId]: lead }));
+            dealOwnerLead = await leadService.getById(ownerLeadId).catch(() => null);
+            if (!cancelled && dealOwnerLead) {
+              setSellerLead(dealOwnerLead);
+              setOwnerLeadsById((current) => ({ ...current, [ownerLeadId]: dealOwnerLead! }));
             }
           }
         }
@@ -200,6 +201,40 @@ export function useContractVariableData(contract: Contract | null, overrides?: C
           const propRes = await propertyService.getById(propertyId).catch(() => null);
           loadedProperty = propRes?.data?.data ?? null;
           if (!cancelled && loadedProperty) setProperty(loadedProperty);
+        }
+
+        const dealOwnerId = (loadedDeal as { owner_id?: string } | null)?.owner_id;
+        const propertyOwnerIds = Array.from(
+          new Set(
+            [
+              ...(loadedProperty?.owners?.map((o) => o.id) ?? []),
+              loadedProperty?.owner?.id,
+            ].filter((id): id is string => Boolean(id && id !== dealOwnerId)),
+          ),
+        );
+        if (propertyOwnerIds.length > 0) {
+          const resolvedOwners = await Promise.all(
+            propertyOwnerIds.map(async (id) => ({
+              id,
+              lead: await leadService.getById(id).catch(() => null),
+            })),
+          );
+          if (!cancelled) {
+            const nextOwnersMap: Record<string, ApiLead> = {};
+            let firstResolvedOwner: ApiLead | null = null;
+            for (const entry of resolvedOwners) {
+              if (entry.lead) {
+                nextOwnersMap[entry.id] = entry.lead;
+                if (!firstResolvedOwner) firstResolvedOwner = entry.lead;
+              }
+            }
+            if (Object.keys(nextOwnersMap).length > 0) {
+              setOwnerLeadsById((current) => ({ ...current, ...nextOwnersMap }));
+              if (!dealOwnerId && firstResolvedOwner) {
+                setSellerLead((current) => current ?? firstResolvedOwner);
+              }
+            }
+          }
         }
 
         const brokerIds = new Set<string>();

@@ -17,6 +17,10 @@ type Scheduler struct {
 	syncService *service.SyncService
 	locker      service.AdvisoryLocker
 	stopCh      chan struct{}
+	stopOnce    sync.Once
+	wg          sync.WaitGroup
+	ctx         context.Context
+	cancel      context.CancelFunc
 	interval    time.Duration
 	sem         chan struct{}
 	mu          sync.Mutex
@@ -51,17 +55,33 @@ func (s *Scheduler) WithInterval(interval time.Duration) *Scheduler {
 
 // Start begins the scheduler loop
 func (s *Scheduler) Start() {
+	s.mu.Lock()
+	if s.ctx == nil {
+		s.ctx, s.cancel = context.WithCancel(context.Background())
+	}
+	s.mu.Unlock()
+	s.wg.Add(1)
 	go s.run()
 	log.Printf("[Scheduler] Started with interval %v", s.interval)
 }
 
-// Stop gracefully stops the scheduler
+// Stop gracefully stops the scheduler and waits for active sync goroutines to finish.
 func (s *Scheduler) Stop() {
-	close(s.stopCh)
+	s.stopOnce.Do(func() {
+		s.mu.Lock()
+		cancel := s.cancel
+		s.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		close(s.stopCh)
+	})
+	s.wg.Wait()
 	log.Println("[Scheduler] Stopped")
 }
 
 func (s *Scheduler) run() {
+	defer s.wg.Done()
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 
@@ -114,7 +134,16 @@ func (s *Scheduler) checkAndSync() {
 		if s.sem == nil {
 			s.sem = make(chan struct{}, 4)
 		}
+		baseCtx := context.Background()
+		s.mu.Lock()
+		if s.ctx != nil {
+			baseCtx = s.ctx
+		}
+		s.mu.Unlock()
+
+		s.wg.Add(1)
 		go func(tenantID, id string) {
+			defer s.wg.Done()
 			defer s.finish(id)
 			select {
 			case s.sem <- struct{}{}:
@@ -122,7 +151,7 @@ func (s *Scheduler) checkAndSync() {
 			case <-s.stopCh:
 				return
 			}
-			syncCtx, syncCancel := context.WithTimeout(appCtx.WithTenantID(context.Background(), tenantID), 5*time.Minute)
+			syncCtx, syncCancel := context.WithTimeout(appCtx.WithTenantID(baseCtx, tenantID), 5*time.Minute)
 			defer syncCancel()
 
 			if _, err := s.syncService.TriggerSync(syncCtx, tenantID, id); err != nil {

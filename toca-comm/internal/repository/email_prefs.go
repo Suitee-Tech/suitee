@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
 )
 
@@ -33,14 +34,20 @@ func (r *emailPrefsPostgresRepository) IsEnabled(ctx context.Context, userID, te
 		// Sem DB wired (testes) o default é ligado — permissive no-op.
 		return true, nil
 	}
+	portalSelfTenant := ""
+	if _, err := uuid.Parse(userID); err == nil && userID != tenantID {
+		portalSelfTenant = userID
+	}
 	var enabled bool
 	err := r.db.ServicePool.QueryRow(ctx, `
 		SELECT COALESCE(
 			(SELECT enabled FROM comm.notification_prefs
-			 WHERE user_id = $1 AND tenant_id = $2 AND category = $3),
+			 WHERE user_id = $1 AND tenant_id = $2::uuid AND category = $3),
+			(SELECT enabled FROM comm.notification_prefs
+			 WHERE $4 <> '' AND user_id = $1 AND tenant_id = NULLIF($4, '')::uuid AND category = $3),
 			TRUE
 		)
-	`, userID, tenantID, category).Scan(&enabled)
+	`, userID, tenantID, category, portalSelfTenant).Scan(&enabled)
 	if err != nil {
 		return false, fmt.Errorf("read notification_pref: %w", err)
 	}

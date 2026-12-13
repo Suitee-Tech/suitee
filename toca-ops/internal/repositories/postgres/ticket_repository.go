@@ -42,10 +42,16 @@ func (r *ticketRepository) GetByID(ctx context.Context, tenantID, id string) (*t
 }
 
 func (r *ticketRepository) Update(ctx context.Context, t *ticket.Ticket) error {
-	t.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.tickets SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
-	return err
+	return lockAndUpdateMetadata(
+		ctx,
+		r.db,
+		"ops.tickets",
+		t.ID,
+		t.TenantID,
+		&t.UpdatedAt,
+		func() ([]byte, error) { return json.Marshal(t) },
+		nil,
+	)
 }
 
 func (r *ticketRepository) List(ctx context.Context, tenantID string, filters ticket.ListFilters) ([]*ticket.Ticket, int64, error) {

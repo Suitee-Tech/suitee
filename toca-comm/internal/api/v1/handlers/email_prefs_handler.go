@@ -26,6 +26,9 @@ func (h *EmailPrefsHandler) List(c *gin.Context) {
 		return
 	}
 	tenantID, _ := pkgcontext.GetTenantID(c.Request.Context())
+	if tenantID == "" {
+		tenantID = userID
+	}
 	role, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
 
 	prefs, err := h.service.List(c.Request.Context(), userID, tenantID, role)
@@ -51,6 +54,9 @@ func (h *EmailPrefsHandler) Update(c *gin.Context) {
 		return
 	}
 	tenantID, _ := pkgcontext.GetTenantID(c.Request.Context())
+	if tenantID == "" {
+		tenantID = userID
+	}
 	role, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
 
 	var req updateEmailPrefsRequest

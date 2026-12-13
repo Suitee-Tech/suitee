@@ -71,9 +71,13 @@ export function useAISSEStream({
   const ultimaBolhaRef = useRef<string | null>(null);
   const ultimoRetryRef = useRef<RetryPayload | null>(null);
 
+  // Mantém streaming ativo ao minimizar o popover; aborta apenas na desmontagem real
+  // ou via `abortStream` / `resetStreamVisuals` (ex.: troca de empresa ou logout).
   useEffect(() => {
-    if (!open) abortRef.current?.abort();
-  }, [open]);
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const abortStream = useCallback(() => {
     abortRef.current?.abort();

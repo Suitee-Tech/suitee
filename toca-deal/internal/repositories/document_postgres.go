@@ -44,7 +44,9 @@ func (r *documentPostgresRepository) GetByID(ctx context.Context, tenantID, id s
 		return nil, fmt.Errorf("document not found: %w", err)
 	}
 	var d document.Document
-	_ = json.Unmarshal(metadata, &d)
+	if err := json.Unmarshal(metadata, &d); err != nil {
+		return nil, err
+	}
 	return &d, nil
 }
 
@@ -61,33 +63,56 @@ func (r *documentPostgresRepository) Delete(ctx context.Context, id, tenantID st
 }
 
 func (r *documentPostgresRepository) ListByContract(ctx context.Context, contractID, tenantID string) ([]*document.Document, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	return r.listByContract(ctx, contractID, tenantID, false)
+}
+
+// ListByContractService lists contract documents on the service pool for portal
+// views whose deal/contract authorization has already been verified.
+func (r *documentPostgresRepository) ListByContractService(ctx context.Context, contractID, tenantID string) ([]*document.Document, error) {
+	return r.listByContract(ctx, contractID, tenantID, true)
+}
+
+func (r *documentPostgresRepository) listByContract(ctx context.Context, contractID, tenantID string, service bool) ([]*document.Document, error) {
+	const q = `
 		SELECT metadata
 		FROM deal.documents
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'contract_id') = $2
 		ORDER BY created_at DESC
-	`, tenantID, contractID)
+	`
+	scanDocs := func(next func() bool, scan func(...any) error, errFn func() error) ([]*document.Document, error) {
+		out := make([]*document.Document, 0)
+		for next() {
+			var metadata []byte
+			if err := scan(&metadata); err != nil {
+				return nil, err
+			}
+			var d document.Document
+			if err := json.Unmarshal(metadata, &d); err != nil {
+				return nil, err
+			}
+			out = append(out, &d)
+		}
+		if err := errFn(); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+
+	if service {
+		rows, err := r.db.QueryServiceRows(ctx, q, tenantID, contractID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanDocs(rows.Next, rows.Scan, rows.Err)
+	}
+
+	rows, err := r.db.QueryContext(ctx, q, tenantID, contractID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	out := make([]*document.Document, 0)
-	for rows.Next() {
-		var metadata []byte
-		if err := rows.Scan(&metadata); err != nil {
-			return nil, err
-		}
-		var d document.Document
-		if err := json.Unmarshal(metadata, &d); err != nil {
-			return nil, err
-		}
-		out = append(out, &d)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return scanDocs(rows.Next, rows.Scan, rows.Err)
 }
 
 func (r *documentPostgresRepository) ListByEntity(ctx context.Context, entityID string, entityType document.EntityType, tenantID string) ([]*document.Document, error) {

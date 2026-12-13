@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { getSiteSlugFromHost, isInternalSitePath } from '@/lib/site-host'
+import { getCustomDomainHost, getSiteSlugFromHost, isInternalSitePath } from '@/lib/site-host'
 
 /**
  * Tenant resolution for the public storefront.
@@ -28,22 +28,27 @@ export function proxy(request: NextRequest): NextResponse {
   }
 
   let slug: string | null = null
+  let customDomain: string | null = null
   try {
-    slug = getSiteSlugFromHost(request.headers.get('host'))
+    const rawHost = request.headers.get('host')
+    slug = getSiteSlugFromHost(rawHost)
+    if (!slug) {
+      customDomain = getCustomDomainHost(rawHost)
+    }
   } catch {
     // A missing/invalid PUBLIC_SITE_HOST_SUFFIX is a deployment error. Do not
     // fall back to another domain or to a query parameter.
     return withNoindex(new NextResponse('Site unavailable', { status: 404 }))
   }
 
-  // Apex/marketing hosts (and any non-tenant host) fall through to the root
-  // catch-all, which renders a 404. This includes direct `localhost:3000`.
-  if (!slug) {
+  // Apex/marketing hosts and unmapped platform hosts (including localhost:3000) fall through to 404.
+  const routeKey = slug ?? customDomain
+  if (!routeKey) {
     return withNoindex(NextResponse.next())
   }
 
   const url = request.nextUrl.clone()
-  url.pathname = pathname === '/' ? `/site/${slug}` : `/site/${slug}${pathname}`
+  url.pathname = pathname === '/' ? `/site/${routeKey}` : `/site/${routeKey}${pathname}`
 
   return withNoindex(NextResponse.rewrite(url))
 }

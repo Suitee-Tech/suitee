@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 )
 
 type SettingsHandler struct {
@@ -178,7 +180,16 @@ func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
 
 	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
-		response.InternalError(c, err)
+		switch {
+		case errors.Is(err, virusscan.ErrVirusFound):
+			response.Error(c, http.StatusUnprocessableEntity, "file rejected by security scan")
+		case errors.Is(err, virusscan.ErrFileTooLarge):
+			response.Error(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds maximum allowed size of %d MB", virusscan.MaxUploadBytes>>20))
+		case errors.Is(err, virusscan.ErrScannerUnavailable):
+			response.Error(c, http.StatusServiceUnavailable, "virus scanner temporarily unavailable")
+		default:
+			response.InternalError(c, err)
+		}
 		return
 	}
 

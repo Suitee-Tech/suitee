@@ -1190,6 +1190,20 @@ func (s *DealService) CreateDealAppointment(ctx context.Context, tenantID, dealI
 	return s.calendarClient.CreateAppointment(ctx, clientReq)
 }
 
+// ErrInvalidUploadMetadata indicates an invalid/unsafe filename, MIME type,
+// or size supplied by the caller during checklist upload or completion.
+var ErrInvalidUploadMetadata = errors.New("invalid upload metadata")
+
+func validateChecklistUploadMetadata(filename, contentType string, size int64) error {
+	if err := requireUploadSize(size); err != nil {
+		return err
+	}
+	if err := storage.ValidatePortalChecklistMetadata("toca-documents", filename, contentType, size); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidUploadMetadata, err)
+	}
+	return nil
+}
+
 func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, email, name, dealID, itemID, filename, contentType string, size int64, content io.Reader) (*deal.Deal, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
@@ -1214,6 +1228,10 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	fileURL := ""
 	var finalStorageKey string
 	if content != nil {
+		// Check size ceiling before MIME metadata so oversized uploads still map to 413.
+		if err := validateChecklistUploadMetadata(filename, contentType, size); err != nil {
+			return nil, err
+		}
 		if s.storage == nil {
 			return nil, errors.New("storage service not configured")
 		}
@@ -1227,17 +1245,18 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		if s.virusScanner == nil {
 			return nil, fmt.Errorf("%w: virus scanner not configured for uploads", virusscan.ErrScannerUnavailable)
 		}
-		// Teto do funil: recusa antes de trazer o arquivo para a memória (e o
-		// LimitReader cobre o caso do tamanho declarado mentir).
-		if err := requireUploadSize(size); err != nil {
-			return nil, err
-		}
 		spooled, err := io.ReadAll(io.LimitReader(content, virusscan.MaxUploadBytes+1))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read upload stream: %w", err)
 		}
 		if err := requireUploadSize(int64(len(spooled))); err != nil {
 			return nil, err
+		}
+		if len(spooled) == 0 {
+			return nil, fmt.Errorf("%w: empty file", ErrInvalidUploadMetadata)
+		}
+		if err := storage.RejectDangerousPayload(filename, spooled); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidUploadMetadata, err)
 		}
 		if _, err := s.virusScanner.Scan(ctx, bytes.NewReader(spooled)); err != nil {
 			if errors.Is(err, virusscan.ErrVirusFound) {
@@ -1375,6 +1394,8 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 	if err != nil {
 		return nil, err
 	}
+
+	expectedUpdatedAt := d.UpdatedAt
 
 	resolveMyPartyID := func() string {
 		if accountID != "" {
@@ -1565,8 +1586,7 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 		}
 	}
 
-	d.UpdatedAt = time.Now()
-	if err := s.portal().Update(ctx, d); err != nil {
+	if err := s.portal().UpdateIfUnchanged(ctx, d, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -1716,6 +1736,10 @@ func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID
 	}
 
 	if _, err := authorizePortalChecklistItem(d, accountID, email, itemID); err != nil {
+		return nil, err
+	}
+
+	if err := validateChecklistUploadMetadata(filename, contentType, size); err != nil {
 		return nil, err
 	}
 
@@ -1875,7 +1899,19 @@ func (s *DealService) scanStoredUpload(ctx context.Context, bucket, storageKey s
 	}
 	defer reader.Close()
 
-	limited := &uploadSizeLimitReader{r: reader, max: virusscan.MaxUploadBytes}
+	head := make([]byte, 512)
+	n, headErr := io.ReadFull(reader, head)
+	if headErr != nil && !errors.Is(headErr, io.EOF) && !errors.Is(headErr, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("failed to read presigned upload header: %w", headErr)
+	}
+	if err := storage.RejectDangerousPayload(storageKey, head[:n]); err != nil {
+		if deleteErr := s.storage.Delete(ctx, bucket, storageKey); deleteErr != nil {
+			log.Printf("WARN: failed to delete unsafe presigned upload %s: %v", storageKey, deleteErr)
+		}
+		return fmt.Errorf("%w: %v", ErrInvalidUploadMetadata, err)
+	}
+
+	limited := &uploadSizeLimitReader{r: io.MultiReader(bytes.NewReader(head[:n]), reader), max: virusscan.MaxUploadBytes}
 	_, scanErr := s.virusScanner.Scan(ctx, limited)
 	if limited.exceeded || errors.Is(scanErr, virusscan.ErrFileTooLarge) {
 		if deleteErr := s.storage.Delete(ctx, bucket, storageKey); deleteErr != nil {
@@ -1922,7 +1958,16 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 	if !strings.HasPrefix(storageKey, checklistStoragePrefix(d.TenantID, d.ID)) {
 		return nil, fmt.Errorf("%w: storage key does not belong to this deal", ErrPortalAccessDenied)
 	}
+	if err := validateChecklistUploadMetadata(filename, contentType, size); err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(filepath.Ext(storageKey)), strings.TrimSpace(filepath.Ext(filename))) {
+		return nil, fmt.Errorf("%w: storage key extension does not match file extension", ErrInvalidUploadMetadata)
+	}
 	if err := s.scanStoredUpload(ctx, "toca-documents", storageKey, size); err != nil {
+		if errors.Is(err, ErrInvalidUploadMetadata) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("virus scan failed for %s: %w", filename, err)
 	}
 

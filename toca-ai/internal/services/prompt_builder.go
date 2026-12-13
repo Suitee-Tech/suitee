@@ -84,13 +84,6 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 		toolSummary = "\nResumo de ferramentas por domínio:\n" + toolSummary
 	}
 
-	screen := ""
-	if strings.TrimSpace(ctx.ScreenLabel) != "" || strings.TrimSpace(ctx.ScreenPath) != "" {
-		screen = "\nContexto de tela:\n" +
-			"- label: " + strings.TrimSpace(ctx.ScreenLabel) + "\n" +
-			"- path: " + strings.TrimSpace(ctx.ScreenPath) + "\n"
-	}
-
 	return fmt.Sprintf(
 		"Você é a Suitee Intelligence, um assistente operacional para uma plataforma imobiliária.\n"+
 			"Regras:\n"+
@@ -161,10 +154,9 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"Exemplos (ruim vs bom):\n"+
 			"Ruim: \"Olá! Posso ajudar com várias coisas...\"\n"+
 			"Bom: \"Aqui está o que encontrei e o próximo passo recomendado.\"\n\n"+
-			"%s%s%s",
+			"%s%s",
 		mcpNote,
 		toolSummary,
-		screen,
 	)
 }
 

@@ -47,6 +47,7 @@ func main() {
 		Addr:              ":" + cfg.Port,
 		Handler:           public,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

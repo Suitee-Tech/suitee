@@ -24,15 +24,24 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 )
 
 // Force usage of property package for Swagger
 var _ = property.Property{}
 
 type PropertyHandler struct {
-	service  service.PropertyService
-	storage  storage.Service
-	eventBus events.EventBus
+	service      service.PropertyService
+	storage      storage.Service
+	eventBus     events.EventBus
+	virusScanner virusscan.Scanner
+}
+
+// WithVirusScanner configura o scanner de antivírus usado no upload de mídia
+// de imóveis quando CLAMAV_URL está ativo.
+func (h *PropertyHandler) WithVirusScanner(scanner virusscan.Scanner) *PropertyHandler {
+	h.virusScanner = scanner
+	return h
 }
 
 // NewPropertyHandler accepts an optional event bus so AddCapturingBroker
@@ -46,6 +55,26 @@ func NewPropertyHandler(service service.PropertyService, storageSvc storage.Serv
 		storage:  storageSvc,
 		eventBus: eventBus,
 	}
+}
+
+func respondPropertyCreateError(c *gin.Context, err error) {
+	var amenitiesErr *service.AmenitiesValidationError
+	if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
+		errors.As(err, &amenitiesErr) ||
+		addressverification.IsValidationError(err) {
+		// A mensagem de comodidades já é a que o operador deve ler.
+		if amenitiesErr != nil {
+			response.ValidationError(c, amenitiesErr.Message)
+			return
+		}
+		response.ValidationError(c, err.Error())
+		return
+	}
+	if addressverification.IsUnavailable(err) {
+		response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
+		return
+	}
+	response.InternalError(c, err)
 }
 
 // Create godoc
@@ -69,23 +98,7 @@ func (h *PropertyHandler) Create(c *gin.Context) {
 	p := req.ToDomain()
 
 	if err := h.service.Create(c.Request.Context(), p); err != nil {
-		var amenitiesErr *service.AmenitiesValidationError
-		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
-			errors.As(err, &amenitiesErr) ||
-			addressverification.IsValidationError(err) {
-			// A mensagem de comodidades já é a que o operador deve ler.
-			if amenitiesErr != nil {
-				response.ValidationError(c, amenitiesErr.Message)
-				return
-			}
-			response.ValidationError(c, err.Error())
-			return
-		}
-		if addressverification.IsUnavailable(err) {
-			response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
-			return
-		}
-		response.InternalError(c, err)
+		respondPropertyCreateError(c, err)
 		return
 	}
 
@@ -352,6 +365,14 @@ func (h *PropertyHandler) UploadImage(c *gin.Context) {
 	}
 
 	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
+	if h.virusScanner != nil {
+		scanned, serr := virusscan.ScanReader(c.Request.Context(), h.virusScanner, multiFile)
+		if serr != nil {
+			respondMediaUploadError(c, serr)
+			return
+		}
+		multiFile = scanned
+	}
 	filename := id + "/" + uuid.NewString() + ext
 
 	// Padrão de bucket: toca-property-images

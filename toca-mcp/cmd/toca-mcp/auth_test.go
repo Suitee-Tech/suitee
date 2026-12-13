@@ -162,10 +162,25 @@ func adulterarAssinatura(t *testing.T, token string) string {
 // (LIFO) para que o cliente SSE registrado depois seja encerrado ANTES do
 // servidor — httptest.Server.Close espera os requests em voo, e o stream SSE
 // só termina quando o contexto do cliente é cancelado.
+type allowAllMCPTestPermProvider struct{}
+
+func (allowAllMCPTestPermProvider) GetRolesMap(_ context.Context, _ string, _ string) (map[string]bool, error) {
+	return map[string]bool{
+		"admin":      true,
+		"gestor":     true,
+		"corretor":   true,
+		"operacoes":  true,
+		"financeiro": true,
+		"marketing":  true,
+		"auditor":    true,
+		"parceiro":   true,
+	}, nil
+}
+
 func novoServidorDeTeste(t *testing.T, s *server.MCPServer) *httptest.Server {
 	t.Helper()
 
-	srv := httptest.NewServer(newRouter(newMCPSSEServer(s)))
+	srv := httptest.NewServer(newRouter(newMCPSSEServer(s), allowAllMCPTestPermProvider{}))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -498,9 +513,9 @@ func TestPapelSemEscritaNaoAlcancaToolsDeEscrita(t *testing.T) {
 	assinador := iniciarJWKSDeTeste(t)
 	srv := novoServidorDeTeste(t, novoServidorMCPComProbes())
 
-	// Token legítimo, papel funcional cliente: rank 1 (somente leitura).
+	// Token legítimo, papel funcional auditor: rank 1 (somente leitura; cliente é rejeitado na camada HTTP).
 	c, ctx := conectarClienteMCP(t, srv, assinador.token(t, func(cl *pkgAuth.Claims) {
-		cl.AppMetadata = &pkgAuth.AppMetadata{TenantID: "tenant-a", FunctionalRole: "cliente"}
+		cl.AppMetadata = &pkgAuth.AppMetadata{TenantID: "tenant-a", FunctionalRole: "auditor"}
 	}))
 
 	resLeitura, err := c.CallTool(ctx, mcp.CallToolRequest{Params: mcp.CallToolParams{Name: nomeToolLeitura}})
@@ -547,8 +562,9 @@ func TestAppMetadataUserRoleNaoConcedeRank(t *testing.T) {
 		"role":  "authenticated",
 		"exp":   time.Now().Add(time.Hour).Unix(),
 		"app_metadata": map[string]any{
-			"tenant_id": "tenant-a",
-			"user_role": "admin", // campo do ataque antigo
+			"tenant_id":       "tenant-a",
+			"functional_role": "financeiro",
+			"user_role":       "admin", // campo do ataque antigo
 		},
 	})
 

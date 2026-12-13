@@ -307,9 +307,7 @@ func (s *ChargeService) WithDB(db *database.PostgresDB) *ChargeService {
 		return s
 	}
 	s.paymentTx = func(ctx context.Context, work func(context.Context) error) error {
-		return db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-			return work(database.WithTx(ctx, tx))
-		})
+		return runInServiceOrFallbackTx(ctx, db, work)
 	}
 	return s
 }
@@ -955,9 +953,9 @@ func allocateCentsProportionally(totalCents int64, charges []*charge.Charge) []i
 	}
 	allocatedBase := int64(0)
 	for i, c := range charges {
-		numerator := totalCents * c.Amount.Cents()
-		allocated[i] = numerator / baseCents
-		shares[i] = proportionalChargeRemainder{index: i, amount: allocated[i], remainder: numerator % baseCents}
+		var rem int64
+		allocated[i], rem = mulDivRemBig(totalCents, c.Amount.Cents(), baseCents)
+		shares[i] = proportionalChargeRemainder{index: i, amount: allocated[i], remainder: rem}
 		allocatedBase += allocated[i]
 	}
 	sort.SliceStable(shares, func(i, j int) bool { return shares[i].remainder > shares[j].remainder })
@@ -1145,24 +1143,18 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		paidAt = time.Now()
 	}
 
-	// Cobranças de venda criadas sem composição econômica (ex.: plano criado
-	// antes da assinatura) recebem a composição na baixa, para que a alocação,
-	// o repasse e a comissão nasçam automaticamente.
-	if err := s.ensureSaleCompositionBeforePayment(ctx, tenantID, id); err != nil {
-		return nil, err
-	}
-
 	var (
-		c            *charge.Charge
-		beforeStatus charge.Status
-		changed      bool
-		completed    bool
+		c                      *charge.Charge
+		beforeStatus           charge.Status
+		changed                bool
+		completed              bool
+		checkedSaleComposition bool
 	)
 	versioned, supportsCAS := s.repo.(chargeVersionedRepository)
 	for attempt := 0; attempt < 8; attempt++ {
 		var current *charge.Charge
 		var err error
-		if attempt == 0 && database.TxFromCtx(ctx) != nil {
+		if database.TxFromCtx(ctx) != nil {
 			lockingRepo, ok := s.repo.(chargeLockingRepository)
 			if !ok && s.db != nil {
 				return nil, errors.New("charge repository does not support payment locking")
@@ -1180,6 +1172,30 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		}
 		if current == nil {
 			return nil, charge.ErrNotFound
+		}
+		// Cobranças de venda criadas sem composição econômica (ex.: plano criado
+		// antes da assinatura) recebem a composição já sob o lock da linha, e
+		// recarregamos o snapshot atualizado antes de alocar/baixar.
+		if !checkedSaleComposition && current.Type == charge.TypeSale && len(current.LineItems) == 0 {
+			checkedSaleComposition = true
+			if err := s.ensureSaleCompositionBeforePayment(ctx, tenantID, id); err != nil {
+				return nil, err
+			}
+			if database.TxFromCtx(ctx) != nil {
+				if lockingRepo, ok := s.repo.(chargeLockingRepository); ok {
+					current, err = lockingRepo.GetByIDForUpdate(ctx, tenantID, id)
+				} else {
+					current, err = s.repo.GetByID(ctx, tenantID, id)
+				}
+			} else {
+				current, err = s.repo.GetByID(ctx, tenantID, id)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if current == nil {
+				return nil, charge.ErrNotFound
+			}
 		}
 		expectedVersion := current.UpdatedAt
 		beforeStatus = current.Status

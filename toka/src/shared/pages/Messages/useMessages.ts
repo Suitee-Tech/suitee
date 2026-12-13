@@ -105,6 +105,12 @@ export function useMessages() {
   >({});
 
   // ─── Refs internos ────────────────────────────────────────────────────────
+  const normalizedCompanyId = companyId || "";
+  const companyIdRef = useRef(normalizedCompanyId);
+  companyIdRef.current = normalizedCompanyId;
+  const prevCompanyIdRef = useRef(normalizedCompanyId);
+  const channelsSeqRef = useRef(0);
+  const messagesSeqRef = useRef(0);
   const activeChannelIdRef = useRef(activeChannelId);
   const resolveParticipantNameRef = useRef<(id: string, name?: string) => string>(() => "");
   const lastMarkReadRef = useRef<{ channelId: string; time: number }>({ channelId: "", time: 0 });
@@ -234,8 +240,13 @@ export function useMessages() {
 
   // ─── fetchChannels / fetchMessages / fetchMetrics ─────────────────────────
   const fetchChannels = useCallback(async () => {
+    const expectedCompanyId = normalizedCompanyId;
+    const seq = ++channelsSeqRef.current;
     try {
       const data = await messageService.listChannels();
+      if (companyIdRef.current !== expectedCompanyId || channelsSeqRef.current !== seq) {
+        return [];
+      }
       const mapped = (data || []).map((c) => ({
         ...c,
         is_pinned: c.pinned_by?.includes(userId) || false,
@@ -246,30 +257,69 @@ export function useMessages() {
     } catch {
       return [];
     }
-  }, [userId]);
+  }, [userId, normalizedCompanyId]);
 
   const fetchMessages = useCallback(async (channelId: string) => {
+    const expectedCompanyId = companyIdRef.current;
+    const seq = ++messagesSeqRef.current;
     try {
       const data = await messageService.getMessages(channelId, 100, 0);
+      if (
+        companyIdRef.current !== expectedCompanyId ||
+        messagesSeqRef.current !== seq ||
+        activeChannelIdRef.current !== channelId
+      ) {
+        return;
+      }
       setMessages(() => data?.messages || []);
     } catch {}
   }, []);
 
   const fetchMetrics = useCallback(async () => {
+    const expectedCompanyId = companyIdRef.current;
     try {
       const res = await messageService.getMetrics();
+      if (companyIdRef.current !== expectedCompanyId) return;
       setMetrics(res);
     } catch {}
   }, []);
 
-  // ─── Carregamento inicial ─────────────────────────────────────────────────
+  useEffect(() => {
+    if (prevCompanyIdRef.current === normalizedCompanyId) return;
+    prevCompanyIdRef.current = normalizedCompanyId;
+    channelsSeqRef.current += 1;
+    messagesSeqRef.current += 1;
+    activeChannelIdRef.current = null;
+    lastMarkReadRef.current = { channelId: "", time: 0 };
+    attemptedParticipantIdsRef.current.clear();
+
+    setChannels([]);
+    setActiveChannelId(null);
+    setMessages([]);
+    setMetrics(null);
+    setSearchResults([]);
+    setHasSearched(false);
+    setMessageSearch("");
+    setReplyTo(null);
+    setEditingMessage(null);
+    setAttachments([]);
+    setFetchedParticipants({});
+    setParticipantResults([]);
+    setTypingUsers((prev) => {
+      Object.values(prev).forEach((entry) => clearTimeout(entry.timeoutId));
+      return {};
+    });
+  }, [normalizedCompanyId]);
+
+  // ─── Carregamento inicial / por tenant ────────────────────────────────────
   useEffect(() => {
     let isMounted = true;
+    const expectedCompanyId = normalizedCompanyId;
     setIsLoading(true);
 
     fetchChannels()
       .then((loadedChannels) => {
-        if (isMounted) {
+        if (isMounted && companyIdRef.current === expectedCompanyId) {
           setIsLoading(false);
           if (!activeChannelIdRef.current && loadedChannels.length > 0) {
             const firstActive = loadedChannels.find(
@@ -278,16 +328,18 @@ export function useMessages() {
             if (firstActive) setActiveChannelId(firstActive.id);
           }
         }
-        fetchMetrics();
+        if (companyIdRef.current === expectedCompanyId) {
+          void fetchMetrics();
+        }
       })
       .catch(() => {
-        if (isMounted) setIsLoading(false);
+        if (isMounted && companyIdRef.current === expectedCompanyId) setIsLoading(false);
       });
 
     return () => {
       isMounted = false;
     };
-  }, [fetchChannels, fetchMetrics]);
+  }, [fetchChannels, fetchMetrics, normalizedCompanyId]);
 
   useEffect(() => {
     if (showMetrics) {
@@ -312,11 +364,16 @@ export function useMessages() {
     if (!activeChannelId) return;
 
     let isMounted = true;
+    const expectedCompanyId = normalizedCompanyId;
 
     messageService
       .getMessages(activeChannelId, 100, 0)
       .then((data) => {
-        if (isMounted) {
+        if (
+          isMounted &&
+          companyIdRef.current === expectedCompanyId &&
+          activeChannelIdRef.current === activeChannelId
+        ) {
           setMessages(data?.messages || []);
           setTimeout(() => {
             onChannelLoadedRef.current?.();
@@ -330,12 +387,28 @@ export function useMessages() {
     return () => {
       isMounted = false;
     };
-  }, [activeChannelId, throttledMarkRead]);
+  }, [activeChannelId, normalizedCompanyId, throttledMarkRead]);
 
   // ─── Templates ────────────────────────────────────────────────────────────
   useEffect(() => {
-    messageService.listTemplates().then(setTemplates).catch(() => setTemplates([]));
-  }, []);
+    let active = true;
+    const expectedCompanyId = normalizedCompanyId;
+    messageService
+      .listTemplates()
+      .then((res) => {
+        if (active && companyIdRef.current === expectedCompanyId) {
+          setTemplates(res);
+        }
+      })
+      .catch(() => {
+        if (active && companyIdRef.current === expectedCompanyId) {
+          setTemplates([]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [normalizedCompanyId]);
 
   // ─── Busca de participantes (debounce) ────────────────────────────────────
   useEffect(() => {
@@ -446,28 +519,46 @@ export function useMessages() {
 
       if (event.type === "new_message") {
         const msg = event.payload as unknown as Message;
+        if (msg.tenant_id && companyIdRef.current && msg.tenant_id !== companyIdRef.current) {
+          return;
+        }
 
         setChannels((prev) => {
-          const newChannels = [...prev];
-          const chIndex = newChannels.findIndex((c) => c.id === msg.channel_id);
+          const chIndex = prev.findIndex((c) => c.id === msg.channel_id);
           if (chIndex >= 0) {
-            newChannels[chIndex].last_message = msg;
-            newChannels[chIndex].updated_at = msg.sent_at;
-            if (msg.channel_id !== currentChannelId && msg.sender_id !== userId) {
-              newChannels[chIndex].unread_count = (newChannels[chIndex].unread_count || 0) + 1;
-            }
-          } else {
-            setTimeout(() => fetchChannels(), 500);
+            return prev.map((c, idx) =>
+              idx === chIndex
+                ? {
+                    ...c,
+                    last_message: msg,
+                    updated_at: msg.sent_at,
+                    unread_count:
+                      msg.channel_id !== currentChannelId && msg.sender_id !== userId
+                        ? (c.unread_count || 0) + 1
+                        : c.unread_count,
+                  }
+                : c,
+            );
           }
-          return newChannels;
+          setTimeout(() => void fetchChannels(), 500);
+          return prev;
         });
 
         if (msg.channel_id === currentChannelId) {
           setMessages((prev) => {
-            const filtered = prev.filter(
-              (m) => !(m.id.startsWith("temp-") && m.content === msg.content),
+            const matchIdx = prev.findIndex(
+              (m) =>
+                m.id.startsWith("temp-") &&
+                m.sender_id === msg.sender_id &&
+                (m.content === msg.content ||
+                  (m.content === "Enviando arquivo..." &&
+                    msg.sender_id === userId &&
+                    (msg.content === "Arquivo enviado" ||
+                      msg.content_type === "file" ||
+                      (msg.attachments?.length ?? 0) > 0))),
             );
-            if (!filtered.find((m) => m.id === msg.id)) {
+            const filtered = matchIdx >= 0 ? prev.filter((_, idx) => idx !== matchIdx) : prev;
+            if (!filtered.some((m) => m.id === msg.id)) {
               return [...filtered, msg];
             }
             return filtered;
@@ -525,15 +616,16 @@ export function useMessages() {
           setMessages((prev) =>
             prev.map((m) => {
               if (m.id === message_id) {
-                const reactions = [...(m.reactions || [])];
-                const existing = reactions.find((r) => r.emoji === emoji);
-                if (existing) {
-                  if (!existing.user_ids.includes(user_id)) {
-                    existing.user_ids.push(user_id);
-                  }
-                } else {
-                  reactions.push({ emoji, user_ids: [user_id] });
-                }
+                const currentReactions = m.reactions || [];
+                const idx = currentReactions.findIndex((r) => r.emoji === emoji);
+                const reactions =
+                  idx >= 0
+                    ? currentReactions.map((r, i) =>
+                        i === idx && !r.user_ids.includes(user_id)
+                          ? { ...r, user_ids: [...r.user_ids, user_id] }
+                          : r,
+                      )
+                    : [...currentReactions, { emoji, user_ids: [user_id] }];
                 return { ...m, reactions };
               }
               return m;
@@ -550,14 +642,13 @@ export function useMessages() {
           setMessages((prev) =>
             prev.map((m) => {
               if (m.id === message_id) {
-                let reactions = [...(m.reactions || [])];
-                const existing = reactions.find((r) => r.emoji === emoji);
-                if (existing) {
-                  existing.user_ids = existing.user_ids.filter((id) => id !== user_id);
-                  if (existing.user_ids.length === 0) {
-                    reactions = reactions.filter((r) => r.emoji !== emoji);
-                  }
-                }
+                const reactions = (m.reactions || [])
+                  .map((r) =>
+                    r.emoji === emoji
+                      ? { ...r, user_ids: r.user_ids.filter((id) => id !== user_id) }
+                      : r,
+                  )
+                  .filter((r) => r.user_ids.length > 0);
                 return { ...m, reactions };
               }
               return m;
@@ -908,17 +999,19 @@ export function useMessages() {
         content_type: finalAttachments.length > 0 ? "file" : "text",
         attachments: finalAttachments.length > 0 ? finalAttachments : undefined,
       });
-      setMessages((prev) => prev.map((m) => (m.id === optimistic.id ? sentMsg : m)));
-
-      setChannels((prev) => {
-        const newChannels = [...prev];
-        const chIndex = newChannels.findIndex((c) => c.id === activeChannelId);
-        if (chIndex >= 0) {
-          newChannels[chIndex].last_message = sentMsg;
-          newChannels[chIndex].updated_at = sentMsg.sent_at;
+      setMessages((prev) => {
+        const alreadyPresent = prev.some((m) => m.id === sentMsg.id);
+        if (alreadyPresent) {
+          return prev.filter((m) => m.id !== optimistic.id);
         }
-        return newChannels;
+        return prev.map((m) => (m.id === optimistic.id ? sentMsg : m));
       });
+
+      setChannels((prev) =>
+        prev.map((c) =>
+          c.id === activeChannelId ? { ...c, last_message: sentMsg, updated_at: sentMsg.sent_at } : c,
+        ),
+      );
     } catch {
       toast.error("Erro ao enviar mensagem");
       setMessageText(tempText);
