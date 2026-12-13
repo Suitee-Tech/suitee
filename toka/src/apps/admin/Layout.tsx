@@ -22,7 +22,7 @@ import { Button } from "../../shared/ui/button";
 import { SuiteeIntelligenceMark } from "../../shared/components/ai/SuiteeIntelligenceMark";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../shared/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "../../shared/ui/command";
-import { CompanyLogo } from "../../shared/components/CompanyLogo";
+import { CompanySwitcherMenu, resolvePostSwitchRoute } from "../../shared/components/CompanySwitcherMenu";
 import { UserAvatar } from "../../shared/components/UserAvatar";
 import { useGlobalSearch } from "../../shared/hooks/useGlobalSearch";
 import { NotificationBell } from "../../shared/components/NotificationBell";
@@ -62,10 +62,30 @@ export function Layout() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const { theme } = useTheme();
-  const { user, companies, logout } = useAuth();
+  const { user, companies, logout, selectCompany } = useAuth();
   const { focusMode, toggleFocusMode } = useFocusMode();
   const dockAiInNavbar = focusMode || isMessagesRoute;
   const { can } = usePermissionsContext();
+  const canManageCompanies = can("company:read_members");
+  const manageCompaniesLabel = canManageCompanies ? "Gerenciar empresas" : "Ver todas as empresas";
+
+  const handleSelectCompany = useCallback(
+    async (companyId: string) => {
+      if (typeof selectCompany !== "function") return;
+      setSidebarOpen(false);
+      const targetRoute = resolvePostSwitchRoute(location.pathname, location.search);
+      if (targetRoute) {
+        navigate(targetRoute, { replace: true });
+      }
+      await selectCompany(companyId);
+    },
+    [location.pathname, location.search, navigate, selectCompany],
+  );
+
+  const handleOpenCompanyManagement = useCallback(() => {
+    setSidebarOpen(false);
+    navigate(canManageCompanies ? "/empresas" : "/company-selection");
+  }, [canManageCompanies, navigate]);
   const { access, hasFeature } = useSubscriptionAccess();
   // P1/A8: capacidade nomeada do assistente (o servidor exige `ai:use`).
   const canUseAI = can("ai:use");
@@ -272,15 +292,25 @@ export function Layout() {
           )}
         >
           <div
+            aria-hidden={isDesktop && !isExpanded ? true : undefined}
+            inert={isDesktop && !isExpanded ? true : undefined}
             className={clsx(
               "flex items-center overflow-hidden transition-all duration-300 whitespace-nowrap",
-              isExpanded ? "w-auto opacity-100" : "lg:w-0 lg:opacity-0",
+              isExpanded
+                ? "min-w-0 flex-1 mr-2 opacity-100"
+                : "min-w-0 flex-1 mr-2 lg:mr-0 lg:flex-none lg:w-0 lg:opacity-0",
             )}
           >
-            <CompanyLogo
-              logoUrl={theme.logoUrl || null}
-              alt="Logo da empresa"
-              className="h-8 w-auto object-contain shrink-0"
+            <CompanySwitcherMenu
+              companies={companies}
+              currentCompanyId={user?.current_company_id}
+              currentLogoUrl={theme.logoUrl || null}
+              onSelectCompany={handleSelectCompany}
+              onNavigateManage={handleOpenCompanyManagement}
+              manageLabel={manageCompaniesLabel}
+              variant="logo"
+              side="bottom"
+              align="start"
             />
           </div>
 
@@ -430,21 +460,18 @@ export function Layout() {
               <p className="text-sm font-medium truncate text-foreground">{user?.fullname || user?.firstname || "Usuário"}</p>
               <p className="text-xs truncate text-muted-foreground">{user?.email || "usuario@suitee.com"}</p>
             </div>
-            {companies.length > 1 && (
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => navigate("/company-selection")}
-                className={clsx(
-                  "group size-9 shrink-0 text-muted-foreground hover:text-primary-700 hover:bg-primary-100",
-                  !isExpanded && "lg:w-full",
-                )}
-                title="Trocar empresa"
-                aria-label="Trocar empresa"
-              >
-                <Building2 className="w-4 h-4 sidebar-icon" data-icon-motion="lift" aria-hidden="true" />
-              </Button>
-            )}
+            <CompanySwitcherMenu
+              companies={companies}
+              currentCompanyId={user?.current_company_id}
+              currentLogoUrl={theme.logoUrl || null}
+              onSelectCompany={handleSelectCompany}
+              onNavigateManage={handleOpenCompanyManagement}
+              manageLabel={manageCompaniesLabel}
+              variant="icon"
+              side={isExpanded ? "top" : "right"}
+              align="end"
+              triggerClassName={clsx(!isExpanded && "lg:w-full")}
+            />
             <Button
               variant="ghost"
               size="icon"
