@@ -129,7 +129,8 @@ export default function CobrancasPage() {
       return;
     }
     if (action.kind === "charge") {
-      modals.openMarkPaid(action.chargeId, action.defaultAmount);
+      const targetCharge = charges.find((c) => c.id === action.chargeId);
+      modals.openMarkPaid(action.chargeId, action.defaultAmount, targetCharge);
       return;
     }
     setSettleTarget({
@@ -138,7 +139,7 @@ export default function CobrancasPage() {
       description: action.description,
       value: action.value,
     });
-  }, [modals]);
+  }, [charges, modals]);
 
   // Payloads de modais derivados do estado do hook.
   const [settleTarget, setSettleTarget] = useState<SettleLancamentoTarget | null>(null);
@@ -237,6 +238,7 @@ export default function CobrancasPage() {
         <NovaCobrancaModal
           contracts={contracts}
           properties={properties}
+          leads={leads}
           onClose={() => modals.close()}
           onSave={async (data) => { await addCharge(data as any); modals.close(); }}
         />
@@ -259,6 +261,7 @@ export default function CobrancasPage() {
           }}
           contracts={contracts}
           properties={properties}
+          leads={leads}
           onClose={() => modals.close()}
           onSave={async (data, id) => { await updateCharge(id, data); modals.close(); }}
         />

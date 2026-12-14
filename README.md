@@ -30,6 +30,9 @@
 
 O **Suitee** é uma plataforma completa e modular projetada para simplificar a gestão imobiliária, englobando desde o CRM e atendimento de leads, até a esteira de propostas, geração de contratos e gestão financeira (comissões e recebíveis).
 
+> [!TIP]
+> **Quer testar ou hospedar o Suitee na nuvem?** Crie sua conta na Hostinger pelo link oficial de indicação ([**Criar conta na Hostinger (`REFERRALCODE=87WGINALDS4A`)**](https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A)) e siga o **[fluxo de hospedagem na VPS Hostinger](#-testar-e-hospedar-na-vps-hostinger)**.
+
 ## 🚀 Tecnologias
 
 - **Backend**: Go 1.25+, RabbitMQ, Postgres (Supabase), Redis
@@ -216,6 +219,46 @@ O painel estará disponível em `http://localhost:5173`.
 
 > **Alternativa com Docker:** `make up ENV=local` também constrói e inicia o
 > frontend em `http://localhost:3000`.
+
+## ☁️ Testar e Hospedar na VPS (Hostinger)
+
+Se você quiser testar o **Suitee** online ou hospedar sua própria instância em nuvem, recomendamos provisionar uma **VPS na Hostinger** com Docker e Docker Compose.
+
+> [!TIP]
+> **Comece com sua conta e VPS Hostinger**  
+> 👉 [**Criar conta na Hostinger com o código de indicação (`87WGINALDS4A`)**](https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A)  
+> Link direto: `https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A`
+
+```mermaid
+flowchart LR
+  A["1. Criar conta na Hostinger"] --> B["2. Contratar VPS KVM (4+ GB RAM)"]
+  B --> C["3. Configurar SSH e DNS (app/api)"]
+  C --> D["4. Instalar Docker e Compose"]
+  D --> E["5. Clonar Suitee e configurar .env"]
+  E --> F["6. Subir containers e validar"]
+```
+
+### Passo a passo para testar e hospedar
+
+1. **Crie sua conta e escolha a VPS:**  
+   Acesse **[https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A](https://www.hostinger.com/br?REFERRALCODE=87WGINALDS4A)**, crie sua conta e contrate um plano VPS **KVM** (recomendado **4 GB+ de RAM**, ex.: KVM 4, conforme [guia Hostinger](./docs/deployment/hostinger.md) e [provisionamento](./docs/deployment/hostinger-provisioning.md)). Ao provisionar, adicione sua chave pública SSH (`~/.ssh/id_ed25519.pub`) no **hPanel**.
+2. **Aponte o DNS para o IP da VPS:**  
+   No painel de DNS do seu domínio, crie registros **`A`** (ex.: `app` e `api`) apontando para o IPv4 da VPS (caso use Cloudflare, mantenha o proxy desativado para permitir emissão de certificado TLS).
+3. **Prepare Docker e dependências na VPS:**  
+   Conecte por SSH (`ssh root@<IP_DA_VPS>`) e instale Docker, Compose, Git, Make e rsync (para Alpine Linux, consulte [`scripts/setup-vps-alpine.sh`](./scripts/setup-vps-alpine.sh) e os passos de firewall/IPv6 em [`docs/deployment/hostinger-provisioning.md`](./docs/deployment/hostinger-provisioning.md)).
+4. **Clone o repositório público e configure o `.env`:**  
+   ```bash
+   git clone https://github.com/Suitee-Tech/suitee.git suitee
+   cd suitee
+   cp .env.example .env
+   ```
+   Preencha o `.env` com seus domínios públicos, credenciais do Supabase (Auth, Postgres e Storage) e variáveis dos serviços.
+5. **Valide e suba a aplicação:**  
+   ```bash
+   make doctor ENV=local
+   make up ENV=local
+   ```
+   Para arquitetura completa com proxy Traefik, TLS automático, hardening de banco e checklist de produção, consulte os guias [`docs/deployment/hostinger.md`](./docs/deployment/hostinger.md), [`docs/deployment/hostinger-provisioning.md`](./docs/deployment/hostinger-provisioning.md) e [`docs/deployment/production-deploy.md`](./docs/deployment/production-deploy.md).
 
 ## 🔌 APIs e Swagger
 

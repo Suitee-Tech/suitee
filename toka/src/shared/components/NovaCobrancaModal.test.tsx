@@ -194,3 +194,44 @@ describe("NovaCobrancaModal (edit)", () => {
     expect(onSave.mock.calls[1][0].amount).toBe(500);
   });
 });
+
+describe("NovaCobrancaModal (owner label)", () => {
+  it("exibe o nome do proprietário via leads sem expor o UUID bruto e mantém fallback seguro", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const ownerUuid = "2dc0ee93-ed1f-41a9-ad8b-a9422aad6c1a";
+    const { rerender } = renderInRouter(
+      <NovaCobrancaModal
+        contracts={CONTRACTS}
+        properties={[{ id: "p1", title: "Apartamento Paulista", ownerId: ownerUuid }]}
+        leads={[{ id: ownerUuid, name: "Ana Proprietária Teste" }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: /contrato/i }));
+    await user.click(await screen.findByText(/Apt 101 - Maria/i));
+
+    expect(screen.getByText("Ana Proprietária Teste")).toBeInTheDocument();
+    expect(screen.queryByText(ownerUuid)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^item$/i }));
+    await user.click(screen.getByRole("combobox", { name: /titular econômico/i }));
+    expect(await screen.findByRole("option", { name: "Ana Proprietária Teste" })).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <NovaCobrancaModal
+          contracts={CONTRACTS}
+          properties={[{ id: "p1", title: "Apartamento Paulista", ownerId: ownerUuid }]}
+          leads={[]}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Proprietário vinculado")).toBeInTheDocument();
+    expect(screen.queryByText(ownerUuid)).not.toBeInTheDocument();
+  });
+});

@@ -20,7 +20,14 @@ interface CommonProps {
   initial?: Partial<CreateChargeDTO> & { id?: string; status?: string };
   onClose: () => void;
   contracts: any[];
-  properties: Array<{ id: string; title?: string; ownerId?: string; owners?: Array<{ id: string }> }>;
+  properties: Array<{
+    id: string;
+    title?: string;
+    ownerId?: string;
+    ownerName?: string;
+    owners?: Array<{ id: string; name?: string }>;
+  }>;
+  leads?: Array<{ id: string; name?: string }>;
 }
 
 interface CreateProps extends CommonProps {
@@ -126,7 +133,7 @@ type FormValues = {
 };
 
 export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
-  const { initial, onClose, contracts, properties } = props;
+  const { initial, onClose, contracts, properties, leads = [] } = props;
   const isEdit = props.mode === "edit";
   const navigate = useNavigate();
 
@@ -232,6 +239,13 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
     [selectedContract?.property_id, properties],
   );
   const resolvedOwnerId = resolvedProperty?.ownerId || resolvedProperty?.owners?.[0]?.id || "";
+  const resolvedOwnerName =
+    resolvedProperty?.ownerName?.trim() ||
+    resolvedProperty?.owners?.find((owner) => owner.id === resolvedOwnerId)?.name?.trim() ||
+    resolvedProperty?.owners?.[0]?.name?.trim() ||
+    (selectedContract?.owner_name as string | undefined)?.trim() ||
+    (resolvedOwnerId ? leads.find((lead) => lead.id === resolvedOwnerId)?.name?.trim() : "") ||
+    "";
   const resolvedTenantPartyId = selectedContract?.customer_id ?? "";
   const resolvedPropertyId = selectedContract?.property_id ?? "";
 
@@ -431,7 +445,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                     <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-3">
                       <span>Cliente: <strong className="text-foreground">{selectedContract.client || "não identificado"}</strong></span>
                       <span>Imóvel: <strong className="text-foreground">{resolvedProperty?.title || selectedContract.property_title || "não identificado"}</strong></span>
-                      <span>Proprietário: <strong className="text-foreground">{resolvedOwnerId || "não identificado"}</strong></span>
+                      <span>Proprietário: <strong className="text-foreground">{resolvedOwnerName || (resolvedOwnerId ? "Proprietário vinculado" : "não identificado")}</strong></span>
                     </div>
                     {!resolvedTenantPartyId || !resolvedOwnerId || !resolvedPropertyId ? (
                       <p className="mt-2 text-status-critical">Complete cliente, imóvel e proprietário no contrato/imóvel antes de emitir.</p>
@@ -504,7 +518,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                           : [];
                       const economicOwnerOptions = withCurrentOption(
                         [
-                          ...(resolvedOwnerId ? [{ value: resolvedOwnerId, label: "Proprietário do imóvel" }] : []),
+                          ...(resolvedOwnerId ? [{ value: resolvedOwnerId, label: resolvedOwnerName || "Proprietário do imóvel" }] : []),
                           ...(resolvedTenantPartyId ? [{ value: resolvedTenantPartyId, label: "Cliente / inquilino" }] : []),
                         ],
                         item?.economic_owner_id,

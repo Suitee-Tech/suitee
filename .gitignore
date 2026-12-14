@@ -266,3 +266,7 @@ patch_routes.py
 html.txt
 current_welcome.json
 api_types.ts
+
+
+.agents/
+skills-lock.json

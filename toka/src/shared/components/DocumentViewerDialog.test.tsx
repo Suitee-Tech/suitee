@@ -1,8 +1,12 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import PizZip from "pizzip";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchPrivateContentMock = vi.fn();
+const superDocSpies = vi.hoisted(() => ({
+  props: null as Record<string, unknown> | null,
+}));
 
 vi.mock("../services/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/api")>();
@@ -11,6 +15,24 @@ vi.mock("../services/api", async (importOriginal) => {
     fetchPrivateContent: (...args: Parameters<typeof actual.fetchPrivateContent>) => fetchPrivateContentMock(...args),
   };
 });
+
+vi.mock("@superdoc-dev/react", () => ({
+  SuperDocEditor: (props: Record<string, unknown>) => {
+    superDocSpies.props = props;
+    const renderLoading = props.renderLoading as (() => ReactNode) | undefined;
+    return (
+      <div data-testid="mock-superdoc-editor">
+        {renderLoading?.()}
+        <button
+          type="button"
+          onClick={() => (props.onException as ((err: unknown) => void) | undefined)?.(new Error("worker crash"))}
+        >
+          Simular erro SuperDoc
+        </button>
+      </div>
+    );
+  },
+}));
 
 vi.mock("./ExpandableSidePanel", () => ({
   ExpandableSidePanel: ({
@@ -36,6 +58,7 @@ beforeEach(() => {
     VITE_SUPABASE_URL: "http://localhost:54321",
   };
   fetchPrivateContentMock.mockReset();
+  superDocSpies.props = null;
   fetchPrivateContentMock.mockResolvedValue({
     blob: new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46])], { type: "application/pdf" }),
     contentType: "application/pdf",
@@ -95,6 +118,10 @@ describe("DocumentViewerDialog media URLs", () => {
   it("busca conteúdo privado da API com a sessão e renderiza pelo blob", async () => {
     localStorage.setItem("current_company_id", "tenant-1");
     const objectUrl = "blob:viewer-conteudo-privado";
+    fetchPrivateContentMock.mockResolvedValueOnce({
+      blob: new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" }),
+      contentType: "image/png",
+    });
 
     render(
       <DocumentViewerDialog
@@ -183,5 +210,118 @@ describe("DocumentViewerDialog media URLs", () => {
     expect(init.credentials).toBe("omit");
     expect((init.headers as Record<string, string>)["X-Tenant-Id"]).toBeUndefined();
     localStorage.removeItem("current_company_id");
+  });
+});
+
+function buildDocxUint8Array(bodyXml: string): Uint8Array {
+  const zip = new PizZip();
+  zip.file(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`,
+  );
+  zip.file(
+    "_rels/.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`,
+  );
+  zip.file(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>${bodyXml}<w:sectPr/></w:body>
+</w:document>`,
+  );
+  return zip.generate({ type: "uint8array" });
+}
+
+describe("DocumentViewerDialog DOCX preview", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("não dispara detecção heurística redundante quando o documento é .docx e sinaliza arquivo vazio", async () => {
+    const emptyDocxBytes = buildDocxUint8Array("<w:p/>");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array(emptyDocxBytes), {
+        status: 200,
+        headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+      }),
+    );
+
+    const { rerender } = render(
+      <DocumentViewerDialog
+        open={false}
+        onOpenChange={vi.fn()}
+        url=""
+        title="Rascunho contrato"
+        contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      />,
+    );
+
+    rerender(
+      <DocumentViewerDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        url="http://localhost:9000/toca-documents/rascunho.docx?X-Amz-Signature=abc"
+        title="Rascunho contrato"
+        contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("mock-superdoc-editor")).toBeInTheDocument());
+
+    const minioCalls = fetchSpy.mock.calls.filter(([target]) => String(target).includes("localhost:9000"));
+    expect(minioCalls).toHaveLength(1);
+    expect((minioCalls[0][1] as RequestInit)?.headers).toBeUndefined();
+
+    await waitFor(() =>
+      expect(screen.getByText(/Este arquivo \.docx está com o corpo em branco/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/Carregando prévia do documento/i)).toBeInTheDocument();
+  });
+
+  it("usa displayUrl autenticado e mostra erro recuperável se o SuperDoc falhar", async () => {
+    const filledDocxBytes = buildDocxUint8Array("<w:p><w:r><w:t>Contrato válido</w:t></w:r></w:p>");
+    fetchPrivateContentMock.mockResolvedValue({
+      blob: new Blob([new Uint8Array(filledDocxBytes)], {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      }),
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(new Uint8Array(filledDocxBytes), {
+          status: 200,
+          headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+        }),
+    );
+
+    render(
+      <DocumentViewerDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        url={`${window.location.origin}/api/v1/documents/doc-1/download`}
+        title="Contrato preenchido"
+        contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("mock-superdoc-editor")).toBeInTheDocument());
+    expect(fetchPrivateContentMock).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith("blob:viewer-conteudo-privado", expect.objectContaining({ credentials: "omit" }));
+    expect(screen.queryByText(/corpo em branco/i)).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Simular erro SuperDoc" }));
+    });
+    expect(screen.getByText("Não foi possível abrir este documento")).toBeInTheDocument();
   });
 });

@@ -566,8 +566,10 @@ export function Finance() {
     }
     if (action.kind === 'charge') {
       // Cobrança é o agregado canônico — mesma baixa para a linha de cobrança e
-      // para a projeção de fatura vinculada a ela.
-      setMarkingPaid({ chargeId: action.chargeId, defaultAmount: action.defaultAmount });
+      // para a projeção de fatura vinculada a ela. Passa `charge` completa para
+      // o MarkPaidModal exibir a prévia de distribuição ("Destinos do valor").
+      const targetCharge = charges.find((c: Charge) => c.id === action.chargeId);
+      setMarkingPaid({ chargeId: action.chargeId, defaultAmount: action.defaultAmount, charge: targetCharge });
       setSelectedTransaction(null);
       return;
     }
@@ -824,6 +826,7 @@ export function Finance() {
         <NovaCobrancaModal
           contracts={contracts}
           properties={properties}
+          leads={leads}
           onClose={() => setShowNovaCobranca(false)}
           onSave={async (data) => {
             await addCharge(data as any);
@@ -911,6 +914,7 @@ export function Finance() {
             }}
             contracts={contracts}
             properties={properties}
+            leads={leads}
             onClose={() => setEditingChargeId(null)}
             onSave={async (data, id) => {
               // mode='edit' → discriminated union garante data é UpdateChargeDTO
