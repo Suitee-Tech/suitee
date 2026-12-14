@@ -192,21 +192,21 @@ export function RentalSettingsPanel({
  expandedSize="full"
  bgClass="bg-muted"
  renderHeader={({ expandButton, closeButton }) => (
- <div className="bg-card px-6 py-4 border-b border-border flex items-center justify-between z-10 shrink-0">
- <div className="flex items-center gap-3">
- <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
+ <div className="bg-card px-4 py-3.5 sm:px-6 sm:py-4 border-b border-border flex items-center justify-between gap-3 z-10 shrink-0">
+ <div className="flex items-center gap-3 min-w-0 flex-1">
+ <div className="p-2 bg-primary-50 text-primary-700 rounded-lg shrink-0">
  <Settings className="w-5 h-5" />
  </div>
- <div>
- <h2 className="text-lg font-bold text-foreground">
+ <div className="min-w-0 flex-1">
+ <h2 className="text-base sm:text-lg font-bold text-foreground leading-tight">
  Plano financeiro da locação
  </h2>
- <p className="text-sm text-muted-foreground">
+ <p className="text-xs sm:text-sm text-muted-foreground break-words">
  {`${selectedContract.client || 'Inquilino não informado'} · ${selectedContract.property_title || 'Imóvel não informado'} · ${selectedContract.display_id ?? selectedContract.id.slice(0, 8)}`}
  </p>
  </div>
  </div>
- <div className="flex items-center gap-2">
+ <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
  {expandButton}
  {closeButton}
  </div>
@@ -214,38 +214,38 @@ export function RentalSettingsPanel({
  )}
  >
  <div className="flex-1 overflow-y-auto">
- <div className="p-6">
- <div className="flex p-1 bg-muted rounded-xl mb-6">
- <button onClick={() => setSettingsTab('plano')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'plano' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
- <DollarSign className="w-4 h-4" /> Plano e composição
+ <div className="p-4 sm:p-6">
+ <div role="tablist" aria-label="Etapas do plano financeiro" className="flex flex-wrap sm:flex-nowrap gap-1 p-1 bg-muted rounded-xl mb-5 sm:mb-6">
+ <button type="button" role="tab" aria-selected={settingsTab === 'plano'} onClick={() => setSettingsTab('plano')} className={clsx("flex-auto sm:flex-1 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap", settingsTab === 'plano' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <DollarSign className="w-4 h-4 shrink-0" /> Plano e composição
  </button>
- <button onClick={() => setSettingsTab('contas')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'contas' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
- <Settings className="w-4 h-4" /> Contas e pagamentos
+ <button type="button" role="tab" aria-selected={settingsTab === 'contas'} onClick={() => setSettingsTab('contas')} className={clsx("flex-auto sm:flex-1 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap", settingsTab === 'contas' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <Settings className="w-4 h-4 shrink-0" /> Contas e pagamentos
  </button>
- <button onClick={() => setSettingsTab('regua')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'regua' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
- <Bell className="w-4 h-4" /> Régua de Comunicação
+ <button type="button" role="tab" aria-selected={settingsTab === 'regua'} onClick={() => setSettingsTab('regua')} className={clsx("flex-auto sm:flex-1 px-3 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap", settingsTab === 'regua' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <Bell className="w-4 h-4 shrink-0" /> Régua de Comunicação
  </button>
  </div>
  {settingsTab === 'plano' && (rentalChargeConfigLoading ? (
  <RentalSettingsSkeleton label="Carregando configuração de cobranças" />
  ) : (
  <div className="space-y-8">
- <div className="grid grid-cols-2 gap-6 bg-card p-5 rounded-xl border border-border">
- <div><p className="text-xs text-muted-foreground mb-1">Inquilino:</p><p className="text-sm font-semibold text-foreground">{selectedContract.client}</p></div>
- <div><p className="text-xs text-muted-foreground mb-1">Imóvel:</p><p className="text-sm font-semibold text-foreground">{selectedContract.property_title}</p></div>
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 bg-card p-4 sm:p-5 rounded-xl border border-border">
+ <div className="min-w-0"><p className="text-xs text-muted-foreground mb-1">Inquilino:</p><p className="text-sm font-semibold text-foreground break-words">{selectedContract.client}</p></div>
+ <div className="min-w-0"><p className="text-xs text-muted-foreground mb-1">Imóvel:</p><p className="text-sm font-semibold text-foreground break-words">{selectedContract.property_title}</p></div>
  </div>
- <div className="rounded-xl border border-border bg-card p-5">
- <div className="mb-4 flex items-center justify-between gap-3">
- <div>
+ <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+ <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+ <div className="min-w-0">
  <h3 className="text-sm font-bold text-foreground">Jornada da cobrança mensal</h3>
  <p className="mt-1 text-xs text-muted-foreground">Configure na ordem e emita somente depois de revisar a prévia.</p>
  </div>
  <span className={clsx(
- "rounded-full border px-2.5 py-1 text-caption font-bold uppercase tracking-wide",
+ "self-start sm:self-auto shrink-0 rounded-full border px-2.5 py-1 text-caption font-bold uppercase tracking-wide",
  chargesCount > 0 ? "border-status-ok/20 bg-status-ok-soft text-status-ok" : "border-status-warning/20 bg-status-warning-soft text-status-warning",
  )}>{chargesCount > 0 ? `${chargesCount} emitida${chargesCount === 1 ? '' : 's'}` : 'Ainda não emitido'}</span>
  </div>
- <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:grid-cols-4">
  {[
  { label: '1. Plano-base', done: Boolean(rentalChargeConfig), helper: rentalChargeConfig ? 'Calendário definido' : 'Pendente' },
  { label: '2. Composição', done: Boolean(rentalChargeConfig), helper: bundledTotal > 0 ? formatCurrency(bundledTotal) : 'Sem itens extras' },
@@ -254,7 +254,7 @@ export function RentalSettingsPanel({
  ].map((step) => (
  <div key={step.label} className={clsx("rounded-xl border p-3", step.done ? "border-status-ok/20 bg-status-ok-soft/60" : "border-border bg-muted/50")}>
  <div className="flex items-center gap-2">
- {step.done ? <CheckCircle2 className="size-4 text-status-ok" /> : <span className="size-4 rounded-full border-2 border-muted-foreground/40" />}
+ {step.done ? <CheckCircle2 className="size-4 shrink-0 text-status-ok" /> : <span className="size-4 shrink-0 rounded-full border-2 border-muted-foreground/40" />}
  <p className="text-xs font-bold text-foreground">{step.label}</p>
  </div>
  <p className="mt-1 pl-6 text-caption text-muted-foreground">{step.helper}</p>
@@ -383,7 +383,7 @@ export function RentalSettingsPanel({
  />
  <p className="text-caption text-muted-foreground mt-1">Percentual flat aplicado quando a cobrança vence</p>
  </div>
- <div className="col-span-2">
+ <div className="sm:col-span-2">
  <label className="block text-xs font-medium text-foreground mb-1">Juros por Atraso (% ao mês)</label>
  <input
  type="text"
@@ -410,20 +410,20 @@ export function RentalSettingsPanel({
  <section className="rounded-xl border border-border bg-card p-5">
  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
  <div className="flex items-start gap-3">
- <div className="rounded-lg bg-primary-50 p-2 text-primary-700"><Layers3 className="size-4" /></div>
+ <div className="rounded-lg bg-primary-50 p-2 text-primary-700 shrink-0"><Layers3 className="size-4" /></div>
  <div>
  <h3 className="text-sm font-bold text-foreground">Composição mensal</h3>
  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Condomínio, IPTU, seguro e outros valores fixos cobrados junto do aluguel. Contas variáveis ficam na aba Contas.</p>
  <p className="mt-2 text-xs font-bold text-foreground">Total previsto ao inquilino: {formatCurrency(monthlyBase + bundledTotal)}</p>
  </div>
  </div>
- <Button variant="outline" onClick={onOpenComposition} disabled={!rentalChargeConfig} className="shrink-0">
+ <Button variant="outline" onClick={onOpenComposition} disabled={!rentalChargeConfig} className="w-full sm:w-auto shrink-0">
  <Layers3 className="size-4" /> {bundledTotal > 0 ? 'Editar composição' : 'Configurar composição'}
  </Button>
  </div>
  {!rentalChargeConfig && <p className="mt-3 text-caption text-status-warning">Salve o plano-base para liberar a composição mensal.</p>}
  </section>
- <div className="flex justify-between items-center pt-4 gap-3">
+ <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center pt-4 gap-3">
  <Button
  variant="outline"
  onClick={handleGenerateCharges}
@@ -448,12 +448,12 @@ export function RentalSettingsPanel({
  <RentalSettingsSkeleton label="Carregando contas vinculadas" />
  ) : (
  <div className="space-y-4">
- <div className="flex items-start justify-between mb-2 gap-3">
- <div>
+ <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-3">
+ <div className="min-w-0">
  <h3 className="text-base font-bold text-foreground">Contas, responsabilidades e lançamentos</h3>
  <p className="text-sm text-muted-foreground">Veja quem absorve cada valor e se ele acompanha o aluguel, gera lançamento mensal ou é apenas informativo.</p>
  </div>
- <div className="flex flex-wrap items-center gap-2 shrink-0">
+ <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
  {rentalChargeConfig && canSyncBundledBills && onSyncBundledBills && (
  <Button
    variant="outline"
@@ -484,8 +484,8 @@ export function RentalSettingsPanel({
  const isEditing = editingPaymentForAccount === account.id;
  return (
  <div key={account.id} className="bg-card border border-border p-4 rounded-xl shadow-sm">
- <div className="flex items-center justify-between gap-4">
- <div className="flex items-center gap-4 min-w-0">
+ <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+ <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0 flex-1">
  <div className={clsx(
  "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
  account.auto_pay_enabled ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground"
@@ -505,7 +505,7 @@ export function RentalSettingsPanel({
  )}>{modeLabel(account)}</span>
  {account.auto_pay_enabled && <span className="text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-ok-soft text-status-ok border-status-ok/20">Forma recorrente conferida</span>}
  </div>
- <p className="text-xs text-muted-foreground mt-0.5">
+ <p className="text-xs text-muted-foreground mt-0.5 break-words">
  {account.provider} — {formatCurrency((account.estimated_amount_cents || 0) / 100)} · Responsável: {account.responsible_party === 'TENANT' ? 'Inquilino' : account.responsible_party === 'OWNER' ? 'Proprietário' : 'Imobiliária'}
  </p>
  {account.billing_mode === 'BUNDLED' && account.bundled_item_key && (
@@ -531,7 +531,7 @@ export function RentalSettingsPanel({
  </div>
  </div>
 
- <div className="flex items-center gap-2 shrink-0">
+ <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end pt-3 border-t border-border/60 sm:border-t-0 sm:pt-0 shrink-0">
  {account.billing_mode === 'VARIABLE_SEPARATE' && (
  <Button variant="outline" size="sm" onClick={() => onLaunchUtilityCharge(account)}>
  <Receipt className="size-3.5" /> Lançar mês
@@ -543,6 +543,7 @@ export function RentalSettingsPanel({
  </Button>
  )}
  <button
+ type="button"
  onClick={() => {
  updateUtilityAccountMutation.mutate({
  id: account.id,
@@ -633,12 +634,12 @@ export function RentalSettingsPanel({
  <RentalSettingsSkeleton label="Carregando regras de comunicação" />
  ) : (
  <div className="space-y-4">
- <div className="flex items-start justify-between gap-3 mb-2">
- <div>
+ <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-3">
+ <div className="min-w-0">
  <h3 className="text-base font-bold text-foreground">Régua de Comunicação</h3>
  <p className="text-sm text-muted-foreground">Regras que disparam lembretes automaticamente todo dia conforme o vencimento das cobranças. Compartilhadas entre todos os contratos da organização.</p>
  </div>
- <div className="flex items-center gap-2 shrink-0">
+ <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
  <Button
  variant="outline"
  onClick={() => {
@@ -673,8 +674,8 @@ export function RentalSettingsPanel({
      ? ''
      : `${rule.offset_days} ${rule.offset_days === 1 ? 'dia' : 'dias'}`;
  return (
- <div key={rule.id} className="bg-card border border-border p-5 rounded-xl shadow-sm flex gap-4">
- <div className={clsx("mt-1", rule.enabled ? "text-primary-600" : "text-muted-foreground")}>
+ <div key={rule.id} className="bg-card border border-border p-4 sm:p-5 rounded-xl shadow-sm flex flex-col gap-3 sm:flex-row sm:gap-4">
+ <div className={clsx("sm:mt-1 shrink-0", rule.enabled ? "text-primary-600" : "text-muted-foreground")}>
  <Mail className="w-5 h-5" />
  </div>
  <div className="flex-1 min-w-0">
@@ -690,15 +691,17 @@ export function RentalSettingsPanel({
  {rule.description && (
  <p className="text-caption text-muted-foreground italic mb-1">{rule.description}</p>
  )}
- <p className="text-xs text-muted-foreground leading-relaxed pr-4 whitespace-pre-wrap">{rule.template}</p>
+ <p className="text-xs text-muted-foreground leading-relaxed pr-0 sm:pr-4 break-words whitespace-pre-wrap">{rule.template}</p>
  </div>
- <div className="flex flex-col items-end justify-between border-l border-border pl-4 shrink-0">
+ <div className="flex flex-row items-center justify-between border-t border-border pt-3 sm:flex-col sm:items-end sm:border-t-0 sm:border-l sm:pt-0 sm:pl-4 gap-3 shrink-0">
  <button
+ type="button"
  onClick={() => updateReminderRuleMutation.mutate({ id: rule.id, data: { enabled: !rule.enabled } })}
  disabled={updateReminderRuleMutation.isPending}
  aria-pressed={rule.enabled}
+ aria-label="Alternar regra de lembrete"
  className={clsx(
- "relative inline-flex h-6 w-11 items-center rounded-full transition-colors shadow-inner",
+ "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors shadow-inner",
  rule.enabled ? "bg-primary-600" : "bg-muted",
  updateReminderRuleMutation.isPending && "opacity-60 cursor-not-allowed"
  )}
@@ -708,7 +711,7 @@ export function RentalSettingsPanel({
  rule.enabled ? "translate-x-6" : "translate-x-1"
  )} />
  </button>
- <div className="flex items-center gap-2 mt-4">
+ <div className="flex items-center gap-2 mt-0 sm:mt-4">
  <Button
  variant="ghost"
  size="icon"

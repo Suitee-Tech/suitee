@@ -24,6 +24,7 @@
     "properties-header.spec.ts",
     "a11y-navigation.spec.ts",
     "portal-relationship.spec.ts",
+    "rental-financial-panel-mobile.spec.ts",
     "whatsapp-session.spec.ts"
   ],
   "mockedUiDeferred": [
