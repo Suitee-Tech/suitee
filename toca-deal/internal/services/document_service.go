@@ -78,13 +78,31 @@ type ContractSignedURLLookup interface {
 	GetSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error)
 	ListContractIDsByDeal(ctx context.Context, tenantID, dealID string) ([]string, error)
 	// RefreshSignedDocumentURLFromRemote re-hits toca-signature
-	// (which hits Clicksign) to fetch the current signed-PDF URL when
-	// `GetSignedDocumentURL` returns empty. Used by the backfill to
-	// recover contracts stuck because the original `envelope_finished`
-	// webhook came without the URL ready. Returns empty string + nil
-	// error when the file isn't ready yet — caller treats that as
-	// "skip, try again next sweep".
+	// to fetch the current signed-PDF URL when `GetSignedDocumentURL`
+	// returns empty. Used by the backfill to recover contracts stuck
+	// because the original `envelope_finished` webhook came without the
+	// URL ready. Returns empty string + nil error when the file isn't
+	// ready yet — caller treats that as "skip, try again next sweep".
 	RefreshSignedDocumentURLFromRemote(ctx context.Context, tenantID, contractID string) (string, error)
+}
+
+// ContractSignatureMetadata carries canonical contract attributes needed to keep
+// system contract/distrato documents accurate (provider label, title, signers).
+type ContractSignatureMetadata struct {
+	SignatureProvider string
+	DisplayID         string
+	DealDisplayID     string
+	Type              contract.ContractType
+	PropertyTitle     string
+	Client            string
+	Signatories       []contract.Signatory
+}
+
+// ContractMetadataLookup is an optional extension interface that ContractService
+// implements alongside ContractSignedURLLookup. Keeping it separate avoids
+// breaking slim test doubles that only stub signed-URL lookups.
+type ContractMetadataLookup interface {
+	GetContractSignatureMetadata(ctx context.Context, tenantID, contractID string) (*ContractSignatureMetadata, error)
 }
 
 type DocumentService struct {
@@ -198,6 +216,7 @@ func (s *DocumentService) GetByID(ctx context.Context, tenantID, id string) (*do
 	if d == nil {
 		return nil, fmt.Errorf("document not found")
 	}
+	s.healStaleContractDoc(ctx, d)
 	return d, nil
 }
 
@@ -809,6 +828,289 @@ func (s *DocumentService) getDownloadURL(ctx context.Context, id, tenantID strin
 //
 // Idempotent and best-effort: failures on individual documents are logged
 // but don't abort the rest. Returns the count of documents updated.
+func (s *DocumentService) lookupContractMetadata(ctx context.Context, tenantID, contractID string) *ContractSignatureMetadata {
+	if s.contractLookup == nil || tenantID == "" || contractID == "" {
+		return nil
+	}
+	ml, ok := s.contractLookup.(ContractMetadataLookup)
+	if !ok {
+		return nil
+	}
+	meta, err := ml.GetContractSignatureMetadata(ctx, tenantID, contractID)
+	if err != nil {
+		return nil
+	}
+	return meta
+}
+
+func resolveSignatureProviderLabel(provider, sourceURL string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "documenso":
+		return "Documenso"
+	case "clicksign":
+		return "Clicksign"
+	}
+	lowerURL := strings.ToLower(strings.TrimSpace(sourceURL))
+	if isSignatureInternalURL(sourceURL) || strings.Contains(lowerURL, "documenso") {
+		return "Documenso"
+	}
+	if strings.Contains(lowerURL, "clicksign") {
+		return "Clicksign"
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SIGNATURE_PROVIDER"))) {
+	case "documenso":
+		return "Documenso"
+	case "clicksign":
+		return "Clicksign"
+	default:
+		return "Clicksign"
+	}
+}
+
+func humanSignatoryRoleLabel(role string) string {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "inquilino":
+		return "Inquilino"
+	case "proprietario":
+		return "Proprietário"
+	case "fiador":
+		return "Fiador"
+	case "locador":
+		return "Locador"
+	case "locatario":
+		return "Locatário"
+	case "comprador":
+		return "Comprador"
+	case "vendedor":
+		return "Vendedor"
+	case "avalista":
+		return "Avalista"
+	case "testemunha":
+		return "Testemunha"
+	case "conjuge":
+		return "Cônjuge"
+	case "procurador":
+		return "Procurador"
+	case "representante_legal":
+		return "Representante Legal"
+	case "tutor":
+		return "Tutor"
+	case "curador":
+		return "Curador"
+	default:
+		return strings.TrimSpace(role)
+	}
+}
+
+func documentSignersFromSignatories(signatories []contract.Signatory) []document.DocumentSigner {
+	if len(signatories) == 0 {
+		return nil
+	}
+	out := make([]document.DocumentSigner, 0, len(signatories))
+	for _, sig := range signatories {
+		status := document.SignerPendente
+		switch sig.Status {
+		case contract.SignatoryStatusSigned:
+			status = document.SignerAssinado
+		case contract.SignatoryStatusRefused:
+			status = document.SignerRecusado
+		default:
+			if sig.SignedAt != nil || strings.TrimSpace(sig.Signature) != "" {
+				status = document.SignerAssinado
+			}
+		}
+		out = append(out, document.DocumentSigner{
+			ID:       sig.ID,
+			Name:     sig.Name,
+			Email:    sig.Email,
+			Role:     humanSignatoryRoleLabel(string(sig.Role)),
+			Status:   status,
+			SignedAt: sig.SignedAt,
+		})
+	}
+	return out
+}
+
+func documentSignersEqual(a, b []document.DocumentSigner) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID ||
+			a[i].Name != b[i].Name ||
+			a[i].Email != b[i].Email ||
+			a[i].Role != b[i].Role ||
+			a[i].Status != b[i].Status {
+			return false
+		}
+		if (a[i].SignedAt == nil) != (b[i].SignedAt == nil) {
+			return false
+		}
+		if a[i].SignedAt != nil && !a[i].SignedAt.Equal(*b[i].SignedAt) {
+			return false
+		}
+	}
+	return true
+}
+
+func isGenericContractDocName(name, contractID string) bool {
+	trimmed := strings.TrimSpace(strings.ToLower(name))
+	cid := strings.TrimSpace(strings.ToLower(contractID))
+	switch trimmed {
+	case "",
+		"contrato",
+		"contrato locacao",
+		"contrato venda",
+		"contrato assinado — locacao",
+		"contrato assinado — venda",
+		"contrato assinado — contrato",
+		"aditivo — contrato locacao",
+		"aditivo — contrato venda":
+		return true
+	}
+	if cid != "" && (trimmed == "contrato "+cid || trimmed == "contrato assinado — "+cid || trimmed == "distrato — "+cid || trimmed == "distrato assinado — "+cid) {
+		return true
+	}
+	return false
+}
+
+func descriptiveContractTitle(meta *ContractSignatureMetadata, contractID string) string {
+	if meta == nil {
+		return "Contrato " + contractID
+	}
+	if id := strings.TrimSpace(meta.DealDisplayID); id != "" {
+		return "Contrato " + id
+	}
+	if id := strings.TrimSpace(meta.DisplayID); id != "" {
+		return "Contrato " + id
+	}
+	prefix := contractTypeHumanLabel(meta.Type)
+	if prop := strings.TrimSpace(meta.PropertyTitle); prop != "" {
+		return prefix + " — " + prop
+	}
+	if client := strings.TrimSpace(meta.Client); client != "" {
+		return prefix + " — " + client
+	}
+	return prefix
+}
+
+func formatSignedContractName(currentName string, meta *ContractSignatureMetadata, contractID, kind string) string {
+	if kind == "distrato" {
+		base := strings.TrimSpace(strings.TrimPrefix(currentName, "Distrato — "))
+		if base == "" || base == contractID {
+			if meta != nil {
+				if prop := strings.TrimSpace(meta.PropertyTitle); prop != "" {
+					base = prop
+				} else if id := strings.TrimSpace(meta.DealDisplayID); id != "" {
+					base = id
+				}
+			}
+		}
+		if strings.Contains(strings.ToLower(currentName), "assinado") && !isGenericContractDocName(currentName, contractID) {
+			return currentName
+		}
+		if base != "" {
+			return "Distrato assinado — " + base
+		}
+		return "Distrato assinado"
+	}
+
+	if isGenericContractDocName(currentName, contractID) && meta != nil {
+		base := descriptiveContractTitle(meta, contractID)
+		if prefix, suffix, ok := strings.Cut(base, " — "); ok && strings.HasPrefix(prefix, "Contrato de ") {
+			return prefix + " assinado — " + suffix
+		}
+		if strings.HasPrefix(base, "Contrato de ") {
+			return base + " assinado"
+		}
+		return "Contrato assinado — " + strings.TrimPrefix(base, "Contrato ")
+	}
+	if strings.Contains(strings.ToLower(currentName), "assinado") {
+		return currentName
+	}
+	if prefix, suffix, ok := strings.Cut(currentName, " — "); ok && strings.HasPrefix(prefix, "Contrato de ") {
+		return prefix + " assinado — " + suffix
+	}
+	if strings.HasPrefix(currentName, "Contrato de ") {
+		return currentName + " assinado"
+	}
+	return fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(currentName, "Contrato "))
+}
+
+func (s *DocumentService) syncContractDocumentMetadata(d *document.Document, meta *ContractSignatureMetadata, sourceURL, kind string) bool {
+	if d == nil {
+		return false
+	}
+	changed := false
+	providerHint := ""
+	if meta != nil {
+		providerHint = meta.SignatureProvider
+	}
+	providerLabel := resolveSignatureProviderLabel(providerHint, sourceURL)
+	isSignedFlow := d.Status == document.StatusAssinado ||
+		d.Status == document.StatusPendenteAssinatura ||
+		d.Status == document.StatusParcialmenteAssinado
+	if isSignedFlow && (isSystemContractDocument(d) || isSystemDistratoDocument(d)) {
+		if d.UploadedBy == "" || d.UploadedBy == "system" ||
+			(strings.EqualFold(d.UploadedBy, "Clicksign") && providerLabel != "Clicksign") ||
+			(strings.EqualFold(d.UploadedBy, "Documenso") && providerLabel != "Documenso") {
+			if d.UploadedBy != providerLabel {
+				d.UploadedBy = providerLabel
+				changed = true
+			}
+		}
+	}
+	if meta != nil && len(meta.Signatories) > 0 && (isSystemContractDocument(d) || isSystemDistratoDocument(d)) {
+		wantSigners := documentSignersFromSignatories(meta.Signatories)
+		if !documentSignersEqual(d.Signers, wantSigners) {
+			d.Signers = wantSigners
+			changed = true
+		}
+	}
+	if meta != nil && isGenericContractDocName(d.Name, d.ContractID) {
+		var targetName string
+		if d.Status == document.StatusAssinado {
+			targetName = formatSignedContractName(d.Name, meta, d.ContractID, kind)
+		} else {
+			targetName = descriptiveContractTitle(meta, d.ContractID)
+		}
+		if targetName != "" && targetName != d.Name {
+			d.Name = targetName
+			changed = true
+		}
+	}
+	if changed {
+		d.UpdatedAt = time.Now()
+	}
+	return changed
+}
+
+func (s *DocumentService) healStaleContractDoc(ctx context.Context, d *document.Document) {
+	if d == nil || d.ContractID == "" || s.contractLookup == nil {
+		return
+	}
+	if !isSystemContractDocument(d) && !isSystemDistratoDocument(d) {
+		return
+	}
+	needsCheck := strings.EqualFold(d.UploadedBy, "Clicksign") ||
+		len(d.Signers) == 0 ||
+		isGenericContractDocName(d.Name, d.ContractID)
+	if !needsCheck {
+		return
+	}
+	meta := s.lookupContractMetadata(ctx, d.TenantID, d.ContractID)
+	if meta == nil {
+		return
+	}
+	kind := "contract"
+	if isSystemDistratoDocument(d) {
+		kind = "distrato"
+	}
+	if s.syncContractDocumentMetadata(d, meta, "", kind) {
+		_ = s.repo.Update(ctx, d)
+	}
+}
+
 func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, contractID, contractStatus string) (int, error) {
 	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
 	if err != nil {
@@ -818,16 +1120,24 @@ func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, 
 	if target == "" {
 		return 0, nil // not a status we mirror
 	}
+	meta := s.lookupContractMetadata(ctx, tenantID, contractID)
 	updated := 0
 	for _, d := range docs {
 		if !isSystemContractDocument(d) && len(d.Signers) == 0 {
 			continue
 		}
-		if d.Status == target {
+		changed := false
+		if d.Status != target {
+			d.Status = target
+			d.UpdatedAt = time.Now()
+			changed = true
+		}
+		if s.syncContractDocumentMetadata(d, meta, "", "contract") {
+			changed = true
+		}
+		if !changed {
 			continue
 		}
-		d.Status = target
-		d.UpdatedAt = time.Now()
 		if err := s.repo.Update(ctx, d); err != nil {
 			// Don't abort — sync should be best-effort across documents.
 			continue
@@ -869,6 +1179,15 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 		uploadedBy = "system"
 	}
 	now := time.Now()
+	signers := []document.DocumentSigner{}
+	if meta := s.lookupContractMetadata(ctx, tenantID, contractID); meta != nil {
+		if len(meta.Signatories) > 0 {
+			signers = documentSignersFromSignatories(meta.Signatories)
+		}
+		if isGenericContractDocName(name, contractID) {
+			name = descriptiveContractTitle(meta, contractID)
+		}
+	}
 	d := &document.Document{
 		ID:                uuid.NewString(),
 		TenantID:          tenantID,
@@ -882,7 +1201,7 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 		FileType:          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 		UploadedBy:        uploadedBy,
 		UploadDate:        now,
-		Signers:           []document.DocumentSigner{},
+		Signers:           signers,
 		Tags:              []string{},
 		Version:           1,
 		PersistenceStatus: document.PersistencePending,
@@ -901,6 +1220,9 @@ func (s *DocumentService) ensureSystemContractDocument(ctx context.Context, tena
 		return d, nil
 	}
 	name := fmt.Sprintf("Contrato %s", contractID)
+	if meta := s.lookupContractMetadata(ctx, tenantID, contractID); meta != nil {
+		name = descriptiveContractTitle(meta, contractID)
+	}
 	if err := s.EnsureForContract(ctx, tenantID, contractID, "", name, uploadedBy); err != nil {
 		return nil, fmt.Errorf("ensure document for contract %s: %w", contractID, err)
 	}
@@ -1039,35 +1361,42 @@ func (s *DocumentService) persistSignedPDFByKind(ctx context.Context, tenantID, 
 	sourceSum := sha256.Sum256([]byte(sourceIdentity))
 	sourceHash := hex.EncodeToString(sourceSum[:])
 
+	meta := s.lookupContractMetadata(ctx, tenantID, contractID)
+	providerHint := ""
+	if meta != nil {
+		providerHint = meta.SignatureProvider
+	}
+	providerLabel := resolveSignatureProviderLabel(providerHint, sourceURL)
+
 	var (
 		d   *document.Document
 		err error
 	)
 	if kind == "distrato" {
-		d, err = s.ensureSystemDistratoDocument(ctx, tenantID, contractID, "Clicksign")
+		d, err = s.ensureSystemDistratoDocument(ctx, tenantID, contractID, providerLabel)
 	} else {
-		d, err = s.ensureSystemContractDocument(ctx, tenantID, contractID, "Clicksign")
+		d, err = s.ensureSystemContractDocument(ctx, tenantID, contractID, providerLabel)
 	}
 	if err != nil {
 		return err
 	}
 
 	// Idempotência verdadeira: só pula o download quando o row já carrega o
-	// PDF assinado E o arquivo fisicamente existe no MinIO. UploadDocxForContract
-	// também popula StorageKey (rascunho DOCX) antes do envelope ser enviado,
-	// então StorageKey != "" sozinho flipava o status para Assinado mantendo o
-	// arquivo no DOCX — a UI então abria o rascunho no SuperDoc em vez do PDF
-	// assinado.
-	// IMPORTANT: also verify the file actually exists in MinIO — a previous
-	// PersistSignedContractPDF call may have written metadata to the DB (setting
-	// StorageKey + SignedSourceHash) but failed to write the bytes to MinIO (e.g.
-	// due to ClamAV unavailability or a crash mid-upload). Without the existence
-	// check the idempotency guard would short-circuit and leave the stale DB row
-	// pointing to a key that doesn't exist in object storage.
+	// PDF assinado E o arquivo fisicamente existe no MinIO. Ainda assim,
+	// garantimos que provedor (Documenso/Clicksign), nome e signatários não
+	// fiquem defasados em linhas antigas.
 	if d.StorageKey != "" && strings.EqualFold(d.FileType, "application/pdf") && d.SignedSourceHash == sourceHash {
 		if exists, _ := s.storage.Exists(ctx, documentBucket, d.StorageKey); exists {
+			changed := s.syncContractDocumentMetadata(d, meta, sourceURL, kind)
 			if d.Status != document.StatusAssinado {
 				d.Status = document.StatusAssinado
+				changed = true
+			}
+			if d.UploadedBy != providerLabel && (d.UploadedBy == "" || d.UploadedBy == "system" || strings.EqualFold(d.UploadedBy, "Clicksign") || strings.EqualFold(d.UploadedBy, "Documenso")) {
+				d.UploadedBy = providerLabel
+				changed = true
+			}
+			if changed {
 				d.UpdatedAt = time.Now()
 				return s.repo.Update(ctx, d)
 			}
@@ -1138,9 +1467,9 @@ func (s *DocumentService) persistSignedPDFByKind(ctx context.Context, tenantID, 
 		filename = document.SignedContractFilename(contractID, d.Version)
 	}
 
-	// Stamp before Upload so the metadata bump uses the Clicksign identity
-	// even if Upload's UpdatedAt overwrites our local timestamp.
-	d.UploadedBy = "Clicksign"
+	// Stamp before Upload so the metadata bump uses the active signature
+	// provider identity even if Upload's UpdatedAt overwrites our local timestamp.
+	d.UploadedBy = providerLabel
 	if err := s.Upload(ctx, d, filename, contentType, int64(len(body)), bytes.NewReader(body)); err != nil {
 		// Upload has already stamped PersistenceFailed/LastPersistError —
 		// persist that so the backfill job can pick this up.
@@ -1158,13 +1487,8 @@ func (s *DocumentService) persistSignedPDFByKind(ctx context.Context, tenantID, 
 
 	d.Status = document.StatusAssinado
 	d.SignedSourceHash = sourceHash
-	if !strings.Contains(strings.ToLower(d.Name), "assinado") {
-		if kind == "distrato" {
-			d.Name = fmt.Sprintf("Distrato assinado — %s", strings.TrimPrefix(d.Name, "Distrato — "))
-		} else {
-			d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
-		}
-	}
+	d.Name = formatSignedContractName(d.Name, meta, contractID, kind)
+	s.syncContractDocumentMetadata(d, meta, sourceURL, kind)
 	if err := s.repo.Update(ctx, d); err != nil {
 		metrics.IncSignedPdfPersistFailed("storage")
 		return err
@@ -1176,14 +1500,14 @@ func (s *DocumentService) persistSignedPDFByKind(ctx context.Context, tenantID, 
 	// so post-hoc verification can confirm the stored bytes match.
 	// Before/after garantem diff completo (#471) — disputes podem precisar
 	// reconstituir o status anterior (Enviado/Aguardando/etc.).
-	meta := map[string]any{
+	auditMeta := map[string]any{
 		"contract_id": contractID,
 		"source_url":  sourceURL,
 		"storage_key": d.StorageKey,
 		"file_name":   filename,
 	}
 	if kind == "distrato" {
-		meta["kind"] = "distrato"
+		auditMeta["kind"] = "distrato"
 	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "document.signed",
@@ -1197,7 +1521,7 @@ func (s *DocumentService) persistSignedPDFByKind(ctx context.Context, tenantID, 
 			"status":    string(document.StatusAssinado),
 			"file_hash": d.FileHash,
 		},
-		Metadata: meta,
+		Metadata: auditMeta,
 	})
 	return nil
 }
@@ -1280,6 +1604,23 @@ func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenant
 			strings.EqualFold(d.FileType, "application/pdf") &&
 			d.SignedSourceHash != "" {
 			if exists, err := s.storage.Exists(ctx, documentBucket, d.StorageKey); err == nil && exists {
+				if d.ContractID != "" {
+					if meta := s.lookupContractMetadata(ctx, tenantID, d.ContractID); meta != nil {
+						kind := "contract"
+						if isSystemDistratoDocument(d) {
+							kind = "distrato"
+						}
+						if s.syncContractDocumentMetadata(d, meta, "", kind) {
+							stats.Reattempted++
+							if uerr := s.repo.Update(ctx, d); uerr != nil {
+								stats.Failed++
+								stats.FailedDocIDs = append(stats.FailedDocIDs, d.ID)
+							} else {
+								stats.Succeeded++
+							}
+						}
+					}
+				}
 				continue
 			}
 		}
@@ -1520,7 +1861,14 @@ func (s *DocumentService) ReclassifyContractAsAmendment(ctx context.Context, ten
 }
 
 func (s *DocumentService) ListByContract(ctx context.Context, contractID, tenantID string) ([]*document.Document, error) {
-	return s.repo.ListByContract(ctx, contractID, tenantID)
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range docs {
+		s.healStaleContractDoc(ctx, d)
+	}
+	return docs, nil
 }
 
 func (s *DocumentService) ListByEntity(ctx context.Context, entityID string, entityType document.EntityType, tenantID string) ([]*document.Document, error) {
@@ -1576,17 +1924,34 @@ func (s *DocumentService) ListByDealIncludingContracts(ctx context.Context, tena
 		if err != nil {
 			continue // best-effort per contract
 		}
+		for _, d := range cdocs {
+			s.healStaleContractDoc(ctx, d)
+		}
 		appendUnique(cdocs)
 	}
 	return out, nil
 }
 
 func (s *DocumentService) List(ctx context.Context, tenantID string, filters document.ListFilters) ([]*document.Document, int64, error) {
-	return s.repo.List(ctx, tenantID, filters)
+	docs, total, err := s.repo.List(ctx, tenantID, filters)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, d := range docs {
+		s.healStaleContractDoc(ctx, d)
+	}
+	return docs, total, nil
 }
 
 func (s *DocumentService) Search(ctx context.Context, tenantID, query string, limit, offset int64) ([]*document.Document, int64, error) {
-	return s.repo.Search(ctx, tenantID, query, limit, offset)
+	docs, total, err := s.repo.Search(ctx, tenantID, query, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, d := range docs {
+		s.healStaleContractDoc(ctx, d)
+	}
+	return docs, total, nil
 }
 
 // ListKnownTags surfaces the distinct set of tag values used inside the

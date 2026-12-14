@@ -27,31 +27,35 @@ import {
  UserPlus,
  Eraser,
  Check,
- ZoomIn,
- ZoomOut,
  History,
  ChevronsUpDown,
  Loader2,
  User,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import { toast } from "sonner";
-import {
-  type Contract,
-} from "../contracts/types";
+import type { Contract, SignatureEnvelope } from "../contracts/types";
+import { canHaveSignedDocument } from "../contracts/contractSelection";
 import type { ContractDocument, DocumentCategory, DocumentStatus, DocumentSigner } from "../types/contractDocument";
 import { useDocumentsContext } from "../context/DocumentsContext";
 import { documentService } from "../services/document.service";
+import { contractService } from "../services/contract.service";
+import { signatureService } from "../services/signature.service";
 import { notifyApiError } from "../services/errorToast";
 import {
   DOCUMENT_UPLOAD_ACCEPT,
   DOCUMENT_UPLOAD_FORMATS_LABEL,
   defaultDocumentTitleFromFilename,
+  formatDocumentMimeShort,
+  resolveDocumentPreviewUrl,
   validateDocumentUploadFile,
 } from "../documents/upload";
 import { useConfirmAction } from "../hooks/useConfirmAction";
 import { SignaturePad, formatFileSize } from "./DocumentsTabSignaturePad";
+import { DocumentViewerDialog } from "./DocumentViewerDialog";
+import { SignedDocumentsSection } from "./signature/SignedDocumentsSection";
+import { downloadUrlAsFile } from "./signature/useSignedContractDocument";
 import { AuditTrailPanel } from "./AuditTrailPanel";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
@@ -65,6 +69,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../ui/command";
 import { NativeSelect } from "../ui/native-select";
 import { leadService, ApiLead } from "../services/lead.service";
+import { formatISODateBR, formatTimestampBR } from "../utils/format";
 import { formatPhoneBR } from "../utils/masks";
 import { CATEGORY_OPTIONS, getCategoryLabel, getCategoryMeta, getStatusMeta } from "../lib/documents";
 import { useAuditLogContext } from "../context/AuditLogContext";
@@ -74,6 +79,58 @@ import { useAuditLogContext } from "../context/AuditLogContext";
 // list from lib/documents.ts so any new backend category shows up here
 // automatically.
 const UPLOAD_CATEGORIES = CATEGORY_OPTIONS;
+
+function formatDocumentDate(value?: string | null): string {
+  if (!value) return "—";
+  if (value.includes("T")) {
+    return formatTimestampBR(value) || formatISODateBR(value) || value;
+  }
+  return formatISODateBR(value) || value;
+}
+
+function normalizeContractProviderLabel(provider?: string | null): string {
+  const normalized = (provider ?? "").trim().toLowerCase();
+  if (normalized === "documenso") return "Documenso";
+  if (normalized === "clicksign") return "Clicksign";
+  return "";
+}
+
+function deriveContractSignersFallback(
+  contract: Contract,
+  envelope: SignatureEnvelope | null,
+): DocumentSigner[] {
+  const envSigners = envelope?.signers ?? [];
+  if (envSigners.length > 0) {
+    return envSigners.map((s) => {
+      const statusUpper = (s.status ?? "").toUpperCase();
+      return {
+        id: s.signer_id || s.email,
+        name: s.name,
+        email: s.email,
+        role: s.role || "Signatário",
+        status:
+          statusUpper === "SIGNED"
+            ? "assinado"
+            : statusUpper === "REFUSED"
+              ? "recusado"
+              : "pendente",
+        signedAt: s.signed_at ? formatDocumentDate(s.signed_at) : undefined,
+      };
+    });
+  }
+  const signatories = contract.signatories ?? [];
+  return signatories.map((s) => {
+    const isSigned = Boolean(s.signed_at) || Boolean(s.signature);
+    return {
+      id: s.id || s.email,
+      name: s.name,
+      email: s.email,
+      role: s.role || "Signatário",
+      status: isSigned ? "assinado" : "pendente",
+      signedAt: s.signed_at ? formatDocumentDate(s.signed_at) : undefined,
+    };
+  });
+}
 
 
 // ========================
@@ -94,6 +151,44 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  const [isDragging, setIsDragging] = useState(false);
  const [auditDocId, setAuditDocId] = useState<string | null>(null);
  const [auditDocLabel, setAuditDocLabel] = useState("");
+ const [contractEnvelope, setContractEnvelope] = useState<SignatureEnvelope | null>(null);
+ const [scopedDocs, setScopedDocs] = useState<ContractDocument[] | null>(null);
+ const [previewLoadingId, setPreviewLoadingId] = useState<string | null>(null);
+ const [downloadLoadingId, setDownloadLoadingId] = useState<string | null>(null);
+ const [viewerDoc, setViewerDoc] = useState<{
+   url: string;
+   title: string;
+   contentType?: string | null;
+ } | null>(null);
+
+ useEffect(() => {
+  if (!contract?.id) {
+   setScopedDocs(null);
+   setContractEnvelope(null);
+   return;
+  }
+  let cancelled = false;
+  Promise.resolve(fetchDocumentsByContract(contract.id))
+   .then((fetched) => {
+    if (!cancelled && Array.isArray(fetched) && fetched.length > 0) {
+     setScopedDocs(fetched);
+    }
+   })
+   .catch(() => {});
+
+  signatureService
+   .getByContract(contract.id)
+   .then((env) => {
+    if (!cancelled) setContractEnvelope(env);
+   })
+   .catch(() => {
+    if (!cancelled) setContractEnvelope(null);
+   });
+
+  return () => {
+   cancelled = true;
+  };
+ }, [contract?.id, fetchDocumentsByContract]);
 
  // Upload form state
  const [uploadForm, setUploadForm] = useState({
@@ -204,27 +299,61 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  setLeadComboOpen(false);
  };
 
- const contractDocs = useMemo(
- () =>
- documents
- .filter((d) => d.contractId === contract.id)
- .sort((a, b) => {
- // Legacy "pendente" sorts next to pendente_assinatura since they
- // collapse to the same bucket in the UI (see normalizeBackendStatus
- // in lib/documents.ts).
- const statusOrder: Record<DocumentStatus, number> = {
- pendente: 0,
- pendente_assinatura: 0,
- parcialmente_assinado: 1,
- rascunho: 2,
- assinado: 3,
- expirado: 4,
- cancelado: 5,
- };
- return statusOrder[a.status] - statusOrder[b.status];
- }),
- [documents, contract.id]
+ const providerLabel = useMemo(
+  () =>
+   normalizeContractProviderLabel(
+    contractEnvelope?.provider || contract?.signature_provider,
+   ),
+  [contractEnvelope?.provider, contract?.signature_provider],
  );
+
+ const fallbackContractSigners = useMemo(
+  () => deriveContractSignersFallback(contract, contractEnvelope),
+  [contract, contractEnvelope],
+ );
+
+ const contractDocs = useMemo(() => {
+  const sourceDocs =
+   scopedDocs && scopedDocs.length > 0
+    ? scopedDocs
+    : documents.filter((d) => d.contractId === contract.id);
+
+  const enriched = sourceDocs.map((d) => {
+   const isSystemContractDoc =
+    d.category === "contrato" || d.category === "aditivo";
+   if (!isSystemContractDoc) return d;
+
+   const nextSigners =
+    d.signers.length > 0 ? d.signers : fallbackContractSigners;
+   const nextUploadedBy =
+    providerLabel &&
+    (!d.uploadedBy ||
+     d.uploadedBy === "system" ||
+     d.uploadedBy.toLowerCase() === "clicksign")
+     ? providerLabel
+     : d.uploadedBy;
+
+   if (nextSigners === d.signers && nextUploadedBy === d.uploadedBy) {
+    return d;
+   }
+   return {
+    ...d,
+    signers: nextSigners,
+    uploadedBy: nextUploadedBy,
+   };
+  });
+
+  const statusOrder: Record<DocumentStatus, number> = {
+   pendente: 0,
+   pendente_assinatura: 0,
+   parcialmente_assinado: 1,
+   rascunho: 2,
+   assinado: 3,
+   expirado: 4,
+   cancelado: 5,
+  };
+  return enriched.sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
+ }, [documents, scopedDocs, contract.id, fallbackContractSigners, providerLabel]);
 
  const filteredDocs = useMemo(() => {
  let docs = contractDocs;
@@ -379,9 +508,10 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  const doc = documents.find((d) => d.id === docId);
  if (!doc) return;
 
+ const signedAtLabel = formatTimestampBR(new Date().toISOString()) || new Date().toLocaleDateString("pt-BR");
  const updatedSigners = doc.signers.map((s) =>
  s.id === signerId
- ? { ...s, status: "assinado" as const, signedAt: "12/03/2026 " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) }
+ ? { ...s, status: "assinado" as const, signedAt: signedAtLabel }
  : s
  );
 
@@ -423,25 +553,80 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  }
  };
 
- // --- PDF Preview State ---
- const [showPdfPreviewId, setShowPdfPreviewId] = useState<string | null>(null);
- const [pdfZoom, setPdfZoom] = useState(100);
- const [pdfPage, setPdfPage] = useState(1);
+ // --- Real Document Viewer & Download Handlers ---
+ const resolveContractDocumentUrl = useCallback(async (doc: ContractDocument): Promise<string | null> => {
+  const direct = await resolveDocumentPreviewUrl({
+   id: doc.id,
+   file_url: doc.fileUrl,
+   storage_key: doc.storageKey,
+  });
+  if (direct) return direct;
+
+  const isContractSignedPdf =
+   (doc.category === "contrato" || doc.category === "aditivo") &&
+   canHaveSignedDocument(contract?.status, contract?.signed_document_url);
+  if (isContractSignedPdf) {
+   const signed = await contractService.getSignedFileUrl(contract.id);
+   if (signed?.url) return signed.url;
+  }
+  return null;
+ }, [contract?.id, contract?.status, contract?.signed_document_url]);
+
+ const handlePreviewDocument = useCallback(async (doc: ContractDocument) => {
+  if (previewLoadingId) return;
+  setPreviewLoadingId(doc.id);
+  try {
+   const url = await resolveContractDocumentUrl(doc);
+   if (!url) {
+    toast.error("O arquivo do documento ainda não está disponível para visualização.");
+    return;
+   }
+   setViewerDoc({
+    url,
+    title: doc.name,
+    contentType: doc.fileType || "application/pdf",
+   });
+  } catch (err) {
+   notifyApiError(err, { context: "Visualizar documento" });
+  } finally {
+   setPreviewLoadingId((cur) => (cur === doc.id ? null : cur));
+  }
+ }, [previewLoadingId, resolveContractDocumentUrl]);
+
+ const handleDownloadDocument = useCallback(async (doc: ContractDocument) => {
+  if (downloadLoadingId) return;
+  setDownloadLoadingId(doc.id);
+  try {
+   if (doc.storageKey || doc.fileUrl) {
+    await documentService.download(doc.id);
+    return;
+   }
+   const url = await resolveContractDocumentUrl(doc);
+   if (!url) {
+    toast.error("O arquivo do documento ainda não está disponível para download.");
+    return;
+   }
+   const ok = await downloadUrlAsFile(url, `${doc.name || "documento"}.pdf`);
+   if (!ok) {
+    toast.error("Não foi possível baixar o arquivo do documento.");
+   }
+  } catch (err) {
+   notifyApiError(err, { context: "Baixar documento" });
+  } finally {
+   setDownloadLoadingId((cur) => (cur === doc.id ? null : cur));
+  }
+ }, [downloadLoadingId, resolveContractDocumentUrl]);
+
  const showSignModal = useMemo(
- () => documents.find((document) => document.id === showSignModalId) ?? null,
- [documents, showSignModalId],
+  () => contractDocs.find((document) => document.id === showSignModalId) ?? null,
+  [contractDocs, showSignModalId],
  );
  const showDocDetail = useMemo(
- () => documents.find((document) => document.id === showDocDetailId) ?? null,
- [documents, showDocDetailId],
- );
- const showPdfPreview = useMemo(
- () => documents.find((document) => document.id === showPdfPreviewId) ?? null,
- [documents, showPdfPreviewId],
+  () => contractDocs.find((document) => document.id === showDocDetailId) ?? null,
+  [contractDocs, showDocDetailId],
  );
  const setShowSignModal = (document: ContractDocument | null) => setShowSignModalId(document?.id ?? null);
  const setShowDocDetail = (document: ContractDocument | null) => setShowDocDetailId(document?.id ?? null);
- const setShowPdfPreview = (document: ContractDocument | null) => setShowPdfPreviewId(document?.id ?? null);
 
  // ======== UPLOAD MODAL ========
  const handleCloseUpload = () => {
@@ -1090,7 +1275,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Formato
  </p>
  <p className="text-sm font-bold text-foreground">
- {showDocDetail.fileType}
+ {formatDocumentMimeShort(showDocDetail.fileType)}
  </p>
  </div>
  <div>
@@ -1106,7 +1291,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Upload em
  </p>
  <p className="text-sm font-bold text-foreground">
- {showDocDetail.uploadDate}
+ {formatDocumentDate(showDocDetail.uploadDate)}
  </p>
  </div>
  <div>
@@ -1123,7 +1308,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Expira em
  </p>
  <p className="text-sm font-bold text-status-critical">
- {showDocDetail.expiresAt}
+ {formatDocumentDate(showDocDetail.expiresAt)}
  </p>
  </div>
  )}
@@ -1230,29 +1415,40 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </Button>
  </>
  )}
- {showDocDetail.fileType === "PDF" && (
+ {showDocDetail.storageKey || showDocDetail.fileUrl || formatDocumentMimeShort(showDocDetail.fileType) === "PDF" ? (
  <Button
  variant="outline"
+ disabled={previewLoadingId === showDocDetail.id}
  onClick={() => {
  const doc = showDocDetail;
  setShowDocDetail(null);
- setShowPdfPreview(doc);
- setPdfZoom(100);
- setPdfPage(1);
+ void handlePreviewDocument(doc);
  }}
  className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
- <Eye className="w-4 h-4" /> Preview PDF
+ {previewLoadingId === showDocDetail.id ? (
+ <Loader2 className="w-4 h-4 animate-spin" />
+ ) : (
+ <Eye className="w-4 h-4" />
+ )} Visualizar
  </Button>
- )}
+ ) : null}
  <Button
  variant="outline"
  onClick={() => { setAuditDocId(showDocDetail.id); setAuditDocLabel(showDocDetail.name); }}
  >
  <History className="w-4 h-4" /> Histórico
  </Button>
- <Button variant="outline">
- <Download className="w-4 h-4" /> Download
+ <Button
+ variant="outline"
+ disabled={downloadLoadingId === showDocDetail.id}
+ onClick={() => void handleDownloadDocument(showDocDetail)}
+ >
+ {downloadLoadingId === showDocDetail.id ? (
+ <Loader2 className="w-4 h-4 animate-spin" />
+ ) : (
+ <Download className="w-4 h-4" />
+ )} Download
  </Button>
  <Button
  variant="outline"
@@ -1286,256 +1482,19 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </ExpandableSidePanel>
  );
 
- // ======== PDF PREVIEW MODAL ========
+ // ======== REAL DOCUMENT VIEWER MODAL ========
  const renderPdfPreview = () => (
- <AnimatePresence>
- {showPdfPreview && (
- <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
- <motion.div
- initial={{ opacity: 0 }}
- animate={{ opacity: 1 }}
- exit={{ opacity: 0 }}
- className="absolute inset-0 bg-foreground/60 backdrop-blur-sm"
- onClick={() => { setShowPdfPreview(null); setPdfZoom(100); setPdfPage(1); }}
- />
- <motion.div
- initial={{ scale: 0.9, opacity: 0 }}
- animate={{ scale: 1, opacity: 1 }}
- exit={{ scale: 0.9, opacity: 0 }}
- transition={{ type: "spring", bounce: 0, duration: 0.3 }}
- className="relative w-full max-w-4xl h-[85vh] bg-card rounded-2xl shadow-2xl overflow-hidden flex flex-col"
- >
- {/* Header */}
- <div className="px-6 py-3 border-b border-border flex items-center justify-between bg-muted">
- <div className="flex items-center gap-3 min-w-0">
- <div className="p-2 bg-status-critical-soft rounded-lg">
- <FileText className="w-5 h-5 text-status-critical" />
- </div>
- <div className="min-w-0">
- <h3 className="text-sm font-bold text-foreground truncate">{showPdfPreview.name}</h3>
- <p className="text-micro text-muted-foreground">{showPdfPreview.fileType} - {formatFileSize(showPdfPreview.fileSize)}</p>
- </div>
- </div>
- <div className="flex items-center gap-2">
- {/* Zoom controls */}
- <div className="flex items-center gap-1 bg-card border border-border rounded-lg px-1">
- <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.max(50, z - 25))} className="size-8 text-muted-foreground hover:text-foreground" aria-label="Reduzir zoom" title="Reduzir">
- <ZoomOut className="w-4 h-4" />
- </Button>
- <span className="text-xs font-bold text-foreground w-10 text-center">{pdfZoom}%</span>
- <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.min(200, z + 25))} className="size-8 text-muted-foreground hover:text-foreground" aria-label="Ampliar zoom" title="Ampliar">
- <ZoomIn className="w-4 h-4" />
- </Button>
- </div>
- {/* Page indicator */}
- <div className="flex items-center gap-1 bg-card border border-border rounded-lg px-2 py-1">
- <span className="text-xs font-bold text-foreground">Pag {pdfPage}</span>
- <span className="text-xs text-muted-foreground">/ {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}</span>
- </div>
- {/* Actions */}
- <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" aria-label="Download do documento" title="Download">
- <Download className="w-4 h-4" />
- </Button>
- {showPdfPreview.signers.some(s => s.status === "pendente") && (
- <Button
- size="sm"
- onClick={() => { setShowPdfPreview(null); setShowSignModal(showPdfPreview); }}
- className="text-xs"
- >
- <PenTool className="w-3 h-3" /> Assinar
- </Button>
- )}
- <Button
- variant="ghost"
- size="icon"
- onClick={() => { setShowPdfPreview(null); setPdfZoom(100); setPdfPage(1); }}
- aria-label="Fechar visualização do documento"
- className="size-9 text-muted-foreground"
- >
- <X className="w-5 h-5" />
- </Button>
- </div>
- </div>
-
- {/* PDF Preview Body */}
- <div className="flex-1 overflow-auto bg-muted p-6 flex justify-center">
- <div
- className="bg-card shadow-lg rounded-sm border border-border transition-transform origin-top"
- style={{
- width: `${Math.round(595 * (pdfZoom / 100))}px`,
- minHeight: `${Math.round(842 * (pdfZoom / 100))}px`,
- transform: `scale(1)`,
- }}
- >
- {/* Simulated PDF content */}
- <div className="p-8 space-y-6" style={{ fontSize: `${Math.round(12 * (pdfZoom / 100))}px` }}>
- {/* Header */}
- <div className="text-center border-b border-border pb-4">
- <div className="flex justify-center mb-3">
- <div className="w-16 h-16 bg-primary-100 rounded-full flex items-center justify-center">
- <FileText className="w-8 h-8 text-primary-600" />
- </div>
- </div>
- <h2 className="font-bold text-foreground" style={{ fontSize: `${Math.round(18 * (pdfZoom / 100))}px` }}>
- {showPdfPreview.name}
- </h2>
- <p className="text-muted-foreground mt-1" style={{ fontSize: `${Math.round(11 * (pdfZoom / 100))}px` }}>
- Documento ID: {showPdfPreview.id} | Contrato: {showPdfPreview.contractId}
- </p>
- <div className="flex items-center justify-center gap-2 mt-2">
- {(() => {
- const cm = getCategoryMeta(showPdfPreview.category);
- const sm = getStatusMeta(showPdfPreview.status);
- const SIcon = sm.icon;
- return (
- <>
- <span className={clsx(
- "inline-flex items-center gap-1 py-0.5 px-2 rounded-full border",
- cm.badgeClass
- )} style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
- {cm.label}
- </span>
- <span className={clsx(
- "inline-flex items-center gap-1 py-0.5 px-2 rounded-full border",
- sm.badgeClass
- )} style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
- <SIcon className="w-3 h-3" />
- {sm.label}
- </span>
- </>
- );
- })()}
- </div>
- </div>
-
- {/* Document Body */}
- <div className="space-y-4 text-foreground">
- <div>
- <p className="font-bold text-foreground mb-1">1. DAS PARTES</p>
- <div className="bg-muted rounded-lg p-3 space-y-1">
- {showPdfPreview.signers.length > 0 ? (
- showPdfPreview.signers.map((s, i) => (
- <p key={s.id} className="flex items-center gap-2">
- <span className="font-bold text-foreground">{s.role}:</span> {s.name} ({s.email})
- {s.status === "assinado" ? (
- <span className="text-status-ok flex items-center gap-0.5" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
- <CheckCircle2 style={{ width: `${Math.round(10 * (pdfZoom / 100))}px`, height: `${Math.round(10 * (pdfZoom / 100))}px` }} /> Assinado
- </span>
- ) : (
- <span className="text-status-warning flex items-center gap-0.5" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
- <Clock style={{ width: `${Math.round(10 * (pdfZoom / 100))}px`, height: `${Math.round(10 * (pdfZoom / 100))}px` }} /> Pendente
- </span>
- )}
- </p>
- ))
- ) : (
- <p className="text-muted-foreground italic">Sem signatarios registrados</p>
- )}
- </div>
- </div>
-
- <div>
- <p className="font-bold text-foreground mb-1">2. DO OBJETO</p>
- <p className="text-muted-foreground leading-relaxed">
- O presente documento, de categoria <strong>{getCategoryLabel(showPdfPreview.category)}</strong>,
- refere-se ao contrato <strong>{showPdfPreview.contractId}</strong> e foi
- enviado em <strong>{showPdfPreview.uploadDate}</strong> por <strong>{showPdfPreview.uploadedBy}</strong>.
- </p>
- </div>
-
- {showPdfPreview.notes && (
- <div>
- <p className="font-bold text-foreground mb-1">3. OBSERVAÇÕES</p>
- <div className="bg-status-warning-soft border border-status-warning/20 rounded-lg p-3">
- <p className="text-foreground">{showPdfPreview.notes}</p>
- </div>
- </div>
- )}
-
- <div>
- <p className="font-bold text-foreground mb-1">{showPdfPreview.notes ? "4" : "3"}. CLÁUSULAS E CONDIÇÕES</p>
- <div className="space-y-2 text-muted-foreground leading-relaxed">
- <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris.</p>
- <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
- <p>Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo.</p>
- </div>
- </div>
-
- {showPdfPreview.expiresAt && (
- <div className="bg-status-critical-soft border border-status-critical/20 rounded-lg p-3 flex items-center gap-2">
- <AlertCircle className="w-4 h-4 text-status-critical shrink-0" />
- <p className="text-status-critical font-medium" style={{ fontSize: `${Math.round(11 * (pdfZoom / 100))}px` }}>
- Prazo de validade: {showPdfPreview.expiresAt}
- </p>
- </div>
- )}
- </div>
-
- {/* Signature Area */}
- {showPdfPreview.signers.length > 0 && (
- <div className="border-t border-border pt-6 mt-8">
- <p className="font-bold text-foreground mb-4 text-center" style={{ fontSize: `${Math.round(11 * (pdfZoom / 100))}px` }}>
- ASSINATURAS
- </p>
- <div className="grid grid-cols-2 gap-6">
- {showPdfPreview.signers.map(s => (
- <div key={s.id} className="text-center">
- <div className={clsx(
- "h-16 border-b-2 mb-2 flex items-end justify-center pb-1",
- s.status === "assinado" ? "border-border" : "border-dashed border-border"
- )}>
- {s.status === "assinado" ? (
- <span className="font-bold text-muted-foreground italic" style={{ fontFamily: "cursive", fontSize: `${Math.round(16 * (pdfZoom / 100))}px` }}>
- {s.name}
- </span>
- ) : (
- <span className="text-muted-foreground italic" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
- Aguardando assinatura...
- </span>
- )}
- </div>
- <p className="font-bold text-foreground" style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>{s.name}</p>
- <p className="text-muted-foreground" style={{ fontSize: `${Math.round(9 * (pdfZoom / 100))}px` }}>{s.role}</p>
- {s.signedAt && (
- <p className="text-status-ok" style={{ fontSize: `${Math.round(9 * (pdfZoom / 100))}px` }}>{s.signedAt}</p>
- )}
- </div>
- ))}
- </div>
- </div>
- )}
- </div>
- </div>
- </div>
-
- {/* Footer Pagination */}
- <div className="px-6 py-2 border-t border-border bg-muted flex items-center justify-between">
- <Button
- variant="outline"
- size="sm"
- onClick={() => setPdfPage(p => Math.max(1, p - 1))}
- disabled={pdfPage <= 1}
- className="text-xs font-bold"
- >
- Anterior
- </Button>
- <span className="text-xs text-muted-foreground">
- Página {pdfPage} de {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
- </span>
- <Button
- variant="outline"
- size="sm"
- onClick={() => setPdfPage(p => Math.min(Math.max(1, Math.ceil(showPdfPreview!.fileSize / 500000)), p + 1))}
- disabled={pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
- className="text-xs font-bold"
- >
- Próxima
- </Button>
- </div>
- </motion.div>
- </div>
- )}
- </AnimatePresence>
+  viewerDoc ? (
+   <DocumentViewerDialog
+    open={Boolean(viewerDoc)}
+    onOpenChange={(next) => {
+     if (!next) setViewerDoc(null);
+    }}
+    url={viewerDoc.url}
+    title={viewerDoc.title}
+    contentType={viewerDoc.contentType}
+   />
+  ) : null
  );
 
  // ======== MAIN RENDER ========
@@ -1567,6 +1526,8 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <Upload className="w-4 h-4" /> Upload de Documento
  </Button>
  </div>
+
+ <SignedDocumentsSection contract={contract} />
 
  {/* Stats */}
  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1671,7 +1632,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {/* File Icon */}
  <div
  className={clsx(
- "w-12 h-14 rounded-lg flex flex-col items-center justify-center border-2 flex-shrink-0",
+ "w-12 h-14 px-1 rounded-lg flex flex-col items-center justify-center border-2 flex-shrink-0 overflow-hidden",
  doc.status === "assinado"
  ? "border-status-ok/30 bg-status-ok-soft"
  : hasPending
@@ -1690,8 +1651,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  )}
  />
  <span
+ title={doc.fileType}
  className={clsx(
- "text-caption font-bold mt-0.5",
+ "max-w-full truncate text-caption font-bold mt-0.5 uppercase",
  doc.status === "assinado"
  ? "text-status-ok"
  : hasPending
@@ -1699,7 +1661,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  : "text-muted-foreground"
  )}
  >
- {doc.fileType}
+ {formatDocumentMimeShort(doc.fileType)}
  </span>
  </div>
 
@@ -1733,15 +1695,36 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  {/* Actions */}
  <div className="flex items-center gap-1 flex-shrink-0">
- {doc.fileType === "PDF" && (
+ {(doc.storageKey || doc.fileUrl || formatDocumentMimeShort(doc.fileType) === "PDF") && (
  <Button
  variant="ghost"
  size="sm"
- onClick={() => { setShowPdfPreview(doc); setPdfZoom(100); setPdfPage(1); }}
+ disabled={previewLoadingId === doc.id}
+ onClick={() => void handlePreviewDocument(doc)}
  className="text-xs font-bold text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
- title="Preview do documento"
+ title="Visualizar documento"
  >
- <Eye className="w-3 h-3" /> Preview
+ {previewLoadingId === doc.id ? (
+ <Loader2 className="w-3 h-3 animate-spin" />
+ ) : (
+ <Eye className="w-3 h-3" />
+ )} Visualizar
+ </Button>
+ )}
+ {(doc.storageKey || doc.fileUrl || (doc.category === "contrato" && canHaveSignedDocument(contract?.status, contract?.signed_document_url))) && (
+ <Button
+ variant="ghost"
+ size="sm"
+ disabled={downloadLoadingId === doc.id}
+ onClick={() => void handleDownloadDocument(doc)}
+ className="text-xs font-bold text-muted-foreground hover:text-foreground"
+ title="Baixar arquivo"
+ >
+ {downloadLoadingId === doc.id ? (
+ <Loader2 className="w-3 h-3 animate-spin" />
+ ) : (
+ <Download className="w-3 h-3" />
+ )} Baixar
  </Button>
  )}
  {hasPending && (
@@ -1777,14 +1760,13 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {/* Meta row */}
  <div className="flex items-center gap-4 mt-2.5 text-caption text-muted-foreground">
  <span className="flex items-center gap-1">
- <Calendar className="w-3 h-3" /> {doc.uploadDate}
+ <Calendar className="w-3 h-3" /> {formatDocumentDate(doc.uploadDate)}
  </span>
  <span>{formatFileSize(doc.fileSize)}</span>
  <span>{doc.uploadedBy}</span>
  {totalSigners > 0 && (
  <span className="flex items-center gap-1">
- <PenTool className="w-3 h-3" /> {signedCount}/
- {totalSigners} assinaturas
+ <PenTool className="w-3 h-3" /> {`${signedCount}/${totalSigners} assinaturas`}
  </span>
  )}
  </div>

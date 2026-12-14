@@ -11,12 +11,25 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+	"github.com/oginoino/toca/toca-financial/internal/domain/utility_account"
 )
+
+type utilityAccountLookup interface {
+	ListByContract(ctx context.Context, tenantID, contractID string) ([]*utility_account.UtilityAccount, error)
+}
+
+type utilityAccountProRataUpdater interface {
+	SyncApplyProRataFromBundledItems(ctx context.Context, tenantID, contractID string, items []rental_charge_config.BundledItem) error
+}
 
 type RentalChargeConfigService struct {
 	repo       rental_charge_config.Repository
@@ -26,7 +39,10 @@ type RentalChargeConfigService struct {
 	// tenantSettings (opcional) é consultado quando o caller passa
 	// defaultDueDay = 0 — o tenant default substitui o "fallback ao dia
 	// do startDate". Sem ele, mantém o comportamento legado.
-	tenantSettings *TenantFinancialSettingsService
+	tenantSettings  *TenantFinancialSettingsService
+	utilityAccounts utilityAccountLookup
+	transferHook    *TransferChargeHook
+	db              *database.PostgresDB
 }
 
 const defaultLeaseTermMonths = 30
@@ -72,6 +88,382 @@ func (s *RentalChargeConfigService) SetCrmClient(crm chargePartyLookup) {
 // payload), o service consulta o tenant default antes do fallback global.
 func (s *RentalChargeConfigService) SetTenantSettings(t *TenantFinancialSettingsService) {
 	s.tenantSettings = t
+}
+
+// SetUtilityAccounts wires active BUNDLED account lookup so charge generation
+// routes direct-liquidation bills (and creditor labels) from UtilityAccount
+// configuration instead of hardcoding item keys.
+func (s *RentalChargeConfigService) SetUtilityAccounts(lookup utilityAccountLookup) {
+	s.utilityAccounts = lookup
+}
+
+// SetDB wires the Postgres database handle used by transactional repairs such
+// as SyncBundledBills.
+func (s *RentalChargeConfigService) SetDB(db *database.PostgresDB) {
+	s.db = db
+}
+
+// SetTransferHook wires transfer/managed-bill reconciliation for SyncBundledBills.
+func (s *RentalChargeConfigService) SetTransferHook(hook *TransferChargeHook) {
+	s.transferHook = hook
+}
+
+// SyncBundledBillsResult reports what SyncBundledBills updated across open
+// charges, paid charges, pending transfers and managed bills.
+type SyncBundledBillsResult struct {
+	ConfigID                string   `json:"config_id"`
+	ContractID              string   `json:"contract_id"`
+	PendingChargesUpdated   int      `json:"pending_charges_updated"`
+	PaidChargesReclassified int      `json:"paid_charges_reclassified"`
+	ManagedBillsCreated     int      `json:"managed_bills_created"`
+	ManagedBillsCancelled   int      `json:"managed_bills_cancelled"`
+	SkippedCharges          []string `json:"skipped_charges,omitempty"`
+	Warnings                []string `json:"warnings,omitempty"`
+}
+
+// SyncBundledBills reconciles all open PENDING charges and safely backfills
+// paid charges whose linked OwnerTransfer is still PENDING without balance
+// movements, creating missing ManagedBills (e.g. seguro_fianca) or cancelling
+// non-paid reserves when an account moves back to repasse.
+func (s *RentalChargeConfigService) SyncBundledBills(ctx context.Context, tenantID, configID, actor string) (*SyncBundledBillsResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		actor = "system:sync-bundled-bills"
+	}
+	var out *SyncBundledBillsResult
+	work := func(txCtx context.Context) error {
+		cfg, err := s.repo.GetByID(txCtx, tenantID, configID)
+		if err != nil {
+			return err
+		}
+		if cfg == nil {
+			return fmt.Errorf("rental charge config not found")
+		}
+		if s.db != nil {
+			lockKey := strings.TrimSpace(tenantID) + ":sync-bundled:" + strings.TrimSpace(cfg.ContractID)
+			if _, lockErr := s.db.Exec(txCtx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", lockKey); lockErr != nil {
+				return fmt.Errorf("lock contract bundled sync: %w", lockErr)
+			}
+		}
+
+		bundledAccounts, lookupActive, err := s.loadBundledAccountIndex(txCtx, tenantID, cfg.ContractID)
+		if err != nil {
+			return err
+		}
+
+		res := &SyncBundledBillsResult{
+			ConfigID:   cfg.ID,
+			ContractID: cfg.ContractID,
+		}
+
+		pendingUpdated, err := s.RegenerateChargesFrom(txCtx, cfg, cfg.StartDate.AddDate(-1, 0, 0))
+		if err != nil {
+			return err
+		}
+		res.PendingChargesUpdated = pendingUpdated
+
+		if s.transferHook != nil {
+			if err := s.reconcilePaidChargesBundledBills(txCtx, cfg, actor, bundledAccounts, lookupActive, res); err != nil {
+				return err
+			}
+		}
+
+		out = res
+		return nil
+	}
+
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		if err := runInServiceOrFallbackTx(ctx, s.db, work); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := work(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	if out != nil && (out.PendingChargesUpdated > 0 || out.PaidChargesReclassified > 0 || out.ManagedBillsCreated > 0 || out.ManagedBillsCancelled > 0) {
+		audit.Record(ctx, audit.Entry{
+			Action:     "rental_charge_config.bundled_bills_synced",
+			EntityType: "RentalChargeConfig",
+			EntityID:   out.ConfigID,
+			After: map[string]any{
+				"contract_id":               out.ContractID,
+				"pending_charges_updated":   out.PendingChargesUpdated,
+				"paid_charges_reclassified": out.PaidChargesReclassified,
+				"managed_bills_created":     out.ManagedBillsCreated,
+				"managed_bills_cancelled":   out.ManagedBillsCancelled,
+			},
+		})
+	}
+	return out, nil
+}
+
+func (s *RentalChargeConfigService) reconcilePaidChargesBundledBills(
+	ctx context.Context,
+	cfg *rental_charge_config.RentalChargeConfig,
+	actor string,
+	bundledAccounts map[string]*utility_account.UtilityAccount,
+	lookupActive bool,
+	res *SyncBundledBillsResult,
+) error {
+	existingCharges, err := s.listAllCharges(ctx, cfg.TenantID, cfg.ContractID)
+	if err != nil {
+		return err
+	}
+	existingBills, err := s.transferHook.ListManagedBillsForContract(ctx, cfg.TenantID, cfg.ContractID)
+	if err != nil {
+		return err
+	}
+
+	activeBillByChargeItem := make(map[string]*managed_bill.ManagedBill, len(existingBills))
+	cancelledBillByChargeItem := make(map[string]*managed_bill.ManagedBill, len(existingBills))
+	activeBillCountByCharge := make(map[string]int)
+	for _, b := range existingBills {
+		if b == nil {
+			continue
+		}
+		key := strings.TrimSpace(b.SourceChargeID) + "|" + strings.TrimSpace(b.SourceChargeItemID)
+		if b.Status == managed_bill.StatusCancelled {
+			cancelledBillByChargeItem[key] = b
+			continue
+		}
+		activeBillByChargeItem[key] = b
+		activeBillCountByCharge[strings.TrimSpace(b.SourceChargeID)]++
+	}
+
+	cfgItemByKey := make(map[string]rental_charge_config.BundledItem, len(cfg.BundledItems))
+	for _, it := range cfg.BundledItems {
+		cfgItemByKey[strings.ToLower(strings.TrimSpace(it.Key))] = it
+	}
+
+	for _, ch := range existingCharges {
+		if ch == nil || ch.Status != charge.StatusPaid || ch.Type != charge.TypeRent || len(ch.LineItems) == 0 {
+			continue
+		}
+		if ch.PaidAmount == nil || ch.PaidAmount.Cents() != ch.TotalAmount.Cents() {
+			res.SkippedCharges = append(res.SkippedCharges, fmt.Sprintf("Cobrança %s: pagamento divergente do total.", ch.ReferenceMonth))
+			continue
+		}
+
+		existingTransfer, err := s.transferHook.FindTransferForCharge(ctx, ch)
+		if err != nil {
+			return err
+		}
+		if existingTransfer != nil && existingTransfer.Status != transfer.StatusPending && !existingTransfer.SettledWithoutBalance {
+			res.SkippedCharges = append(res.SkippedCharges, fmt.Sprintf("Cobrança %s: repasse %s já está %s.", ch.ReferenceMonth, existingTransfer.ID, existingTransfer.Status))
+			continue
+		}
+
+		transferHasConsumed := existingTransfer != nil && existingTransfer.HasConsumedReserve()
+		copied := append([]charge.LineItem(nil), ch.LineItems...)
+		needsChargeUpdate := false
+		needsTransferAndBillsEnsure := false
+		var billsToCancel []*managed_bill.ManagedBill
+		var cancelledReserveCents int64
+		skipCharge := false
+
+		for i, item := range copied {
+			if !strings.EqualFold(strings.TrimSpace(item.SourceType), "rental_bundled_item") ||
+				strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") {
+				continue
+			}
+			wantOwnerID, wantMode, wantCreditor := resolveBundledItemSettlement(cfg, item.SourceID, bundledAccounts, lookupActive)
+			billKey := strings.TrimSpace(ch.ID) + "|" + strings.TrimSpace(item.ID)
+			existingBill := activeBillByChargeItem[billKey]
+			cancelledBill := cancelledBillByChargeItem[billKey]
+
+			if existingBill != nil {
+				if wantMode == charge.SettlementModeCollection {
+					if existingBill.Status == managed_bill.StatusPaid || existingBill.Status == managed_bill.StatusReconciled {
+						res.SkippedCharges = append(res.SkippedCharges, fmt.Sprintf("Cobrança %s: conta %s já está %s e não pode voltar para repasse.", ch.ReferenceMonth, item.Description, existingBill.Status))
+						skipCharge = true
+						break
+					}
+					billsToCancel = append(billsToCancel, existingBill)
+					cancelledReserveCents += existingBill.AmountCents
+					if copied[i].SettlementMode != wantMode || copied[i].EconomicOwnerID != wantOwnerID || copied[i].CreditorName != "" {
+						copied[i].SettlementMode = wantMode
+						copied[i].EconomicOwnerID = wantOwnerID
+						copied[i].CreditorName = ""
+						needsChargeUpdate = true
+					}
+				} else if wantMode == charge.SettlementModeDirectLiquidation {
+					creditorChanged := wantCreditor != "" && (copied[i].CreditorName != wantCreditor || existingBill.Creditor != wantCreditor)
+					modeOrOwnerChanged := copied[i].SettlementMode != wantMode || copied[i].EconomicOwnerID != wantOwnerID
+					if modeOrOwnerChanged || (creditorChanged && (existingBill.Status == managed_bill.StatusReserved || existingBill.Status == managed_bill.StatusApproved)) {
+						copied[i].SettlementMode = wantMode
+						copied[i].EconomicOwnerID = wantOwnerID
+						if wantCreditor != "" {
+							copied[i].CreditorName = wantCreditor
+						}
+						needsChargeUpdate = true
+						needsTransferAndBillsEnsure = true
+					}
+				}
+			} else if wantMode == charge.SettlementModeDirectLiquidation {
+				// Adding an unreserved item when another bill on the transfer already consumed reserve would change the frozen reserve base.
+				if transferHasConsumed && cancelledBill == nil {
+					res.SkippedCharges = append(res.SkippedCharges, fmt.Sprintf("Cobrança %s: repasse %s já possui contas pagas/movimentadas; novas contas inclusas passam a valer nas próximas cobranças.", ch.ReferenceMonth, existingTransfer.ID))
+					skipCharge = true
+					break
+				}
+				if copied[i].SettlementMode != wantMode || copied[i].EconomicOwnerID != wantOwnerID || (wantCreditor != "" && copied[i].CreditorName != wantCreditor) {
+					copied[i].SettlementMode = wantMode
+					copied[i].EconomicOwnerID = wantOwnerID
+					copied[i].CreditorName = wantCreditor
+					needsChargeUpdate = true
+				}
+				needsTransferAndBillsEnsure = true
+			} else if item.SettlementMode != wantMode || copied[i].CreditorName != "" {
+				copied[i].SettlementMode = wantMode
+				copied[i].EconomicOwnerID = wantOwnerID
+				copied[i].CreditorName = ""
+				needsChargeUpdate = true
+			}
+
+			if wantMode == charge.SettlementModeDirectLiquidation {
+				if cfgIt, ok := cfgItemByKey[strings.ToLower(strings.TrimSpace(item.SourceID))]; ok &&
+					cfgIt.Enabled && !cfgIt.UsesProRata() && item.AmountCents < cfgIt.AmountCents {
+					res.Warnings = append(res.Warnings, fmt.Sprintf(
+						"Competência %s: %s foi paga proporcionalmente (R$ %.2f de R$ %.2f) antes da regra integral; a conta administrada foi reservada pelo valor recebido na cobrança.",
+						ch.ReferenceMonth,
+						item.Description,
+						float64(item.AmountCents)/100,
+						float64(cfgIt.AmountCents)/100,
+					))
+				}
+			}
+		}
+		if skipCharge {
+			continue
+		}
+
+		expectedChargeVersion := ch.UpdatedAt
+		if needsChargeUpdate {
+			ch.LineItems = copied
+			updated, err := updateChargeIfCurrent(ctx, s.chargeRepo, ch, expectedChargeVersion)
+			if err != nil {
+				return err
+			}
+			if !updated {
+				return charge.ErrConcurrentModification
+			}
+			res.PaidChargesReclassified++
+		}
+
+		for _, bill := range billsToCancel {
+			cancelRes, err := s.transferHook.CancelManagedBill(
+				ctx,
+				cfg.TenantID,
+				bill.ID,
+				actor,
+				bill.Version,
+				"Reclassificação automática conforme conta vinculada (arrecadação/repasse).",
+			)
+			if err != nil {
+				return err
+			}
+			if cancelRes != nil && cancelRes.Bill != nil && cancelRes.Bill.Status == managed_bill.StatusCancelled {
+				res.ManagedBillsCancelled++
+			}
+		}
+
+		if existingTransfer != nil && !transferHasConsumed && (len(billsToCancel) > 0 || needsChargeUpdate || needsTransferAndBillsEnsure) {
+			var remainingActiveCents int64
+			cancelledIDs := make(map[string]struct{}, len(billsToCancel))
+			for _, cb := range billsToCancel {
+				cancelledIDs[cb.ID] = struct{}{}
+			}
+			for _, eb := range existingBills {
+				if eb == nil || eb.Status == managed_bill.StatusCancelled || strings.TrimSpace(eb.SourceChargeID) != strings.TrimSpace(ch.ID) {
+					continue
+				}
+				if _, wasCancelled := cancelledIDs[eb.ID]; !wasCancelled {
+					remainingActiveCents += eb.AmountCents
+				}
+			}
+			_ = cancelledReserveCents
+			if _, syncErr := s.transferHook.SynchronizePendingTransferReserve(
+				ctx,
+				cfg.TenantID,
+				existingTransfer.ID,
+				actor,
+				remainingActiveCents,
+				"Reclassificação de contas inclusas sem pagamentos realizados.",
+			); syncErr != nil {
+				return syncErr
+			}
+		}
+
+		if needsTransferAndBillsEnsure || len(billsToCancel) > 0 || needsChargeUpdate {
+			beforeCount := activeBillCountByCharge[strings.TrimSpace(ch.ID)]
+			if len(billsToCancel) > 0 {
+				beforeCount -= len(billsToCancel)
+				if beforeCount < 0 {
+					beforeCount = 0
+				}
+			}
+			if err := s.transferHook.EnsureMonthlyForChargePaid(ctx, ch); err != nil {
+				return err
+			}
+			afterBills, listErr := s.transferHook.ListManagedBillsForContract(ctx, cfg.TenantID, cfg.ContractID)
+			if listErr != nil {
+				return listErr
+			}
+			afterCount := 0
+			for _, b := range afterBills {
+				if b != nil && b.Status != managed_bill.StatusCancelled && strings.TrimSpace(b.SourceChargeID) == strings.TrimSpace(ch.ID) {
+					afterCount++
+				}
+			}
+			if afterCount > beforeCount {
+				res.ManagedBillsCreated += afterCount - beforeCount
+			}
+		}
+	}
+	return nil
+}
+
+// SyncPendingChargesForContract refreshes future PENDING charges whenever a
+// BUNDLED UtilityAccount changes so SettlementMode and creditor labels match.
+func (s *RentalChargeConfigService) SyncPendingChargesForContract(ctx context.Context, tenantID, contractID string) error {
+	return s.SyncBundledAccountState(ctx, tenantID, contractID, "", nil)
+}
+
+// SyncBundledAccountState mirrors a BUNDLED UtilityAccount's pro-rata
+// setting onto the matching BundledItem (when configured) and refreshes
+// future PENDING charges so SettlementMode, CreditorName and pro-rata match.
+func (s *RentalChargeConfigService) SyncBundledAccountState(ctx context.Context, tenantID, contractID, bundledItemKey string, applyProRata *bool) error {
+	if s == nil || s.repo == nil || strings.TrimSpace(contractID) == "" {
+		return nil
+	}
+	cfg, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil || cfg == nil {
+		return err
+	}
+	normalizedKey := strings.ToLower(strings.TrimSpace(bundledItemKey))
+	if normalizedKey != "" && applyProRata != nil {
+		configChanged := false
+		for i := range cfg.BundledItems {
+			if strings.ToLower(strings.TrimSpace(cfg.BundledItems[i].Key)) != normalizedKey {
+				continue
+			}
+			if cfg.BundledItems[i].ApplyProRata == nil || *cfg.BundledItems[i].ApplyProRata != *applyProRata {
+				val := *applyProRata
+				cfg.BundledItems[i].ApplyProRata = &val
+				configChanged = true
+			}
+		}
+		if configChanged {
+			cfg.MonthlyProductRevision++
+			if err := s.repo.Update(ctx, cfg); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = s.RegenerateFutureCharges(ctx, cfg)
+	return err
 }
 
 func (s *RentalChargeConfigService) CreateAndGenerateCharges(
@@ -340,7 +732,30 @@ func (s *RentalChargeConfigService) CreateConfigOnly(
 	return cfg, nil
 }
 
+// ErrInvalidRentalScheduleUpdate signals invalid schedule parameters passed to UpdateSchedule.
+var ErrInvalidRentalScheduleUpdate = errors.New("invalid rental charge config update")
+
+// RentalScheduleUpdate holds optional schedule fields updated on an unpaid rental config.
+type RentalScheduleUpdate struct {
+	FirstChargeDate time.Time
+	DefaultDueDay   int
+	FirstChargeType *rental_charge_config.FirstChargeType
+	StartDate       *time.Time
+	EndDate         *time.Time
+	MonthlyAmount   *int64
+}
+
 func (s *RentalChargeConfigService) UpdateConfig(ctx context.Context, tenantID, configID string, firstChargeDate time.Time, defaultDueDay int) (*rental_charge_config.RentalChargeConfig, error) {
+	return s.UpdateSchedule(ctx, tenantID, configID, RentalScheduleUpdate{
+		FirstChargeDate: firstChargeDate,
+		DefaultDueDay:   defaultDueDay,
+	})
+}
+
+// UpdateSchedule updates schedule parameters of a rental charge config before the
+// first charge is paid, optionally refreshing start/end dates, first charge mode,
+// and monthly base rent for pre-signature or pending charges.
+func (s *RentalChargeConfigService) UpdateSchedule(ctx context.Context, tenantID, configID string, opts RentalScheduleUpdate) (*rental_charge_config.RentalChargeConfig, error) {
 	cfg, err := s.repo.GetByID(ctx, tenantID, configID)
 	if err != nil {
 		return nil, err
@@ -351,19 +766,74 @@ func (s *RentalChargeConfigService) UpdateConfig(ctx context.Context, tenantID, 
 	if !cfg.CanBeEdited() {
 		return nil, fmt.Errorf("first charge already paid")
 	}
-	if defaultDueDay < 1 || defaultDueDay > 31 {
-		return nil, errors.New("default_due_day must be between 1 and 31")
+	if opts.FirstChargeDate.IsZero() {
+		return nil, fmt.Errorf("%w: first_charge_date is required", ErrInvalidRentalScheduleUpdate)
+	}
+	if opts.DefaultDueDay < 1 || opts.DefaultDueDay > 31 {
+		return nil, fmt.Errorf("%w: default_due_day must be between 1 and 31", ErrInvalidRentalScheduleUpdate)
+	}
+
+	nextStart := cfg.StartDate
+	nextEnd := cfg.EndDate
+	nextType := cfg.FirstChargeType
+	nextMonthly := cfg.MonthlyAmount
+	scheduleChanged := false
+
+	if opts.StartDate != nil && !opts.StartDate.IsZero() && !opts.StartDate.Equal(cfg.StartDate) {
+		nextStart = *opts.StartDate
+		scheduleChanged = true
+	}
+	if opts.EndDate != nil && !opts.EndDate.IsZero() && !opts.EndDate.Equal(cfg.EndDate) {
+		nextEnd = *opts.EndDate
+		scheduleChanged = true
+	}
+	if nextEnd.Before(nextStart) {
+		return nil, fmt.Errorf("%w: end_date cannot be before start_date", ErrInvalidRentalScheduleUpdate)
+	}
+	if opts.FirstChargeType != nil && strings.TrimSpace(string(*opts.FirstChargeType)) != "" {
+		normalizedType := rental_charge_config.FirstChargeType(strings.TrimSpace(string(*opts.FirstChargeType)))
+		if err := rental_charge_config.ValidateFirstChargeType(normalizedType); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidRentalScheduleUpdate, err)
+		}
+		if normalizedType != cfg.FirstChargeType {
+			nextType = normalizedType
+			scheduleChanged = true
+		}
+	}
+	if opts.MonthlyAmount != nil {
+		if *opts.MonthlyAmount <= 0 {
+			return nil, fmt.Errorf("%w: monthly_amount must be greater than zero", ErrInvalidRentalScheduleUpdate)
+		}
+		if *opts.MonthlyAmount != cfg.MonthlyAmount {
+			nextMonthly = *opts.MonthlyAmount
+			scheduleChanged = true
+		}
 	}
 
 	oldFirstChargeDate := cfg.FirstChargeDate
-	cfg.FirstChargeDate = firstChargeDate
-	cfg.DefaultDueDay = defaultDueDay
+	cfg.FirstChargeDate = opts.FirstChargeDate
+	cfg.DefaultDueDay = opts.DefaultDueDay
+	cfg.StartDate = nextStart
+	cfg.EndDate = nextEnd
+	cfg.FirstChargeType = nextType
+	if nextMonthly != cfg.MonthlyAmount {
+		cfg.MonthlyAmount = nextMonthly
+		if len(cfg.Adjustments) == 0 {
+			cfg.BaseMonthlyAmount = nextMonthly
+		}
+	}
+	cfg.UpdatedAt = time.Now()
 
 	if err := s.repo.Update(ctx, cfg); err != nil {
 		return nil, err
 	}
 	if err := s.updateChargeDates(ctx, cfg, oldFirstChargeDate); err != nil {
 		return nil, err
+	}
+	if scheduleChanged {
+		if _, err := s.RegenerateFutureCharges(ctx, cfg); err != nil {
+			return nil, err
+		}
 	}
 	return cfg, nil
 }
@@ -375,20 +845,75 @@ func (s *RentalChargeConfigService) UpdateConfig(ctx context.Context, tenantID, 
 // source_event_id of regenerated charges so they don't collide with
 // previously-emitted rows on the unique index.
 func (s *RentalChargeConfigService) UpdateBundledItems(ctx context.Context, tenantID, configID string, items []rental_charge_config.BundledItem) (*rental_charge_config.RentalChargeConfig, int, error) {
-	cfg, err := s.repo.GetByID(ctx, tenantID, configID)
-	if err != nil {
-		return nil, 0, err
+	normalized := make([]rental_charge_config.BundledItem, 0, len(items))
+	seenKeys := make(map[string]struct{}, len(items))
+	for _, it := range items {
+		it.Key = strings.TrimSpace(it.Key)
+		it.Description = strings.TrimSpace(it.Description)
+		if it.Key == "" || it.Description == "" {
+			return nil, 0, fmt.Errorf("chave e descrição do item incluso são obrigatórias")
+		}
+		lowerKey := strings.ToLower(it.Key)
+		if _, dup := seenKeys[lowerKey]; dup {
+			return nil, 0, fmt.Errorf("item duplicado na composição mensal: %s", it.Key)
+		}
+		seenKeys[lowerKey] = struct{}{}
+		if it.AmountCents < 0 {
+			return nil, 0, fmt.Errorf("valor do item %q não pode ser negativo", it.Description)
+		}
+		if it.Enabled && it.AmountCents == 0 {
+			return nil, 0, fmt.Errorf("item habilitado %q deve ter valor maior que zero", it.Description)
+		}
+		normalized = append(normalized, it)
 	}
-	if cfg == nil {
-		return nil, 0, fmt.Errorf("rental charge config not found")
+	var (
+		outCfg  *rental_charge_config.RentalChargeConfig
+		created int
+	)
+	work := func(txCtx context.Context) error {
+		cfg, err := s.repo.GetByID(txCtx, tenantID, configID)
+		if err != nil {
+			return err
+		}
+		if cfg == nil {
+			return fmt.Errorf("rental charge config not found")
+		}
+		if s.db != nil {
+			lockKey := strings.TrimSpace(tenantID) + ":sync-bundled:" + strings.TrimSpace(cfg.ContractID)
+			if _, lockErr := s.db.Exec(txCtx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", lockKey); lockErr != nil {
+				return fmt.Errorf("lock contract bundled update: %w", lockErr)
+			}
+		}
+		cfg.BundledItems = normalized
+		cfg.MonthlyProductRevision++
+		if err := s.repo.Update(txCtx, cfg); err != nil {
+			return err
+		}
+		if s.utilityAccounts != nil {
+			if updater, ok := s.utilityAccounts.(utilityAccountProRataUpdater); ok {
+				if err := updater.SyncApplyProRataFromBundledItems(txCtx, tenantID, cfg.ContractID, normalized); err != nil {
+					return err
+				}
+			}
+		}
+		cnt, err := s.RegenerateFutureCharges(txCtx, cfg)
+		if err != nil {
+			return err
+		}
+		outCfg = cfg
+		created = cnt
+		return nil
 	}
-	cfg.BundledItems = items
-	cfg.MonthlyProductRevision++
-	if err := s.repo.Update(ctx, cfg); err != nil {
-		return nil, 0, err
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		if err := runInServiceOrFallbackTx(ctx, s.db, work); err != nil {
+			return nil, 0, err
+		}
+	} else {
+		if err := work(ctx); err != nil {
+			return nil, 0, err
+		}
 	}
-	created, err := s.RegenerateFutureCharges(ctx, cfg)
-	return cfg, created, err
+	return outCfg, created, nil
 }
 
 // RegenerateFutureCharges cancels every PENDING charge of the config that
@@ -445,26 +970,33 @@ func (s *RentalChargeConfigService) RegenerateChargesFrom(ctx context.Context, c
 		nextAmount := valueobjects.NewMoney(next.Amount.Cents() + extraCents)
 		nextLineItems := append(append([]charge.LineItem(nil), planItems...), extraItems...)
 
+		probe := *current
+		probe.Amount = nextAmount
+		probe.CalculateTotal()
+		expectedTotalCents := probe.TotalAmount.Cents()
+
 		if current.Description == next.Description &&
 			current.Amount.Cents() == nextAmount.Cents() &&
-			current.TotalAmount.Cents() == next.TotalAmount.Cents() &&
+			current.TotalAmount.Cents() == expectedTotalCents &&
 			current.DueDate.Equal(next.DueDate) &&
 			current.SourceEventID == next.SourceEventID &&
 			reflect.DeepEqual(current.LineItems, nextLineItems) {
 			continue
 		}
+		expectedVersion := current.UpdatedAt
 		current.Description = next.Description
 		current.Amount = nextAmount
-		current.LateFee = next.LateFee
-		current.Interest = next.Interest
-		current.Discount = next.Discount
 		current.DueDate = next.DueDate
 		current.LineItems = nextLineItems
 		current.SourceEventID = next.SourceEventID
 		current.CalculateTotal()
 		current.UpdatedAt = time.Now()
-		if err := s.chargeRepo.Update(ctx, current); err != nil {
+		persisted, err := updateChargeIfCurrent(ctx, s.chargeRepo, current, expectedVersion)
+		if err != nil {
 			return 0, err
+		}
+		if !persisted {
+			return 0, charge.ErrConcurrentModification
 		}
 		updated++
 	}
@@ -586,6 +1118,15 @@ func (s *RentalChargeConfigService) BuildChargesPreview(
 	return s.buildCharges(ctx, cfg)
 }
 
+// BuildChargesPreviewFromConfig projects the charges described by an existing
+// persisted RentalChargeConfig without writing to storage.
+func (s *RentalChargeConfigService) BuildChargesPreviewFromConfig(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) ([]*charge.Charge, error) {
+	if cfg == nil {
+		return nil, errors.New("rental charge config is required")
+	}
+	return s.buildCharges(ctx, cfg)
+}
+
 func (s *RentalChargeConfigService) GenerateChargesByID(ctx context.Context, tenantID, configID string) (int, error) {
 	cfg, err := s.repo.GetByID(ctx, tenantID, configID)
 	if err != nil {
@@ -678,10 +1219,25 @@ func (s *RentalChargeConfigService) buildCharges(ctx context.Context, cfg *renta
 		}
 	}
 
-	firstMonthly := cfg.TotalMonthlyCentsFor(cfg.StartDate)
-	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.EndDate, firstMonthly, cfg.FirstChargeType, cfg.ProRataPolicy)
+	bundledAccounts, lookupActive, err := s.loadBundledAccountIndex(ctx, cfg.TenantID, cfg.ContractID)
 	if err != nil {
 		return nil, err
+	}
+
+	firstBaseMonthly := cfg.MonthlyAmountFor(cfg.StartDate)
+	firstBaseAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.EndDate, firstBaseMonthly, cfg.FirstChargeType, cfg.ProRataPolicy)
+	if err != nil {
+		return nil, err
+	}
+	enabled := cfg.EnabledBundledItems()
+	firstSlices := make([]bundledChargeSlice, 0, len(enabled))
+	for _, it := range enabled {
+		effectiveItem := effectiveBundledItemProRata(it, bundledAccounts)
+		amt, calcErr := rental_charge_config.CalculateFirstChargeBundledAmount(cfg.StartDate, cfg.EndDate, effectiveItem, cfg.FirstChargeType, cfg.ProRataPolicy)
+		if calcErr != nil {
+			return nil, calcErr
+		}
+		firstSlices = append(firstSlices, bundledChargeSlice{item: effectiveItem, amountCents: amt})
 	}
 
 	startMonth := time.Date(cfg.StartDate.Year(), cfg.StartDate.Month(), 1, 0, 0, 0, 0, cfg.StartDate.Location())
@@ -691,8 +1247,9 @@ func (s *RentalChargeConfigService) buildCharges(ctx context.Context, cfg *renta
 	}
 
 	desc := "Aluguel + Encargos"
-	firstLineItems := buildBundledLineItems(cfg, firstAmount, firstMonthly, adminFeePct)
-	firstCharge, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(firstRefMonth), centsToFloat(firstAmount), cfg.FirstChargeDate, firstLineItems)
+	firstLineItems := buildExactBundledLineItems(cfg, firstBaseAmount, firstSlices, adminFeePct, bundledAccounts, lookupActive)
+	firstTotal := sumLineItemCents(firstLineItems)
+	firstCharge, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(firstRefMonth), centsToFloat(firstTotal), cfg.FirstChargeDate, firstLineItems)
 	if err != nil {
 		return nil, err
 	}
@@ -710,13 +1267,24 @@ func (s *RentalChargeConfigService) buildCharges(ctx context.Context, cfg *renta
 	nextMonth := firstRefMonth.AddDate(0, 1, 0)
 	for m := nextMonth; !m.After(lastMonth); m = m.AddDate(0, 1, 0) {
 		due := setDayOfMonth(m.Year(), m.Month(), cfg.DefaultDueDay, cfg.StartDate.Location())
-		totalMonthly := cfg.TotalMonthlyCentsFor(due)
-		chargeAmount := totalMonthly
-		if sameMonth(m, cfg.EndDate) {
-			chargeAmount = rental_charge_config.CalculateLastMonthAmount(cfg.EndDate, totalMonthly, cfg.ProRataPolicy)
+		baseMonthly := cfg.MonthlyAmountFor(due)
+		isLastMonth := sameMonth(m, cfg.EndDate)
+		baseAmount := baseMonthly
+		if isLastMonth {
+			baseAmount = rental_charge_config.CalculateLastMonthAmount(cfg.EndDate, baseMonthly, cfg.ProRataPolicy)
 		}
-		monthlyLineItems := buildBundledLineItems(cfg, chargeAmount, totalMonthly, adminFeePct)
-		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(chargeAmount), due, monthlyLineItems)
+		slices := make([]bundledChargeSlice, 0, len(enabled))
+		for _, it := range enabled {
+			effectiveItem := effectiveBundledItemProRata(it, bundledAccounts)
+			amt := effectiveItem.AmountCents
+			if isLastMonth {
+				amt = rental_charge_config.CalculateLastMonthBundledAmount(cfg.EndDate, effectiveItem, cfg.ProRataPolicy)
+			}
+			slices = append(slices, bundledChargeSlice{item: effectiveItem, amountCents: amt})
+		}
+		monthlyLineItems := buildExactBundledLineItems(cfg, baseAmount, slices, adminFeePct, bundledAccounts, lookupActive)
+		chargeTotal := sumLineItemCents(monthlyLineItems)
+		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(chargeTotal), due, monthlyLineItems)
 		if err != nil {
 			return nil, err
 		}
@@ -726,6 +1294,160 @@ func (s *RentalChargeConfigService) buildCharges(ctx context.Context, cfg *renta
 	}
 
 	return out, nil
+}
+
+type bundledChargeSlice struct {
+	item        rental_charge_config.BundledItem
+	amountCents int64
+}
+
+func effectiveBundledItemProRata(
+	it rental_charge_config.BundledItem,
+	accounts map[string]*utility_account.UtilityAccount,
+) rental_charge_config.BundledItem {
+	if it.ApplyProRata != nil {
+		return it
+	}
+	if acc := accounts[strings.ToLower(strings.TrimSpace(it.Key))]; acc != nil &&
+		acc.SupportsProRataConfig() && acc.ApplyProRata != nil {
+		b := *acc.ApplyProRata
+		it.ApplyProRata = &b
+	}
+	return it
+}
+
+func (s *RentalChargeConfigService) loadBundledAccountIndex(ctx context.Context, tenantID, contractID string) (map[string]*utility_account.UtilityAccount, bool, error) {
+	if s == nil || s.utilityAccounts == nil || strings.TrimSpace(contractID) == "" {
+		return nil, false, nil
+	}
+	accounts, err := s.utilityAccounts.ListByContract(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, false, err
+	}
+	index := make(map[string]*utility_account.UtilityAccount)
+	for _, acc := range accounts {
+		if acc == nil || acc.Status != utility_account.StatusActive || acc.BillingMode != utility_account.BillingModeBundled {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(acc.BundledItemKey))
+		if key == "" {
+			continue
+		}
+		if _, exists := index[key]; !exists {
+			index[key] = acc
+		}
+	}
+	return index, true, nil
+}
+
+func sumLineItemCents(items []charge.LineItem) int64 {
+	var total int64
+	for _, it := range items {
+		total += it.AmountCents
+	}
+	return total
+}
+
+func buildExactBundledLineItems(
+	cfg *rental_charge_config.RentalChargeConfig,
+	baseAmount int64,
+	slices []bundledChargeSlice,
+	adminFeePct float64,
+	accounts map[string]*utility_account.UtilityAccount,
+	lookupActive bool,
+) []charge.LineItem {
+	ruleVersionID := rentalChargeRuleVersionID(cfg)
+	items := make([]charge.LineItem, 0, len(slices)+2)
+	hasExplicitAdmin := false
+	for _, sl := range slices {
+		if strings.EqualFold(strings.TrimSpace(sl.item.Key), "admin_fee") {
+			hasExplicitAdmin = true
+		}
+		if sl.amountCents <= 0 {
+			continue
+		}
+		ownerID, mode, creditor := resolveBundledItemSettlement(cfg, sl.item.Key, accounts, lookupActive)
+		items = append(items, charge.LineItem{
+			Description:     sl.item.Description,
+			AmountCents:     sl.amountCents,
+			SourceType:      "rental_bundled_item",
+			SourceID:        sl.item.Key,
+			EconomicOwnerID: ownerID,
+			SettlementMode:  mode,
+			CreditorName:    creditor,
+			RuleVersionID:   ruleVersionID,
+		})
+	}
+	if baseAmount < 0 {
+		baseAmount = 0
+	}
+	return appendBaseRentAndAdminLineItems(cfg, baseAmount, adminFeePct, hasExplicitAdmin, ruleVersionID, items)
+}
+
+func appendBaseRentAndAdminLineItems(
+	cfg *rental_charge_config.RentalChargeConfig,
+	baseAmount int64,
+	adminFeePct float64,
+	hasExplicitAdmin bool,
+	ruleVersionID string,
+	bundledItems []charge.LineItem,
+) []charge.LineItem {
+	adminCents := int64(0)
+	if adminFeePct > 0 && !hasExplicitAdmin {
+		adminCents = int64(math.Round(float64(baseAmount) * adminFeePct / 100))
+		if adminCents < 0 {
+			adminCents = 0
+		}
+		if adminCents > baseAmount {
+			adminCents = baseAmount
+		}
+	}
+	ownerRentCents := baseAmount - adminCents
+
+	baseItems := make([]charge.LineItem, 0, 2+len(bundledItems))
+	baseItems = append(baseItems, charge.LineItem{
+		Description:     "Aluguel",
+		AmountCents:     ownerRentCents,
+		SourceType:      "rental_base",
+		SourceID:        cfg.ID,
+		EconomicOwnerID: cfg.OwnerID,
+		SettlementMode:  charge.SettlementModeCollection,
+		RuleVersionID:   ruleVersionID,
+	})
+	if adminCents > 0 {
+		baseItems = append(baseItems, charge.LineItem{
+			Description:     "Taxa de administração",
+			AmountCents:     adminCents,
+			SourceType:      "rental_bundled_item",
+			SourceID:        "admin_fee",
+			EconomicOwnerID: cfg.TenantID,
+			SettlementMode:  charge.SettlementModeCollection,
+			AllocationType:  charge.AllocationTypeRevenue,
+			RuleVersionID:   ruleVersionID,
+		})
+	}
+	return append(baseItems, bundledItems...)
+}
+
+func resolveBundledItemSettlement(
+	cfg *rental_charge_config.RentalChargeConfig,
+	key string,
+	accounts map[string]*utility_account.UtilityAccount,
+	lookupActive bool,
+) (ownerID string, mode charge.SettlementMode, creditor string) {
+	trimmedKey := strings.TrimSpace(key)
+	if strings.EqualFold(trimmedKey, "admin_fee") {
+		return cfg.TenantID, charge.SettlementModeCollection, ""
+	}
+	if lookupActive {
+		if acc := accounts[strings.ToLower(trimmedKey)]; acc != nil &&
+			(acc.ResponsibleParty == utility_account.ResponsibleTenant || acc.ResponsibleParty == utility_account.ResponsibleAgency) {
+			return cfg.OwnerID, charge.SettlementModeDirectLiquidation, strings.TrimSpace(acc.Provider)
+		}
+		return cfg.OwnerID, charge.SettlementModeCollection, ""
+	}
+	ownerID, mode = bundledItemSettlement(cfg, key)
+	return ownerID, mode, ""
 }
 
 // buildBundledLineItems splits a charge total into discriminated economic

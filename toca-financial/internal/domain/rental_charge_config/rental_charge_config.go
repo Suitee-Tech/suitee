@@ -46,11 +46,35 @@ const DefaultProRataPolicy = ProRataPolicyActualActual
 // instead — those flow as separate charges.
 type BundledItem struct {
 	// Key identifies the bundle slot (well-known: condominio, iptu,
-	// admin_fee, seguro_fianca; or "custom" for user-defined items).
+	// admin_fee, seguro_fianca, seguro_incendio; or "custom" / "custom_*" for user-defined items).
 	Key         string `json:"key"`
 	Description string `json:"description"`
 	AmountCents int64  `json:"amount_cents"`
 	Enabled     bool   `json:"enabled"`
+	// ApplyProRata controls whether first and last partial months prorate
+	// this item. When nil, insurance keys (seguro_fianca, seguro_incendio)
+	// default to false (full monthly amount) and all other keys default to true.
+	ApplyProRata *bool `json:"apply_pro_rata,omitempty"`
+}
+
+// DefaultApplyProRataForKey defines the domain default for first/last-month
+// proration: utilities, condomínio and IPTU prorate by default, while insurance
+// policies (seguro_fianca, seguro_incendio) charge in full unless overridden.
+func DefaultApplyProRataForKey(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "seguro_fianca", "seguro_incendio":
+		return false
+	default:
+		return true
+	}
+}
+
+// UsesProRata resolves whether partial boundary months prorate this item.
+func (b BundledItem) UsesProRata() bool {
+	if b.ApplyProRata != nil {
+		return *b.ApplyProRata
+	}
+	return DefaultApplyProRataForKey(b.Key)
 }
 
 // RentAdjustment is an immutable, ordered rental-price revision. Persisting
@@ -453,6 +477,46 @@ func (c *RentalChargeConfig) AllocateIntermediationFunding(paymentID, chargeID, 
 	return entry, true, nil
 }
 
+// RevertIntermediationFundingByCharge strips intermediation funding slices
+// created by a reversed charge and recomputes funded counters from the remaining
+// entries so partial and multi-payment reversals never drift.
+func (c *RentalChargeConfig) RevertIntermediationFundingByCharge(chargeID string) ([]IntermediationFundingEntry, bool) {
+	chargeID = strings.TrimSpace(chargeID)
+	if c == nil || c.IntermediationPlan == nil || chargeID == "" || len(c.IntermediationPlan.FundingEntries) == 0 {
+		return nil, false
+	}
+	removed := make([]IntermediationFundingEntry, 0)
+	kept := make([]IntermediationFundingEntry, 0, len(c.IntermediationPlan.FundingEntries))
+	for _, entry := range c.IntermediationPlan.FundingEntries {
+		if entry.ChargeID == chargeID {
+			removed = append(removed, entry)
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	if len(removed) == 0 {
+		return nil, false
+	}
+	c.IntermediationPlan.AgencyRetainedFundedAmountCents = 0
+	shareIdx := make(map[string]int, len(c.IntermediationPlan.Shares))
+	for i := range c.IntermediationPlan.Shares {
+		share := &c.IntermediationPlan.Shares[i]
+		share.FundedAmountCents = 0
+		shareIdx[share.BrokerID+"|"+share.Role] = i
+	}
+	for _, entry := range kept {
+		c.IntermediationPlan.AgencyRetainedFundedAmountCents += entry.AgencyRetainedCents
+		for _, bf := range entry.BrokerFunding {
+			if idx, ok := shareIdx[bf.BrokerID+"|"+bf.Role]; ok {
+				c.IntermediationPlan.Shares[idx].FundedAmountCents += bf.AmountCents
+			}
+		}
+	}
+	c.IntermediationPlan.FundingEntries = kept
+	c.UpdatedAt = time.Now()
+	return removed, true
+}
+
 // TotalMonthlyCents returns the actual cents to bill each month:
 // MonthlyAmount + sum of enabled bundled items. Always falls back to
 // MonthlyAmount when BundledItems is empty so callers don't branch.
@@ -677,6 +741,14 @@ func CalculateFirstChargeAmount(startDate, endDate time.Time, monthlyAmount int6
 		return 0, err
 	}
 
+	loc := startDate.Location()
+	if loc == nil {
+		loc = time.UTC
+	}
+	if !endDate.IsZero() && sameCalendarMonth(startDate, endDate.In(loc)) {
+		return CalculateSameMonthProRataAmount(startDate, endDate, monthlyAmount, policy), nil
+	}
+
 	first := CalculateProRataAmount(startDate, monthlyAmount, policy)
 	if chargeType == SameMonthProRata {
 		return first, nil
@@ -694,6 +766,69 @@ func CalculateFirstChargeAmount(startDate, endDate time.Time, monthlyAmount int6
 		}
 	}
 	return first + next, nil
+}
+
+// CalculateSameMonthProRataAmount computes the prorated cents for contracts
+// starting on startDate, clamped to endDate when endDate falls in the same
+// calendar month as startDate. Outside that single-month case it delegates to
+// CalculateProRataAmount.
+func CalculateSameMonthProRataAmount(startDate, endDate time.Time, monthlyAmount int64, policy ProRataPolicy) int64 {
+	if monthlyAmount <= 0 {
+		return 0
+	}
+	loc := startDate.Location()
+	if loc == nil {
+		loc = time.UTC
+	}
+	endInLoc := endDate.In(loc)
+	if !endDate.IsZero() && sameCalendarMonth(startDate, endInLoc) {
+		startDay := truncateCalendarDay(startDate, loc)
+		endDay := truncateCalendarDay(endInLoc, loc)
+		if endDay.Before(startDay) {
+			return 0
+		}
+		days := endInLoc.Day() - startDate.Day() + 1
+		dim := daysInMonth(startDate)
+		if days >= dim && resolveProRataPolicy(policy) == ProRataPolicyActualActual {
+			return monthlyAmount
+		}
+		return proRataCents(days, dim, monthlyAmount, policy)
+	}
+	return CalculateProRataAmount(startDate, monthlyAmount, policy)
+}
+
+func sameCalendarMonth(a, b time.Time) bool {
+	return a.Year() == b.Year() && a.Month() == b.Month()
+}
+
+// CalculateFirstChargeBundledAmount computes the first-charge contribution of a
+// single bundled item. Items configured without pro-rata (e.g., seguro_fianca,
+// seguro_incendio by default) charge one full monthly amount on the first
+// charge, even when firstChargeType accumulates into the following month.
+func CalculateFirstChargeBundledAmount(startDate, endDate time.Time, item BundledItem, chargeType FirstChargeType, policy ProRataPolicy) (int64, error) {
+	if err := ValidateFirstChargeType(chargeType); err != nil {
+		return 0, err
+	}
+	if item.AmountCents <= 0 {
+		return 0, nil
+	}
+	if !item.UsesProRata() {
+		return item.AmountCents, nil
+	}
+	return CalculateFirstChargeAmount(startDate, endDate, item.AmountCents, chargeType, policy)
+}
+
+// CalculateLastMonthBundledAmount computes the final-month contribution of a
+// single bundled item. Items without pro-rata stay full amount on every calendar
+// charge through the end of the contract.
+func CalculateLastMonthBundledAmount(endDate time.Time, item BundledItem, policy ProRataPolicy) int64 {
+	if item.AmountCents <= 0 {
+		return 0
+	}
+	if !item.UsesProRata() {
+		return item.AmountCents
+	}
+	return CalculateLastMonthAmount(endDate, item.AmountCents, policy)
 }
 
 // CalculateProRataAmount computes the prorated cents for a contract that

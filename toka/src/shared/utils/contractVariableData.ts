@@ -346,14 +346,27 @@ export function buildContractVariableData({
     property?.legal?.deed_status || propertyLegacy?.legal?.deedStatus,
   );
 
+  const activeUtilityAccounts = (utilityAccounts ?? []).filter((account) => account && account.status !== "INACTIVE");
   const enabledBundledItems = (rentalChargeConfig?.bundled_items ?? []).filter(
     (item) => item && item.enabled !== false,
   );
+  const resolveItemProRata = (item: (typeof enabledBundledItems)[number]): boolean => {
+    if (typeof item.apply_pro_rata === "boolean") return item.apply_pro_rata;
+    const itemKey = (item.key || "").trim().toLowerCase();
+    const match = activeUtilityAccounts.find(
+      (account) =>
+        account.billing_mode === "BUNDLED" &&
+        (account.bundled_item_key || "").trim().toLowerCase() === itemKey,
+    );
+    if (typeof match?.apply_pro_rata === "boolean") return match.apply_pro_rata;
+    return itemKey !== "seguro_fianca" && itemKey !== "seguro_incendio";
+  };
   const rentBundledItemsSummary = enabledBundledItems
     .map((item) => {
       const label = item.description?.trim() || item.key?.trim() || "Item";
       const amount = typeof item.amount_cents === "number" ? item.amount_cents / 100 : 0;
-      return `${label} (${formatCurrencyBRL(amount)})`;
+      const proRataLabel = resolveItemProRata(item) ? "pró-rata" : "integral";
+      return `${label} (${formatCurrencyBRL(amount)}) — ${proRataLabel}`;
     })
     .join("; ");
   const rentBundledItemsTotal =
@@ -366,7 +379,6 @@ export function buildContractVariableData({
         )
       : "";
 
-  const activeUtilityAccounts = (utilityAccounts ?? []).filter((account) => account && account.status !== "INACTIVE");
   const utilityAccountsSummary = activeUtilityAccounts
     .map((account) => {
       const typeLabel = formatUtilityAccountTypeLabel(account.type);

@@ -110,10 +110,26 @@ function proRataCents(monthlyCents: number, days: number, denominator: number): 
  * Valor do primeiro mês (pró-rata): dias ocupados do mês inicial ÷ dias do mês.
  * Devolve também a base em dias, para a UI explicar o número.
  */
-export function firstMonthProRata(startISO: string, monthlyCents: number): { cents: number; days: number; daysInMonth: number } {
+export function firstMonthProRata(
+  startISO: string,
+  monthlyCents: number,
+  endISO?: string,
+): { cents: number; days: number; daysInMonth: number } {
   const start = toCivil(startISO);
   if (!start) return { cents: 0, days: 0, daysInMonth: 0 };
   const denominator = daysInMonthOf(start);
+  const end = endISO ? toCivil(endISO) : null;
+  if (end && end.year === start.year && end.month === start.month) {
+    if (compareCivil(end, start) < 0) return { cents: 0, days: 0, daysInMonth: denominator };
+    const days = end.day - start.day + 1;
+    const cents =
+      days >= denominator
+        ? monthlyCents > 0
+          ? monthlyCents
+          : 0
+        : proRataCents(monthlyCents, days, denominator);
+    return { cents, days, daysInMonth: denominator };
+  }
   const days = daysOccupiedInMonth(start);
   return { cents: proRataCents(monthlyCents, days, denominator), days, daysInMonth: denominator };
 }
@@ -150,14 +166,17 @@ export function firstChargeCents(
   monthlyCents: number,
   chargeType: FirstChargeType,
 ): number {
-  const prorata = firstMonthProRata(startISO, monthlyCents).cents;
+  const prorata = firstMonthProRata(startISO, monthlyCents, endISO).cents;
   if (chargeType !== "next_month_accumulated") return prorata;
 
   const start = toCivil(startISO);
   if (!start) return prorata;
+  const end = toCivil(endISO);
+  if (end && end.year === start.year && end.month === start.month) {
+    return prorata;
+  }
   const nextMonthStart = addMonthsClamped(formatCivil({ ...start, day: 1 }), 1);
   const nextMonthEnd = endOfMonthISO(nextMonthStart);
-  const end = toCivil(endISO);
   if (end && nextMonthEnd) {
     const endOfNext = toCivil(nextMonthEnd);
     if (endOfNext && compareCivil(end, endOfNext) <= 0) {

@@ -3,6 +3,8 @@ package charge
 import (
 	"testing"
 	"time"
+
+	"github.com/oginoino/toca/pkg/timeutil"
 )
 
 // newLateFeeTestCharge cria uma cobrança de R$ 1.000 vencendo em `dueDate`.
@@ -20,7 +22,7 @@ func newLateFeeTestCharge(t *testing.T, dueDate time.Time) *Charge {
 // Juros e multa seguem o dia civil de atraso no fuso do produto (`DaysOverdue`),
 // sem contar frações wall-clock no próprio dia do vencimento.
 func TestCalculateLateFeesAplicaEncargoNoPrimeiroDiaDeAtraso(t *testing.T) {
-	yesterday := time.Now().UTC().Add(-24 * time.Hour)
+	yesterday := time.Now().In(timeutil.Location()).AddDate(0, 0, -1)
 	dueDate := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, time.UTC)
 	c := newLateFeeTestCharge(t, dueDate)
 
@@ -41,11 +43,8 @@ func TestCalculateLateFeesAplicaEncargoNoPrimeiroDiaDeAtraso(t *testing.T) {
 	}
 
 	// No mesmo dia do vencimento (mesmo após algumas horas), ainda não há atraso civil.
-	todayLocal := time.Now().In(c.DueDate.Location())
-	// Usa o dia civil atual em Brasília via OverdueDays == 0.
-	_ = todayLocal
-	now := time.Now()
-	dueToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	todayLocal := time.Now().In(timeutil.Location())
+	dueToday := time.Date(todayLocal.Year(), todayLocal.Month(), todayLocal.Day(), 0, 0, 0, 0, time.UTC)
 	sameDayCharge := newLateFeeTestCharge(t, dueToday)
 	if sameDayCharge.DaysOverdue() == 0 {
 		sameDayCharge.CalculateLateFees(2, 1)
@@ -72,7 +71,8 @@ func TestCalculateLateFeesNaoAplicaAntesDoVencimento(t *testing.T) {
 // O cálculo é idempotente por construção: sempre parte de `Amount`, nunca de
 // `TotalAmount`. Rodar duas vezes no mesmo instante não pode dobrar o encargo.
 func TestCalculateLateFeesNaoAcumulaEntreExecucoes(t *testing.T) {
-	c := newLateFeeTestCharge(t, time.Now().Add(-72*time.Hour))
+	dueDay := time.Now().In(timeutil.Location()).AddDate(0, 0, -3)
+	c := newLateFeeTestCharge(t, time.Date(dueDay.Year(), dueDay.Month(), dueDay.Day(), 0, 0, 0, 0, time.UTC))
 
 	c.CalculateLateFees(2, 1)
 	primeiraMulta, primeiroJuros := c.LateFee.Cents(), c.Interest.Cents()
@@ -85,8 +85,10 @@ func TestCalculateLateFeesNaoAcumulaEntreExecucoes(t *testing.T) {
 
 // Os juros são pro rata die: mais dias de atraso, mais juros, mantendo a multa.
 func TestCalculateLateFeesCresceComOsDias(t *testing.T) {
-	curto := newLateFeeTestCharge(t, time.Now().Add(-24*time.Hour))
-	longo := newLateFeeTestCharge(t, time.Now().Add(-10*24*time.Hour))
+	yesterday := time.Now().In(timeutil.Location()).AddDate(0, 0, -1)
+	tenDaysAgo := time.Now().In(timeutil.Location()).AddDate(0, 0, -10)
+	curto := newLateFeeTestCharge(t, time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, time.UTC))
+	longo := newLateFeeTestCharge(t, time.Date(tenDaysAgo.Year(), tenDaysAgo.Month(), tenDaysAgo.Day(), 0, 0, 0, 0, time.UTC))
 
 	curto.CalculateLateFees(2, 1)
 	longo.CalculateLateFees(2, 1)
@@ -101,8 +103,10 @@ func TestCalculateLateFeesCresceComOsDias(t *testing.T) {
 
 // cobrança fechada (paga/cancelada/estornada) nunca recebe encargo.
 func TestCalculateLateFeesIgnoraCobrancaFechada(t *testing.T) {
+	tenDaysAgo := time.Now().In(timeutil.Location()).AddDate(0, 0, -10)
+	due := time.Date(tenDaysAgo.Year(), tenDaysAgo.Month(), tenDaysAgo.Day(), 0, 0, 0, 0, time.UTC)
 	for _, status := range []Status{StatusPaid, StatusCancelled, StatusReversed} {
-		c := newLateFeeTestCharge(t, time.Now().Add(-10*24*time.Hour))
+		c := newLateFeeTestCharge(t, due)
 		c.Status = status
 
 		c.CalculateLateFees(2, 1)

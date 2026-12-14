@@ -339,3 +339,86 @@ func TestGetTermInMonths(t *testing.T) {
 		t.Fatalf("expected 30, got %d", cfg.GetTermInMonths())
 	}
 }
+
+func TestBundledItemUsesProRataDefaultsAndOverrides(t *testing.T) {
+	t.Parallel()
+	if DefaultApplyProRataForKey("condominio") != true ||
+		DefaultApplyProRataForKey("iptu") != true ||
+		DefaultApplyProRataForKey("custom_1") != true {
+		t.Fatal("condominio, iptu and custom items should default to pro-rata")
+	}
+	if DefaultApplyProRataForKey("seguro_fianca") != false ||
+		DefaultApplyProRataForKey("seguro_incendio") != false {
+		t.Fatal("seguro_fianca and seguro_incendio must default to integral (no pro-rata)")
+	}
+
+	boolTrue := true
+	boolFalse := false
+	seguroOverride := BundledItem{Key: "seguro_fianca", AmountCents: 8000, Enabled: true, ApplyProRata: &boolTrue}
+	condoOverride := BundledItem{Key: "condominio", AmountCents: 30000, Enabled: true, ApplyProRata: &boolFalse}
+	if !seguroOverride.UsesProRata() {
+		t.Fatal("explicit ApplyProRata=true should override insurance default")
+	}
+	if condoOverride.UsesProRata() {
+		t.Fatal("explicit ApplyProRata=false should override condominio default")
+	}
+}
+
+func TestCalculateBundledAmountsRespectProRataRules(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2029, 6, 12, 0, 0, 0, 0, time.UTC)
+
+	condo := BundledItem{Key: "condominio", AmountCents: 30000, Enabled: true}
+	seguroFianca := BundledItem{Key: "seguro_fianca", AmountCents: 8000, Enabled: true}
+	seguroIncendio := BundledItem{Key: "seguro_incendio", AmountCents: 4500, Enabled: true}
+
+	firstCondo, err := CalculateFirstChargeBundledAmount(start, end, condo, SameMonthProRata, ProRataPolicyActualActual)
+	if err != nil || firstCondo != 18387 {
+		t.Fatalf("condo same_month_pro_rata = %d (err=%v), want 18387", firstCondo, err)
+	}
+	firstSeguroSame, err := CalculateFirstChargeBundledAmount(start, end, seguroFianca, SameMonthProRata, ProRataPolicyActualActual)
+	if err != nil || firstSeguroSame != 8000 {
+		t.Fatalf("seguro_fianca same_month_pro_rata = %d (err=%v), want full 8000", firstSeguroSame, err)
+	}
+	firstSeguroAcc, err := CalculateFirstChargeBundledAmount(start, end, seguroFianca, NextMonthAccumulated, ProRataPolicyActualActual)
+	if err != nil || firstSeguroAcc != 8000 {
+		t.Fatalf("seguro_fianca next_month_accumulated = %d (err=%v), want 1x full 8000", firstSeguroAcc, err)
+	}
+	lastCondo := CalculateLastMonthBundledAmount(end, condo, ProRataPolicyActualActual)
+	if lastCondo != 12000 {
+		t.Fatalf("condo last month = %d, want 12000", lastCondo)
+	}
+	lastSeguro := CalculateLastMonthBundledAmount(end, seguroIncendio, ProRataPolicyActualActual)
+	if lastSeguro != 4500 {
+		t.Fatalf("seguro_incendio last month = %d, want full 4500", lastSeguro)
+	}
+}
+
+func TestCalculateFirstChargeAmount_SameCalendarMonthStartAndEndClampsDays(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 4, 20, 0, 0, 0, 0, time.UTC)
+	monthly := int64(300000)
+	// April 10..20 inclusive = 11 days out of 30 = 110000 cents, without double-charging residual.
+	for _, ct := range []FirstChargeType{SameMonthProRata, NextMonthAccumulated} {
+		got, err := CalculateFirstChargeAmount(start, end, monthly, ct, ProRataPolicyActualActual)
+		if err != nil {
+			t.Fatalf("unexpected error for %s: %v", ct, err)
+		}
+		if got != 110000 {
+			t.Fatalf("same-month first charge (%s) = %d, want 110000", ct, got)
+		}
+	}
+
+	condo := BundledItem{Key: "condominio", AmountCents: 30000, Enabled: true}
+	seguro := BundledItem{Key: "seguro_fianca", AmountCents: 8000, Enabled: true}
+	gotCondo, err := CalculateFirstChargeBundledAmount(start, end, condo, NextMonthAccumulated, ProRataPolicyActualActual)
+	if err != nil || gotCondo != 11000 {
+		t.Fatalf("same-month pro-rata bundled = %d (err=%v), want 11000", gotCondo, err)
+	}
+	gotSeguro, err := CalculateFirstChargeBundledAmount(start, end, seguro, NextMonthAccumulated, ProRataPolicyActualActual)
+	if err != nil || gotSeguro != 8000 {
+		t.Fatalf("same-month integral bundled = %d (err=%v), want 8000", gotSeguro, err)
+	}
+}

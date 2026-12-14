@@ -24,7 +24,9 @@ import {
 } from "./DocumentViewerStates";
 import {
   ensureSuperDocTheme,
+  localizeSuperDocUi,
   SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_VIEWING_UI_CONFIG,
   SUPERDOC_ZOOM_CONFIG,
 } from "./contract-editor/superdocConfig";
@@ -979,7 +981,7 @@ function DocxBody({
     );
   }
   return (
-    <div className="h-full w-full overflow-hidden bg-card">
+    <div data-superdoc-host="document-viewer-docx" className="h-full w-full overflow-hidden bg-card">
       <SuperDocEditor
         document={file}
         user={effectiveUser}
@@ -988,11 +990,13 @@ function DocxBody({
         documentMode="viewing"
         allowSelectionInViewMode={true}
         contained={true}
+        measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
         ui={SUPERDOC_VIEWING_UI_CONFIG}
         uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
         zoom={SUPERDOC_ZOOM_CONFIG}
         onReady={() => {
           void ensureSuperDocTheme();
+          localizeSuperDocUi(document.querySelector<HTMLElement>('[data-superdoc-host="document-viewer-docx"]'));
         }}
         className="h-full w-full"
       />

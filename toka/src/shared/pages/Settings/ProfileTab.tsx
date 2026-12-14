@@ -194,11 +194,11 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       try {
         const loadOwnBroker = async (): Promise<BrokerDTO | null> => {
           try {
-            const res = await brokerService.getMyBroker();
-            const dto = unwrapApiData<BrokerDTO | null>(res) ?? null;
-            if (dto) return dto;
+            const res = await brokerService.getMyBroker({ optional: true });
+            return unwrapApiData<BrokerDTO | null>(res) ?? null;
           } catch (err: any) {
-            if (err?.response?.status === 404) return null;
+            const status = err?.response?.status;
+            if (status !== 405 && status !== 501) return null;
           }
           try {
             const fallbackRes = await brokerService.getById(user.id);

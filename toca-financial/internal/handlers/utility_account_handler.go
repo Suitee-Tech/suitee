@@ -35,6 +35,7 @@ type CreateUtilityAccountRequest struct {
 	Notes            string     `json:"notes"`
 	BillingMode      string     `json:"billing_mode"`
 	BundledItemKey   string     `json:"bundled_item_key"`
+	ApplyProRata     *bool      `json:"apply_pro_rata"`
 }
 
 type UpdateUtilityAccountRequest struct {
@@ -51,6 +52,7 @@ type UpdateUtilityAccountRequest struct {
 	Notes            *string    `json:"notes"`
 	BillingMode      *string    `json:"billing_mode"`
 	BundledItemKey   *string    `json:"bundled_item_key"`
+	ApplyProRata     *bool      `json:"apply_pro_rata"`
 }
 
 func (h *UtilityAccountHandler) Create(c *gin.Context) {
@@ -80,6 +82,7 @@ func (h *UtilityAccountHandler) Create(c *gin.Context) {
 		Notes:            req.Notes,
 		BillingMode:      utility_account.BillingMode(req.BillingMode),
 		BundledItemKey:   req.BundledItemKey,
+		ApplyProRata:     req.ApplyProRata,
 	}
 	a, err := h.service.Create(ctx, tenantID, in)
 	if err != nil {
@@ -145,6 +148,7 @@ func (h *UtilityAccountHandler) Update(c *gin.Context) {
 		LastPaymentDate: req.LastPaymentDate,
 		Notes:           req.Notes,
 		BundledItemKey:  req.BundledItemKey,
+		ApplyProRata:    req.ApplyProRata,
 	}
 	if req.ResponsibleParty != nil {
 		rp := utility_account.ResponsibleParty(*req.ResponsibleParty)

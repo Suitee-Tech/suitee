@@ -6,11 +6,16 @@ import type { RentalChargeConfig } from "../rentals/types";
 
 const mutation = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
+  updateMutateAsync: vi.fn(),
 }));
 
 vi.mock("../hooks/useContracts", () => ({
   useCreateUtilityAccountMutation: () => ({
     mutateAsync: mutation.mutateAsync,
+    isPending: false,
+  }),
+  useUpdateUtilityAccountMutation: () => ({
+    mutateAsync: mutation.updateMutateAsync,
     isPending: false,
   }),
 }));
@@ -47,6 +52,8 @@ describe("UtilityAccountModal", () => {
   beforeEach(() => {
     mutation.mutateAsync.mockReset();
     mutation.mutateAsync.mockResolvedValue({ id: "utility-1" });
+    mutation.updateMutateAsync.mockReset();
+    mutation.updateMutateAsync.mockResolvedValue({ id: "utility-1" });
   });
 
   afterEach(() => cleanup());
@@ -89,6 +96,60 @@ describe("UtilityAccountModal", () => {
     expect(mutation.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
       billing_mode: "BUNDLED",
       bundled_item_key: "condominio",
+      apply_pro_rata: true,
     }));
+  });
+
+  it("permite configurar pró-rata vs integral para contas inclusas da imobiliária ou inquilino e editar conta existente", async () => {
+    render(
+      <UtilityAccountModal
+        contract={contract}
+        rentalConfig={{
+          ...rentalConfig,
+          bundled_items: [
+            ...(rentalConfig.bundled_items ?? []),
+            { key: "seguro_fianca", description: "Seguro Fiança", amount_cents: 8000, enabled: true },
+          ],
+        } as RentalChargeConfig}
+        account={{
+          id: "u-edit-1",
+          tenant_id: "t1",
+          contract_id: "contract-1",
+          property_id: "property-1",
+          type: "SEGURO",
+          provider: "Porto Seguro",
+          account_number: "999",
+          responsible_party: "AGENCY",
+          estimated_amount_cents: 8000,
+          auto_pay_enabled: true,
+          status: "ACTIVE",
+          billing_mode: "BUNDLED",
+          bundled_item_key: "seguro_fianca",
+          apply_pro_rata: false,
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("group", { name: "Regra de pró-rata da conta inclusa" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Valor integral/i })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /Aplicar pró-rata/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Salvar alterações/i }));
+
+    await waitFor(() => expect(mutation.updateMutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutation.updateMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "u-edit-1",
+        data: expect.objectContaining({
+          responsible_party: "AGENCY",
+          billing_mode: "BUNDLED",
+          bundled_item_key: "seguro_fianca",
+          apply_pro_rata: true,
+        }),
+      }),
+    );
   });
 });

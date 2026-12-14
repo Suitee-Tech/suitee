@@ -239,4 +239,22 @@ describe("EsteiraDealModal — pricing sync for sale, rent and dual-purpose prop
     });
     expect(screen.getByText(/Valor mensal do aluguel/i)).toBeInTheDocument();
   });
+
+  it("preserves Locação chosen before selecting a dual-purpose property and prefills rentPrice", async () => {
+    renderModal();
+
+    const trigger = screen.getAllByRole("combobox")[0];
+    fireEvent.click(trigger);
+    const rentOption = await screen.findByRole("option", { name: /Locação/i });
+    fireEvent.click(rentOption);
+
+    fireEvent.click(screen.getByText("Selecione um imóvel"));
+    fireEvent.click(await screen.findByText(/Apartamento Jardins/i));
+
+    await waitFor(() => {
+      const valueInput = document.querySelector<HTMLInputElement>('input[name="value"]');
+      expect(valueInput?.value).toMatch(/6\.500/);
+    });
+    expect(screen.getByText(/Valor mensal do aluguel/i)).toBeInTheDocument();
+  });
 });

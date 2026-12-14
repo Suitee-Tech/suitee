@@ -10,7 +10,7 @@ import { useProofUpload } from "../hooks/useProofUpload";
 import { useProofPolicy } from "../hooks/useProofPolicy";
 import { Form } from "../ui/form";
 import { DateField, MoneyField, SelectField } from "../ui/fields";
-import { computeEconomicBreakdown } from "./ChargeDetailDrawer";
+import { computeRemainingEconomicBreakdown } from "./ChargeDetailDrawer";
 import { SettlementEffects } from "./SettlementEffects";
 import type { SettlementEffectRow, SettlementEffectsData } from "../lib/lancamentos/settlement";
 import { formatCurrencyBRL } from "../utils/format";
@@ -97,7 +97,7 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave
 
   const settlementData = useMemo<SettlementEffectsData | null>(() => {
     if (!charge) return null;
-    const bd = computeEconomicBreakdown(charge);
+    const bd = computeRemainingEconomicBreakdown(charge, paidAmount);
     // Duas casas em todas as linhas: é a divisão do dinheiro confirmado, e o
     // operador precisa enxergar os centavos que está registrando.
     const effects: SettlementEffectRow[] = [{ label: "Valor desta baixa", value: formatCurrencyBRL(paidAmount) }];

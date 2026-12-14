@@ -33,8 +33,10 @@ import {
 import {
   createTemplateEditorUiConfig,
   ensureSuperDocTheme,
+  localizeSuperDocUi,
   resetSuperDocScrollToTop,
   SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_ZOOM_CONFIG,
 } from "../components/contract-editor/superdocConfig";
 import { getVariableByKey, isSystemVariable } from "../contracts/contractVariables";
@@ -1534,6 +1536,7 @@ export function ContractTemplates({
                 isInternal={true}
                 hideToolbar={false}
                 contained={true}
+                measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
                 ui={templateUiConfig}
                 uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
                 zoom={SUPERDOC_ZOOM_CONFIG}
@@ -1542,6 +1545,7 @@ export function ContractTemplates({
                   editorReadyRef.current = true;
                   void ensureSuperDocTheme();
                   resetSuperDocScrollToTop(editorCanvasRef.current);
+                  localizeSuperDocUi(editorCanvasRef.current);
                   attachSuperDocObservers(superdoc);
                 }}
                 onEditorCreate={() => {

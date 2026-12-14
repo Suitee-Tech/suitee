@@ -17,6 +17,7 @@ import { rentalChargeConfigService, BundledItem } from "../services/rentalCharge
 import {
   saleBillingPlanService,
   CreateSaleBillingPlanInput,
+  SaleBillingPlan,
   SaleBillingPlanMode,
   UpsertDraftInput,
 } from "../services/saleBillingPlan.service";
@@ -47,12 +48,38 @@ interface BillingPlanWizardProps {
 
 // Well-known bundled-item slots the operator can toggle in two clicks
 // instead of typing a description. Custom items still fall through the
-// "Adicionar item" button.
+// "Item personalizado" button.
 const BUNDLED_SLOTS: Array<{ key: string; label: string }> = [
   { key: "condominio", label: "Condomínio" },
   { key: "iptu", label: "IPTU" },
   { key: "seguro_fianca", label: "Seguro Fiança" },
+  { key: "seguro_incendio", label: "Seguro Incêndio" },
 ];
+
+export function defaultApplyProRataForKey(key: string): boolean {
+  const normalized = key.trim().toLowerCase();
+  return normalized !== "seguro_fianca" && normalized !== "seguro_incendio";
+}
+
+function itemUsesProRata(it: BundledItem): boolean {
+  return it.apply_pro_rata ?? defaultApplyProRataForKey(it.key);
+}
+
+function nextCustomKey(existing: BundledItem[]): string {
+  const used = new Set(existing.map((it) => it.key.trim().toLowerCase()));
+  let maxIndex = 0;
+  for (const it of existing) {
+    const match = /^custom_(\d+)$/i.exec(it.key.trim());
+    if (match) {
+      maxIndex = Math.max(maxIndex, Number.parseInt(match[1], 10));
+    }
+  }
+  let candidateIndex = maxIndex + 1;
+  while (used.has(`custom_${candidateIndex}`)) {
+    candidateIndex++;
+  }
+  return `custom_${candidateIndex}`;
+}
 
 export function BillingPlanWizard({
   contractId,
@@ -76,6 +103,8 @@ export function BillingPlanWizard({
   const [rentalConfigLoading, setRentalConfigLoading] = useState(contractType === "RENT" && !isDraftMode);
 
   // SALE state — mode + parcelas + datas.
+  const [existingSalePlan, setExistingSalePlan] = useState<SaleBillingPlan | null>(null);
+  const [salePlanLoading, setSalePlanLoading] = useState(contractType === "SALE" && !isDraftMode && !!contractId);
   const [saleMode, setSaleMode] = useState<SaleBillingPlanMode>("SINGLE");
   const [installmentCount, setInstallmentCount] = useState(12);
   const [downPayment, setDownPayment] = useState("R$ 0,00");
@@ -144,14 +173,72 @@ export function BillingPlanWizard({
   const enableSlot = (key: string, label: string) => {
     setBundledItems((prev) => {
       if (prev.find((p) => p.key === key)) return prev;
-      return [...prev, { key, description: label, amount_cents: 0, enabled: true }];
+      return [
+        ...prev,
+        {
+          key,
+          description: label,
+          amount_cents: 0,
+          enabled: true,
+          apply_pro_rata: defaultApplyProRataForKey(key),
+        },
+      ];
     });
   };
+
+  // Bootstrap SALE commit mode: verifica se já existe plano persistido no contrato
+  // e hidrata os campos em modo somente leitura para evitar conflito silencioso.
+  useEffect(() => {
+    if (contractType !== "SALE" || isDraftMode || !contractId) {
+      setExistingSalePlan(null);
+      setSalePlanLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSalePlanLoading(true);
+    saleBillingPlanService
+      .getByContractId(contractId)
+      .then((plan) => {
+        if (cancelled) return;
+        setExistingSalePlan(plan);
+        if (!plan) return;
+        setSaleMode(plan.mode);
+        setInstallmentCount(plan.installment_count);
+        setDownPayment(formatMoneyBR((plan.down_payment_cents ?? 0) / 100));
+        setInstallmentAmount(formatMoneyBR((plan.installment_amount_cents ?? 0) / 100));
+        setTotalAmount(formatMoneyBR((plan.total_amount_cents ?? 0) / 100));
+        if (plan.first_due_date) {
+          setFirstDueDate(plan.first_due_date.slice(0, 10));
+        }
+        setDacaoAmount(formatMoneyBR((plan.dacao_amount_cents ?? 0) / 100));
+        setDacaoDescription(plan.dacao_description ?? "");
+        setTrocaAmount(formatMoneyBR((plan.troca_amount_cents ?? 0) / 100));
+        setTrocaDescription(plan.troca_description ?? "");
+        setSaldoAmount(formatMoneyBR((plan.saldo_amount_cents ?? 0) / 100));
+        setSaldoDueDate((plan.saldo_due_date || "").slice(0, 10));
+        setSaldoDescription(plan.saldo_description ?? "");
+      })
+      .catch(() => {
+        if (!cancelled) setExistingSalePlan(null);
+      })
+      .finally(() => {
+        if (!cancelled) setSalePlanLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contractType, contractId, isDraftMode]);
 
   const addCustomItem = () => {
     setBundledItems((prev) => [
       ...prev,
-      { key: `custom_${prev.length + 1}`, description: "Outro", amount_cents: 0, enabled: true },
+      {
+        key: nextCustomKey(prev),
+        description: "Outro",
+        amount_cents: 0,
+        enabled: true,
+        apply_pro_rata: true,
+      },
     ]);
   };
 
@@ -175,6 +262,16 @@ export function BillingPlanWizard({
       toast.error("Configuração de cobrança ainda não criada. Tente novamente em instantes.");
       return;
     }
+    const invalidEnabled = bundledItems.find((it) => it.enabled && (!it.description.trim() || it.amount_cents <= 0));
+    if (invalidEnabled) {
+      toast.error(`Informe descrição e valor maior que zero para "${invalidEnabled.description || invalidEnabled.key}".`);
+      return;
+    }
+    const invalidEmpty = bundledItems.find((it) => !it.description.trim());
+    if (invalidEmpty) {
+      toast.error("Todo item incluso precisa de uma descrição.");
+      return;
+    }
     setSaving(true);
     try {
       const result = await rentalChargeConfigService.updateBundledItems(rentalConfigId, bundledItems);
@@ -185,8 +282,9 @@ export function BillingPlanWizard({
       );
       onSaved();
       onClose();
-    } catch (err) {
-      toast.error("Falha ao atualizar pacote.");
+    } catch (err: any) {
+      const msg = err?.response?.data?.message ?? err?.response?.data?.error ?? "Falha ao atualizar pacote.";
+      toast.error(msg);
       console.error(err);
     } finally {
       setSaving(false);
@@ -219,6 +317,10 @@ export function BillingPlanWizard({
 
   const handleSaleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (!isDraftMode && existingSalePlan) {
+      toast.info("Este contrato já possui um plano de recebimento configurado.");
+      return;
+    }
     const { total, down, dacao, troca, saldo, installmentValue } = compositeBreakdown;
     if (total <= 0) {
       toast.error("Informe o valor total da venda.");
@@ -312,10 +414,17 @@ export function BillingPlanWizard({
         {contractType === "RENT" ? (
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
             <FinancialFlowSummary flow="rent" compact />
-            <div className="rounded-xl border border-primary-100 bg-primary-50 p-4 text-sm text-primary-800">
-              Valores adicionados aqui são <strong>somados ao aluguel</strong> e discriminados na mesma cobrança.
-              Consumos variáveis devem ser vinculados em Contas e lançados por competência. A taxa de administração
-              não é um item adicional: ela é receita da imobiliária deduzida do aluguel recebido.
+            <div className="rounded-xl border border-primary-100 bg-primary-50 p-4 text-sm text-primary-800 space-y-1">
+              <p>
+                Valores adicionados aqui são <strong>somados ao aluguel</strong> e discriminados na mesma cobrança.
+                A taxa de administração é calculada apenas sobre o aluguel base.
+              </p>
+              <p className="text-xs leading-relaxed">
+                <strong>Pró-rata vs. integral:</strong> condomínio, IPTU e itens comuns aplicam pró-rata por padrão na entrada/saída;
+                Seguro Fiança e Seguro Incêndio cobram valor integral (cobertura dos próximos 30 dias até o término), ajustável por item.
+                Itens vinculados em <strong>Contas e pagamentos</strong> ao responsável Inquilino ou Imobiliária geram obrigação em <strong>Contas administradas</strong>;
+                sem conta vinculada (ou com responsável Proprietário), seguem para o repasse.
+              </p>
             </div>
 
             {!rentalConfigLoading && !rentalConfigId && (
@@ -359,8 +468,10 @@ export function BillingPlanWizard({
                   Nenhum item incluso. Adicione itens acima para que o sistema some ao aluguel mensal.
                 </div>
               ) : (
-                bundledItems.map((it, idx) => (
-                  <div key={`${it.key}-${idx}`} className="flex items-center gap-3 rounded-md border border-border p-3">
+                bundledItems.map((it, idx) => {
+                  const usesProRata = itemUsesProRata(it);
+                  return (
+                  <div key={`${it.key}-${idx}`} className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
                     <input
                       type="checkbox"
                       aria-label={`Incluir item ${idx + 1}`}
@@ -373,8 +484,21 @@ export function BillingPlanWizard({
                       aria-label={`Descrição do item ${idx + 1}`}
                       value={it.description}
                       onChange={(e) => updateItem(idx, { description: e.target.value })}
-                      className="flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
+                      className="min-w-36 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
                     />
+                    <label
+                      className="flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-xs font-medium text-foreground"
+                      title={usesProRata ? "Valor proporcional nos meses parciais de entrada e saída" : "Valor integral em todas as faturas do calendário"}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`Aplicar pró-rata no item ${idx + 1}`}
+                        checked={usesProRata}
+                        onChange={(e) => updateItem(idx, { apply_pro_rata: e.target.checked })}
+                        className="h-3.5 w-3.5"
+                      />
+                      <span>{usesProRata ? "Pró-rata" : "Integral"}</span>
+                    </label>
                     <MoneyInput
                       aria-label={`Valor do item ${idx + 1}`}
                       withSymbol
@@ -391,7 +515,8 @@ export function BillingPlanWizard({
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -414,6 +539,18 @@ export function BillingPlanWizard({
         ) : (
           <form onSubmit={handleSaleSave} className="flex-1 overflow-y-auto p-6 space-y-5">
             <FinancialFlowSummary flow="sale" compact />
+            {!isDraftMode && existingSalePlan && (
+              <div className="flex items-start gap-3 rounded-xl border border-status-info/30 bg-status-info-soft p-4 text-xs text-foreground">
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-status-info" />
+                <div>
+                  <p className="font-bold">Plano de recebimento já configurado</p>
+                  <p className="mt-1 text-muted-foreground">
+                    As parcelas deste contrato já foram materializadas. Para alterar vencimentos ou valores, edite ou estorne as cobranças em Recebimentos.
+                  </p>
+                </div>
+              </div>
+            )}
+            <fieldset disabled={!isDraftMode && (salePlanLoading || !!existingSalePlan)} className="space-y-5 disabled:opacity-80">
             <div>
               <label className="block text-sm font-bold mb-1">Estrutura do recebimento</label>
               <div role="group" aria-label="Estrutura do recebimento" className="flex gap-2">
@@ -636,25 +773,38 @@ export function BillingPlanWizard({
                   </div>
                 )}
             </div>
+            </fieldset>
           </form>
         )}
 
         <SheetFooter className="flex flex-row justify-end gap-2 border-t border-border bg-muted/30 px-6 py-3">
-          <Button variant="ghost" onClick={onClose} disabled={saving}>
-            Cancelar
-          </Button>
-          <Button
-            onClick={(e) => (contractType === "SALE" ? handleSaleSave(e as any) : handleRentSave())}
-            disabled={saving || (contractType === "RENT" && (rentalConfigLoading || !rentalConfigId))}
-          >
-            {saving
-              ? "Salvando..."
-              : contractType === "SALE"
-                ? isDraftMode
-                  ? "Salvar plano financeiro"
-                  : "Materializar recebíveis"
-                : "Salvar composição"}
-          </Button>
+          {contractType === "SALE" && !isDraftMode && existingSalePlan ? (
+            <Button variant="outline" onClick={onClose}>
+              Fechar
+            </Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={onClose} disabled={saving}>
+                Cancelar
+              </Button>
+              <Button
+                onClick={(e) => (contractType === "SALE" ? handleSaleSave(e as any) : handleRentSave())}
+                disabled={
+                  saving ||
+                  (contractType === "RENT" && (rentalConfigLoading || !rentalConfigId)) ||
+                  (contractType === "SALE" && !isDraftMode && salePlanLoading)
+                }
+              >
+                {saving
+                  ? "Salvando..."
+                  : contractType === "SALE"
+                    ? isDraftMode
+                      ? "Salvar plano financeiro"
+                      : "Materializar recebíveis"
+                    : "Salvar composição"}
+              </Button>
+            </>
+          )}
         </SheetFooter>
       </SheetContent>
     </Sheet>

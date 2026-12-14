@@ -108,12 +108,15 @@ export function ChargeReceiptModal({
     printThermal();
   }, [printThermal]);
 
-  // "Salvar como PDF": cobrança quitada usa o recibo OFICIAL gerado no backend
+  const statusNormalized = normalizeChargeStatus(charge.status);
+  const hasPayments = statusNormalized === "PAID" || statusNormalized === "PARTIALLY_PAID";
+
+  // "Salvar como PDF": cobrança paga ou parcialmente paga usa o recibo OFICIAL gerado no backend
   // (arquivo real, com o encoding corrigido). Pendente ainda não tem recibo —
   // cai para a impressão térmica, de onde o usuário salva como PDF.
   const handleSavePdf = useCallback(async () => {
     if (!charge) return;
-    if (normalizeChargeStatus(charge.status) !== "PAID") {
+    if (!hasPayments) {
       printThermal();
       return;
     }
@@ -131,18 +134,31 @@ export function ChargeReceiptModal({
       toast.error("Não foi possível baixar o recibo em PDF; abrindo a impressão.");
       printThermal();
     }
-  }, [charge, printThermal]);
+  }, [charge, hasPayments, printThermal]);
 
 
 
   const { items: lineItems, rentalSplit } = getChargeComposition(charge);
   const hasLineItems = lineItems.length > 0;
 
-  const statusLabel = STATUS_LABEL[charge.status] ?? charge.status;
-  const statusClass = STATUS_TONE[charge.status] ?? "text-foreground border-border bg-card";
+  const statusLabel = STATUS_LABEL[statusNormalized] ?? charge.status;
+  const statusClass = STATUS_TONE[statusNormalized] ?? "text-foreground border-border bg-card";
   const typeLabel = TYPE_LABEL[charge.type] ?? charge.type;
-  const methodLabel = charge.payment_method
-    ? PAYMENT_METHOD_LABEL[charge.payment_method] ?? charge.payment_method
+  const paymentsTotal = (charge.payments ?? []).reduce((sum, p) => sum + (p.amount_cents ?? 0), 0) / 100;
+  const paidAmountDisplay =
+    charge.paid_amount !== undefined
+      ? charge.paid_amount
+      : charge.payments?.length
+        ? paymentsTotal
+        : statusNormalized === "PAID"
+          ? (charge.total_amount || charge.amount)
+          : 0;
+  const remainingAmount = Math.max(0, (charge.total_amount || charge.amount) - paidAmountDisplay);
+  const lastPayment = charge.payments?.length ? charge.payments[charge.payments.length - 1] : undefined;
+  const effectivePaidAt = charge.paid_at || lastPayment?.paid_at;
+  const effectiveMethod = charge.payment_method || lastPayment?.method;
+  const methodLabel = effectiveMethod
+    ? PAYMENT_METHOD_LABEL[effectiveMethod] ?? effectiveMethod
     : null;
 
   return (
@@ -277,18 +293,19 @@ export function ChargeReceiptModal({
             </span>
           </div>
 
-          {/* Payment block (visible when paid) */}
-          {charge.status === "PAID" && (
+          {/* Payment block (visible when paid or partially paid) */}
+          {hasPayments && (
             <>
               <DashedRule />
               <div className="text-caption font-bold uppercase tracking-wider text-zinc-500">
-                Pagamento
+                {statusNormalized === "PARTIALLY_PAID" ? "Pagamento Parcial" : "Pagamento"}
               </div>
               <div className="mt-1 space-y-0.5 text-xs">
-                <KeyValue label="Pago em" value={formatDateTimeBR(charge.paid_at)} />
+                <KeyValue label="Pago em" value={formatDateTimeBR(effectivePaidAt)} />
                 {methodLabel && <KeyValue label="Método" value={methodLabel} />}
-                {charge.paid_amount !== undefined && (
-                  <KeyValue label="Valor pago" value={formatMoneyBR(charge.paid_amount)} />
+                <KeyValue label="Valor pago" value={formatMoneyBR(paidAmountDisplay)} />
+                {(statusNormalized === "PARTIALLY_PAID" || remainingAmount > 0.005) && (
+                  <KeyValue label="Saldo em aberto" value={formatMoneyBR(remainingAmount)} />
                 )}
               </div>
             </>

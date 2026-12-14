@@ -348,8 +348,31 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		rules = r
 	}
 
+	var rentalCfg *rental_charge_config.RentalChargeConfig
+	if isRentalDealType(d.Type) && contractID != "" && s.rentalConfigService != nil && s.rentalConfigService.repo != nil {
+		loadedCfg, err := s.rentalConfigService.repo.GetByContractID(ctx, tenantID, contractID)
+		if err != nil {
+			return nil, fmt.Errorf("load rental charge config: %w", err)
+		}
+		if loadedCfg != nil {
+			rentalCfg = loadedCfg
+			if !loadedCfg.StartDate.IsZero() {
+				startDate = loadedCfg.StartDate
+			}
+			if !loadedCfg.EndDate.IsZero() {
+				endDate = loadedCfg.EndDate
+			}
+			if loadedCfg.DefaultDueDay > 0 {
+				defaultDueDay = loadedCfg.DefaultDueDay
+			}
+			if loadedCfg.AdminFeePercent > 0 {
+				adminFeePct = loadedCfg.AdminFeePercent
+			}
+		}
+	}
+
 	if isRentalDealType(d.Type) {
-		if err := s.appendRentPreview(ctx, out, d, startDate, endDate, defaultDueDay); err != nil {
+		if err := s.appendRentPreview(ctx, out, d, startDate, endDate, defaultDueDay, rentalCfg); err != nil {
 			return nil, err
 		}
 	} else if isSaleDealType(d.Type) {
@@ -426,7 +449,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		}
 	}
 	if isRentalDealType(d.Type) {
-		s.appendRentTransferPreview(out, d, startDate, endDate, adminFeePct, plan)
+		s.appendRentTransferPreview(out, d, startDate, endDate, defaultDueDay, adminFeePct, plan, rentalCfg)
 	}
 	s.appendCommissionPreview(out, d.Value, plan)
 	s.computeTotals(out)
@@ -455,27 +478,37 @@ func (s *FinancialPreviewService) normalizeDates(d *clients.DealDTO) (time.Time,
 	return start, end
 }
 
-func (s *FinancialPreviewService) appendRentPreview(ctx context.Context, out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int) error {
-	firstChargeDate := defaultFirstChargeDate(startDate, defaultDueDay)
-	monthlyCents := int64(math.Round(d.Value * 100))
-	if monthlyCents <= 0 {
-		out.Notes = append(out.Notes, "Valor mensal do deal é zero — nenhuma cobrança será projetada.")
-		return nil
+func (s *FinancialPreviewService) appendRentPreview(ctx context.Context, out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int, rentalCfg *rental_charge_config.RentalChargeConfig) error {
+	var charges []*charge.Charge
+	var err error
+	if rentalCfg != nil {
+		if rentalCfg.MonthlyAmount <= 0 {
+			out.Notes = append(out.Notes, "Valor mensal do deal é zero — nenhuma cobrança será projetada.")
+			return nil
+		}
+		charges, err = s.rentalConfigService.BuildChargesPreviewFromConfig(ctx, rentalCfg)
+	} else {
+		firstChargeDate := defaultFirstChargeDate(startDate, defaultDueDay)
+		monthlyCents := int64(math.Round(d.Value * 100))
+		if monthlyCents <= 0 {
+			out.Notes = append(out.Notes, "Valor mensal do deal é zero — nenhuma cobrança será projetada.")
+			return nil
+		}
+		charges, err = s.rentalConfigService.BuildChargesPreview(
+			ctx,
+			"preview-"+d.ID,
+			d.TenantID,
+			d.CustomerID,
+			d.OwnerID,
+			d.PropertyID,
+			startDate, endDate,
+			firstChargeDate,
+			rental_charge_config.SameMonthProRata,
+			defaultDueDay,
+			monthlyCents,
+			nil, // bundled items: o draft de RENT ainda não é editável na esteira — fica para fase futura
+		)
 	}
-	charges, err := s.rentalConfigService.BuildChargesPreview(
-		ctx,
-		"preview-"+d.ID,
-		d.TenantID,
-		d.CustomerID,
-		d.OwnerID,
-		d.PropertyID,
-		startDate, endDate,
-		firstChargeDate,
-		rental_charge_config.SameMonthProRata,
-		defaultDueDay,
-		monthlyCents,
-		nil, // bundled items: o draft de RENT ainda não é editável na esteira — fica para fase futura
-	)
 	if err != nil {
 		return fmt.Errorf("rent preview build failed: %w", err)
 	}
@@ -485,16 +518,27 @@ func (s *FinancialPreviewService) appendRentPreview(ctx context.Context, out *Fi
 	return nil
 }
 
-func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, adminFeePct float64, plan ResolvedCommissionPlan) {
+func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int, adminFeePct float64, plan ResolvedCommissionPlan, rentalCfg *rental_charge_config.RentalChargeConfig) {
 	monthlyCents := int64(math.Round(d.Value * 100))
+	if rentalCfg != nil && rentalCfg.MonthlyAmount > 0 {
+		monthlyCents = rentalCfg.MonthlyAmount
+	}
 	if monthlyCents <= 0 {
 		return
 	}
 	// Itera os mesmos meses que appendRentPreview emite charges para,
 	// para que a projeção de Transfer fique 1:1 com o calendário.
 	policy := rental_charge_config.DefaultProRataPolicy
-	startMonth := time.Date(startDate.Year(), startDate.Month(), 1, 0, 0, 0, 0, startDate.Location())
-	endMonth := time.Date(endDate.Year(), endDate.Month(), 1, 0, 0, 0, 0, endDate.Location())
+	if rentalCfg != nil && rentalCfg.ProRataPolicy != "" {
+		policy = rentalCfg.ProRataPolicy
+	}
+	loc := startDate.Location()
+	if loc == nil {
+		loc = time.UTC
+	}
+	endInLoc := endDate.In(loc)
+	startMonth := time.Date(startDate.Year(), startDate.Month(), 1, 0, 0, 0, 0, loc)
+	endMonth := time.Date(endInLoc.Year(), endInLoc.Month(), 1, 0, 0, 0, 0, loc)
 	brokerOutstandingCents := int64(0)
 	for _, share := range plan.Shares {
 		brokerOutstandingCents += share.AmountCents
@@ -509,14 +553,23 @@ func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPrevie
 	}
 	carryWasExplained := false
 	for m := startMonth; !m.After(endMonth); m = m.AddDate(0, 1, 0) {
-		gross := monthlyCents
+		monthMonthly := monthlyCents
+		if rentalCfg != nil {
+			asOf := m
+			if defaultDueDay > 0 {
+				asOf = setDayOfMonth(m.Year(), m.Month(), defaultDueDay, startDate.Location())
+			}
+			monthMonthly = rentalCfg.MonthlyAmountFor(asOf)
+		}
+		gross := monthMonthly
 		// Primeiro e último mês são pro-rata — preserva o ajuste mesmo na
 		// projeção do Transfer, para que o operador veja "abril R$ 1.000
-		// (gross) → R$ 900 (net) já com taxa adm".
+		// (gross) → R$ 900 (net) já com taxa adm". Contratos que começam e
+		// terminam no mesmo mês não podem somar o mês inteiro restante.
 		if sameMonth(m, startMonth) {
-			gross = rental_charge_config.CalculateProRataAmount(startDate, monthlyCents, policy)
+			gross = rental_charge_config.CalculateSameMonthProRataAmount(startDate, endDate, monthMonthly, policy)
 		} else if sameMonth(m, endMonth) {
-			gross = rental_charge_config.CalculateLastMonthAmount(endDate, monthlyCents, policy)
+			gross = rental_charge_config.CalculateLastMonthAmount(endDate, monthMonthly, policy)
 		}
 		if gross <= 0 {
 			continue

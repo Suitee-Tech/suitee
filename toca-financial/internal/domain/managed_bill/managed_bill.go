@@ -389,6 +389,53 @@ func (b *ManagedBill) Cancel(actor, reason string, at time.Time, evidence ...Evi
 	return nil
 }
 
+// Reopen restores a previously CANCELLED managed bill back to RESERVED so
+// re-enabling a bundled direct-liquidation item reuses the canonical row
+// bound by uq_finance_managed_bills_transfer_item.
+func (b *ManagedBill) Reopen(actor, creditor, description string, amountCents int64, dueDate time.Time, at time.Time, evidence ...Evidence) error {
+	if b.Status != StatusCancelled {
+		return fmt.Errorf("%w: only CANCELLED bills can be reopened", ErrInvalidTransition)
+	}
+	actor = strings.TrimSpace(actor)
+	creditor = strings.TrimSpace(creditor)
+	description = strings.TrimSpace(description)
+	if actor == "" || creditor == "" || description == "" || amountCents <= 0 || dueDate.IsZero() {
+		return fmt.Errorf("%w: reopen requires actor, creditor, description, positive amount and due_date", ErrInvalidInput)
+	}
+	at = normalizedTime(at)
+	b.Creditor = creditor
+	b.Description = description
+	b.AmountCents = amountCents
+	b.DueDate = civilDate(dueDate)
+	b.Status = StatusReserved
+	b.CancelledBy = ""
+	b.CancelledAt = nil
+	b.CancellationReason = ""
+	b.appendMutation("reopened", actor, at, "", "Reativação automática conforme conta inclusa vinculada.", evidence)
+	return nil
+}
+
+// UpdateUnpaidDetails synchronizes creditor or description changes onto an
+// unpaid bill (RESERVED or APPROVED).
+func (b *ManagedBill) UpdateUnpaidDetails(actor, creditor, description string, at time.Time) (bool, error) {
+	if b.Status != StatusReserved && b.Status != StatusApproved {
+		return false, fmt.Errorf("%w: only unpaid RESERVED or APPROVED bills can update creditor/description", ErrInvalidTransition)
+	}
+	actor = strings.TrimSpace(actor)
+	creditor = strings.TrimSpace(creditor)
+	description = strings.TrimSpace(description)
+	if actor == "" || creditor == "" || description == "" {
+		return false, fmt.Errorf("%w: actor, creditor and description are required", ErrInvalidInput)
+	}
+	if b.Creditor == creditor && b.Description == description {
+		return false, nil
+	}
+	b.Creditor = creditor
+	b.Description = description
+	b.appendMutation("details_updated", actor, normalizedTime(at), "", "Credor/descrição atualizados.", nil)
+	return true, nil
+}
+
 func (b *ManagedBill) appendMutation(action, actor string, at time.Time, reference, reason string, evidence []Evidence) {
 	b.Version++
 	b.UpdatedAt = at
@@ -404,13 +451,18 @@ func (b *ManagedBill) appendMutation(action, actor string, at time.Time, referen
 	b.History = append(b.History, HistoryEntry{Action: action, Actor: actor, At: at, Version: b.Version, Reference: reference, Reason: reason})
 }
 
-func (b *ManagedBill) SameEconomicIdentity(other *ManagedBill) bool {
+func (b *ManagedBill) SameStructuralIdentity(other *ManagedBill) bool {
 	return b != nil && other != nil && b.TenantID == other.TenantID && b.SourceKey == other.SourceKey &&
 		b.SourceTransferID == other.SourceTransferID && b.SourceChargeID == other.SourceChargeID &&
 		b.SourceChargeItemID == other.SourceChargeItemID && b.ContractID == other.ContractID &&
 		b.PropertyID == other.PropertyID && b.OwnerID == other.OwnerID && b.Component == other.Component &&
-		b.Creditor == other.Creditor && b.Description == other.Description && b.AmountCents == other.AmountCents &&
-		b.CompetenceMonth == other.CompetenceMonth && civilDate(b.DueDate).Equal(civilDate(other.DueDate))
+		b.AmountCents == other.AmountCents && b.CompetenceMonth == other.CompetenceMonth &&
+		civilDate(b.DueDate).Equal(civilDate(other.DueDate))
+}
+
+func (b *ManagedBill) SameEconomicIdentity(other *ManagedBill) bool {
+	return b.SameStructuralIdentity(other) &&
+		b.Creditor == other.Creditor && b.Description == other.Description
 }
 
 func normalizedTime(at time.Time) time.Time {

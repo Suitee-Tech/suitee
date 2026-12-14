@@ -348,6 +348,48 @@ func (p *PayoutOrder) RecordFunding(entry FundingEntry) (bool, error) {
 	return true, nil
 }
 
+// RevertChargeFunding strips funding entries linked to a reversed charge and
+// demotes a funding-gated PENDING_REVIEW order back to DRAFT when coverage drops
+// below required. It fails closed on APPROVED or PAID payouts.
+func (p *PayoutOrder) RevertChargeFunding(chargeID, actor, reason string) (bool, error) {
+	chargeID = strings.TrimSpace(chargeID)
+	if chargeID == "" || len(p.FundingEntries) == 0 {
+		return false, nil
+	}
+	kept := make([]FundingEntry, 0, len(p.FundingEntries))
+	var fundedTotal int64
+	removed := false
+	for _, entry := range p.FundingEntries {
+		if entry.ChargeID == chargeID {
+			removed = true
+			continue
+		}
+		kept = append(kept, entry)
+		fundedTotal += entry.AmountCents
+	}
+	if !removed {
+		return false, nil
+	}
+	if p.Status == StatusApproved || p.Status == StatusPaid {
+		return false, ErrInvalidStatus
+	}
+	if p.Status != StatusDraft && p.Status != StatusPendingReview {
+		return false, ErrInvalidStatus
+	}
+	p.FundingEntries = kept
+	p.FundedAmountCents = fundedTotal
+	if p.Status == StatusPendingReview && p.FundingOutstandingCents() > 0 {
+		p.Status = StatusDraft
+	}
+	p.UpdatedAt = time.Now()
+	note := "Cobertura estornada pela reversão da cobrança " + chargeID
+	if strings.TrimSpace(reason) != "" {
+		note += ": " + strings.TrimSpace(reason)
+	}
+	p.addHistory("funding_reverted", strings.TrimSpace(actor), note)
+	return true, nil
+}
+
 // Approve moves PENDING_REVIEW → APPROVED. Approval signals the operator
 // is ready to settle but does NOT call any external API — the actual
 // settlement happens off-platform.

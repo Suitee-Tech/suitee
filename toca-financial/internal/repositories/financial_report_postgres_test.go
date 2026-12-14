@@ -277,6 +277,20 @@ func TestCashFlowCountsCreditNotesAsOutflow(t *testing.T) {
 	}
 }
 
+func TestCashFlowIncludesManagedBillPaymentsAndReversals(t *testing.T) {
+	t.Parallel()
+	query := cashFlowByDaySQL()
+	for _, want := range []string{
+		"outflows_managed_bills",
+		"NULLIF(leg->>'managed_bill_id', '') IS NOT NULL",
+		"NULLIF(entry.metadata->>'cash_flow_source', '') IS NULL",
+	} {
+		if !strings.Contains(query, want) {
+			t.Fatalf("fluxo de caixa não contempla pagamentos de contas administradas (%q ausente)", want)
+		}
+	}
+}
+
 func TestJournalEntryDateFallsBackToCreatedAt(t *testing.T) {
 	t.Parallel()
 	expr := journalEntryDateSQL("entry")

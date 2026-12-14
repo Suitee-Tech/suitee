@@ -25,6 +25,7 @@ import {
  Home,
  Mail,
  MapPin,
+ Pencil,
  Percent,
  Phone,
  Plus,
@@ -127,6 +128,7 @@ export interface RentalDetailViewProps {
  utilityTypeIcon: (type: UtilityAccountType) => ReactNode;
  handleRemoveUtilityAccount: (account: UtilityAccount) => void;
  onLaunchUtilityCharge: (account: UtilityAccount) => void;
+ onEditUtilityAccount?: (account: UtilityAccount) => void;
  deleteUtilityAccountMutation: MutationState;
  adminFeePct: number;
  filteredCharges: any[];
@@ -207,6 +209,7 @@ export function RentalDetailView({
  utilityTypeIcon,
  handleRemoveUtilityAccount,
  onLaunchUtilityCharge,
+ onEditUtilityAccount,
  deleteUtilityAccountMutation,
  adminFeePct,
  filteredCharges,
@@ -435,14 +438,14 @@ export function RentalDetailView({
  <p className="text-sm text-muted-foreground mt-1">Gerencie todas as contas de consumo associadas a este contrato</p>
  </div>
  <Button
-   onClick={() => setActiveModal('vincularConta')}
+   onClick={() => openModal('vincularConta', selectedContract)}
  ><Plus className="w-4 h-4" /> Vincular Conta</Button>
  </div>
 
  {/* Summary Cards */}
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div className="bg-card rounded-xl border border-border p-4 shadow-sm">
- <p className="text-xs text-muted-foreground mb-1">Total Contas Inquilino</p>
+ <p className="text-xs text-muted-foreground mb-1">Inquilino / Imobiliária</p>
  <p className="text-xl font-bold text-foreground">{formatCurrency(utilityStats.tenantTotalCents / 100)}</p>
  <p className="text-caption text-muted-foreground mt-1">{utilityStats.tenantCount} contas vinculadas</p>
  </div>
@@ -499,6 +502,14 @@ export function RentalDetailView({
  <p className="text-xs text-muted-foreground">{account.provider}{account.account_number ? ` — Conta: ${account.account_number}` : ''}</p>
  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
  <span>Responsável: <span className="font-medium text-foreground">{account.responsible_party === 'TENANT' ? 'Inquilino' : account.responsible_party === 'OWNER' ? 'Proprietário' : 'Imobiliária'}</span></span>
+ {account.billing_mode === 'BUNDLED' && account.bundled_item_key && (
+   <span>
+     Item: <span className="font-medium text-foreground">{account.bundled_item_key}</span>
+     {account.responsible_party !== 'OWNER' && typeof account.apply_pro_rata === 'boolean' && (
+       <> · <span className="font-medium text-foreground">{account.apply_pro_rata ? 'Pró-rata ativo' : 'Integral (sem pró-rata)'}</span></>
+     )}
+   </span>
+ )}
  {account.payment_method && (
  <span>Pagamento: <span className="font-medium text-foreground">{account.payment_method}</span></span>
  )}
@@ -523,6 +534,13 @@ export function RentalDetailView({
  size="sm"
  onClick={() => onLaunchUtilityCharge(account)}
  ><Receipt className="size-3.5" /> Lançar mês</Button>
+ )}
+ {perms.chargesWrite && onEditUtilityAccount && (
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => onEditUtilityAccount(account)}
+ ><Pencil className="size-3.5" /> Editar</Button>
  )}
  <Button
  variant="ghost"

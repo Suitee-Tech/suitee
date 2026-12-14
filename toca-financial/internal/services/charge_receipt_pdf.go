@@ -41,7 +41,11 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 	// Header
 	pdf.SetFont("Arial", "B", 18)
 	pdf.SetTextColor(31, 41, 55)
-	pdf.CellFormat(0, 10, "Recibo de Pagamento", "", 1, "L", false, 0, "")
+	title := "Recibo de Pagamento"
+	if c.Status == charge.StatusPartiallyPaid {
+		title = "Recibo de Pagamento Parcial"
+	}
+	pdf.CellFormat(0, 10, title, "", 1, "L", false, 0, "")
 
 	pdf.SetFont("Arial", "", 10)
 	pdf.SetTextColor(100, 116, 139)
@@ -93,11 +97,23 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 	}
 	kv("Contrato:", firstNonEmpty(c.ContractID, "—"))
 	kv("Vencimento:", c.DueDate.Format("02/01/2006"))
-	if c.PaidAt != nil {
-		kv("Pago em:", c.PaidAt.Format("02/01/2006 15:04"))
+	paidAt := c.PaidAt
+	paymentMethod := c.PaymentMethod
+	if (paidAt == nil || paymentMethod == "") && len(c.Payments) > 0 {
+		last := c.Payments[len(c.Payments)-1]
+		if paidAt == nil && !last.PaidAt.IsZero() {
+			t := last.PaidAt
+			paidAt = &t
+		}
+		if paymentMethod == "" {
+			paymentMethod = last.Method
+		}
 	}
-	if c.PaymentMethod != "" {
-		kv("Forma de pagamento:", c.PaymentMethod)
+	if paidAt != nil {
+		kv("Pago em:", paidAt.Format("02/01/2006 15:04"))
+	}
+	if paymentMethod != "" {
+		kv("Forma de pagamento:", paymentMethod)
 	}
 
 	pdf.Ln(4)
@@ -155,13 +171,28 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 	pdf.Line(15, pdf.GetY(), 195, pdf.GetY())
 	pdf.Ln(3)
 
-	pdf.SetFont("Arial", "B", 13)
-	pdf.SetTextColor(15, 118, 110)
-	pdf.CellFormat(120, 9, "Total Pago", "", 0, "L", false, 0, "")
 	paid := c.TotalAmount.Float()
 	if c.PaidAmount != nil {
 		paid = c.PaidAmount.Float()
+	} else if len(c.Payments) > 0 {
+		var cents int64
+		for _, p := range c.Payments {
+			cents += p.AmountCents
+		}
+		paid = float64(cents) / 100
 	}
+	if c.Status == charge.StatusPartiallyPaid {
+		row("Total da Cobrança", c.TotalAmount.Float(), false)
+		remaining := c.TotalAmount.Float() - paid
+		if remaining < 0 {
+			remaining = 0
+		}
+		row("Saldo em Aberto", remaining, false)
+		pdf.Ln(1)
+	}
+	pdf.SetFont("Arial", "B", 13)
+	pdf.SetTextColor(15, 118, 110)
+	pdf.CellFormat(120, 9, "Total Pago", "", 0, "L", false, 0, "")
 	pdf.CellFormat(0, 9, formatBRL(paid), "", 1, "R", false, 0, "")
 
 	// Footer

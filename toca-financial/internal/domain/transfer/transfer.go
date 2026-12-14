@@ -161,6 +161,7 @@ const (
 	OwnerBalanceMovementConsumeReserved OwnerBalanceMovementType = "consume_reserved"
 	OwnerBalanceMovementReleaseReserved OwnerBalanceMovementType = "release_reserved"
 	OwnerBalanceMovementRestoreReserved OwnerBalanceMovementType = "restore_reserved"
+	OwnerBalanceMovementReopenReserved  OwnerBalanceMovementType = "reopen_reserved"
 )
 
 // OwnerBalanceMovement is immutable economic provenance for one ManagedBill.
@@ -606,9 +607,9 @@ func normalizeOwnerBalanceMovement(movement OwnerBalanceMovement) (OwnerBalanceM
 		if movement.PaymentAttemptID == "" {
 			return OwnerBalanceMovement{}, errors.New("restore_reserved movement requires payment_attempt_id")
 		}
-	case OwnerBalanceMovementReleaseReserved:
+	case OwnerBalanceMovementReleaseReserved, OwnerBalanceMovementReopenReserved:
 		if movement.PaymentAttemptID != "" {
-			return OwnerBalanceMovement{}, errors.New("release_reserved movement cannot reference a payment attempt")
+			return OwnerBalanceMovement{}, errors.New("release_reserved/reopen_reserved movement cannot reference a payment attempt")
 		}
 	default:
 		return OwnerBalanceMovement{}, errors.New("invalid owner balance movement type")
@@ -695,6 +696,15 @@ func (t *OwnerTransfer) ExpectedOwnerBalanceForBase(baseTotalCents, baseReserved
 			}
 			currentReserved -= movement.AmountCents
 			state.released = true
+		case OwnerBalanceMovementReopenReserved:
+			if !state.released {
+				return OwnerBalance{}, errors.New("reopen_reserved requires a previously released managed bill")
+			}
+			if state.activeAttempt != "" {
+				return OwnerBalance{}, errors.New("cannot reopen reserve while a payment attempt is consumed")
+			}
+			currentReserved += movement.AmountCents
+			state.released = false
 		}
 		if currentTotal < 0 || currentReserved < 0 || currentReserved > currentTotal {
 			return OwnerBalance{}, errors.New("owner balance movements exceed the allocation-derived reserve")
@@ -732,6 +742,92 @@ func (t *OwnerTransfer) ownerBalanceBase() (int64, int64) {
 		return t.OwnerBalance.TotalCents, t.OwnerBalance.ReservedCents
 	}
 	return 0, 0
+}
+
+// HasConsumedReserve reports whether any payment movement ever consumed
+// reserved owner balance (indicating cash/journal settlements occurred).
+func (t *OwnerTransfer) HasConsumedReserve() bool {
+	if t == nil {
+		return false
+	}
+	for _, m := range t.OwnerBalanceMovements {
+		if m.Type == OwnerBalanceMovementConsumeReserved {
+			return true
+		}
+	}
+	return false
+}
+
+// WasBillReleased reports whether billID currently stands in a released-reserve
+// state from a prior cancellation without a subsequent reopen.
+func (t *OwnerTransfer) WasBillReleased(billID string) bool {
+	if t == nil || strings.TrimSpace(billID) == "" {
+		return false
+	}
+	released := false
+	for _, m := range t.OwnerBalanceMovements {
+		if strings.TrimSpace(m.ManagedBillID) != strings.TrimSpace(billID) {
+			continue
+		}
+		switch m.Type {
+		case OwnerBalanceMovementReleaseReserved:
+			released = true
+		case OwnerBalanceMovementReopenReserved:
+			released = false
+		}
+	}
+	return released
+}
+
+// SynchronizePendingReservedBasis realigns a PENDING (or zero-balance settled)
+// transfer's reserved pocket when bundled account responsibility changes
+// before any managed bill payment occurs.
+func (t *OwnerTransfer) SynchronizePendingReservedBasis(actor string, at time.Time, activeReservedCents int64, note string) (bool, error) {
+	if t == nil || t.OwnerBalance == nil {
+		return false, nil
+	}
+	if t.Status != StatusPending && (!t.SettledWithoutBalance || t.Status != StatusProcessed) {
+		return false, nil
+	}
+	if t.HasConsumedReserve() {
+		return false, ErrOwnerBalanceBaseChanged
+	}
+	if activeReservedCents < 0 || activeReservedCents > t.OwnerBalance.TotalCents {
+		return false, errors.New("reserved balance exceeds total owner payable")
+	}
+	if t.OwnerBalanceBaseReservedCents == activeReservedCents &&
+		t.OwnerBalance.ReservedCents == activeReservedCents &&
+		len(t.OwnerBalanceMovements) == 0 {
+		return false, nil
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	} else {
+		at = at.UTC()
+	}
+	baseTotal := t.OwnerBalanceBaseTotalCents
+	if baseTotal <= 0 {
+		baseTotal = t.OwnerBalance.TotalCents
+	}
+	t.ReopenWithoutPayableBalance(at, note)
+	t.OwnerBalanceBaseTotalCents = baseTotal
+	t.OwnerBalanceBaseReservedCents = activeReservedCents
+	t.OwnerBalanceMovements = nil
+	rebuilt, err := NewOwnerBalance(baseTotal, activeReservedCents, t.OwnerBalance.BlockedCents)
+	if err != nil {
+		return false, err
+	}
+	t.OwnerBalance = &rebuilt
+	t.Calculate()
+	t.SyncNoPayableBalanceState(at)
+	t.UpdatedAt = at
+	t.History = append(t.History, HistoryEntry{
+		At:     at,
+		Action: "reserve_basis_reclassified",
+		Actor:  strings.TrimSpace(actor),
+		Note:   strings.TrimSpace(note),
+	})
+	return true, nil
 }
 
 func amountToCents(amount float64) int64 {

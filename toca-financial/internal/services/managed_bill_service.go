@@ -7,8 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
@@ -147,8 +149,67 @@ func (s *ManagedBillService) EnsureReserved(ctx context.Context, in managed_bill
 			return err
 		}
 		if existing != nil {
+			if existing.Status == managed_bill.StatusCancelled {
+				if !existing.SameStructuralIdentity(candidate) {
+					return fmt.Errorf("managed bill source key reused with different economic data: %w", managed_bill.ErrAlreadyExists)
+				}
+				expectedBillVersion := existing.Version
+				reopenAt := normalizedManagedBillTime(time.Time{})
+				if item.WasBillReleased(existing.ID) {
+					expectedTransferVersion := item.UpdatedAt
+					movementID := events.DeriveNotificationID("managed_bill.reopen", candidate.TenantID, existing.ID, fmt.Sprintf("v%d", expectedBillVersion))
+					changed, moveErr := item.ApplyOwnerBalanceMovement(transfer.OwnerBalanceMovement{
+						ID:            movementID,
+						ManagedBillID: existing.ID,
+						Type:          transfer.OwnerBalanceMovementReopenReserved,
+						AmountCents:   existing.AmountCents,
+						Actor:         candidate.ReservedBy,
+						At:            reopenAt,
+					})
+					if moveErr != nil {
+						return moveErr
+					}
+					if changed {
+						if err := s.persistTransfer(txCtx, item, expectedTransferVersion); err != nil {
+							return err
+						}
+					}
+				}
+				activeReserved, err := s.repo.SumActiveReservedCentsByTransfer(txCtx, candidate.TenantID, candidate.SourceTransferID)
+				if err != nil {
+					return err
+				}
+				if activeReserved < 0 || activeReserved+candidate.AmountCents > item.OwnerBalance.ReservedCents {
+					return ErrManagedBillReserveOverallocated
+				}
+				if err := existing.Reopen(candidate.ReservedBy, candidate.Creditor, candidate.Description, candidate.AmountCents, candidate.DueDate, reopenAt); err != nil {
+					return err
+				}
+				if err := s.persistBill(txCtx, existing, expectedBillVersion); err != nil {
+					return err
+				}
+				complete, err := s.coverageComplete(txCtx, item)
+				if err != nil {
+					return err
+				}
+				result = &ManagedBillMutationResult{Bill: existing, BalanceBefore: before, BalanceAfter: managedBillBalanceSnapshot(item), CoverageComplete: complete}
+				return nil
+			}
 			if !existing.SameEconomicIdentity(candidate) {
-				return fmt.Errorf("managed bill source key reused with different economic data: %w", managed_bill.ErrAlreadyExists)
+				if (existing.Status == managed_bill.StatusReserved || existing.Status == managed_bill.StatusApproved) && existing.SameStructuralIdentity(candidate) {
+					expectedBillVersion := existing.Version
+					changed, updErr := existing.UpdateUnpaidDetails(candidate.ReservedBy, candidate.Creditor, candidate.Description, time.Now().UTC())
+					if updErr != nil {
+						return updErr
+					}
+					if changed {
+						if err := s.persistBill(txCtx, existing, expectedBillVersion); err != nil {
+							return err
+						}
+					}
+				} else {
+					return fmt.Errorf("managed bill source key reused with different economic data: %w", managed_bill.ErrAlreadyExists)
+				}
 			}
 			complete, err := s.coverageComplete(txCtx, item)
 			if err != nil {
@@ -305,6 +366,93 @@ func (s *ManagedBillService) Pay(ctx context.Context, tenantID, id, actor string
 		return nil
 	})
 	return result, err
+}
+
+// CancelForChargeReversal cancels an unpaid managed bill (RESERVED or APPROVED)
+// when its funding source charge is reversed. It fails closed on PAID or
+// RECONCILED bills and reopens a SettledWithoutBalance transfer before releasing
+// the reserved slice.
+func (s *ManagedBillService) CancelForChargeReversal(ctx context.Context, tenantID, id, actor, reason string) error {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		actor = "system:charge-reverse"
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "Estorno da cobrança de origem"
+	}
+	return s.runManagedBillTx(ctx, func(txCtx context.Context) error {
+		bill, item, err := s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := s.lockTransfer(txCtx, tenantID, item.ID); err != nil {
+			return err
+		}
+		bill, item, err = s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if bill.Status == managed_bill.StatusCancelled {
+			return nil
+		}
+		if bill.Status == managed_bill.StatusPaid || bill.Status == managed_bill.StatusReconciled {
+			return fmt.Errorf("%w: conta administrada vinculada (%s) já está %s", charge.ErrInvalidState, bill.Description, bill.Status)
+		}
+		if item.Status == transfer.StatusProcessed && !item.SettledWithoutBalance {
+			return fmt.Errorf("%w: repasse vinculado (%s) já foi processado", charge.ErrInvalidState, item.ID)
+		}
+		cancelledAt := normalizedManagedBillTime(time.Now().UTC())
+		if cancelledAt.Before(bill.ReservedAt) {
+			cancelledAt = bill.ReservedAt
+		}
+		expectedBillVersion := bill.Version
+		expectedTransferVersion := item.UpdatedAt
+		transferChanged := false
+		if item.Status == transfer.StatusProcessed && item.SettledWithoutBalance {
+			if !item.ReopenWithoutPayableBalance(cancelledAt, reason) {
+				return fmt.Errorf("%w: não foi possível reabrir o repasse sem saldo (%s)", charge.ErrInvalidState, item.ID)
+			}
+			transferChanged = true
+		}
+		if err := bill.Cancel(actor, reason, cancelledAt); err != nil {
+			return fmt.Errorf("%w: %v", charge.ErrInvalidState, err)
+		}
+		if item.Status != transfer.StatusCancelled && item.OwnerBalance != nil {
+			movementID := events.DeriveNotificationID("managed_bill.cancel", tenantID, bill.ID, reason)
+			moved, err := item.ApplyOwnerBalanceMovement(transfer.OwnerBalanceMovement{
+				ID:            movementID,
+				ManagedBillID: bill.ID,
+				Type:          transfer.OwnerBalanceMovementReleaseReserved,
+				AmountCents:   bill.AmountCents,
+				Actor:         actor,
+				At:            cancelledAt,
+			})
+			if err != nil {
+				return err
+			}
+			if moved {
+				transferChanged = true
+			}
+		}
+		if transferChanged {
+			if err := s.persistTransfer(txCtx, item, expectedTransferVersion); err != nil {
+				return err
+			}
+		}
+		if err := s.persistBill(txCtx, bill, expectedBillVersion); err != nil {
+			return err
+		}
+		audit.Record(txCtx, audit.Entry{
+			Action:     "managed_bill.cancelled",
+			EntityType: "ManagedBill",
+			EntityID:   bill.ID,
+			Before:     map[string]any{"status": "ACTIVE"},
+			After:      map[string]any{"status": string(bill.Status)},
+			Metadata:   map[string]any{"path": "CancelForChargeReversal", "reason": reason, "source_charge_id": bill.SourceChargeID},
+		})
+		return nil
+	})
 }
 
 func (s *ManagedBillService) Reconcile(ctx context.Context, tenantID, id, actor string, expectedVersion int64, reference string, reconciledAt time.Time) (*ManagedBillMutationResult, error) {

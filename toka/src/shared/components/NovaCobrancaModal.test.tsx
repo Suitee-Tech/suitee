@@ -137,4 +137,60 @@ describe("NovaCobrancaModal (edit)", () => {
       },
     ]);
   });
+
+  it("preserva allocation_type e creditor_name e envia line_items=[] ao remover todos os itens", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    renderInRouter(
+      <NovaCobrancaModal
+        mode="edit"
+        initial={{
+          ...baseInitial,
+          amount: 800,
+          line_items: [
+            {
+              id: "item-seguro",
+              description: "Seguro Fiança",
+              amount_cents: 80000,
+              source_type: "rental_bundled_item",
+              source_id: "seguro_fianca",
+              economic_owner_id: "o1",
+              settlement_mode: "liquidacao_direta",
+              rule_version_id: "rule-1",
+              allocation_type: "owner_payable",
+              creditor_name: "Porto Seguro",
+            },
+          ],
+        }}
+        contracts={CONTRACTS}
+        properties={PROPERTIES}
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /salvar alterações/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].line_items).toEqual([
+      {
+        id: "item-seguro",
+        description: "Seguro Fiança",
+        amount_cents: 80000,
+        source_type: "rental_bundled_item",
+        source_id: "seguro_fianca",
+        economic_owner_id: "o1",
+        settlement_mode: "liquidacao_direta",
+        rule_version_id: "rule-1",
+        allocation_type: "owner_payable",
+        creditor_name: "Porto Seguro",
+      },
+    ]);
+
+    await user.click(screen.getByRole("button", { name: /remover item/i }));
+    fireEvent.change(screen.getByLabelText(/valor \(r\$\)/i), { target: { value: "50000" } });
+    await user.click(screen.getByRole("button", { name: /salvar alterações/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1][0].line_items).toEqual([]);
+    expect(onSave.mock.calls[1][0].amount).toBe(500);
+  });
 });

@@ -1186,6 +1186,45 @@ func (s *TransferService) Cancel(ctx context.Context, tenantID, id, actor, actor
 	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
 }
 
+// CancelForChargeReversal cancels an owner transfer created by a charge whose
+// payment is being reversed. It fails closed once the transfer is PROCESSED
+// with actual cash settlement, but reopens SettledWithoutBalance transfers so
+// they cancel cleanly.
+func (s *TransferService) CancelForChargeReversal(ctx context.Context, tenantID, id, actor, actorLabel, reason string) error {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if t == nil || t.Status == transfer.StatusCancelled {
+		return nil
+	}
+	if t.Status == transfer.StatusProcessed && !t.SettledWithoutBalance {
+		return fmt.Errorf("%w: repasse ao proprietário (%s) já foi processado", charge.ErrInvalidState, t.ID)
+	}
+	beforeStatus := t.Status
+	expectedVersion := t.UpdatedAt
+	if t.Status == transfer.StatusProcessed && t.SettledWithoutBalance {
+		if !t.ReopenWithoutPayableBalance(time.Now().UTC(), reason) {
+			return fmt.Errorf("%w: não foi possível reabrir o repasse sem saldo (%s)", charge.ErrInvalidState, t.ID)
+		}
+	}
+	if err := t.Cancel(actor, actorLabel, reason); err != nil {
+		return fmt.Errorf("%w: %v", charge.ErrInvalidState, err)
+	}
+	if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "transfer.cancelled",
+		EntityType: "OwnerTransfer",
+		EntityID:   t.ID,
+		Before:     map[string]any{"status": string(beforeStatus)},
+		After:      map[string]any{"status": string(t.Status)},
+		Metadata:   map[string]any{"path": "CancelForChargeReversal", "reason": reason, "source_charge_id": t.SourceChargeID},
+	})
+	return nil
+}
+
 // Process marca o repasse como processed (banco confirmou crédito ao
 // owner). Publica transfer.processed para que toca-comm notifique o
 // owner via portal/email e o frontend atualize Meus Repasses (#461).

@@ -51,8 +51,10 @@ import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
   ensureSuperDocTheme,
+  localizeSuperDocUi,
   resetSuperDocScrollToTop,
   SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_UI_CONFIG,
   SUPERDOC_VIEWING_UI_CONFIG,
   SUPERDOC_ZOOM_CONFIG,
@@ -972,21 +974,40 @@ export function ContractTab({
           })
         : await createContractFromDeal(dealDetails.id, req);
       if (created) {
-        if (isRentalDeal && !regenerating) {
+        if (isRentalDeal) {
+          const rentalConfigPayload = {
+            contract_id: created.id,
+            tenant_party_id: dealDetails.customer_id,
+            owner_id: dealDetails.owner_id,
+            property_id: dealDetails.property_id,
+            start_date: startDateIso,
+            end_date: endDateIso || startDateIso,
+            first_charge_date: new Date(`${firstChargeDate}T00:00:00Z`).toISOString(),
+            first_charge_type: firstChargeType,
+            default_due_day: defaultDueDay,
+            monthly_amount: dealDetails.value || 0,
+          };
           try {
-            await rentalChargeConfigService.create({
-              contract_id: created.id,
-              tenant_party_id: dealDetails.customer_id,
-              owner_id: dealDetails.owner_id,
-              property_id: dealDetails.property_id,
-              start_date: startDateIso,
-              end_date: endDateIso || startDateIso,
-              first_charge_date: new Date(`${firstChargeDate}T00:00:00Z`).toISOString(),
-              first_charge_type: firstChargeType,
-              default_due_day: defaultDueDay,
-              monthly_amount: dealDetails.value || 0,
-            });
+            if (regenerating) {
+              const existingCfg = await rentalChargeConfigService.getByContractId(created.id).catch(() => null);
+              if (!existingCfg) {
+                await rentalChargeConfigService.create(rentalConfigPayload);
+              } else if (!existingCfg.first_charge_paid) {
+                await rentalChargeConfigService.update(existingCfg.id, {
+                  first_charge_date: rentalConfigPayload.first_charge_date,
+                  default_due_day: rentalConfigPayload.default_due_day,
+                  first_charge_type: rentalConfigPayload.first_charge_type,
+                  start_date: rentalConfigPayload.start_date,
+                  end_date: rentalConfigPayload.end_date,
+                  monthly_amount: rentalConfigPayload.monthly_amount,
+                });
+              }
+            } else {
+              await rentalChargeConfigService.create(rentalConfigPayload);
+            }
             queryClient.removeQueries({ queryKey: rentalPlanCacheKey });
+            queryClient.invalidateQueries({ queryKey: ["financial-preview"] });
+            queryClient.invalidateQueries({ queryKey: ["contract-operational-data"] });
           } catch (e: any) {
             toast.warning(
               e?.response?.data?.error ||
@@ -1526,12 +1547,15 @@ export function ContractTab({
                   isInternal={true}
                   hideToolbar={false}
                   contained={true}
+                  measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
                   ui={SUPERDOC_UI_CONFIG}
                   uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
                   zoom={SUPERDOC_ZOOM_CONFIG}
                   onReady={() => {
+                    const host = document.querySelector<HTMLElement>('[data-superdoc-host="contract-tab-preview"]');
                     void ensureSuperDocTheme();
-                    resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="contract-tab-preview"]'));
+                    resetSuperDocScrollToTop(host);
+                    localizeSuperDocUi(host);
                   }}
                   className="h-full w-full"
                 />
@@ -1807,12 +1831,15 @@ export function ContractTab({
                     documentMode="viewing"
                     allowSelectionInViewMode={true}
                     contained={true}
+                    measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
                     ui={SUPERDOC_VIEWING_UI_CONFIG}
                     uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
                     zoom={SUPERDOC_ZOOM_CONFIG}
                     onReady={() => {
+                      const host = document.querySelector<HTMLElement>('[data-superdoc-host="contract-tab-viewing"]');
                       void ensureSuperDocTheme();
-                      resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="contract-tab-viewing"]'));
+                      resetSuperDocScrollToTop(host);
+                      localizeSuperDocUi(host);
                     }}
                     className="h-full w-full"
                   />

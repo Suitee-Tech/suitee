@@ -622,6 +622,20 @@ func TestBrokerGetMe_SucessoENotFound(t *testing.T) {
 		t.Fatalf("esperado 404 para corretor ausente, got %d", w404.Code)
 	}
 
+	wOptional := doRequest(r, http.MethodGet, "/brokers/me?optional=1", nil, "tenant-1", "other-acc")
+	if wOptional.Code != http.StatusOK {
+		t.Fatalf("esperado 200 com ?optional=1 para corretor ausente, got %d: %s", wOptional.Code, wOptional.Body.String())
+	}
+	var optionalEnv struct {
+		Data interface{} `json:"data"`
+	}
+	if err := json.Unmarshal(wOptional.Body.Bytes(), &optionalEnv); err != nil {
+		t.Fatalf("unmarshal optional response: %v", err)
+	}
+	if optionalEnv.Data != nil {
+		t.Fatalf("esperado data nil com ?optional=1 quando corretor está ausente, got %#v", optionalEnv.Data)
+	}
+
 	w403 := doRequest(r, http.MethodGet, "/brokers/me", nil, "tenant-1", "")
 	if w403.Code != http.StatusForbidden {
 		t.Fatalf("esperado 403 sem account, got %d", w403.Code)

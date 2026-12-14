@@ -165,4 +165,16 @@ describe("ProfileTab — qualificação do corretor e CRECI", () => {
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.updateMyQualification).not.toHaveBeenCalled();
   });
+
+  it("consulta /brokers/me?optional=1 sem disparar getById extra quando resposta retorna data null", async () => {
+    mocks.getRouletteConfig.mockResolvedValue({});
+    mocks.getMyBroker.mockResolvedValue({ data: { data: null } });
+
+    render(<ProfileTab onChange={vi.fn()} />);
+
+    const creciInput = await screen.findByLabelText("CRECI");
+    await waitFor(() => expect(creciInput).toHaveValue(""));
+    expect(mocks.getMyBroker).toHaveBeenCalledWith({ optional: true });
+    expect(mocks.getById).not.toHaveBeenCalled();
+  });
 });

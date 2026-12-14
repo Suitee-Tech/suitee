@@ -13,6 +13,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
@@ -43,6 +44,11 @@ var (
 // precisar do TransferService real.
 type chargeTransferHook interface {
 	EnsureMonthlyForChargePaid(ctx context.Context, c *charge.Charge) error
+}
+
+type chargeTransferReverser interface {
+	ValidateChargeReversal(ctx context.Context, c *charge.Charge) error
+	ReverseChargeSettlement(ctx context.Context, c *charge.Charge, actor, actorLabel, reason string) error
 }
 
 // chargeVersionedRepository is implemented by PostgreSQL without widening
@@ -115,9 +121,10 @@ type ChargeService struct {
 	txService           *TransactionService
 	collectionResolver  chargeCollectionResolver
 	allocationResolver  chargePaymentAllocationResolver
-	paymentJournal      *JournalService
-	saleFunding         *SaleCommissionFundingService
-	invoiceReservations chargeInvoiceReservationLookup
+	paymentJournal       *JournalService
+	saleFunding          *SaleCommissionFundingService
+	rentalIntermediation *RentalIntermediationService
+	invoiceReservations  chargeInvoiceReservationLookup
 	db                  *database.PostgresDB
 	paymentTx           chargePaymentTxRunner
 	// paymentAudit is injectable only to make commit/rollback semantics
@@ -341,6 +348,12 @@ func (s *ChargeService) SetPaymentAllocationResolver(r chargePaymentAllocationRe
 // but this dependency is absent.
 func (s *ChargeService) SetPaymentJournal(j *JournalService) {
 	s.paymentJournal = j
+}
+
+// SetRentalIntermediation wires first-rent intermediation funding rollback
+// when a paid rent charge is reversed.
+func (s *ChargeService) SetRentalIntermediation(r *RentalIntermediationService) {
+	s.rentalIntermediation = r
 }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
@@ -1048,32 +1061,218 @@ func (s *ChargeService) reconcileCollection(ctx context.Context, c *charge.Charg
 	}
 }
 
-// Reverse transita PAID → REVERSED para estorno contábil de charge paga.
+// Reverse transita PAID ou PARTIALLY_PAID → REVERSED para estorno contábil
+// transacional: valida travas fail-closed de liquidação (repasse processado,
+// conta administrada paga, comissão/ordem aprovada ou paga), cancela contas
+// administradas não pagas e repasses em aberto/sem saldo, estorna o razão de
+// pagamentos, desfaz lastro de comissões e atualiza a cobrança por CAS.
 func (s *ChargeService) Reverse(ctx context.Context, tenantID, id, reason string) (*charge.Charge, error) {
-	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if s.paymentTx != nil && database.TxFromCtx(ctx) == nil {
+		var reversed *charge.Charge
+		var beforeStatus charge.Status
+		var changed bool
+		err := s.paymentTx(ctx, func(txCtx context.Context) error {
+			var err error
+			reversed, beforeStatus, changed, err = s.reverseInTx(txCtx, tenantID, id, reason)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			s.recordReverseAudit(ctx, reversed, beforeStatus, reason)
+		}
+		return reversed, nil
+	}
+	reversed, beforeStatus, changed, err := s.reverseInTx(ctx, tenantID, id, reason)
 	if err != nil {
 		return nil, err
 	}
+	if changed && (s.db == nil || database.TxFromCtx(ctx) != nil) {
+		s.recordReverseAudit(ctx, reversed, beforeStatus, reason)
+	}
+	return reversed, nil
+}
+
+func (s *ChargeService) reverseInTx(ctx context.Context, tenantID, id, reason string) (*charge.Charge, charge.Status, bool, error) {
+	var c *charge.Charge
+	var err error
+	if database.TxFromCtx(ctx) != nil {
+		if lockingRepo, ok := s.repo.(chargeLockingRepository); ok {
+			c, err = lockingRepo.GetByIDForUpdate(ctx, tenantID, id)
+		} else {
+			c, err = s.repo.GetByID(ctx, tenantID, id)
+		}
+	} else {
+		c, err = s.repo.GetByID(ctx, tenantID, id)
+	}
+	if err != nil {
+		return nil, "", false, err
+	}
 	if c == nil {
-		return nil, charge.ErrChargeNotFound
+		return nil, "", false, charge.ErrChargeNotFound
 	}
 	beforeStatus := c.Status
 	if beforeStatus == charge.StatusReversed {
 		// Idempotent retry: terminal state was already persisted and audited.
-		return c, nil
+		return c, beforeStatus, false, nil
+	}
+	if beforeStatus != charge.StatusPaid && beforeStatus != charge.StatusPartiallyPaid {
+		return nil, "", false, fmt.Errorf("%w: only PAID or PARTIALLY_PAID charges can be reversed (current: %s)", charge.ErrInvalidState, beforeStatus)
 	}
 	expectedVersion := c.UpdatedAt
+	if tx := database.TxFromCtx(ctx); tx != nil && strings.TrimSpace(c.ContractID) != "" {
+		key := tenantID + ":charge:" + c.ContractID
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key); err != nil {
+			return nil, "", false, fmt.Errorf("lock charge contract for reversal: %w", err)
+		}
+	}
+
+	actorID, _ := pkgcontext.GetAccountID(ctx)
+	if strings.TrimSpace(actorID) == "" {
+		actorID = "system:charge-reverse"
+	}
+	actorLabel, _ := pkgcontext.GetUserName(ctx)
+	if strings.TrimSpace(actorLabel) == "" {
+		actorLabel = "Sistema"
+	}
+	effectiveReason := strings.TrimSpace(reason)
+	if effectiveReason == "" {
+		effectiveReason = "Estorno operacional da cobrança"
+	}
+	reversedAt := time.Now().UTC().Truncate(time.Microsecond)
+
+	// 1. Validate transfer / managed-bill settlement gates before mutating any state.
+	reverser, hasReverser := s.transferHook.(chargeTransferReverser)
+	if !hasReverser && s.db != nil && (c.Type == charge.TypeRent || c.Type == charge.TypeSale) && strings.TrimSpace(c.OwnerID) != "" {
+		return nil, "", false, errors.New("transfer hook is required to reverse a paid rent or sale charge")
+	}
+	if hasReverser {
+		if err := reverser.ValidateChargeReversal(ctx, c); err != nil {
+			return nil, "", false, err
+		}
+	}
+
+	// 2. Fail closed on settled brokerage obligations and revert funding slices.
+	if c.Type == charge.TypeSale && hasSaleCommissionPool(c) {
+		if s.saleFunding == nil {
+			if s.db != nil {
+				return nil, "", false, errors.New("sale commission funding service is required to reverse a funded sale charge")
+			}
+		} else if err := s.saleFunding.RevertChargeFunding(ctx, c, actorID, effectiveReason); err != nil {
+			return nil, "", false, err
+		}
+	}
+
+	var rentalCfg *rental_charge_config.RentalChargeConfig
+	if s.rentalConfigRepo != nil && c.Type == charge.TypeRent && strings.TrimSpace(c.ContractID) != "" {
+		rentalCfg, err = s.rentalConfigRepo.GetByContractID(ctx, tenantID, c.ContractID)
+		if err != nil {
+			return nil, "", false, fmt.Errorf("load rental charge config during reversal: %w", err)
+		}
+	}
+	if s.rentalIntermediation != nil && c.Type == charge.TypeRent && strings.TrimSpace(c.ContractID) != "" {
+		if err := s.rentalIntermediation.RevertChargeFunding(ctx, tenantID, c.ContractID, c.ID, actorID, effectiveReason); err != nil {
+			return nil, "", false, err
+		}
+	} else if s.db != nil && rentalCfg != nil && rentalCfg.IntermediationPlan != nil {
+		for _, entry := range rentalCfg.IntermediationPlan.FundingEntries {
+			if entry.ChargeID == c.ID {
+				return nil, "", false, errors.New("rental intermediation service is required to reverse funded intermediation")
+			}
+		}
+	}
+
+	// 3. Cancel unpaid ManagedBills and unbanked/no-balance OwnerTransfer.
+	if hasReverser {
+		if err := reverser.ReverseChargeSettlement(ctx, c, actorID, actorLabel, effectiveReason); err != nil {
+			return nil, "", false, err
+		}
+	}
+
+	// 4. Reverse allocated payment journal entries (including repair entries).
+	for _, payment := range c.Payments {
+		if len(payment.Allocations) > 0 && s.paymentJournal == nil {
+			if s.db != nil {
+				return nil, "", false, errors.New("payment journal is required to reverse an allocated payment")
+			}
+			continue
+		}
+		if s.paymentJournal == nil {
+			continue
+		}
+		for _, sourcePrefix := range []string{"charge.payment.journal", "charge.payment.journal.repair"} {
+			sourceID := events.DeriveNotificationID(sourcePrefix, tenantID, c.ID, payment.ID)
+			entry, err := s.paymentJournal.GetBySourceEventID(ctx, tenantID, sourceID)
+			if err != nil {
+				return nil, "", false, fmt.Errorf("load charge payment journal: %w", err)
+			}
+			if entry != nil && entry.Status == journal.StatusPosted {
+				if _, err := s.paymentJournal.ReverseAt(ctx, entry.ID, tenantID, effectiveReason, actorID, reversedAt); err != nil {
+					return nil, "", false, fmt.Errorf("reverse charge payment journal %s: %w", entry.ID, err)
+				}
+			}
+		}
+	}
+
+	// 5. Reset FirstChargePaid when reversing the first paid rental charge and no
+	// other PAID charge remains on the contract.
+	if rentalCfg != nil && rentalCfg.FirstChargePaid {
+		ay, am, ad := c.DueDate.Date()
+		by, bm, bd := rentalCfg.FirstChargeDate.Date()
+		if ay == by && am == bm && ad == bd {
+			paidOthers, _, listErr := s.repo.List(ctx, tenantID, c.ContractID, string(charge.StatusPaid), "", 50, 0)
+			if listErr != nil {
+				return nil, "", false, fmt.Errorf("check remaining paid charges: %w", listErr)
+			}
+			hasOtherPaid := false
+			for _, other := range paidOthers {
+				if other != nil && other.ID != c.ID {
+					hasOtherPaid = true
+					break
+				}
+			}
+			if !hasOtherPaid {
+				rentalCfg.FirstChargePaid = false
+				if err := s.rentalConfigRepo.Update(ctx, rentalCfg); err != nil {
+					return nil, "", false, fmt.Errorf("reset first rental charge paid flag: %w", err)
+				}
+			}
+		}
+	}
+
+	// 6. Reverse linked receivable Transaction when source_event_id matches.
+	if s.txService != nil && strings.TrimSpace(c.SourceEventID) != "" {
+		if _, err := s.txService.ReverseReceivableBySourceEventID(ctx, tenantID, c.ContractID, c.SourceEventID, effectiveReason, actorID); err != nil {
+			return nil, "", false, fmt.Errorf("reverse linked receivable transaction: %w", err)
+		}
+	}
+
+	// 7. Transition the Charge entity itself last, right before CAS persistence.
 	if err := c.Reverse(reason); err != nil {
-		return nil, err
+		return nil, "", false, err
 	}
 	updated, err := updateChargeIfCurrent(ctx, s.repo, c, expectedVersion)
 	if err != nil {
-		return nil, err
+		return nil, "", false, err
 	}
 	if !updated {
-		return nil, charge.ErrConcurrentModification
+		return nil, "", false, charge.ErrConcurrentModification
 	}
-	audit.Record(ctx, audit.Entry{
+	// G4: estorno também tira a cobrança do caso (ela deixa de ser dívida).
+	s.reconcileCollection(ctx, c)
+	return c, beforeStatus, true, nil
+}
+
+func (s *ChargeService) recordReverseAudit(ctx context.Context, c *charge.Charge, beforeStatus charge.Status, reason string) {
+	if c == nil {
+		return
+	}
+	record := audit.Record
+	if s.paymentAudit != nil {
+		record = s.paymentAudit
+	}
+	record(ctx, audit.Entry{
 		Action:     "charge.reversed",
 		EntityType: "Charge",
 		EntityID:   c.ID,
@@ -1081,9 +1280,6 @@ func (s *ChargeService) Reverse(ctx context.Context, tenantID, id, reason string
 		After:      map[string]any{"status": string(c.Status)},
 		Metadata:   map[string]any{"path": "Reverse", "reason": reason},
 	})
-	// G4: estorno também tira a cobrança do caso (ela deixa de ser dívida).
-	s.reconcileCollection(ctx, c)
-	return c, nil
 }
 
 func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {

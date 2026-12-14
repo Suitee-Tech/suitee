@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeAll } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeAll, afterEach } from "vitest";
+import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // O wizard importa serviços que constroem um cliente HTTP no import. Em modo
@@ -13,6 +13,7 @@ vi.mock("../services/rentalChargeConfig.service", () => ({
 }));
 vi.mock("../services/saleBillingPlan.service", () => ({
   saleBillingPlanService: {
+    getByContractId: vi.fn().mockResolvedValue(null),
     getDraft: vi.fn().mockResolvedValue(null),
     create: vi.fn(),
     upsertDraft: vi.fn(),
@@ -20,7 +21,10 @@ vi.mock("../services/saleBillingPlan.service", () => ({
 }));
 
 import { BillingPlanWizard } from "./BillingPlanWizard";
+import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import { saleBillingPlanService } from "../services/saleBillingPlan.service";
+
+afterEach(() => cleanup());
 
 beforeAll(() => {
   // jsdom não implementa as APIs de ponteiro/scroll que o Radix Dialog (Sheet) usa.
@@ -126,5 +130,156 @@ describe("BillingPlanWizard — máscara de moeda nos valores da venda", () => {
     expect(saleBillingPlanService.create).not.toHaveBeenCalled();
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BillingPlanWizard — composição mensal da locação e pró-rata por item", () => {
+  it("aplica pró-rata por padrão em Condomínio e cobrança integral em Seguro Fiança / Seguro Incêndio, permitindo ajuste", async () => {
+    vi.mocked(rentalChargeConfigService.getByContractId).mockResolvedValueOnce({
+      id: "cfg-rent-1",
+      contract_id: "contract-rent-1",
+      tenant_id: "t-1",
+      property_id: "p-1",
+      tenant_party_id: "tp-1",
+      owner_id: "o-1",
+      start_date: "2026-12-13",
+      end_date: "2029-06-12",
+      first_charge_date: "2027-01-09",
+      first_charge_type: "same_month_pro_rata",
+      default_due_day: 10,
+      monthly_amount: 320_000,
+      first_charge_paid: false,
+      monthly_product_revision: 0,
+      bundled_items: [],
+      created_at: "2026-12-13T00:00:00Z",
+      updated_at: "2026-12-13T00:00:00Z",
+    });
+    vi.mocked(rentalChargeConfigService.updateBundledItems).mockResolvedValueOnce({
+      config: {} as any,
+      charges_created: 3,
+    });
+
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <BillingPlanWizard
+        contractId="contract-rent-1"
+        contractType="RENT"
+        defaultMonthlyAmount={3200}
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Condomínio" })).toBeEnabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Condomínio" }));
+    fireEvent.click(screen.getByRole("button", { name: "Seguro Fiança" }));
+    fireEvent.click(screen.getByRole("button", { name: "Seguro Incêndio" }));
+
+    const proRataCondo = screen.getByLabelText("Aplicar pró-rata no item 1") as HTMLInputElement;
+    const proRataFianca = screen.getByLabelText("Aplicar pró-rata no item 2") as HTMLInputElement;
+    const proRataIncendio = screen.getByLabelText("Aplicar pró-rata no item 3") as HTMLInputElement;
+
+    expect(proRataCondo.checked).toBe(true);
+    expect(proRataFianca.checked).toBe(false);
+    expect(proRataIncendio.checked).toBe(false);
+
+    // Usuário decide ativar pró-rata no Seguro Incêndio se for o caso do contrato
+    fireEvent.click(proRataIncendio);
+    expect(proRataIncendio.checked).toBe(true);
+
+    const amountInputs = screen.getAllByPlaceholderText("R$ 0,00") as HTMLInputElement[];
+    fireEvent.change(amountInputs[0], { target: { value: "30000" } });
+    fireEvent.change(amountInputs[1], { target: { value: "8000" } });
+    fireEvent.change(amountInputs[2], { target: { value: "4500" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar composição" }));
+
+    await waitFor(() => {
+      expect(rentalChargeConfigService.updateBundledItems).toHaveBeenCalledWith("cfg-rent-1", [
+        expect.objectContaining({ key: "condominio", amount_cents: 30_000, enabled: true, apply_pro_rata: true }),
+        expect.objectContaining({ key: "seguro_fianca", amount_cents: 8_000, enabled: true, apply_pro_rata: false }),
+        expect.objectContaining({ key: "seguro_incendio", amount_cents: 4_500, enabled: true, apply_pro_rata: true }),
+      ]);
+    });
+  });
+
+  it("gera chaves únicas custom_N ao remover e adicionar item personalizado", async () => {
+    vi.mocked(rentalChargeConfigService.getByContractId).mockResolvedValueOnce({
+      id: "cfg-rent-2",
+      contract_id: "contract-rent-2",
+      tenant_id: "t-1",
+      property_id: "p-1",
+      tenant_party_id: "tp-1",
+      owner_id: "o-1",
+      start_date: "2026-12-13",
+      end_date: "2029-06-12",
+      first_charge_date: "2027-01-09",
+      first_charge_type: "same_month_pro_rata",
+      default_due_day: 10,
+      monthly_amount: 300_000,
+      first_charge_paid: false,
+      monthly_product_revision: 0,
+      bundled_items: [],
+      created_at: "2026-12-13T00:00:00Z",
+      updated_at: "2026-12-13T00:00:00Z",
+    });
+    vi.mocked(rentalChargeConfigService.updateBundledItems).mockResolvedValueOnce({
+      config: {} as any,
+      charges_created: 1,
+    });
+
+    render(
+      <BillingPlanWizard contractId="contract-rent-2" contractType="RENT" defaultMonthlyAmount={3000} onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Item personalizado" })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Item personalizado" }));
+    fireEvent.click(screen.getByRole("button", { name: "Item personalizado" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remover item 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Item personalizado" }));
+
+    const amountInputs = screen.getAllByPlaceholderText("R$ 0,00") as HTMLInputElement[];
+    fireEvent.change(amountInputs[0], { target: { value: "5000" } });
+    fireEvent.change(amountInputs[1], { target: { value: "6000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar composição" }));
+
+    await waitFor(() => {
+      expect(rentalChargeConfigService.updateBundledItems).toHaveBeenCalledWith("cfg-rent-2", [
+        expect.objectContaining({ key: "custom_2", amount_cents: 5000 }),
+        expect.objectContaining({ key: "custom_3", amount_cents: 6000 }),
+      ]);
+    });
+  });
+
+  it("carrega plano de venda já existente em modo somente leitura sem permitir duplicação", async () => {
+    vi.mocked(saleBillingPlanService.getByContractId).mockResolvedValueOnce({
+      id: "plan-sale-1",
+      tenant_id: "t-1",
+      contract_id: "contract-sale-existing",
+      mode: "INSTALLMENTS",
+      total_amount_cents: 60000000,
+      down_payment_cents: 10000000,
+      installment_count: 10,
+      installment_amount_cents: 5000000,
+      first_due_date: "2027-01-10T00:00:00Z",
+      recurrence_interval_days: 30,
+      product_revision: 1,
+      created_at: "2026-12-10T00:00:00Z",
+      updated_at: "2026-12-10T00:00:00Z",
+    });
+
+    render(
+      <BillingPlanWizard contractId="contract-sale-existing" contractType="SALE" onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Plano de recebimento já configurado/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /materializar recebíveis/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Fechar" }).length).toBeGreaterThanOrEqual(2);
   });
 });

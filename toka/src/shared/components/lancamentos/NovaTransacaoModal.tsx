@@ -208,9 +208,9 @@ export function NovaTransacaoModal({
         side="right"
         expandable
         expandedWidth="sm:max-w-3xl lg:max-w-5xl"
-        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
       >
-        <div className="border-b border-border bg-muted/50 px-6 py-4 pr-12">
+        <div className="border-b border-border bg-muted/50 px-6 py-4 pr-20">
           <SheetTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
             <Icon className={`h-5 w-5 ${accent}`} />
             {isEntrada ? "Nova Entrada" : "Nova Saída"}
@@ -220,8 +220,8 @@ export function NovaTransacaoModal({
           </SheetDescription>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          <div>
+        <div className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-4">
+          <div className="min-w-0">
             <label htmlFor={descriptionId} className="mb-1 block text-xs font-bold text-foreground">Descrição *</label>
             <Input
               id={descriptionId}
@@ -232,11 +232,11 @@ export function NovaTransacaoModal({
           </div>
 
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-            <div className="min-h-[76px]">
+            <div className="min-w-0 min-h-[76px]">
               <label htmlFor={valueId} className="mb-1 block text-xs font-bold text-foreground">Valor *</label>
               <MoneyInput id={valueId} value={value} onChange={setValue} withSymbol className={selectClassName} />
             </div>
-            <div className="min-h-[76px]">
+            <div className="min-w-0 min-h-[76px]">
               <label htmlFor={dateId} className="mb-1 block text-xs font-bold text-foreground">Data do fato gerador *</label>
               <Input id={dateId} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               <p className="mt-1 text-caption text-muted-foreground">Quando a receita ou despesa passou a existir.</p>
@@ -250,7 +250,7 @@ export function NovaTransacaoModal({
                 O vínculo organiza o lançamento por contrato e evita atribuir a outra entidade por engano.
               </p>
             </div>
-            <div className="min-h-[82px]">
+            <div className="min-w-0 min-h-[82px]">
               <label className="mb-1 block text-xs font-bold text-foreground">Contrato</label>
               <SearchableSelect
                 value={contractSelectValue}
@@ -271,7 +271,7 @@ export function NovaTransacaoModal({
             </div>
 
             <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-              <div className="min-h-[76px]">
+              <div className="min-w-0 min-h-[76px]">
                 <label className="mb-1 block text-xs font-bold text-foreground">Entidade relacionada</label>
                 <SearchableSelect
                   value={entityRef || MANUAL_OPTION}
@@ -288,7 +288,7 @@ export function NovaTransacaoModal({
                   className={selectClassName}
                 />
               </div>
-              <div className="min-h-[76px]">
+              <div className="min-w-0 min-h-[76px]">
                 <label htmlFor={payerKindId} className="mb-1 block text-xs font-bold text-foreground">Papel da contraparte</label>
                 <NativeSelect
                   id={payerKindId}
@@ -313,12 +313,12 @@ export function NovaTransacaoModal({
           </div>
 
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-            <div className="min-h-[76px]">
+            <div className="min-w-0 min-h-[76px]">
               <label htmlFor={dueDateId} className="mb-1 block text-xs font-bold text-foreground">Vencimento</label>
               <Input id={dueDateId} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
               <p className="mt-1 text-caption text-muted-foreground">Prazo esperado para receber ou pagar.</p>
             </div>
-            <div className="min-h-[76px]">
+            <div className="min-w-0 min-h-[76px]">
               <label className="mb-1 block text-xs font-bold text-foreground">Tipo de conta / categoria *</label>
               <SearchableSelect
                 value={categorySelectValue}

@@ -17,6 +17,7 @@ export interface ChargeLineItem {
   settlement_mode?: ChargeSettlementMode;
   rule_version_id?: string;
   allocation_type?: ChargeAllocationType;
+  creditor_name?: string;
 }
 
 export type ChargeSettlementMode =

@@ -130,6 +130,7 @@ function renderAt(initialEntry: string) {
 describe("Layout company logo switcher", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     mocks.sidebarStyle = "default";
     mocks.currentCompanyId = "comp-1";
     mocks.companies = twoCompanies;
@@ -186,5 +187,29 @@ describe("Layout company logo switcher", () => {
     const footerTrigger = screen.getByTestId("company-footer-switcher");
     await user.click(footerTrigger);
     expect(await screen.findByText("Cariri Litoral")).toBeInTheDocument();
+  });
+
+  it("preserva sidebar recolhida após troca de empresa via switcher de rodapé mesmo com remount", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderAt("/");
+
+    const collapseBtn = screen.getByRole("button", { name: "Recolher menu" });
+    await user.click(collapseBtn);
+
+    const footerTrigger = screen.getByTestId("company-footer-switcher");
+    expect(footerTrigger.closest("[aria-hidden='true']")).toBeNull();
+    await user.click(footerTrigger);
+    await user.click(await screen.findByText("Cariri Litoral"));
+    expect(mocks.selectCompany).toHaveBeenCalledWith("comp-2");
+
+    // Simula o ciclo de desmontagem/remontagem do ProtectedRoute + ThemeContext
+    // ao trocar de empresa (`sidebarStyle` continua "default").
+    unmount();
+    mocks.currentCompanyId = "comp-2";
+    renderAt("/");
+
+    const logoAfterSwitch = screen.getByTestId("company-logo-switcher");
+    expect(logoAfterSwitch.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Expandir menu" })).toBeInTheDocument();
   });
 });

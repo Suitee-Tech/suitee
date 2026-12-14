@@ -16,6 +16,7 @@ import (
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/virusscan"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
@@ -1429,5 +1430,130 @@ func TestPersistSignedDistratoPDF_PreservesOriginalContractDocument(t *testing.T
 	url, err := svc.GetSignedDistratoFileURL(context.Background(), "tenant-1", "ct-distrato")
 	if err != nil || url == "" {
 		t.Fatalf("GetSignedDistratoFileURL() = %q, err=%v; want presigned URL", url, err)
+	}
+}
+
+type fakeContractMetadataLookup struct {
+	fakeContractLookupSigned
+	metaByContract map[string]*service.ContractSignatureMetadata
+}
+
+func (f *fakeContractMetadataLookup) GetContractSignatureMetadata(_ context.Context, _, contractID string) (*service.ContractSignatureMetadata, error) {
+	return f.metaByContract[contractID], nil
+}
+
+func TestPersistSignedContractPDF_StampsDocumensoSignersAndTitle(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("documenso-1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	signedAt := time.Date(2026, 12, 13, 20, 5, 0, 0, time.UTC)
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:                "doc-docu-1",
+			TenantID:          "tenant-1",
+			Name:              "Contrato locacao",
+			ContractID:        "ct-docu-1",
+			Category:          document.CategoryContrato,
+			Status:            document.StatusPendenteAssinatura,
+			Source:            document.SourceDeal,
+			PersistenceStatus: document.PersistencePending,
+		}},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor).
+		WithVirusScanner(&fakeVirusScanner{clean: true}).
+		WithHTTPClient(srv.Client())
+	svc.SetContractLookup(&fakeContractMetadataLookup{
+		metaByContract: map[string]*service.ContractSignatureMetadata{
+			"ct-docu-1": {
+				SignatureProvider: "documenso",
+				Type:              contract.TypeLocacao,
+				PropertyTitle:     "Lodon Residence",
+				Client:            "Ariano Suassuna",
+				Signatories: []contract.Signatory{{
+					ID:       "sig-1",
+					Name:     "Ariano Suassuna",
+					Email:    "ariano@example.com",
+					Role:     contract.RoleInquilino,
+					Status:   contract.SignatoryStatusSigned,
+					SignedAt: &signedAt,
+				}},
+			},
+		},
+	})
+
+	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "ct-docu-1", srv.URL+"/signed.pdf"); err != nil {
+		t.Fatalf("PersistSignedContractPDF() error = %v", err)
+	}
+	got := repo.docs[0]
+	if got.UploadedBy != "Documenso" {
+		t.Fatalf("UploadedBy = %q, want Documenso", got.UploadedBy)
+	}
+	if got.Name != "Contrato de Locação assinado — Lodon Residence" {
+		t.Fatalf("Name = %q, want Contrato de Locação assinado — Lodon Residence", got.Name)
+	}
+	if len(got.Signers) != 1 || got.Signers[0].Name != "Ariano Suassuna" || got.Signers[0].Status != document.SignerAssinado {
+		t.Fatalf("Signers = %+v, want Ariano Suassuna assinado", got.Signers)
+	}
+}
+
+func TestListByContract_HealsLegacyClicksignLabelAndEmptySignersForDocumenso(t *testing.T) {
+	signedAt := time.Date(2026, 12, 13, 20, 5, 0, 0, time.UTC)
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:                "doc-legacy-docu",
+			TenantID:          "tenant-1",
+			Name:              "Contrato assinado — locacao",
+			ContractID:        "ct-legacy-1",
+			EntityID:          "ct-legacy-1",
+			EntityType:        document.EntityContract,
+			Category:          document.CategoryContrato,
+			Status:            document.StatusAssinado,
+			Source:            document.SourceDeal,
+			UploadedBy:        "Clicksign",
+			FileType:          "application/pdf",
+			StorageKey:        "tenant-1/contrato/ct-legacy-1.pdf",
+			PersistenceStatus: document.PersistenceStored,
+			SignedSourceHash:  "hash-1",
+		}},
+	}
+	svc := service.NewDocumentService(repo, &fakeStorage{existsResult: true})
+	svc.SetContractLookup(&fakeContractMetadataLookup{
+		metaByContract: map[string]*service.ContractSignatureMetadata{
+			"ct-legacy-1": {
+				SignatureProvider: "documenso",
+				Type:              contract.TypeLocacao,
+				PropertyTitle:     "Lodon Residence",
+				Signatories: []contract.Signatory{{
+					ID:       "sig-1",
+					Name:     "Ariano Suassuna",
+					Email:    "ariano@example.com",
+					Role:     contract.RoleInquilino,
+					Status:   contract.SignatoryStatusSigned,
+					SignedAt: &signedAt,
+				}},
+			},
+		},
+	})
+
+	docs, err := svc.ListByContract(context.Background(), "ct-legacy-1", "tenant-1")
+	if err != nil {
+		t.Fatalf("ListByContract() error = %v", err)
+	}
+	if len(docs) != 1 {
+		t.Fatalf("len(docs) = %d, want 1", len(docs))
+	}
+	if docs[0].UploadedBy != "Documenso" {
+		t.Fatalf("UploadedBy = %q, want Documenso", docs[0].UploadedBy)
+	}
+	if docs[0].Name != "Contrato de Locação assinado — Lodon Residence" {
+		t.Fatalf("Name = %q, want Contrato de Locação assinado — Lodon Residence", docs[0].Name)
+	}
+	if len(docs[0].Signers) != 1 || docs[0].Signers[0].Name != "Ariano Suassuna" {
+		t.Fatalf("Signers = %+v, want Ariano Suassuna", docs[0].Signers)
 	}
 }

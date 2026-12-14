@@ -49,8 +49,10 @@ import { SuperDocEditor } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
   ensureSuperDocTheme,
+  localizeSuperDocUi,
   resetSuperDocScrollToTop,
   SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_VIEWING_UI_CONFIG,
   SUPERDOC_ZOOM_CONFIG,
 } from "../components/contract-editor/superdocConfig";
@@ -914,12 +916,15 @@ export function ContractDetails() {
                         documentMode="viewing"
                         allowSelectionInViewMode
                         contained
+                        measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
                         ui={SUPERDOC_VIEWING_UI_CONFIG}
                         uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
                         zoom={SUPERDOC_ZOOM_CONFIG}
                         onReady={() => {
+                          const host = document.querySelector<HTMLElement>('[data-superdoc-host="contract-detail-viewer"]');
                           void ensureSuperDocTheme();
-                          resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="contract-detail-viewer"]'));
+                          resetSuperDocScrollToTop(host);
+                          localizeSuperDocUi(host);
                         }}
                         className="h-full w-full"
                       />

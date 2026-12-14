@@ -215,6 +215,11 @@ func (h *BrokerHandler) List(c *gin.Context) {
 	response.Paginated(c, "Brokers retrieved successfully", dto.MapBrokersToDTO(brokers), page, int(limit), total)
 }
 
+func isOptionalMeQuery(c *gin.Context) bool {
+	q := strings.ToLower(strings.TrimSpace(c.Query("optional")))
+	return q == "1" || q == "true"
+}
+
 // GetMe retorna o cadastro de corretor do próprio usuário autenticado no tenant,
 // sem exigir `brokers:read`, permitindo ler e editar sua qualificação/CRECI.
 func (h *BrokerHandler) GetMe(c *gin.Context) {
@@ -232,6 +237,10 @@ func (h *BrokerHandler) GetMe(c *gin.Context) {
 	b, err := h.repo.GetByID(c.Request.Context(), tenantID, accountID)
 	if err != nil {
 		if isBrokerNotFound(err) {
+			if isOptionalMeQuery(c) {
+				response.Success(c, "Broker profile not registered", nil)
+				return
+			}
 			response.NotFound(c, "broker not found")
 			return
 		}
@@ -239,6 +248,10 @@ func (h *BrokerHandler) GetMe(c *gin.Context) {
 		return
 	}
 	if b == nil {
+		if isOptionalMeQuery(c) {
+			response.Success(c, "Broker profile not registered", nil)
+			return
+		}
 		response.NotFound(c, "broker not found")
 		return
 	}

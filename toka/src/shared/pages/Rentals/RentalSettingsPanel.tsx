@@ -7,9 +7,11 @@ import {
  Clock,
  DollarSign,
  Mail,
+ Pencil,
  Percent,
  Plus,
  Receipt,
+ RefreshCw,
  Settings,
  Layers3,
  Trash2,
@@ -85,6 +87,10 @@ export interface RentalSettingsPanelProps {
  defaultMonthlyInterestPct: number;
  onOpenComposition: () => void;
  onLaunchUtilityCharge: (account: UtilityAccount) => void;
+ onEditUtilityAccount?: (account: UtilityAccount) => void;
+ canSyncBundledBills?: boolean;
+ onSyncBundledBills?: () => void;
+ syncBundledBillsPending?: boolean;
  createRentalChargeConfigMutation: MutationState;
  updateRentalChargeConfigMutation: MutationState;
  generateRentalChargesMutation: MutationState;
@@ -142,6 +148,10 @@ export function RentalSettingsPanel({
  defaultMonthlyInterestPct,
  onOpenComposition,
  onLaunchUtilityCharge,
+ onEditUtilityAccount,
+ canSyncBundledBills = false,
+ onSyncBundledBills,
+ syncBundledBillsPending = false,
  createRentalChargeConfigMutation,
  updateRentalChargeConfigMutation,
  generateRentalChargesMutation,
@@ -443,11 +453,23 @@ export function RentalSettingsPanel({
  <h3 className="text-base font-bold text-foreground">Contas, responsabilidades e lançamentos</h3>
  <p className="text-sm text-muted-foreground">Veja quem absorve cada valor e se ele acompanha o aluguel, gera lançamento mensal ou é apenas informativo.</p>
  </div>
+ <div className="flex flex-wrap items-center gap-2 shrink-0">
+ {rentalChargeConfig && canSyncBundledBills && onSyncBundledBills && (
+ <Button
+   variant="outline"
+   onClick={onSyncBundledBills}
+   loading={syncBundledBillsPending}
+   loadingText="Sincronizando…"
+ >
+   <RefreshCw className="w-4 h-4" /> Sincronizar contas inclusas
+ </Button>
+ )}
  <Button
  variant="outline"
  onClick={() => setActiveModal('vincularConta')}
  className="shrink-0"
  ><Plus className="w-4 h-4" /> Nova Conta</Button>
+ </div>
  </div>
 
  {utilityAccounts.length === 0 ? (
@@ -486,7 +508,23 @@ export function RentalSettingsPanel({
  <p className="text-xs text-muted-foreground mt-0.5">
  {account.provider} — {formatCurrency((account.estimated_amount_cents || 0) / 100)} · Responsável: {account.responsible_party === 'TENANT' ? 'Inquilino' : account.responsible_party === 'OWNER' ? 'Proprietário' : 'Imobiliária'}
  </p>
- {account.billing_mode === 'BUNDLED' && account.bundled_item_key && <p className="mt-1 text-caption text-muted-foreground">Item da composição: <span className="font-medium text-foreground">{account.bundled_item_key}</span></p>}
+ {account.billing_mode === 'BUNDLED' && account.bundled_item_key && (
+   <p className="mt-1 text-caption text-muted-foreground">
+     Item da composição: <span className="font-medium text-foreground">{account.bundled_item_key}</span>
+     {" · "}
+     <span className="font-medium text-foreground">
+       {account.responsible_party === 'OWNER' ? 'Vai para repasse ao proprietário' : 'Gera Conta Administrada para baixa'}
+     </span>
+     {account.responsible_party !== 'OWNER' && typeof account.apply_pro_rata === 'boolean' && (
+       <>
+         {" · "}
+         <span className="font-medium text-foreground">
+           {account.apply_pro_rata ? 'Pró-rata ativo' : 'Integral (sem pró-rata)'}
+         </span>
+       </>
+     )}
+   </p>
+ )}
  {account.payment_method && !isEditing && (
  <p className="text-caption text-muted-foreground mt-1">Forma de pagamento: <span className="font-medium text-foreground">{account.payment_method}</span></p>
  )}
@@ -497,6 +535,11 @@ export function RentalSettingsPanel({
  {account.billing_mode === 'VARIABLE_SEPARATE' && (
  <Button variant="outline" size="sm" onClick={() => onLaunchUtilityCharge(account)}>
  <Receipt className="size-3.5" /> Lançar mês
+ </Button>
+ )}
+ {onEditUtilityAccount && (
+ <Button variant="outline" size="sm" onClick={() => onEditUtilityAccount(account)}>
+ <Pencil className="size-3.5" /> Editar
  </Button>
  )}
  <button
