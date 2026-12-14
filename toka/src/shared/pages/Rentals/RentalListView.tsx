@@ -91,7 +91,7 @@ export function RentalListView({
  return (
  <>
  {/* Sticky Header */}
- <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
+ <div className="flex-none px-4 sm:px-6 lg:px-8 py-4 sm:py-6 border-b border-border bg-card sticky top-0 z-10">
  <PageHeader
  title="Contratos de locação"
  description="Gerencie todos os contratos de locação e configurações"
@@ -111,7 +111,7 @@ export function RentalListView({
  </PageHeader>
  </div>
 
- <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
+ <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
  {/* KPIs */}
  <AnimatePresence>
  {!focusMode && (
@@ -148,8 +148,8 @@ export function RentalListView({
  <h2 className="text-xl font-bold text-foreground">Lista de Contratos</h2>
  <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col">
  {/* Filters */}
- <div className="p-4 border-b border-border flex flex-wrap gap-4 items-center justify-between bg-muted/50">
- <div className="relative flex-1 min-w-[280px] max-w-md">
+ <div className="p-4 border-b border-border flex flex-wrap gap-3 sm:gap-4 items-center justify-between bg-muted/50">
+ <div className="relative flex-1 min-w-full sm:min-w-[240px] max-w-md">
  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
  <input
    type="text"
@@ -159,7 +159,7 @@ export function RentalListView({
    className="w-full pl-9 pr-4 py-2 bg-muted border border-transparent rounded-xl text-sm leading-5 focus:bg-card focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 outline-none transition-all"
  />
  </div>
- <div className="flex items-center gap-3">
+ <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
  <div className="flex items-center gap-2">
  <span className="text-xs font-medium text-muted-foreground">Status:</span>
  <NativeSelect

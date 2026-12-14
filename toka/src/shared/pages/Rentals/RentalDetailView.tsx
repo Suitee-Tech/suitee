@@ -432,14 +432,15 @@ export function RentalDetailView({
  const renderTabContas = () => (
  <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="space-y-6">
  {/* Header */}
- <div className="flex items-center justify-between">
- <div>
+ <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+ <div className="min-w-0">
  <h3 className="text-base font-bold text-foreground">Contas de Consumo Vinculadas</h3>
  <p className="text-sm text-muted-foreground mt-1">Gerencie todas as contas de consumo associadas a este contrato</p>
  </div>
  <Button
    onClick={() => openModal('vincularConta', selectedContract)}
- ><Plus className="w-4 h-4" /> Vincular Conta</Button>
+   className="w-full sm:w-auto shrink-0"
+ ><Plus className="w-4 h-4 shrink-0" /> Vincular Conta</Button>
  </div>
 
  {/* Summary Cards */}
@@ -471,17 +472,17 @@ export function RentalDetailView({
  ) : (
  <div className="space-y-3">
  {utilityAccounts.map((account) => (
- <div key={account.id} className="bg-card rounded-xl border border-border p-5 shadow-sm hover:border-primary-200 transition-colors">
- <div className="flex items-start justify-between gap-4">
- <div className="flex items-start gap-4">
+ <div key={account.id} className="bg-card rounded-xl border border-border p-4 sm:p-5 shadow-sm hover:border-primary-200 transition-colors">
+ <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+ <div className="flex items-start gap-3 sm:gap-4 min-w-0 flex-1">
  <div className={clsx(
  "w-11 h-11 rounded-xl flex items-center justify-center shrink-0",
  account.status === 'INACTIVE' ? "bg-muted text-muted-foreground" : "bg-primary-50 text-primary-600"
  )}>
  {utilityTypeIcon(account.type)}
  </div>
- <div>
- <div className="flex items-center gap-2 mb-1">
+ <div className="min-w-0 flex-1">
+ <div className="flex flex-wrap items-center gap-2 mb-1">
  <h4 className="text-sm font-bold text-foreground">{utilityTypeLabel(account.type)}</h4>
  <span className={clsx(
  "text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
@@ -519,7 +520,7 @@ export function RentalDetailView({
  </div>
  </div>
  </div>
- <div className="text-right shrink-0">
+ <div className="flex flex-col gap-2 pt-3 border-t border-border/60 sm:border-t-0 sm:pt-0 sm:block text-left sm:text-right shrink-0">
  <p className="text-lg font-bold text-foreground">{formatCurrency((account.estimated_amount_cents || 0) / 100)}</p>
  {account.next_due_date && (
  <p className="text-caption text-muted-foreground mt-1">Próx. Venc: {formatISODateBR(account.next_due_date)}</p>
@@ -527,7 +528,7 @@ export function RentalDetailView({
  {account.due_day ? (
  <p className="text-caption text-muted-foreground mt-1">Dia {account.due_day} de cada mês</p>
  ) : null}
- <div className="flex items-center gap-1.5 mt-2 justify-end">
+ <div className="flex flex-wrap items-center gap-1.5 sm:mt-2 justify-start sm:justify-end">
  {account.billing_mode === 'VARIABLE_SEPARATE' && (
  <Button
  variant="outline"
@@ -1134,23 +1135,23 @@ export function RentalDetailView({
  return (
  <>
  {confirmationDialog}
- <div className="flex-1 overflow-y-auto bg-muted p-6 lg:p-8">
+ <div className="flex-1 overflow-y-auto bg-muted p-4 sm:p-6 lg:p-8">
  <div className="max-w-6xl mx-auto space-y-6">
  {/* Breadcrumb */}
- <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
+ <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground mb-4">
  <Button variant="link" size="sm" onClick={() => setView('list')} className="h-auto p-0 gap-1"><Home className="w-3.5 h-3.5" /> Início</Button>
  <span>/</span>
  <Button variant="link" size="sm" onClick={() => setView('list')} className="h-auto p-0">Contratos Ativos</Button>
  <span>/</span>
- <span className="text-foreground font-medium">{contractLabel(selectedContract)}</span>
+ <span className="text-foreground font-medium break-all sm:break-normal">{contractLabel(selectedContract)}</span>
  </div>
 
  {/* Header */}
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card p-6 rounded-2xl border border-border shadow-sm">
- <div>
+ <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card p-4 sm:p-6 rounded-2xl border border-border shadow-sm">
+ <div className="min-w-0 w-full sm:w-auto">
  <Button variant="ghost" size="sm" onClick={() => setView('list')} className="mb-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Voltar</Button>
- <div className="flex items-center gap-3">
- <h1 className="text-2xl font-bold text-foreground">{selectedContract.display_id || "Contrato de locação"}</h1>
+ <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+ <h1 className="text-xl sm:text-2xl font-bold text-foreground break-words">{selectedContract.display_id || "Contrato de locação"}</h1>
  {/* Badge centralizado: evita que DRAFT exiba "Encerrado" com tom verde (P1-E2E-3) */}
  <SignatureStatusBadge kind="contract" status={selectedContract.status} />
  </div>
@@ -1198,9 +1199,10 @@ export function RentalDetailView({
  {DETAIL_TABS.map(tab => (
  <button
  key={tab.id}
+ type="button"
  onClick={() => setDetailTab(tab.id)}
  className={clsx(
- "flex-1 py-2.5 text-sm font-bold rounded-lg transition-all flex items-center justify-center gap-2 min-w-[120px]",
+ "flex-1 py-2.5 text-sm font-bold rounded-lg transition-all flex items-center justify-center gap-2 min-w-[48px] sm:min-w-[120px] px-2.5 sm:px-2",
  detailTab === tab.id
  ? "bg-primary text-primary-foreground shadow-sm"
  : "text-muted-foreground hover:text-foreground hover:bg-muted"

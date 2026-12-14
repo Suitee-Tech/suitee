@@ -1091,12 +1091,12 @@ export function ContractDetails() {
               {renderTerminationCard()}
 
               <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-                <div className="p-6 border-b border-border bg-muted flex items-center justify-between gap-3">
-                  <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-                    <DollarSign className="w-5 h-5 text-primary-600" />
+                <div className="p-4 sm:p-6 border-b border-border bg-muted flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <h3 className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2 min-w-0">
+                    <DollarSign className="w-5 h-5 shrink-0 text-primary-600" />
                     {isRentalContract ? "Plano financeiro da locação" : "Condições de Pagamento"}
                   </h3>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     {isRentalContract && (
                       <Button
                         variant="outline"
