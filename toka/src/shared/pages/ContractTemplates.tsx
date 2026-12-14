@@ -45,6 +45,7 @@ import {
   base64ToFile,
   type DocxVariableMarker,
   formatDocxTemplateIssue,
+  inspectDocxBlobContent,
   inspectDocxTemplate,
   replaceDocxText,
   replaceDocxVariable,
@@ -1041,6 +1042,16 @@ export function ContractTemplates({
         toast.error(`Corrija a formatação do modelo antes de salvar: ${details}`, {
           duration: 9000,
         });
+        return;
+      }
+
+      const bodySummary = await inspectDocxBlobContent(docxBlob);
+      if (bodySummary.validArchive && !bodySummary.hasContent) {
+        confirmAction(
+          "Este modelo está com o documento em branco (nenhum texto, tabela ou imagem encontrado). Deseja salvar mesmo assim?",
+          () => persistTemplate(base64Content, inspection.variables),
+          { title: "Salvar modelo em branco", confirmLabel: "Salvar mesmo assim", variant: "warning" },
+        );
         return;
       }
 

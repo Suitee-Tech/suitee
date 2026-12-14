@@ -990,6 +990,7 @@ export function LancamentosInbox() {
           onSave={handleCreateCharge}
           contracts={contracts}
           properties={properties}
+          leads={leads}
         />
       )}
 

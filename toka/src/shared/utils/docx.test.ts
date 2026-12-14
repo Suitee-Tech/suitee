@@ -4,6 +4,8 @@ import {
   DOCX_SCALAR_OVERRIDES_KEY,
   extractDocxTemplateVariables,
   fillDocxTemplate,
+  inspectDocxBlobContent,
+  inspectDocxBodyContent,
   inspectDocxTemplate,
   replaceDocxText,
   replaceDocxVariable,
@@ -794,5 +796,44 @@ describe('resolveTemplateValue', () => {
   it('prefers explicit dotted overrides and otherwise traverses objects', () => {
     expect(resolveTemplateValue({ buyer: { name: 'Maria' } }, 'buyer.name')).toBe('Maria');
     expect(resolveTemplateValue({ buyer: { name: 'Maria' }, 'buyer.name': 'Ana' }, 'buyer.name')).toBe('Ana');
+  });
+});
+
+describe('inspectDocxBodyContent', () => {
+  it('identifica DOCX vazio vs preenchido por texto, tabela ou mídia e ignora arquivos não-ZIP', async () => {
+    const emptyDocx = createDocxBase64('<w:p><w:r><w:t>   </w:t></w:r></w:p>');
+    const textDocx = createDocxBase64('<w:p><w:r><w:t>Contrato de Locação</w:t></w:r></w:p>');
+    const tableDocx = createDocxBase64('<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>');
+
+    expect(inspectDocxBodyContent(emptyDocx)).toEqual({
+      validArchive: true,
+      hasContent: false,
+      textLength: 0,
+      mediaCount: 0,
+      tableCount: 0,
+    });
+    expect(inspectDocxBodyContent(textDocx)).toMatchObject({
+      validArchive: true,
+      hasContent: true,
+      textLength: 'Contrato de Locação'.length,
+    });
+    expect(inspectDocxBodyContent(tableDocx)).toMatchObject({
+      validArchive: true,
+      hasContent: true,
+      tableCount: 1,
+    });
+    expect(inspectDocxBodyContent(new TextEncoder().encode('not-a-zip').buffer)).toEqual({
+      validArchive: false,
+      hasContent: false,
+      textLength: 0,
+      mediaCount: 0,
+      tableCount: 0,
+    });
+
+    const emptyBlob = new Blob([base64ToArrayBuffer(emptyDocx)]);
+    await expect(inspectDocxBlobContent(emptyBlob)).resolves.toMatchObject({
+      validArchive: true,
+      hasContent: false,
+    });
   });
 });

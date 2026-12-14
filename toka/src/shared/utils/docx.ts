@@ -839,3 +839,71 @@ export const fileToBase64 = (file: File | Blob): Promise<string> =>
 /** Remove o prefixo `data:...;base64,` quando presente. */
 export const stripDataUrlPrefix = (value: string): string =>
   value.includes(",") ? value.split(",")[1] : value;
+
+export interface DocxBodyContentSummary {
+  validArchive: boolean;
+  hasContent: boolean;
+  textLength: number;
+  mediaCount: number;
+  tableCount: number;
+}
+
+const DOCX_MEDIA_TAG_PATTERN = /<(?:w:drawing|w:pict|v:imagedata|w:object)\b/g;
+const DOCX_TABLE_TAG_PATTERN = /<w:tbl\b/g;
+const DOCX_TEXT_NODE_PATTERN = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g;
+
+/**
+ * Inspeciona se um arquivo `.docx` contém texto, tabelas ou elementos visuais no corpo.
+ * Permite diferenciar um arquivo genuinamente em branco de uma falha de carregamento no preview.
+ */
+export function inspectDocxBodyContent(input: ArrayBuffer | Uint8Array | string): DocxBodyContentSummary {
+  try {
+    const zipInput = typeof input === 'string' ? decodeBase64Bytes(input) : input;
+    const zip = new PizZip(zipInput);
+    const hasMainDocument = Boolean(zip.file('word/document.xml'));
+    if (!hasMainDocument) {
+      return { validArchive: false, hasContent: false, textLength: 0, mediaCount: 0, tableCount: 0 };
+    }
+
+    let textLength = 0;
+    let mediaCount = 0;
+    let tableCount = 0;
+
+    for (const partName of Object.keys(zip.files)) {
+      if (!DOCX_TEXT_PART_PATTERN.test(partName)) continue;
+      const xml = zip.file(partName)?.asText();
+      if (!xml) continue;
+
+      DOCX_TEXT_NODE_PATTERN.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = DOCX_TEXT_NODE_PATTERN.exec(xml)) !== null) {
+        const plain = normalizeXmlTextEntities(match[1]).trim();
+        if (plain.length > 0) textLength += plain.length;
+      }
+
+      mediaCount += xml.match(DOCX_MEDIA_TAG_PATTERN)?.length ?? 0;
+      tableCount += xml.match(DOCX_TABLE_TAG_PATTERN)?.length ?? 0;
+    }
+
+    return {
+      validArchive: true,
+      hasContent: textLength > 0 || mediaCount > 0 || tableCount > 0,
+      textLength,
+      mediaCount,
+      tableCount,
+    };
+  } catch {
+    return { validArchive: false, hasContent: false, textLength: 0, mediaCount: 0, tableCount: 0 };
+  }
+}
+
+export async function inspectDocxBlobContent(file: Blob): Promise<DocxBodyContentSummary> {
+  try {
+    const buffer = typeof file.arrayBuffer === 'function'
+      ? await file.arrayBuffer()
+      : await new Response(file).arrayBuffer();
+    return inspectDocxBodyContent(buffer);
+  } catch {
+    return { validArchive: false, hasContent: false, textLength: 0, mediaCount: 0, tableCount: 0 };
+  }
+}

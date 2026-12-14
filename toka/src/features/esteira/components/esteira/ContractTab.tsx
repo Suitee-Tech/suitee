@@ -50,15 +50,10 @@ import { formatDateISOBRT, formatISODateBR } from "../../../../shared/utils/form
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
-  ensureSuperDocTheme,
-  localizeSuperDocUi,
-  resetSuperDocScrollToTop,
-  SUPERDOC_DISPLAY_FONT,
-  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_UI_CONFIG,
   SUPERDOC_VIEWING_UI_CONFIG,
-  SUPERDOC_ZOOM_CONFIG,
 } from "../../../../shared/components/contract-editor/superdocConfig";
+import { SuperDocSurface } from "../../../../shared/components/contract-editor/SuperDocSurface";
 import { flags } from "../../../../shared/config/flags";
 import { Button } from "../../../../shared/ui/button";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
@@ -1539,27 +1534,18 @@ export function ContractTab({
                   </Button>
                 </div>
               )}
-              <div data-superdoc-host="contract-tab-preview" className="flex-1 min-h-0 overflow-hidden bg-muted">
-                <SuperDocEditor
-                  ref={editorRef}
-                  document={previewFile}
-                  user={editorUser}
-                  isInternal={true}
-                  hideToolbar={false}
-                  contained={true}
-                  measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
-                  ui={SUPERDOC_UI_CONFIG}
-                  uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
-                  zoom={SUPERDOC_ZOOM_CONFIG}
-                  onReady={() => {
-                    const host = document.querySelector<HTMLElement>('[data-superdoc-host="contract-tab-preview"]');
-                    void ensureSuperDocTheme();
-                    resetSuperDocScrollToTop(host);
-                    localizeSuperDocUi(host);
-                  }}
-                  className="h-full w-full"
-                />
-              </div>
+              <SuperDocSurface
+                editorComponent={SuperDocEditor}
+                editorRef={editorRef}
+                hostId="contract-tab-preview"
+                document={previewFile}
+                user={editorUser}
+                hideToolbar={false}
+                ui={SUPERDOC_UI_CONFIG}
+                emptyMessage="O modelo selecionado gerou uma minuta em branco. Digite o texto diretamente no documento abaixo ou edite o modelo antes de finalizar."
+                className="flex-1 min-h-0"
+                stageClassName="bg-muted"
+              />
               <div className="border-t border-border bg-muted/40 px-4 py-2 text-caption text-muted-foreground">
                 Você pode ajustar qualquer texto diretamente no documento antes de concluir abaixo.
               </div>
@@ -1783,9 +1769,9 @@ export function ContractTab({
           <AnimatePresence>
             {showPreview && generatedContractFile && !contractSigned && (
               <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
+                initial={isFullScreen ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                animate={isFullScreen ? { opacity: 1 } : { height: "auto", opacity: 1 }}
+                exit={isFullScreen ? { opacity: 0 } : { height: 0, opacity: 0 }}
                 className={clsx("overflow-hidden", isFullScreen ? "fixed inset-0 z-50 flex flex-col bg-muted p-4" : "mt-4 rounded-xl border border-border bg-card")}
               >
                 <div className="flex justify-between items-center px-4 py-2 border-b border-border bg-card">
@@ -1822,28 +1808,19 @@ export function ContractTab({
                   </div>
                 </div>
 
-                <div data-superdoc-host="contract-tab-viewing" className={clsx("overflow-hidden bg-muted", isFullScreen ? "flex-1 min-h-0" : "h-[540px]")}>
-                  <SuperDocEditor
-                    document={generatedContractFile}
-                    user={editorUser}
-                    isInternal={true}
-                    hideToolbar={true}
-                    documentMode="viewing"
-                    allowSelectionInViewMode={true}
-                    contained={true}
-                    measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
-                    ui={SUPERDOC_VIEWING_UI_CONFIG}
-                    uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
-                    zoom={SUPERDOC_ZOOM_CONFIG}
-                    onReady={() => {
-                      const host = document.querySelector<HTMLElement>('[data-superdoc-host="contract-tab-viewing"]');
-                      void ensureSuperDocTheme();
-                      resetSuperDocScrollToTop(host);
-                      localizeSuperDocUi(host);
-                    }}
-                    className="h-full w-full"
-                  />
-                </div>
+                <SuperDocSurface
+                  editorComponent={SuperDocEditor}
+                  hostId="contract-tab-viewing"
+                  document={generatedContractFile}
+                  user={editorUser}
+                  hideToolbar={true}
+                  documentMode="viewing"
+                  allowSelectionInViewMode={true}
+                  ui={SUPERDOC_VIEWING_UI_CONFIG}
+                  emptyMessage="Este contrato gerado está com o corpo em branco (sem texto, tabelas ou imagens). Regere o contrato com um modelo preenchido."
+                  className={isFullScreen ? "flex-1 min-h-0" : "h-[540px]"}
+                  stageClassName="bg-muted"
+                />
               </motion.div>
             )}
           </AnimatePresence>

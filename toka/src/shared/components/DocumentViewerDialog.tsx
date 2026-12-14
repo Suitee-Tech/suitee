@@ -22,14 +22,8 @@ import {
   ImageDocumentSkeleton,
   PdfPageSkeleton,
 } from "./DocumentViewerStates";
-import {
-  ensureSuperDocTheme,
-  localizeSuperDocUi,
-  SUPERDOC_DISPLAY_FONT,
-  SUPERDOC_MEASUREMENT_UNIT,
-  SUPERDOC_VIEWING_UI_CONFIG,
-  SUPERDOC_ZOOM_CONFIG,
-} from "./contract-editor/superdocConfig";
+import { SUPERDOC_VIEWING_UI_CONFIG } from "./contract-editor/superdocConfig";
+import { SuperDocSurface } from "./contract-editor/SuperDocSurface";
 
 type ReactPdfModule = typeof import("react-pdf");
 
@@ -66,7 +60,9 @@ function useReactPdf(enabled: boolean) {
 }
 
 function useSuperDocEditor(enabled: boolean) {
-  const [superDoc, setSuperDoc] = useState<{ Editor: React.ElementType } | null>(null);
+  const [superDoc, setSuperDoc] = useState<{
+    Editor: typeof import("@superdoc-dev/react").SuperDocEditor;
+  } | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -77,7 +73,7 @@ function useSuperDocEditor(enabled: boolean) {
       try {
         await import("@superdoc-dev/react/style.css");
         const m = await import("@superdoc-dev/react");
-        if (!cancelled) setSuperDoc({ Editor: m.SuperDocEditor as unknown as React.ElementType });
+        if (!cancelled) setSuperDoc({ Editor: m.SuperDocEditor });
       } catch {
         if (!cancelled) setFailed(true);
       }
@@ -237,9 +233,9 @@ function usePrivateContent(
 ): PrivateContent {
   const target = useMemo(() => isPrivateApiUrl(url), [url]);
   const [state, setState] = useState<{ url: string; contentType: string | null; loading: boolean; error: boolean }>({
-    url,
+    url: target ? "" : url,
     contentType: null,
-    loading: false,
+    loading: open && target && Boolean(url),
     error: false,
   });
   const [nonce, setNonce] = useState(0);
@@ -302,15 +298,20 @@ export function DocumentViewerDialog({
 }: DocumentViewerDialogProps) {
   const effectiveUrl = useMemo(() => toGatewayUrl(url), [url]);
   const privateContent = usePrivateContent(effectiveUrl, open, fetchContent);
-  // URLs privadas da API só são renderizáveis pelo blob autenticado; as demais
-  // seguem direto para o visualizador.
-  const displayUrl = privateContent.url || (privateContent.loading || privateContent.error ? "" : effectiveUrl);
+  const needsPrivateFetch = open && Boolean(effectiveUrl) && isPrivateApiUrl(effectiveUrl);
+  // URLs privadas da API só são renderizáveis pelo blob autenticado; nunca devolve
+  // a rota privada crua enquanto o blob ainda não chegou.
+  const displayUrl = needsPrivateFetch
+    ? (privateContent.url.startsWith("blob:") ? privateContent.url : "")
+    : (privateContent.loading || privateContent.error ? "" : effectiveUrl);
+  const privateLoading = privateContent.loading || (needsPrivateFetch && !displayUrl && !privateContent.error);
   const contentTypeForKind = privateContent.contentType ?? contentType;
 
   const [resolvedContentType, setResolvedContentType] = useState<string | null | undefined>(contentType);
-  const initialKind = effectiveUrl ? inferFileKind(effectiveUrl, contentTypeForKind) : "unknown";
-  const [kind, setKind] = useState<FileKind>(initialKind);
-  const [detecting, setDetecting] = useState<boolean>(initialKind === "unknown");
+  const inferredKind = effectiveUrl ? inferFileKind(effectiveUrl, contentTypeForKind) : "unknown";
+  const [detectedKind, setDetectedKind] = useState<FileKind>("unknown");
+  const kind: FileKind = inferredKind !== "unknown" ? inferredKind : detectedKind;
+  const [detecting, setDetecting] = useState<boolean>(false);
   const [detectionError, setDetectionError] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [rotate, setRotate] = useState(0);
@@ -346,9 +347,8 @@ export function DocumentViewerDialog({
       setImgOffset({ x: 0, y: 0 });
       dragRef.current = null;
       setResolvedContentType(contentTypeForKind);
-      const reset = effectiveUrl ? inferFileKind(effectiveUrl, contentTypeForKind) : "unknown";
-      setKind(reset);
-      setDetecting(Boolean(effectiveUrl) && reset === "unknown");
+      setDetectedKind("unknown");
+      setDetecting(false);
       setDetectionError(false);
       setPdfErrored(false);
       setPdfErrorDetail(null);
@@ -362,11 +362,10 @@ export function DocumentViewerDialog({
   useEffect(() => {
     if (!open) return;
     setResolvedContentType(contentTypeForKind);
-    const next = effectiveUrl ? inferFileKind(effectiveUrl, contentTypeForKind) : "unknown";
-    setKind(next);
-    setDetecting(Boolean(effectiveUrl) && next === "unknown");
+    setDetectedKind("unknown");
+    setDetecting(Boolean(effectiveUrl) && inferredKind === "unknown");
     setDetectionError(false);
-  }, [open, effectiveUrl, contentTypeForKind]);
+  }, [open, effectiveUrl, contentTypeForKind, inferredKind]);
 
   // Conteúdo privado chegou: o content-type do blob decide o formato sem a
   // detecção heurística (que buscaria a URL sem autenticação).
@@ -375,7 +374,7 @@ export function DocumentViewerDialog({
     setResolvedContentType(privateContent.contentType);
     const fromCt = inferFileKind(displayUrl, privateContent.contentType);
     if (fromCt !== "unknown") {
-      setKind(fromCt);
+      setDetectedKind(fromCt);
       setDetecting(false);
       setDetectionError(false);
     }
@@ -449,14 +448,14 @@ export function DocumentViewerDialog({
         if (ct) setResolvedContentType(ct);
         const fromCt = inferFileKind(effectiveUrl, ct);
         if (fromCt !== "unknown") {
-          setKind(fromCt);
+          setDetectedKind(fromCt);
           return true;
         }
 
         if (filename) {
           const fromName = inferFromFilename(filename);
           if (fromName !== "unknown") {
-            setKind(fromName);
+            setDetectedKind(fromName);
             return true;
           }
         }
@@ -465,7 +464,7 @@ export function DocumentViewerDialog({
         const bytes = new Uint8Array(buf.slice(0, 64));
         const fromMagic = inferFromMagicBytes(bytes);
         if (fromMagic !== "unknown") {
-          setKind(fromMagic);
+          setDetectedKind(fromMagic);
           return true;
         }
         return false;
@@ -773,7 +772,7 @@ export function DocumentViewerDialog({
           </div>
         )}
 
-        {privateContent.loading && <ImageDocumentSkeleton />}
+        {privateLoading && <ImageDocumentSkeleton />}
 
         {!privateContent.error && kind === "pdf" && (
           <div ref={pdfScrollerRef} className="h-full w-full overflow-auto" onWheel={handleWheelZoom}>
@@ -862,31 +861,33 @@ export function DocumentViewerDialog({
                     <ImageDocumentSkeleton />
                   </div>
                 )}
-                <img
-                  key={retryNonce}
-                  src={displayUrl}
-                  alt={title || "Documento"}
-                  draggable={false}
-                  onLoad={() => setImgLoaded(true)}
-                  onError={() => setImgErrored(true)}
-                  style={{
-                    transform: `translate(${imgOffset.x}px, ${imgOffset.y}px) scale(${zoom}) rotate(${rotate}deg)`,
-                    transformOrigin: "center center",
-                    maxWidth: "85%",
-                    maxHeight: "85%",
-                    userSelect: "none",
-                    pointerEvents: "none",
-                    opacity: imgLoaded ? 1 : 0,
-                    transition: "opacity 200ms ease-out",
-                  }}
-                />
+                {displayUrl && (
+                  <img
+                    key={retryNonce}
+                    src={displayUrl}
+                    alt={title || "Documento"}
+                    draggable={false}
+                    onLoad={() => setImgLoaded(true)}
+                    onError={() => setImgErrored(true)}
+                    style={{
+                      transform: `translate(${imgOffset.x}px, ${imgOffset.y}px) scale(${zoom}) rotate(${rotate}deg)`,
+                      transformOrigin: "center center",
+                      maxWidth: "85%",
+                      maxHeight: "85%",
+                      userSelect: "none",
+                      pointerEvents: "none",
+                      opacity: imgLoaded ? 1 : 0,
+                      transition: "opacity 200ms ease-out",
+                    }}
+                  />
+                )}
               </>
             )}
           </div>
         )}
 
         {!privateContent.error && kind === "docx" && (
-          <DocxBody url={effectiveUrl} title={title} retryNonce={retryNonce} onRetry={retry} superDocUser={superDocUser} />
+          <DocxBody url={displayUrl} externalUrl={effectiveUrl} title={title} retryNonce={retryNonce} onRetry={retry} superDocUser={superDocUser} />
         )}
 
         {!privateContent.error && kind === "unknown" && detecting && <ImageDocumentSkeleton />}
@@ -908,12 +909,14 @@ export function DocumentViewerDialog({
 
 function DocxBody({
   url,
+  externalUrl,
   title,
   retryNonce,
   onRetry,
   superDocUser,
 }: {
   url: string;
+  externalUrl: string;
   title?: string;
   retryNonce: number;
   onRetry: () => void;
@@ -929,9 +932,15 @@ function DocxBody({
     let cancelled = false;
     setFile(null);
     setErrored(false);
+    if (!url) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(url, { credentials: "omit" });
+        const res = await fetch(url, { credentials: "omit", signal: controller.signal });
         if (!res.ok) throw new Error(`status ${res.status}`);
         const blob = await res.blob();
         const name = title || "documento.docx";
@@ -939,19 +948,22 @@ function DocxBody({
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         });
         if (!cancelled) setFile(f);
-      } catch {
-        if (!cancelled) setErrored(true);
+      } catch (err) {
+        if (!cancelled && !(err instanceof DOMException && err.name === "AbortError")) {
+          setErrored(true);
+        }
       }
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [url, title, retryNonce]);
 
   if (errored) {
     return (
       <div className="h-full w-full flex items-center justify-center">
-        <DocumentErrorState description="O documento Word não pôde ser carregado neste navegador." url={url} onRetry={onRetry} />
+        <DocumentErrorState description="O documento Word não pôde ser carregado neste navegador." url={externalUrl} onRetry={onRetry} />
       </div>
     );
   }
@@ -967,7 +979,7 @@ function DocxBody({
       <div className="h-full w-full flex items-center justify-center">
         <DocumentErrorState
           description="O visualizador de DOCX não pôde ser carregado neste navegador. Você pode abrir o arquivo externamente."
-          url={url}
+          url={externalUrl}
           onRetry={onRetry}
         />
       </div>
@@ -981,26 +993,21 @@ function DocxBody({
     );
   }
   return (
-    <div data-superdoc-host="document-viewer-docx" className="h-full w-full overflow-hidden bg-card">
-      <SuperDocEditor
-        document={file}
-        user={effectiveUser}
-        isInternal={true}
-        hideToolbar={true}
-        documentMode="viewing"
-        allowSelectionInViewMode={true}
-        contained={true}
-        measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
-        ui={SUPERDOC_VIEWING_UI_CONFIG}
-        uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
-        zoom={SUPERDOC_ZOOM_CONFIG}
-        onReady={() => {
-          void ensureSuperDocTheme();
-          localizeSuperDocUi(document.querySelector<HTMLElement>('[data-superdoc-host="document-viewer-docx"]'));
-        }}
-        className="h-full w-full"
-      />
-    </div>
+    <SuperDocSurface
+      editorComponent={SuperDocEditor}
+      hostId="document-viewer-docx"
+      document={file}
+      user={effectiveUser}
+      hideToolbar={true}
+      documentMode="viewing"
+      allowSelectionInViewMode={true}
+      ui={SUPERDOC_VIEWING_UI_CONFIG}
+      emptyMessage="Este arquivo .docx está com o corpo em branco (sem texto, tabelas ou imagens). Se for uma minuta gerada por modelo, verifique o conteúdo do modelo ou regere o contrato."
+      externalUrl={externalUrl}
+      onRetry={onRetry}
+      className="h-full w-full bg-card"
+      stageClassName="bg-card"
+    />
   );
 }
 
