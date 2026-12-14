@@ -97,6 +97,11 @@ func main() {
 	// service is built inside the rb branch below once the event bus
 	// exists, so we only declare the repo here.
 	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
+	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
+	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo).
+		WithRentalRepo(rentalRepo).
+		WithBundledChargeSync(rentalConfigService)
+	rentalConfigService.SetUtilityAccounts(utilityAccountService)
 
 	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo).WithDB(pgDB)
 	journalService := service.NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB)
@@ -178,10 +183,12 @@ func main() {
 
 	// FASE D — Hook que cria o OwnerTransfer mensal ao pagar uma
 	// charge. Sem ele, repasse continua manual via Finance modal.
-	chargeService.SetTransferHook(
-		service.NewTransferChargeHook(transferService, tenantSettingsService).
-			WithManagedBillService(managedBillService),
-	)
+	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService).
+		WithManagedBillService(managedBillService)
+	rentalConfigService.SetDB(pgDB)
+	rentalConfigService.SetTransferHook(transferChargeHook)
+	chargeService.SetTransferHook(transferChargeHook)
+	chargeService.SetRentalIntermediation(rentalIntermediationService)
 
 	// Sincroniza Transaction → PAID quando uma Charge é paga, independentemente
 	// de a origem ser manual, invoice ou futura integração PSP.

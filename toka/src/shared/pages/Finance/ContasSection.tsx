@@ -20,7 +20,25 @@ import { ResponsiveTable } from "../../ui/responsive-table";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
-import { utilityAccountService, type UtilityAccount, type UtilityAccountType } from "../../services/utilityAccount.service";
+import {
+ utilityAccountService,
+ type UtilityAccount,
+ type UtilityAccountType,
+ type UtilityBillingMode,
+ type UtilityResponsibleParty,
+} from "../../services/utilityAccount.service";
+
+const RESPONSIBLE_LABELS: Record<UtilityResponsibleParty, string> = {
+  TENANT: "Inquilino",
+  OWNER: "Proprietário",
+  AGENCY: "Imobiliária",
+};
+
+const BILLING_MODE_LABELS: Record<UtilityBillingMode, string> = {
+  BUNDLED: "Inclusa no aluguel",
+  VARIABLE_SEPARATE: "Variável separada",
+  INFORMATIONAL: "Informativa",
+};
 
 const UTILITY_TYPE_LABELS: Record<UtilityAccountType, string> = {
   AGUA: "Água",
@@ -62,10 +80,14 @@ interface DisplayConta {
   tipoRaw: UtilityAccountType;
   valor: number;
   status: string;
-  responsibleParty: string;
+  responsibleParty: UtilityResponsibleParty;
   autoPay: boolean;
   provider: string;
+  billingMode?: UtilityBillingMode;
+  applyProRata?: boolean;
 }
+
+type ContasModeTab = "all" | "auto" | "manual";
 
 export function ContasSection({
   contracts,
@@ -79,6 +101,7 @@ export function ContasSection({
   const [attempt, setAttempt] = useState(0);
   const [allAccounts, setAllAccounts] = useState<UtilityAccount[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [modeTab, setModeTab] = useState<ContasModeTab>("all");
 
   // Busca contas de consumo reais — por contrato selecionado ou todos
   useEffect(() => {
@@ -127,16 +150,34 @@ export function ContasSection({
       responsibleParty: acc.responsible_party,
       autoPay: acc.auto_pay_enabled,
       provider: acc.provider || "-",
+      billingMode: acc.billing_mode,
+      applyProRata: acc.apply_pro_rata,
     };
   });
 
+  const searchFiltered = useMemo(
+    () =>
+      dynamicContas.filter((item) => {
+        if (!contasSearch) return true;
+        const q = contasSearch.toLowerCase();
+        return (
+          item.imovel?.toLowerCase().includes(q) ||
+          item.inquilino?.toLowerCase().includes(q) ||
+          item.tipo?.toLowerCase().includes(q) ||
+          item.provider?.toLowerCase().includes(q)
+        );
+      }),
+    [dynamicContas, contasSearch],
+  );
+
   const filtered = useMemo(
-    () => dynamicContas.filter(item => {
-      if (!contasSearch) return true;
-      const q = contasSearch.toLowerCase();
-      return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
-    }),
-    [dynamicContas, contasSearch]
+    () =>
+      searchFiltered.filter((item) => {
+        if (modeTab === "auto") return item.autoPay;
+        if (modeTab === "manual") return !item.autoPay;
+        return true;
+      }),
+    [searchFiltered, modeTab],
   );
 
   const propertyLabels = useMemo(
@@ -150,10 +191,10 @@ export function ContasSection({
     [contracts],
   );
 
- const totalEstimado = filtered.reduce((acc, curr) => acc + curr.valor, 0);
- const countAutomaticas = filtered.filter(c => c.status === 'Automático').length;
- const countManuais = filtered.filter(c => c.status === 'Manual').length;
- const valorAutomatico = filtered.filter(c => c.status === 'Automático').reduce((acc, curr) => acc + curr.valor, 0);
+ const totalEstimado = searchFiltered.reduce((acc, curr) => acc + curr.valor, 0);
+ const countAutomaticas = searchFiltered.filter(c => c.status === 'Automático').length;
+ const countManuais = searchFiltered.filter(c => c.status === 'Manual').length;
+ const valorAutomatico = searchFiltered.filter(c => c.status === 'Automático').reduce((acc, curr) => acc + curr.valor, 0);
 
  const dynamicStatsContas = [
  { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
@@ -220,15 +261,13 @@ export function ContasSection({
  <Button
  variant="outline"
  onClick={() => {
- const filteredContas = dynamicContas.filter(item => {
- if (!contasSearch) return true;
- const q = contasSearch.toLowerCase();
- return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
- });
  setExportConfig({
  title: "Relatório de Contas de Consumo",
  subtitle: "Contas configuradas por imóvel - suitee",
- filterDescription: contasSearch ? `Busca: "${contasSearch}"` : undefined,
+ filterDescription: [
+   contasSearch ? `Busca: "${contasSearch}"` : null,
+   modeTab === "auto" ? "Filtro: Com débito" : modeTab === "manual" ? "Filtro: Manuais" : null,
+ ].filter(Boolean).join(" · ") || undefined,
  columns: [
  { key: 'imovel', label: 'Imóvel' },
  { key: 'inquilino', label: 'Inquilino' },
@@ -236,11 +275,11 @@ export function ContasSection({
  { key: 'valor', label: 'Valor Estimado', align: 'right', format: (v: number) => formatCurrency(v) },
  { key: 'status', label: 'Status' },
  ],
- data: filteredContas,
+ data: filtered,
  summaryRows: [
- { label: 'Total Estimado', value: formatCurrency(filteredContas.reduce((a, c) => a + c.valor, 0)) },
- { label: 'Automáticas', value: String(filteredContas.filter(c => c.status === 'Automático').length) },
- { label: 'Manuais', value: String(filteredContas.filter(c => c.status === 'Manual').length) },
+ { label: 'Total Estimado', value: formatCurrency(filtered.reduce((a, c) => a + c.valor, 0)) },
+ { label: 'Automáticas', value: String(filtered.filter(c => c.status === 'Automático').length) },
+ { label: 'Manuais', value: String(filtered.filter(c => c.status === 'Manual').length) },
  ],
  });
  }}
@@ -293,10 +332,49 @@ export function ContasSection({
  </div>
  </div>
 
- <div className="flex bg-muted border-b border-border">
- <button className="flex-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent">Todas ({dynamicContas.length})</button>
- <button className="flex-1 py-3 text-sm font-bold text-primary-600 border-b-2 border-primary-600">Com débito ({countAutomaticas})</button>
- <button className="flex-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent">Manuais ({countManuais})</button>
+ <div className="flex bg-muted border-b border-border" role="tablist" aria-label="Filtro de tipo de cobrança das contas">
+ <button
+   type="button"
+   role="tab"
+   aria-selected={modeTab === "all"}
+   onClick={() => setModeTab("all")}
+   className={clsx(
+     "flex-1 py-3 text-sm transition-colors border-b-2",
+     modeTab === "all"
+       ? "font-bold text-primary-600 border-primary-600"
+       : "font-medium text-muted-foreground hover:text-foreground border-transparent",
+   )}
+ >
+   Todas ({searchFiltered.length})
+ </button>
+ <button
+   type="button"
+   role="tab"
+   aria-selected={modeTab === "auto"}
+   onClick={() => setModeTab("auto")}
+   className={clsx(
+     "flex-1 py-3 text-sm transition-colors border-b-2",
+     modeTab === "auto"
+       ? "font-bold text-primary-600 border-primary-600"
+       : "font-medium text-muted-foreground hover:text-foreground border-transparent",
+   )}
+ >
+   Com débito ({countAutomaticas})
+ </button>
+ <button
+   type="button"
+   role="tab"
+   aria-selected={modeTab === "manual"}
+   onClick={() => setModeTab("manual")}
+   className={clsx(
+     "flex-1 py-3 text-sm transition-colors border-b-2",
+     modeTab === "manual"
+       ? "font-bold text-primary-600 border-primary-600"
+       : "font-medium text-muted-foreground hover:text-foreground border-transparent",
+   )}
+ >
+   Manuais ({countManuais})
+ </button>
  </div>
 
  <div className="overflow-x-auto">
@@ -309,7 +387,17 @@ export function ContasSection({
           data={filtered}
           caption="Contas configuradas por imóvel"
           getRowKey={(item) => item.id}
-          empty={<EmptyState icon={Search} message="Nenhuma conta encontrada para os filtros atuais." className="border-none bg-transparent" />}
+          empty={
+            <EmptyState
+              icon={Search}
+              message={
+                dynamicContas.length === 0
+                  ? "Nenhuma conta configurada. Você não possui contratos de locação ativos."
+                  : "Nenhuma conta encontrada para os filtros atuais."
+              }
+              className="border-none bg-transparent"
+            />
+          }
           columns={[
             { key: "imovel", header: "Imóvel", primary: true, cell: (item) => item.imovel },
             { key: "inquilino", header: "Inquilino", cell: (item) => item.inquilino },
@@ -317,31 +405,52 @@ export function ContasSection({
               key: "tipo",
               header: "Tipo de Conta",
               cell: (item) => (
-                <span className={clsx(
-                  "px-2.5 py-1 text-xs font-medium rounded-full border",
-                  UTILITY_TYPE_COLORS[item.tipoRaw] || "bg-muted text-muted-foreground border-border",
-                )}>
-                  {item.tipo}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={clsx(
+                    "px-2.5 py-1 text-xs font-medium rounded-full border",
+                    UTILITY_TYPE_COLORS[item.tipoRaw] || "bg-muted text-muted-foreground border-border",
+                  )}>
+                    {item.tipo}
+                  </span>
+                  {item.billingMode && (
+                    <span className="px-2 py-0.5 text-micro font-semibold rounded-full bg-primary-50 text-primary-700 border border-primary-200">
+                      {BILLING_MODE_LABELS[item.billingMode] || item.billingMode}
+                    </span>
+                  )}
+                </div>
               ),
             },
             { key: "valor", header: "Valor Estimado", cell: (item) => <span className="font-bold">{formatCurrency(item.valor)}</span> },
             {
               key: "status",
               header: "Status",
-              cell: (item) => item.autoPay ? (
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
-                    <Zap className="w-3.5 h-3.5" /> Débito configurado
-                  </span>
-                  <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-primary-foreground bg-primary rounded-md">
-                    Automático
+              cell: (item) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {item.autoPay ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
+                        <Zap className="w-3.5 h-3.5" /> Débito configurado
+                      </span>
+                      <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-primary-foreground bg-primary rounded-md">
+                        Automático
+                      </span>
+                    </>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-lg">
+                      <Hand className="w-3.5 h-3.5" /> Manual
+                    </span>
+                  )}
+                  <span
+                    className={clsx(
+                      "px-2 py-0.5 text-micro font-semibold rounded-md border",
+                      item.responsibleParty === "AGENCY"
+                        ? "bg-status-warning-soft text-status-warning border-status-warning/30"
+                        : "bg-muted text-muted-foreground border-border",
+                    )}
+                  >
+                    {RESPONSIBLE_LABELS[item.responsibleParty] || item.responsibleParty}
                   </span>
                 </div>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-lg">
-                  <Hand className="w-3.5 h-3.5" /> Manual
-                </span>
               ),
             },
           ]}
@@ -355,6 +464,23 @@ export function ContasSection({
                 )}>{item.tipo}</span>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{item.inquilino || "Sem inquilino"}</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {item.billingMode && (
+                  <span className="px-2 py-0.5 text-micro font-semibold rounded-full bg-primary-50 text-primary-700 border border-primary-200">
+                    {BILLING_MODE_LABELS[item.billingMode] || item.billingMode}
+                  </span>
+                )}
+                <span
+                  className={clsx(
+                    "px-2 py-0.5 text-micro font-semibold rounded-md border",
+                    item.responsibleParty === "AGENCY"
+                      ? "bg-status-warning-soft text-status-warning border-status-warning/30"
+                      : "bg-muted text-muted-foreground border-border",
+                  )}
+                >
+                  {RESPONSIBLE_LABELS[item.responsibleParty] || item.responsibleParty}
+                </span>
+              </div>
               <div className="mt-3 flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-foreground">{formatCurrency(item.valor)}</span>
                 <span className={clsx("text-xs font-bold", item.autoPay ? "text-primary-700" : "text-muted-foreground")}>
@@ -365,13 +491,6 @@ export function ContasSection({
           )}
         />
         )}
- {dynamicContas.length === 0 && (
- <EmptyState
- icon={Search}
- message="Nenhuma conta configurada. Você não possui contratos de locação ativos."
- className="border-none bg-transparent my-6"
- />
- )}
  </div>
  </div>
  </div>

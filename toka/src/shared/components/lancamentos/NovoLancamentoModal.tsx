@@ -25,7 +25,7 @@ export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalPr
           <SheetDescription className="text-xs">Escolha o tipo de lançamento que deseja criar.</SheetDescription>
         </div>
 
-        <div className="flex-1 space-y-2 overflow-y-auto p-4">
+        <div className="flex-1 space-y-2 overflow-y-auto overflow-x-hidden p-4">
           {CHOICES.map((c) => {
             const Icon = c.icon;
             return (
@@ -38,7 +38,7 @@ export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalPr
                 <span className="p-2 bg-primary-100 rounded-xl shrink-0">
                   <Icon className="w-5 h-5 text-primary-600" />
                 </span>
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span className="block text-sm font-bold text-foreground">{c.label}</span>
                   <span className="block text-xs text-muted-foreground">{c.description}</span>
                 </span>
@@ -48,7 +48,7 @@ export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalPr
 
           <div className="mt-4 flex gap-3 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 text-xs text-muted-foreground dark:border-primary-800 dark:bg-primary-900/40">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary-600 dark:text-primary-300" />
-            <p className="leading-relaxed">
+            <p className="min-w-0 flex-1 leading-relaxed">
               <strong className="text-foreground">Repasses não são lançados manualmente.</strong>{" "}
               A obrigação ao proprietário nasce da baixa da cobrança ou do recebimento vinculado e segue para aprovação em Repasses.
             </p>

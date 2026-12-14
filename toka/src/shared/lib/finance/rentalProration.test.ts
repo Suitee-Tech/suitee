@@ -27,6 +27,13 @@ describe("rentalProration — espelha o domínio do backend", () => {
     expect(firstMonthProRata("2026-02-15", monthly).cents).toBe(50_000);
     expect(firstMonthProRata("2028-02-15", monthly).cents).toBe(51_724);
     expect(firstMonthProRata("2026-03-01", monthly).cents).toBe(100_000);
+    expect(firstMonthProRata("2026-04-10", monthly, "2026-04-20")).toEqual({
+      cents: 36_666,
+      days: 11,
+      daysInMonth: 30,
+    });
+    expect(firstChargeCents("2026-04-10", "2026-04-20", monthly, "same_month_pro_rata")).toBe(36_666);
+    expect(firstChargeCents("2026-04-10", "2026-04-20", monthly, "next_month_accumulated")).toBe(36_666);
   });
 
   it("residual do último mês (actual/actual)", () => {

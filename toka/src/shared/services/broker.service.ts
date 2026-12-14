@@ -94,8 +94,11 @@ class BrokerService {
     return api.get<{ data: BrokerDTO }>(`${this.baseUrl}/${id}`);
   }
 
-  async getMyBroker() {
-    return api.get<{ data: BrokerDTO }>(`${this.baseUrl}/me`);
+  async getMyBroker(options?: { optional?: boolean }) {
+    return api.get<{ data: BrokerDTO | null }>(
+      `${this.baseUrl}/me`,
+      options?.optional ? { params: { optional: "1" } } : undefined,
+    );
   }
 
   async getPerformance(id: string) {

@@ -515,10 +515,10 @@ function RentalChargeCalendarPreview({ plan, monthlyAmount }: { plan: RentalPreC
   const endValid = isValidDate(plan.endDate);
   if (!startValid || !endValid || monthlyCents <= 0) return null;
 
-  const first = firstMonthProRata(plan.startDate, monthlyCents);
-  const residual = lastMonthResidual(plan.endDate, monthlyCents);
-  const firstCharge = firstChargeCents(plan.startDate, plan.endDate, monthlyCents, plan.firstChargeType);
   const isSameMonth = plan.startDate.slice(0, 7) === plan.endDate.slice(0, 7);
+  const first = firstMonthProRata(plan.startDate, monthlyCents, plan.endDate);
+  const residual = isSameMonth ? first : lastMonthResidual(plan.endDate, monthlyCents);
+  const firstCharge = firstChargeCents(plan.startDate, plan.endDate, monthlyCents, plan.firstChargeType);
   const months = billingMonths(plan.startDate, plan.endDate);
   const contractDays = daysBetweenInclusive(plan.startDate, plan.endDate);
   const accumulated = plan.firstChargeType === "next_month_accumulated";

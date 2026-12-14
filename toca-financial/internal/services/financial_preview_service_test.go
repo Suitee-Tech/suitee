@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
@@ -280,4 +281,70 @@ func TestFinancialPreviewMirrorsCrossCompanyCommissionSplit(t *testing.T) {
 	assert.Equal(t, int64(4000), preview.Commissions[0].AmountCents)
 	assert.Equal(t, int64(6000), preview.Commissions[1].AmountCents)
 	assert.Equal(t, int64(10000), preview.TotalCommissionCents)
+}
+
+type staticPreviewRentalConfigRepo struct {
+	cfg *rental_charge_config.RentalChargeConfig
+}
+
+func (r *staticPreviewRentalConfigRepo) Create(_ context.Context, cfg *rental_charge_config.RentalChargeConfig) error {
+	r.cfg = cfg
+	return nil
+}
+func (r *staticPreviewRentalConfigRepo) GetByID(_ context.Context, _, _ string) (*rental_charge_config.RentalChargeConfig, error) {
+	return r.cfg, nil
+}
+func (r *staticPreviewRentalConfigRepo) GetByContractID(_ context.Context, _, _ string) (*rental_charge_config.RentalChargeConfig, error) {
+	return r.cfg, nil
+}
+func (r *staticPreviewRentalConfigRepo) Update(_ context.Context, cfg *rental_charge_config.RentalChargeConfig) error {
+	r.cfg = cfg
+	return nil
+}
+func (r *staticPreviewRentalConfigRepo) Delete(_ context.Context, _, _ string) error {
+	r.cfg = nil
+	return nil
+}
+
+func TestFinancialPreviewUsesPersistedRentalConfigAndSameMonthClamp(t *testing.T) {
+	start := time.Date(2026, time.April, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, time.April, 20, 0, 0, 0, 0, time.UTC)
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID:              "cfg-prev-1",
+		TenantID:        "tenant-prev",
+		PropertyID:      "prop-prev",
+		ContractID:      "contract-prev",
+		TenantPartyID:   "party-prev",
+		OwnerID:         "owner-prev",
+		StartDate:       start,
+		EndDate:         end,
+		FirstChargeDate: time.Date(2026, time.April, 15, 0, 0, 0, 0, time.UTC),
+		FirstChargeType: rental_charge_config.NextMonthAccumulated,
+		ProRataPolicy:   rental_charge_config.ProRataPolicyActualActual,
+		DefaultDueDay:   15,
+		MonthlyAmount:   300000,
+		BundledItems: []rental_charge_config.BundledItem{
+			{Key: "condominio", Description: "Condomínio", AmountCents: 30000, Enabled: true},
+			{Key: "seguro_fianca", Description: "Seguro Fiança", AmountCents: 8000, Enabled: true},
+		},
+	}
+
+	previewService := NewFinancialPreviewService(
+		nil,
+		NewRentalChargeConfigService(&staticPreviewRentalConfigRepo{cfg: cfg}, nil, nil),
+		nil, nil, nil,
+	)
+	deal := &clients.DealDTO{
+		ID: "deal-prev", TenantID: "tenant-prev", Type: "RENT", Value: 3000,
+		CustomerID: "party-prev", OwnerID: "owner-prev", PropertyID: "prop-prev",
+		StartDate: &start, EndDate: &end,
+	}
+
+	preview, err := previewService.previewFromDeal(context.Background(), "tenant-prev", deal, "contract-prev")
+	require.NoError(t, err)
+	// Base rent 11/30 * 300000 = 110000 + Condominio 11/30 * 30000 = 11000 + Seguro Fiança integral = 8000 => 129000
+	require.Len(t, preview.Charges, 1)
+	assert.Equal(t, int64(129000), preview.Charges[0].AmountCents)
+	require.Len(t, preview.Transfers, 1)
+	assert.Equal(t, int64(110000), preview.Transfers[0].GrossCents)
 }

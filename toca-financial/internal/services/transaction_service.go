@@ -2441,3 +2441,27 @@ func (s *TransactionService) SettleReceivableBySourceEventID(ctx context.Context
 	}
 	return t, nil
 }
+
+// ReverseReceivableBySourceEventID mirrors SettleReceivableBySourceEventID when
+// a charge is reversed: if the source-linked receivable transaction is PAID, it
+// creates a compensating estorno entry and marks the receivable REVERSED.
+func (s *TransactionService) ReverseReceivableBySourceEventID(ctx context.Context, tenantID, contractID, sourceEventID, reason, operatorID string) (*transaction.Transaction, error) {
+	sourceEventID = strings.TrimSpace(sourceEventID)
+	if sourceEventID == "" {
+		return nil, nil
+	}
+	t, err := s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID)
+	if err != nil {
+		return nil, fmt.Errorf("tx reverse receivable: lookup by source event: %w", err)
+	}
+	if t == nil {
+		return nil, nil
+	}
+	if t.TenantID != tenantID || t.ContractID != contractID {
+		return nil, fmt.Errorf("tx reverse receivable: source event %q does not belong to charge contract", sourceEventID)
+	}
+	if t.Type != transaction.TypeReceita || transaction.CanonicalStatus(t.Status) != transaction.StatusPaid {
+		return nil, nil
+	}
+	return s.reverse(ctx, t.ID, tenantID, reason, operatorID)
+}

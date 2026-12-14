@@ -44,6 +44,7 @@ import {
   useCreateRentalChargeConfigMutation,
   useUpdateRentalChargeConfigMutation,
   useGenerateRentalChargesMutation,
+  useSyncBundledBillsMutation,
   useUtilityAccountsQuery,
   useUpdateUtilityAccountMutation,
   useDeleteUtilityAccountMutation,
@@ -232,6 +233,7 @@ export function Rentals() {
  const [headerAction, setHeaderAction] = useState<RentalHeaderAction | null>(null);
  const [showRentalComposition, setShowRentalComposition] = useState(false);
  const [utilityChargeAccountId, setUtilityChargeAccountId] = useState<string | null>(null);
+ const [editingUtilityAccount, setEditingUtilityAccount] = useState<UtilityAccount | null>(null);
  const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
  const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
  const [processingTransferId, setProcessingTransferId] = useState<string | null>(null);
@@ -499,6 +501,7 @@ export function Rentals() {
  const openModal = (type: ModalState, contract: any) => {
  setSelectedContract(contract);
  if (type === 'cobrancas') setSettingsTab('plano');
+ setEditingUtilityAccount(null);
  setActiveModal(type);
  };
 
@@ -777,6 +780,7 @@ export function Rentals() {
  const createRentalChargeConfigMutation = useCreateRentalChargeConfigMutation();
  const updateRentalChargeConfigMutation = useUpdateRentalChargeConfigMutation(selectedContract?.id);
  const generateRentalChargesMutation = useGenerateRentalChargesMutation(selectedContract?.id);
+ const syncBundledBillsMutation = useSyncBundledBillsMutation(selectedContract?.id);
 
  // Form for the "Configuração de Cobranças" panel. Hydrated from the existing
  // RentalChargeConfig when the panel opens, otherwise primed with sensible
@@ -955,6 +959,7 @@ export function Rentals() {
  };
 
  const handleOpenRentalComposition = () => {
+   setEditingUtilityAccount(null);
    if (!rentalChargeConfig) {
      setSettingsTab('plano');
      setActiveModal('cobrancas');
@@ -971,6 +976,11 @@ export function Rentals() {
      return;
    }
    setUtilityChargeAccountId(account.id);
+ };
+
+ const handleEditUtilityAccount = (account: UtilityAccount) => {
+   setEditingUtilityAccount(account);
+   setActiveModal('vincularConta');
  };
 
  const chargeConfigLocked = Boolean(rentalChargeConfig?.first_charge_paid);
@@ -1038,6 +1048,7 @@ export function Rentals() {
      setSettingsTab('plano');
      setActiveModal('cobrancas');
    } else if (action === 'account') {
+     setEditingUtilityAccount(null);
      setActiveModal('vincularConta');
    } else {
      setView('detail');
@@ -1361,6 +1372,10 @@ export function Rentals() {
  defaultMonthlyInterestPct={defaultMonthlyInterestPct}
  onOpenComposition={handleOpenRentalComposition}
  onLaunchUtilityCharge={handleLaunchUtilityCharge}
+ onEditUtilityAccount={handleEditUtilityAccount}
+ canSyncBundledBills={utilityAccounts.some((u) => u.billing_mode === 'BUNDLED' && u.status === 'ACTIVE')}
+ onSyncBundledBills={rentalChargeConfig ? () => syncBundledBillsMutation.mutate(rentalChargeConfig.id) : undefined}
+ syncBundledBillsPending={syncBundledBillsMutation.isPending}
  createRentalChargeConfigMutation={createRentalChargeConfigMutation}
  updateRentalChargeConfigMutation={updateRentalChargeConfigMutation}
  generateRentalChargesMutation={generateRentalChargesMutation}
@@ -1454,9 +1469,13 @@ export function Rentals() {
  {activeModal === 'vincularConta' && selectedContract && (
  <UtilityAccountModal
  contract={selectedContract}
+ account={editingUtilityAccount}
  rentalConfig={rentalChargeConfig}
  onConfigurePlan={handleOpenRentalComposition}
- onClose={() => setActiveModal('none')}
+ onClose={() => {
+   setEditingUtilityAccount(null);
+   setActiveModal('none');
+ }}
  />
  )}
  {showRentalComposition && selectedContract && (
@@ -1541,6 +1560,7 @@ export function Rentals() {
  utilityTypeIcon={utilityTypeIcon}
  handleRemoveUtilityAccount={handleRemoveUtilityAccount}
  onLaunchUtilityCharge={handleLaunchUtilityCharge}
+ onEditUtilityAccount={handleEditUtilityAccount}
  deleteUtilityAccountMutation={deleteUtilityAccountMutation}
  adminFeePct={selectedAdminFeePct}
  filteredCharges={filteredCharges}

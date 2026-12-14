@@ -699,18 +699,38 @@ func actorFromContext(ctx context.Context) string {
 }
 
 // contractDocumentName builds a human-readable label for the placeholder
-// Document row. Prefers the deal's display id (operator-visible) and falls
-// back to the contract type or id so the Central de Documentos always
-// shows something recognizable.
+// Document row. Prefers the deal's display id or contract metadata so the
+// Central de Documentos always shows a recognizable title instead of raw enums.
+func contractTypeHumanLabel(contractType contract.ContractType) string {
+	switch contractType {
+	case contract.TypeLocacao:
+		return "Contrato de Locação"
+	case contract.TypeVenda:
+		return "Contrato de Compra e Venda"
+	default:
+		return "Contrato"
+	}
+}
+
 func contractDocumentName(c *contract.Contract, d *deal.Deal) string {
 	if c == nil {
 		return "Contrato"
 	}
-	if d != nil && d.DisplayID != "" {
-		return "Contrato " + d.DisplayID
+	if d != nil && strings.TrimSpace(d.DisplayID) != "" {
+		return "Contrato " + strings.TrimSpace(d.DisplayID)
 	}
-	if c.Type != "" {
-		return "Contrato " + string(c.Type)
+	if strings.TrimSpace(c.DisplayID) != "" {
+		return "Contrato " + strings.TrimSpace(c.DisplayID)
+	}
+	prefix := contractTypeHumanLabel(c.Type)
+	if prop := strings.TrimSpace(c.PropertyTitle); prop != "" {
+		return prefix + " — " + prop
+	}
+	if client := strings.TrimSpace(c.Client); client != "" {
+		return prefix + " — " + client
+	}
+	if prefix != "Contrato" {
+		return prefix
 	}
 	return "Contrato " + c.ID
 }
@@ -754,7 +774,34 @@ func (s *ContractService) ContractInBrokerScope(ctx context.Context, tenantID, c
 	return s.dealInBrokerScope(ctx, tenantID, c.DealID, brokerID)
 }
 
-// GetSignedDocumentURL returns the external Clicksign URL stored on the
+// GetContractSignatureMetadata returns provider, label metadata, and current
+// signatories for a contract so DocumentService can synchronize document titles,
+// provider attribution ("Documenso" / "Clicksign"), and signer rows.
+func (s *ContractService) GetContractSignatureMetadata(ctx context.Context, tenantID, contractID string) (*ContractSignatureMetadata, error) {
+	if tenantID == "" || contractID == "" {
+		return nil, nil
+	}
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil || c == nil {
+		return nil, err
+	}
+	meta := &ContractSignatureMetadata{
+		SignatureProvider: c.SignatureProvider,
+		DisplayID:         c.DisplayID,
+		Type:              c.Type,
+		PropertyTitle:     c.PropertyTitle,
+		Client:            c.Client,
+		Signatories:       append([]contract.Signatory(nil), c.Signatories...),
+	}
+	if s.dealRepo != nil && strings.TrimSpace(c.DealID) != "" {
+		if d, derr := s.dealRepo.GetByID(ctx, tenantID, c.DealID); derr == nil && d != nil {
+			meta.DealDisplayID = d.DisplayID
+		}
+	}
+	return meta, nil
+}
+
+// GetSignedDocumentURL returns the external signed URL stored on the
 // contract when MarkSignedExternally processed the envelope_finished event.
 // Used by DocumentService.GetDownloadURL as a recovery path when the local
 // Supabase copy is missing — empty string when no signed URL is available.

@@ -81,6 +81,7 @@ func newRCCRouter(repo *fakeRCCRepo) *gin.Engine {
 	r.GET("/rental-charge-configs/contract/:contract_id", h.GetByContractID)
 	r.PUT("/rental-charge-configs/:id", h.Update)
 	r.POST("/rental-charge-configs/:id/bundled-items", h.UpdateBundledItems)
+	r.POST("/rental-charge-configs/:id/sync-bundled-bills", h.SyncBundledBills)
 	r.POST("/rental-charge-configs/:id/generate-charges", h.GenerateCharges)
 	return r
 }
@@ -390,4 +391,110 @@ func TestRCCGenerateCharges_NaoEncontrado(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestRCCSyncBundledBills_SemTenant(t *testing.T) {
+	r := newRCCRouter(newFakeRCCRepo())
+	req := httptest.NewRequest(http.MethodPost, "/rental-charge-configs/cfg-1/sync-bundled-bills", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+}
+
+func TestRCCSyncBundledBills_Sucesso(t *testing.T) {
+	repo := newFakeRCCRepo()
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID: "cfg-sync-1", TenantID: "tenant-1", ContractID: "contract-1",
+		PropertyID: "prop-1", TenantPartyID: "party-1", OwnerID: "owner-1",
+		StartDate: start, EndDate: start.AddDate(1, 0, 0), FirstChargeDate: start.AddDate(0, 1, 0),
+		FirstChargeType: rental_charge_config.SameMonthProRata, DefaultDueDay: 10, MonthlyAmount: 100000,
+	}
+	repo.configs[cfg.ID] = cfg
+	repo.byContract[cfg.ContractID] = cfg
+	r := newRCCRouter(repo)
+
+	req := httptest.NewRequest(http.MethodPost, "/rental-charge-configs/cfg-sync-1/sync-bundled-bills", nil)
+	ctx := pkgctx.WithTenantID(req.Context(), "tenant-1")
+	req = req.WithContext(ctx)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestRCCUpdateBundledItems_PermiteItemDesabilitadoZeroERejeitaHabilitadoZero(t *testing.T) {
+	repo := newFakeRCCRepo()
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID: "cfg-bi-1", TenantID: "tenant-1", ContractID: "contract-bi-1",
+		PropertyID: "prop-1", TenantPartyID: "party-1", OwnerID: "owner-1",
+		StartDate: start, EndDate: start.AddDate(1, 0, 0), FirstChargeDate: start.AddDate(0, 1, 0),
+		FirstChargeType: rental_charge_config.SameMonthProRata, DefaultDueDay: 10, MonthlyAmount: 100000,
+	}
+	repo.configs[cfg.ID] = cfg
+	repo.byContract[cfg.ContractID] = cfg
+	r := newRCCRouter(repo)
+
+	// Disabled item with amount_cents=0 must be accepted cleanly.
+	disabledBody, _ := json.Marshal(map[string]any{
+		"items": []map[string]any{
+			{"key": "condominio", "description": "Condomínio", "amount_cents": 0, "enabled": false},
+		},
+	})
+	req1 := httptest.NewRequest(http.MethodPost, "/rental-charge-configs/cfg-bi-1/bundled-items", bytes.NewReader(disabledBody))
+	req1.Header.Set("Content-Type", "application/json")
+	req1 = req1.WithContext(pkgctx.WithTenantID(req1.Context(), "tenant-1"))
+	rec1 := httptest.NewRecorder()
+	r.ServeHTTP(rec1, req1)
+	assert.Equal(t, http.StatusOK, rec1.Code)
+
+	// Enabled item with amount_cents=0 must fail validation (400).
+	enabledZeroBody, _ := json.Marshal(map[string]any{
+		"items": []map[string]any{
+			{"key": "condominio", "description": "Condomínio", "amount_cents": 0, "enabled": true},
+		},
+	})
+	req2 := httptest.NewRequest(http.MethodPost, "/rental-charge-configs/cfg-bi-1/bundled-items", bytes.NewReader(enabledZeroBody))
+	req2.Header.Set("Content-Type", "application/json")
+	req2 = req2.WithContext(pkgctx.WithTenantID(req2.Context(), "tenant-1"))
+	rec2 := httptest.NewRecorder()
+	r.ServeHTTP(rec2, req2)
+	assert.Equal(t, http.StatusBadRequest, rec2.Code)
+}
+
+func TestRCCUpdate_AtualizaCronogramaAntesDaPrimeiraCobrancaPaga(t *testing.T) {
+	repo := newFakeRCCRepo()
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID: "cfg-upd-1", TenantID: "tenant-1", ContractID: "contract-upd-1",
+		PropertyID: "prop-1", TenantPartyID: "party-1", OwnerID: "owner-1",
+		StartDate: start, EndDate: start.AddDate(1, 0, 0), FirstChargeDate: start,
+		FirstChargeType: rental_charge_config.SameMonthProRata, DefaultDueDay: 10,
+		MonthlyAmount: 200000, BaseMonthlyAmount: 200000,
+	}
+	repo.configs[cfg.ID] = cfg
+	repo.byContract[cfg.ContractID] = cfg
+	r := newRCCRouter(repo)
+
+	body, _ := json.Marshal(map[string]any{
+		"first_charge_date": "2027-01-15T00:00:00Z",
+		"default_due_day":   15,
+		"first_charge_type": "next_month_accumulated",
+		"start_date":        "2026-12-10T00:00:00Z",
+		"end_date":          "2027-12-09T00:00:00Z",
+		"monthly_amount":    2400.0,
+	})
+	req := httptest.NewRequest(http.MethodPut, "/rental-charge-configs/cfg-upd-1", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(pkgctx.WithTenantID(req.Context(), "tenant-1"))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	updated := repo.configs[cfg.ID]
+	assert.Equal(t, 15, updated.DefaultDueDay)
+	assert.Equal(t, rental_charge_config.NextMonthAccumulated, updated.FirstChargeType)
+	assert.Equal(t, int64(240000), updated.MonthlyAmount)
+	assert.Equal(t, int64(240000), updated.BaseMonthlyAmount)
+	assert.Equal(t, "2026-12-10", updated.StartDate.Format("2006-01-02"))
 }

@@ -156,4 +156,37 @@ describe("recibo oficial em PDF", () => {
     download.mockRestore();
     printSpy.mockRestore();
   });
+
+  it("exibe valor pago e saldo em aberto e baixa o PDF oficial para cobrança parcialmente paga", async () => {
+    const blob = new Blob(["%PDF-1.4 parcial"], { type: "application/pdf" });
+    const download = vi.spyOn(chargeService, "downloadReceipt").mockResolvedValue(blob);
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:parcial"), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const printSpy = vi.spyOn(printElementModule, "printElement").mockImplementation(() => {});
+
+    const partialCharge: Charge = {
+      ...rentalCharge,
+      status: "PARTIALLY_PAID",
+      paid_amount: 1500,
+      paid_at: "2026-10-12T14:30:00Z",
+      payment_method: "PIX",
+    };
+
+    const user = userEvent.setup();
+    render(<ChargeReceiptModal charge={partialCharge} onClose={vi.fn()} />);
+
+    const receipt = screen.getByRole("document");
+    expect(within(receipt).getByText("Pagamento Parcial")).toBeInTheDocument();
+    expect(within(receipt).getByText(/1\.500,00/)).toBeInTheDocument();
+    expect(within(receipt).getByText(/2\.628,00/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Salvar como PDF" }));
+    await waitFor(() => expect(download).toHaveBeenCalledWith("charge-real-rent"));
+    expect(printSpy).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+    download.mockRestore();
+    click.mockRestore();
+    printSpy.mockRestore();
+  });
 });

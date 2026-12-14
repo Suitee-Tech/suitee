@@ -212,8 +212,8 @@ func (h *PortalChargeHandler) GetReceiptMine(c *gin.Context) {
 	if ch == nil {
 		return
 	}
-	if ch.Status != charge.StatusPaid {
-		response.ValidationError(c, "only PAID charges have a receipt")
+	if ch.Status != charge.StatusPaid && ch.Status != charge.StatusPartiallyPaid {
+		response.ValidationError(c, "only paid or partially paid charges have a receipt")
 		return
 	}
 	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{Charge: ch})

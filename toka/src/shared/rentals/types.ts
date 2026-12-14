@@ -7,6 +7,18 @@ export interface BundledItem {
   description: string;
   amount_cents: number;
   enabled: boolean;
+  apply_pro_rata?: boolean;
+}
+
+export interface SyncBundledBillsResult {
+  config_id: string;
+  contract_id: string;
+  pending_charges_updated: number;
+  paid_charges_reclassified: number;
+  managed_bills_created: number;
+  managed_bills_cancelled: number;
+  skipped_charges?: string[];
+  warnings?: string[];
 }
 
 export interface RentAdjustment {
@@ -57,4 +69,8 @@ export interface CreateRentalChargeConfigDTO {
 export interface UpdateRentalChargeConfigDTO {
   first_charge_date: string;
   default_due_day: number;
+  first_charge_type?: "same_month_pro_rata" | "next_month_accumulated";
+  start_date?: string;
+  end_date?: string;
+  monthly_amount?: number;
 }

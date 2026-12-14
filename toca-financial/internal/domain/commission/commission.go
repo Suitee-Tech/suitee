@@ -233,6 +233,36 @@ func (c *Commission) RecordFunding(entry FundingEntry) (bool, error) {
 	return true, nil
 }
 
+// RevertChargeFunding removes collected-cash slices attributed to a reversed
+// charge. It fails closed once the commission has left PENDING (APPROVED/PAID).
+func (c *Commission) RevertChargeFunding(chargeID string) (bool, error) {
+	chargeID = strings.TrimSpace(chargeID)
+	if chargeID == "" || len(c.FundingEntries) == 0 {
+		return false, nil
+	}
+	kept := make([]FundingEntry, 0, len(c.FundingEntries))
+	var fundedTotal int64
+	removed := false
+	for _, entry := range c.FundingEntries {
+		if entry.ChargeID == chargeID {
+			removed = true
+			continue
+		}
+		kept = append(kept, entry)
+		fundedTotal += entry.AmountCents
+	}
+	if !removed {
+		return false, nil
+	}
+	if c.Status == StatusApproved || c.Status == StatusPaid {
+		return false, fmt.Errorf("cannot revert funding on %s commission %s", c.Status, c.ID)
+	}
+	c.FundingEntries = kept
+	c.FundedAmountCents = fundedTotal
+	c.UpdatedAt = time.Now()
+	return true, nil
+}
+
 // New cria uma commission "bruta" com role/percentage vazios — caller
 // responsável por preencher quando vier de event_handler. A maioria dos
 // callers legados (testes, criação manual) usa só dealID/brokerID/amount.

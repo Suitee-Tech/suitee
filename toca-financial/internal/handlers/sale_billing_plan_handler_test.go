@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // ─── Fakes para SaleBillingPlanService ───────────────────────────────────────
@@ -223,4 +224,34 @@ func TestSalePlanGetDraft_SemTenant(t *testing.T) {
 
 	// Assert
 	assert.Equal(t, http.StatusForbidden, rec.Code)
+}
+
+func TestSalePlanCreate_ConflitoQuandoPlanoExisteComParametrosDiferentes(t *testing.T) {
+	tenantID := "tenant-sale-conflict"
+	repo := newFakeSalePlanRepo()
+	due := time.Date(2027, 2, 10, 0, 0, 0, 0, time.UTC)
+	existing, err := sale_billing_plan.New(
+		tenantID, "cnt-conflict", "deal-1", "buyer-1", "owner-1", "prop-1",
+		sale_billing_plan.ModeSingle, 50000000, 0, 50000000, 1, due, 30, sale_billing_plan.CompositeInput{},
+	)
+	require.NoError(t, err)
+	repo.plans[existing.ID] = existing
+	repo.byContract[existing.ContractID] = existing
+
+	r := newSalePlanRouter(repo)
+	body, _ := json.Marshal(map[string]any{
+		"mode":                "INSTALLMENTS",
+		"total_amount":        500000.0,
+		"down_payment_amount": 100000.0,
+		"installment_amount":  40000.0,
+		"installment_count":   10,
+		"first_due_date":      due.Format(time.RFC3339),
+	})
+	req := httptest.NewRequest(http.MethodPost, "/sale-billing-plans/contracts/cnt-conflict", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(pkgctx.WithTenantID(req.Context(), tenantID))
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusConflict, rec.Code)
 }

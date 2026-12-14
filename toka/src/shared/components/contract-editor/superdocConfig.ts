@@ -27,6 +27,8 @@ export function resetSuperDocScrollToTop(containerEl?: HTMLElement | null): void
   window.setTimeout(reset, 120);
 }
 
+export const SUPERDOC_MEASUREMENT_UNIT = "cm" as const;
+
 /**
  * Shared zoom defaults for embedded SuperDoc viewers/editors so pages fit
  * cleanly inside both sidebars and full-screen canvases without clipping the
@@ -212,11 +214,133 @@ export const SUPERDOC_AMEND_UI_CONFIG: NonNullable<SuperDocEditorProps["ui"]> = 
 
 export const SUPERDOC_VIEWING_UI_CONFIG: NonNullable<SuperDocEditorProps["ui"]> = {
   comments: false,
+  toolbar: {
+    strings: SUPERDOC_TOOLBAR_STRINGS_PT_BR,
+  },
   search: {
     replaceControls: false,
     strings: SUPERDOC_SEARCH_STRINGS_PT_BR,
   },
 };
+
+const SUPERDOC_ARIA_LABELS_PT_BR: Readonly<Record<string, string>> = {
+  "SuperDoc body (v2)": "Corpo do documento",
+  Toolbar: "Barra de ferramentas",
+  "Toolbar separator": "Separador da barra de ferramentas",
+  "Undo Redo": "Desfazer e refazer",
+  Undo: "Desfazer",
+  Redo: "Refazer",
+  Zoom: "Zoom",
+  "Font family": "Fonte",
+  "Font size": "Tamanho da fonte",
+  Bold: "Negrito",
+  Italic: "Itálico",
+  Underline: "Sublinhado",
+  Strikethrough: "Tachado",
+  Color: "Cor do texto",
+  Highlight: "Cor de destaque",
+  "Link dropdown": "Inserir link",
+  Link: "Inserir link",
+  Image: "Inserir imagem",
+  "Table of contents": "Sumário",
+  Watermark: "Marca d'água",
+  "Page number": "Número de página",
+  Table: "Inserir tabela",
+  "Table actions": "Opções de tabela",
+  "Add row before": "Inserir linha acima",
+  "Add row after": "Inserir linha abaixo",
+  "Add column before": "Inserir coluna à esquerda",
+  "Add column after": "Inserir coluna à direita",
+  "Delete row": "Excluir linha",
+  "Delete column": "Excluir coluna",
+  "Delete table": "Excluir tabela",
+  "Delete cell and table borders": "Remover bordas",
+  "Merge cells": "Mesclar células",
+  "Split cells": "Dividir célula",
+  "Fix tables": "Ajustar tabelas",
+  "Text align": "Alinhamento",
+  "Align left": "Alinhar à esquerda",
+  "Align center": "Centralizar",
+  "Align right": "Alinhar à direita",
+  Justify: "Justificar",
+  "Bullet list": "Lista com marcadores",
+  "Numbered list": "Lista numerada",
+  "Left indent": "Diminuir recuo",
+  "Right indent": "Aumentar recuo",
+  "Line height": "Espaçamento entre linhas",
+  "Linked styles": "Estilos de texto",
+  "Clear formatting": "Limpar formatação",
+  "Copy formatting": "Pincel de formatação",
+  Ruler: "Mostrar ou ocultar régua",
+  "Formatting marks": "Marcas de formatação",
+  "Overflow items": "Mais ferramentas",
+  Search: "Localizar no documento",
+  "Measurement unit": "Unidade de medida",
+  "Document mode": "Modo do documento",
+  "Accept tracked changes": "Aceitar alteração selecionada",
+  "Reject tracked changes": "Rejeitar alteração selecionada",
+  AI: "Assistente IA",
+};
+
+export function translateSuperDocAriaLabel(rawLabel: string): string {
+  const trimmed = rawLabel.trim();
+  if (!trimmed) return rawLabel;
+  if (SUPERDOC_ARIA_LABELS_PT_BR[trimmed]) {
+    return SUPERDOC_ARIA_LABELS_PT_BR[trimmed];
+  }
+  if (trimmed.endsWith(" options")) {
+    const base = trimmed.slice(0, -" options".length).trim();
+    const ptBase = SUPERDOC_ARIA_LABELS_PT_BR[base] ?? base;
+    return `Opções de ${ptBase.charAt(0).toLowerCase()}${ptBase.slice(1)}`;
+  }
+  if (trimmed.endsWith(" unset")) {
+    const base = trimmed.slice(0, -" unset".length).trim();
+    return SUPERDOC_ARIA_LABELS_PT_BR[base] ?? base;
+  }
+  if (trimmed.endsWith(" selected")) {
+    const base = trimmed.slice(0, -" selected".length).trim();
+    const ptBase = SUPERDOC_ARIA_LABELS_PT_BR[base] ?? base;
+    return `${ptBase} (ativo)`;
+  }
+  return rawLabel;
+}
+
+const localizedHostObservers = new WeakMap<HTMLElement, MutationObserver>();
+
+function applySuperDocAriaTranslations(root: HTMLElement): void {
+  const nodes = [root, ...Array.from(root.querySelectorAll<HTMLElement>("[aria-label]"))];
+  for (const el of nodes) {
+    const raw = el.getAttribute("aria-label");
+    if (!raw) continue;
+    const translated = translateSuperDocAriaLabel(raw);
+    if (translated !== raw) {
+      el.setAttribute("aria-label", translated);
+    }
+  }
+}
+
+/**
+ * Localiza rótulos ARIA nativos da barra e superfície interna do SuperDoc
+ * que a biblioteca ainda emite em inglês (e mantém a tradução quando itens
+ * mudam entre os estados "unset" e "selected").
+ */
+export function localizeSuperDocUi(containerEl?: HTMLElement | null): void {
+  if (typeof window === "undefined" || !containerEl) return;
+  applySuperDocAriaTranslations(containerEl);
+  window.requestAnimationFrame(() => applySuperDocAriaTranslations(containerEl));
+
+  if (typeof MutationObserver === "undefined" || localizedHostObservers.has(containerEl)) return;
+  const observer = new MutationObserver(() => {
+    applySuperDocAriaTranslations(containerEl);
+  });
+  observer.observe(containerEl, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["aria-label"],
+  });
+  localizedHostObservers.set(containerEl, observer);
+}
 
 export function createTemplateEditorUiConfig(
   onConvertSelection?: (selectedText: string, payload?: ContextMenuSelectPayload) => void,

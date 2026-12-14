@@ -12,12 +12,13 @@ import {
 } from "lucide-react";
 import type { Contract } from "../contracts/types";
 import type { RentalChargeConfig } from "../rentals/types";
-import { useCreateUtilityAccountMutation } from "../hooks/useContracts";
+import { useCreateUtilityAccountMutation, useUpdateUtilityAccountMutation } from "../hooks/useContracts";
 import { parseMoneyBR, formatMoneyBR } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
 import { Button } from "../ui/button";
 import { SearchableSelect } from "../ui/searchable-select";
 import type {
+  UtilityAccount,
   UtilityAccountType,
   UtilityResponsibleParty,
   UtilityBillingMode,
@@ -26,9 +27,30 @@ import { ExpandableSidePanel } from "./ExpandableSidePanel";
 
 interface UtilityAccountModalProps {
   contract: Contract;
+  account?: UtilityAccount | null;
   rentalConfig?: RentalChargeConfig | null;
   onConfigurePlan?: () => void;
   onClose: () => void;
+}
+
+const NO_PRO_RATA_DEFAULT_KEYS = new Set(["seguro_fianca", "seguro_incendio"]);
+
+function resolveDefaultProRata(
+  type: UtilityAccountType,
+  bundledItemKey: string,
+  rentalConfig?: RentalChargeConfig | null,
+): boolean {
+  const normalizedKey = bundledItemKey.trim().toLowerCase();
+  if (normalizedKey) {
+    const matched = (rentalConfig?.bundled_items ?? []).find(
+      (item) => item.key.trim().toLowerCase() === normalizedKey,
+    );
+    if (matched && typeof matched.apply_pro_rata === "boolean") {
+      return matched.apply_pro_rata;
+    }
+    return !NO_PRO_RATA_DEFAULT_KEYS.has(normalizedKey);
+  }
+  return type !== "SEGURO";
 }
 
 const TYPE_OPTIONS: { value: UtilityAccountType; label: string; icon: ReactNode }[] = [
@@ -47,9 +69,9 @@ const RESPONSIBILITY_OPTIONS: Array<{
   label: string;
   description: string;
 }> = [
-  { value: "TENANT", label: "Inquilino", description: "Gera cobrança ao inquilino quando o modo for variável." },
-  { value: "OWNER", label: "Proprietário", description: "Vira dedução no repasse da competência." },
-  { value: "AGENCY", label: "Imobiliária", description: "Vira despesa operacional da imobiliária." },
+  { value: "TENANT", label: "Inquilino", description: "Variável: gera cobrança ao inquilino. Inclusa no aluguel: gera Conta Administrada para baixa ao credor." },
+  { value: "OWNER", label: "Proprietário", description: "Variável: dedução no repasse. Inclusa no aluguel: valor entra no repasse ao proprietário." },
+  { value: "AGENCY", label: "Imobiliária", description: "Variável: despesa da imobiliária. Inclusa no aluguel: gera Conta Administrada para baixa ao credor." },
 ];
 
 const BILLING_OPTIONS: Array<{
@@ -65,7 +87,7 @@ const BILLING_OPTIONS: Array<{
   {
     value: "BUNDLED",
     label: "Inclusa na cobrança mensal",
-    description: "Usa um item fixo da composição mensal e aparece discriminada junto do aluguel.",
+    description: "Usa um item fixo da composição mensal. Gera Conta Administrada se o responsável for Inquilino ou Imobiliária.",
   },
   {
     value: "INFORMATIONAL",
@@ -76,25 +98,32 @@ const BILLING_OPTIONS: Array<{
 
 export function UtilityAccountModal({
   contract,
+  account,
   rentalConfig,
   onConfigurePlan,
   onClose,
 }: UtilityAccountModalProps) {
+  const isEditing = Boolean(account);
   const createMutation = useCreateUtilityAccountMutation();
+  const updateMutation = useUpdateUtilityAccountMutation(contract.id);
   const fieldId = useId();
   const [form, setForm] = useState({
-    type: "ENERGIA" as UtilityAccountType,
-    provider: "",
-    accountNumber: "",
-    responsibleParty: "TENANT" as UtilityResponsibleParty,
-    estimatedAmount: "",
-    paymentMethod: "",
-    autoPayEnabled: false,
-    dueDay: "",
-    notes: "",
-    billingMode: "VARIABLE_SEPARATE" as UtilityBillingMode,
-    bundledItemKey: "",
+    type: (account?.type ?? "ENERGIA") as UtilityAccountType,
+    provider: account?.provider ?? "",
+    accountNumber: account?.account_number ?? "",
+    responsibleParty: (account?.responsible_party ?? "TENANT") as UtilityResponsibleParty,
+    estimatedAmount: account?.estimated_amount_cents ? String(account.estimated_amount_cents / 100) : "",
+    paymentMethod: account?.payment_method ?? "",
+    autoPayEnabled: account?.auto_pay_enabled ?? false,
+    dueDay: account?.due_day ? String(account.due_day) : "",
+    notes: account?.notes ?? "",
+    billingMode: (account?.billing_mode ?? "VARIABLE_SEPARATE") as UtilityBillingMode,
+    bundledItemKey: account?.bundled_item_key ?? "",
+    applyProRata:
+      account?.apply_pro_rata ??
+      resolveDefaultProRata(account?.type ?? "ENERGIA", account?.bundled_item_key ?? "", rentalConfig),
   });
+  const [touchedProRata, setTouchedProRata] = useState(Boolean(account?.apply_pro_rata !== undefined));
   const [error, setError] = useState<string | null>(null);
 
   const bundledItems = useMemo(
@@ -103,23 +132,34 @@ export function UtilityAccountModal({
   );
 
   useEffect(() => {
+    const nextType = (account?.type ?? "ENERGIA") as UtilityAccountType;
+    const nextKey = account?.bundled_item_key ?? "";
     setForm({
-      type: "ENERGIA",
-      provider: "",
-      accountNumber: "",
-      responsibleParty: "TENANT",
-      estimatedAmount: "",
-      paymentMethod: "",
-      autoPayEnabled: false,
-      dueDay: "",
-      notes: "",
-      billingMode: "VARIABLE_SEPARATE",
-      bundledItemKey: "",
+      type: nextType,
+      provider: account?.provider ?? "",
+      accountNumber: account?.account_number ?? "",
+      responsibleParty: (account?.responsible_party ?? "TENANT") as UtilityResponsibleParty,
+      estimatedAmount: account?.estimated_amount_cents ? String(account.estimated_amount_cents / 100) : "",
+      paymentMethod: account?.payment_method ?? "",
+      autoPayEnabled: account?.auto_pay_enabled ?? false,
+      dueDay: account?.due_day ? String(account.due_day) : "",
+      notes: account?.notes ?? "",
+      billingMode: (account?.billing_mode ?? "VARIABLE_SEPARATE") as UtilityBillingMode,
+      bundledItemKey: nextKey,
+      applyProRata:
+        account?.apply_pro_rata ??
+        resolveDefaultProRata(nextType, nextKey, rentalConfig),
     });
+    setTouchedProRata(account?.apply_pro_rata !== undefined);
     setError(null);
-  }, [contract.id]);
+  }, [contract.id, account, rentalConfig]);
+
+  const supportsProRata =
+    form.billingMode === "BUNDLED" &&
+    (form.responsibleParty === "TENANT" || form.responsibleParty === "AGENCY");
 
   const selectedResponsibility = RESPONSIBILITY_OPTIONS.find((option) => option.value === form.responsibleParty);
+  const submitting = createMutation.isPending || updateMutation.isPending;
 
   const handleSubmit = async () => {
     setError(null);
@@ -127,7 +167,7 @@ export function UtilityAccountModal({
       setError("Informe a concessionária ou fornecedor.");
       return;
     }
-    if (!contract.property_id) {
+    if (!isEditing && !contract.property_id) {
       setError("Este contrato não possui imóvel vinculado.");
       return;
     }
@@ -142,21 +182,41 @@ export function UtilityAccountModal({
     }
 
     try {
-      await createMutation.mutateAsync({
-        contract_id: contract.id,
-        property_id: contract.property_id,
-        type: form.type,
-        provider: form.provider.trim(),
-        account_number: form.accountNumber.trim() || undefined,
-        responsible_party: form.responsibleParty,
-        estimated_amount: parseMoneyBR(form.estimatedAmount) ?? 0,
-        payment_method: form.paymentMethod.trim() || undefined,
-        auto_pay_enabled: form.autoPayEnabled,
-        due_day: dueDay,
-        notes: form.notes.trim() || undefined,
-        billing_mode: form.billingMode,
-        bundled_item_key: form.billingMode === "BUNDLED" ? form.bundledItemKey : undefined,
-      });
+      if (account) {
+        await updateMutation.mutateAsync({
+          id: account.id,
+          data: {
+            provider: form.provider.trim(),
+            account_number: form.accountNumber.trim(),
+            responsible_party: form.responsibleParty,
+            estimated_amount: parseMoneyBR(form.estimatedAmount) ?? 0,
+            payment_method: form.paymentMethod.trim(),
+            auto_pay_enabled: form.autoPayEnabled,
+            due_day: dueDay,
+            notes: form.notes.trim(),
+            billing_mode: form.billingMode,
+            bundled_item_key: form.billingMode === "BUNDLED" ? form.bundledItemKey : "",
+            apply_pro_rata: supportsProRata ? form.applyProRata : undefined,
+          },
+        });
+      } else {
+        await createMutation.mutateAsync({
+          contract_id: contract.id,
+          property_id: contract.property_id || "",
+          type: form.type,
+          provider: form.provider.trim(),
+          account_number: form.accountNumber.trim() || undefined,
+          responsible_party: form.responsibleParty,
+          estimated_amount: parseMoneyBR(form.estimatedAmount) ?? 0,
+          payment_method: form.paymentMethod.trim() || undefined,
+          auto_pay_enabled: form.autoPayEnabled,
+          due_day: dueDay,
+          notes: form.notes.trim() || undefined,
+          billing_mode: form.billingMode,
+          bundled_item_key: form.billingMode === "BUNDLED" ? form.bundledItemKey : undefined,
+          apply_pro_rata: supportsProRata ? form.applyProRata : undefined,
+        });
+      }
       onClose();
     } catch {
       // A mutation já apresenta o erro retornado pela API.
@@ -175,7 +235,9 @@ export function UtilityAccountModal({
           <div className="flex min-w-0 items-center gap-3">
             <div className="rounded-xl bg-primary-50 p-2 text-primary-700"><Building2 className="size-5" /></div>
             <div className="min-w-0">
-              <h2 className="truncate text-lg font-bold text-foreground">Vincular conta à locação</h2>
+              <h2 className="truncate text-lg font-bold text-foreground">
+                {isEditing ? "Editar conta vinculada" : "Vincular conta à locação"}
+              </h2>
               <p className="truncate text-sm text-muted-foreground">{contract.client} · {contract.property_title}</p>
             </div>
           </div>
@@ -195,9 +257,18 @@ export function UtilityAccountModal({
                 <button
                   key={option.value}
                   type="button"
+                  disabled={isEditing}
                   aria-pressed={form.type === option.value}
-                  onClick={() => setForm((current) => ({ ...current, type: option.value }))}
-                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-xs font-medium transition ${
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      type: option.value,
+                      applyProRata: touchedProRata
+                        ? current.applyProRata
+                        : resolveDefaultProRata(option.value, current.bundledItemKey, rentalConfig),
+                    }))
+                  }
+                  className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
                     form.type === option.value
                       ? "border-primary-300 bg-primary-50 text-primary-700 ring-2 ring-primary-600/20"
                       : "border-border bg-card text-muted-foreground hover:bg-muted"
@@ -263,11 +334,22 @@ export function UtilityAccountModal({
                   key={option.value}
                   type="button"
                   aria-pressed={form.billingMode === option.value}
-                  onClick={() => setForm((current) => ({
-                    ...current,
-                    billingMode: option.value,
-                    bundledItemKey: option.value === "BUNDLED" ? (current.bundledItemKey || bundledItems[0]?.key || "") : "",
-                  }))}
+                  onClick={() =>
+                    setForm((current) => {
+                      const nextKey =
+                        option.value === "BUNDLED"
+                          ? current.bundledItemKey || bundledItems[0]?.key || ""
+                          : "";
+                      return {
+                        ...current,
+                        billingMode: option.value,
+                        bundledItemKey: nextKey,
+                        applyProRata: touchedProRata
+                          ? current.applyProRata
+                          : resolveDefaultProRata(current.type, nextKey, rentalConfig),
+                      };
+                    })
+                  }
                   className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
                     form.billingMode === option.value
                       ? "border-primary-300 bg-primary-50 ring-2 ring-primary-600/20"
@@ -292,16 +374,78 @@ export function UtilityAccountModal({
                       id={`${fieldId}-bundled-item`}
                       aria-label="Item da composição mensal"
                       value={form.bundledItemKey}
-                      onValueChange={(value) => setForm((current) => ({ ...current, bundledItemKey: value }))}
-                      options={bundledItems.map((item) => ({
-                        value: item.key,
-                        label: `${item.description} · ${formatMoneyBR(item.amount_cents / 100)}`,
-                        searchText: `${item.description} ${item.key}`,
-                      }))}
+                      onValueChange={(value) =>
+                        setForm((current) => ({
+                          ...current,
+                          bundledItemKey: value,
+                          applyProRata: touchedProRata
+                            ? current.applyProRata
+                            : resolveDefaultProRata(current.type, value, rentalConfig),
+                        }))
+                      }
+                      options={bundledItems.map((item) => {
+                        const usesProRata =
+                          item.apply_pro_rata ??
+                          !["seguro_fianca", "seguro_incendio"].includes(item.key.trim().toLowerCase());
+                        return {
+                          value: item.key,
+                          label: `${item.description} · ${formatMoneyBR(item.amount_cents / 100)} (${usesProRata ? "Pró-rata" : "Integral"})`,
+                          searchText: `${item.description} ${item.key}`,
+                        };
+                      })}
                       placeholder="Selecione o item já configurado…"
                       searchPlaceholder="Buscar na composição…"
                     />
-                    <p className="mt-1 text-caption text-muted-foreground">O valor mensal vem deste item; a estimativa abaixo não é somada novamente.</p>
+                    <p className="mt-1 text-caption text-muted-foreground">
+                      {form.responsibleParty === "OWNER"
+                        ? "Com responsável Proprietário, este item segue para o repasse em vez de gerar Conta Administrada."
+                        : "O valor mensal vem deste item e alimentará uma obrigação em Contas administradas ao receber o aluguel."}
+                    </p>
+                    {supportsProRata && (
+                      <div className="mt-4 border-t border-border pt-3">
+                        <p className="text-xs font-semibold text-foreground mb-2">
+                          Cálculo em meses parciais (entrada e encerramento)
+                        </p>
+                        <div
+                          role="group"
+                          aria-label="Regra de pró-rata da conta inclusa"
+                          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={form.applyProRata}
+                            onClick={() => {
+                              setTouchedProRata(true);
+                              setForm((current) => ({ ...current, applyProRata: true }));
+                            }}
+                            className={`rounded-lg border p-3 text-left text-xs transition ${
+                              form.applyProRata
+                                ? "border-primary-300 bg-primary-50 text-primary-900 ring-2 ring-primary-600/20"
+                                : "border-border bg-muted/40 text-muted-foreground hover:bg-muted"
+                            }`}
+                          >
+                            <span className="block font-bold">Aplicar pró-rata</span>
+                            <span className="mt-0.5 block opacity-85">Proporcional aos dias no 1º e último mês (padrão condomínio/IPTU).</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={!form.applyProRata}
+                            onClick={() => {
+                              setTouchedProRata(true);
+                              setForm((current) => ({ ...current, applyProRata: false }));
+                            }}
+                            className={`rounded-lg border p-3 text-left text-xs transition ${
+                              !form.applyProRata
+                                ? "border-primary-300 bg-primary-50 text-primary-900 ring-2 ring-primary-600/20"
+                                : "border-border bg-muted/40 text-muted-foreground hover:bg-muted"
+                            }`}
+                          >
+                            <span className="block font-bold">Valor integral (sem pró-rata)</span>
+                            <span className="mt-0.5 block opacity-85">Valor cheio em todas as cobranças (padrão seguro fiança/incêndio).</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="flex flex-col gap-3 rounded-lg border border-status-warning/30 bg-status-warning-soft p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -390,8 +534,12 @@ export function UtilityAccountModal({
 
         <div className="flex justify-end gap-3 border-t border-border bg-card px-6 py-4">
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button onClick={handleSubmit} loading={createMutation.isPending} loadingText="Vinculando…">
-            <Wallet className="size-4" /> Vincular conta
+          <Button
+            onClick={handleSubmit}
+            loading={submitting}
+            loadingText={isEditing ? "Salvando…" : "Vinculando…"}
+          >
+            <Wallet className="size-4" /> {isEditing ? "Salvar alterações" : "Vincular conta"}
           </Button>
         </div>
       </div>

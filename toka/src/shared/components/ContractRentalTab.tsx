@@ -45,6 +45,9 @@ import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { formatCompetencia, formatISODateBR } from "../utils/format";
 import { chargeDueLabel, CHARGE_DUE_TONE_CLASS } from "../utils/chargeDueLabel";
+import { normalizeChargeStatus } from "../utils/charge";
+import { summarizeContractPlan } from "../lib/finance/contractPlan";
+import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 import { MoneyInput } from "../ui/money-input";
 import { NativeSelect } from "../ui/native-select";
 
@@ -113,19 +116,26 @@ export function upcomingChargeRows(charges: Charge[], limite = 6): Array<Charge 
   label: string;
   badgeClass: string;
   dueDateLabel: string;
+  remainingAmount: number;
 }> {
   return charges
-    .filter((c) => c && (c.status === "PENDING" || c.status === "OVERDUE"))
+    .filter((c) => {
+      if (!c) return false;
+      const status = normalizeChargeStatus(c.status);
+      return status === "PENDING" || status === "OVERDUE" || status === "PARTIALLY_PAID";
+    })
     .slice()
     .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
     .slice(0, limite)
     .map((c) => {
       const due = chargeDueLabel(c);
+      const buckets = chargeReceivableAmounts(c);
       return {
         ...c,
         label: due.label,
         badgeClass: CHARGE_DUE_TONE_CLASS[due.tone],
         dueDateLabel: formatISODateBR(c.due_date) || "—",
+        remainingAmount: buckets.pending + buckets.overdue,
       };
     });
 }
@@ -191,6 +201,8 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
   const monthlySummary = useMemo(() => {
     const groups = new Map<string, { month: string; total: number; charges: Charge[] }>();
     for (const ch of charges) {
+      const status = normalizeChargeStatus(ch.status);
+      if (status === "CANCELLED" || status === "REVERSED") continue;
       const key = ch.reference_month || ch.due_date?.slice(0, 7) || "?";
       if (!groups.has(key)) groups.set(key, { month: key, total: 0, charges: [] });
       const entry = groups.get(key)!;
@@ -202,13 +214,22 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
 
   const upcomingCharges = useMemo(() => upcomingChargeRows(charges), [charges]);
 
+  const activeCharges = useMemo(
+    () =>
+      charges.filter((c) => {
+        const s = normalizeChargeStatus(c.status);
+        return s !== "CANCELLED" && s !== "REVERSED";
+      }),
+    [charges],
+  );
+
   const sections: Array<{
     id: Section;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     count?: number;
   }> = [
-    { id: "previsibilidade", label: "Previsibilidade", icon: Calendar, count: charges.length },
+    { id: "previsibilidade", label: "Previsibilidade", icon: Calendar, count: activeCharges.length },
     { id: "recorrentes", label: "Cobranças recorrentes", icon: Receipt, count: utilityAccounts.length },
     { id: "vistorias", label: "Vistorias", icon: ClipboardList, count: inspections.length },
     { id: "manutencao", label: "Manutenção", icon: Wrench, count: maintenance.length },
@@ -290,11 +311,25 @@ function PrevisibilidadeSection({
   upcomingCharges: ReturnType<typeof upcomingChargeRows>;
   loading: boolean;
 }) {
-  const totalPending = charges
-    .filter((c) => c.status === "PENDING" || c.status === "OVERDUE")
-    .reduce((acc, c) => acc + (c.total_amount || c.amount || 0), 0);
-  const totalPaid = charges.filter((c) => c.status === "PAID").reduce((acc, c) => acc + (c.paid_amount || c.total_amount || 0), 0);
-  const overdueCount = charges.filter((c) => c.status === "OVERDUE").length;
+  const activeCharges = useMemo(
+    () =>
+      charges.filter((c) => {
+        const s = normalizeChargeStatus(c.status);
+        return s !== "CANCELLED" && s !== "REVERSED";
+      }),
+    [charges],
+  );
+  const planTotals = useMemo(() => summarizeContractPlan(charges), [charges]);
+  const openCount = activeCharges.filter((c) => {
+    const b = chargeReceivableAmounts(c);
+    return b.pending + b.overdue > 0;
+  }).length;
+  const fullPaidCount = activeCharges.filter((c) => normalizeChargeStatus(c.status) === "PAID").length;
+  const partialPaidCount = activeCharges.filter((c) => normalizeChargeStatus(c.status) === "PARTIALLY_PAID").length;
+  const overdueCount = activeCharges.filter((c) => {
+    const b = chargeReceivableAmounts(c);
+    return b.pending + b.overdue > 0 && chargeDueLabel(c).overdue;
+  }).length;
 
   return (
     <div className="space-y-6">
@@ -308,14 +343,18 @@ function PrevisibilidadeSection({
         />
         <SummaryCard
           label="A receber"
-          value={formatCurrency(totalPending)}
-          subtitle={`${charges.filter((c) => c.status === "PENDING" || c.status === "OVERDUE").length} cobrança(s) em aberto`}
+          value={formatCurrency(planTotals.open)}
+          subtitle={`${openCount} cobrança(s) em aberto`}
           tone="warning"
         />
         <SummaryCard
           label="Recebido"
-          value={formatCurrency(totalPaid)}
-          subtitle={`${charges.filter((c) => c.status === "PAID").length} cobrança(s) paga(s)`}
+          value={formatCurrency(planTotals.received)}
+          subtitle={
+            partialPaidCount > 0
+              ? `${fullPaidCount} paga(s) · ${partialPaidCount} parcial(is)`
+              : `${fullPaidCount} cobrança(s) paga(s)`
+          }
           tone="ok"
         />
         <SummaryCard
@@ -342,20 +381,31 @@ function PrevisibilidadeSection({
           <EmptyState
             icon={Calendar}
             title="Sem previsibilidade"
-            message="Nenhuma cobrança gerada para este contrato. Quando o RentalChargeConfig é criado, as parcelas mensais aparecem aqui."
+            message="Nenhuma cobrança gerada para este contrato. Quando a configuração de cobrança de locação é criada, as parcelas mensais aparecem aqui."
             className="border-none bg-transparent my-6"
           />
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 p-5">
             {monthlySummary.map((m) => {
-              const allPaid = m.charges.every((c) => c.status === "PAID");
-              const anyOverdue = m.charges.some((c) => c.status === "OVERDUE");
+              const allPaid = m.charges.length > 0 && m.charges.every((c) => normalizeChargeStatus(c.status) === "PAID");
+              const anyOverdue = m.charges.some((c) => {
+                const b = chargeReceivableAmounts(c);
+                return b.pending + b.overdue > 0 && chargeDueLabel(c).overdue;
+              });
+              const anyPartial =
+                !allPaid && !anyOverdue && m.charges.some((c) => normalizeChargeStatus(c.status) === "PARTIALLY_PAID");
               return (
                 <div
                   key={m.month}
                   className={clsx(
                     "rounded-xl border p-3",
-                    allPaid ? "bg-green-50 border-green-200" : anyOverdue ? "bg-status-critical-soft border-status-critical/30" : "bg-muted border-border",
+                    allPaid
+                      ? "bg-green-50 border-green-200"
+                      : anyOverdue
+                        ? "bg-status-critical-soft border-status-critical/30"
+                        : anyPartial
+                          ? "bg-status-warning-soft border-status-warning/30"
+                          : "bg-muted border-border",
                   )}
                 >
                   <p className="text-xs text-muted-foreground">{formatCompetencia(m.month)}</p>
@@ -394,7 +444,14 @@ function PrevisibilidadeSection({
                   <p className="text-sm font-medium text-foreground truncate">{c.description || c.type}</p>
                   <p className="text-xs text-muted-foreground">Vencimento: {c.dueDateLabel} · Ref.: {formatCompetencia(c.reference_month)}</p>
                 </div>
-                <p className="text-sm font-bold text-foreground">{formatCurrency(c.total_amount || c.amount)}</p>
+                <p className="text-sm font-bold text-foreground">
+                  {formatCurrency(c.remainingAmount)}
+                  {normalizeChargeStatus(c.status) === "PARTIALLY_PAID" && (
+                    <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                      (de {formatCurrency(c.total_amount || c.amount)})
+                    </span>
+                  )}
+                </p>
                 <span className={clsx("px-2 py-0.5 text-xs font-semibold rounded-full border whitespace-nowrap", c.badgeClass)}>
                   {c.label}
                 </span>
@@ -475,6 +532,7 @@ function RecorrentesSection({
   onChange: () => void;
   loading: boolean;
 }) {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const formId = useId();
@@ -524,18 +582,25 @@ function RecorrentesSection({
     }
   };
 
-  const handleDelete = async (id: string) => {
-    try {
-      await utilityAccountService.remove(id);
-      toast.success("Cobrança removida.");
-      onChange();
-    } catch {
-      toast.error("Erro ao remover.");
-    }
+  const handleDelete = (u: UtilityAccount) => {
+    confirmAction(
+      `Remover a conta "${UTILITY_LABELS[u.type]} · ${u.provider}"?`,
+      async () => {
+        try {
+          await utilityAccountService.remove(u.id);
+          toast.success("Cobrança removida.");
+          onChange();
+        } catch {
+          toast.error("Erro ao remover.");
+        }
+      },
+      { title: "Remover conta", confirmLabel: "Remover", variant: "danger" },
+    );
   };
 
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
+      {confirmationDialog}
       <div className="p-5 border-b border-border bg-muted/40 flex items-center justify-between">
         <div>
           <h3 className="text-base font-bold text-foreground flex items-center gap-2">
@@ -578,6 +643,7 @@ function RecorrentesSection({
               >
                 <option value="TENANT">Locatário</option>
                 <option value="OWNER">Proprietário</option>
+                <option value="AGENCY">Imobiliária</option>
               </NativeSelect>
             </div>
             <div>
@@ -671,7 +737,8 @@ function RecorrentesSection({
                     {UTILITY_LABELS[u.type]} · {u.provider}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {u.responsible_party === "TENANT" ? "Locatário" : "Proprietário"}
+                    {u.responsible_party === "TENANT" ? "Locatário" : u.responsible_party === "OWNER" ? "Proprietário" : "Imobiliária"}
+                    {u.billing_mode === "BUNDLED" ? " · Inclusa no aluguel" : u.billing_mode === "VARIABLE_SEPARATE" ? " · Variável por mês" : ""}
                     {u.account_number ? ` · Nº ${u.account_number}` : ""}
                     {u.due_day ? ` · Vence dia ${u.due_day}` : ""}
                     {u.auto_pay_enabled ? " · Débito automático" : ""}
@@ -681,7 +748,7 @@ function RecorrentesSection({
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={() => handleDelete(u.id)}
+                  onClick={() => handleDelete(u)}
                   className="size-9 text-base text-muted-foreground hover:text-status-critical"
                   aria-label="Remover conta de utilidade"
                   title="Remover"

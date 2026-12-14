@@ -34,6 +34,7 @@ export interface UtilityAccount {
   notes?: string;
   billing_mode?: UtilityBillingMode;
   bundled_item_key?: string;
+  apply_pro_rata?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -53,6 +54,7 @@ export interface CreateUtilityAccountDTO {
   notes?: string;
   billing_mode?: UtilityBillingMode;
   bundled_item_key?: string;
+  apply_pro_rata?: boolean;
 }
 
 export interface UpdateUtilityAccountDTO {
@@ -69,6 +71,7 @@ export interface UpdateUtilityAccountDTO {
   notes?: string;
   billing_mode?: UtilityBillingMode;
   bundled_item_key?: string;
+  apply_pro_rata?: boolean;
 }
 
 export const utilityAccountService = {

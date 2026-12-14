@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 )
 
+var ErrSaleBillingPlanConflict = errors.New("este contrato já possui um plano de recebimento configurado; edite ou estorne as cobranças em Recebimentos")
+
 type Mode string
 
 const (
@@ -200,6 +202,38 @@ func New(tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string,
 		CreatedAt:              now,
 		UpdatedAt:              now,
 	}, nil
+}
+
+// MatchesParameters reports whether a caller's requested billing structure
+// matches this existing persisted plan.
+func (p *SaleBillingPlan) MatchesParameters(
+	mode Mode,
+	totalCents, downPaymentCents, installmentAmountCents int64,
+	installmentCount int,
+	firstDueDate time.Time,
+	recurrenceIntervalDays int,
+	composite CompositeInput,
+) bool {
+	if p == nil {
+		return false
+	}
+	if recurrenceIntervalDays <= 0 {
+		recurrenceIntervalDays = 30
+	}
+	pRecurrence := p.RecurrenceIntervalDays
+	if pRecurrence <= 0 {
+		pRecurrence = 30
+	}
+	return p.Mode == mode &&
+		p.TotalAmountCents == totalCents &&
+		p.DownPaymentCents == downPaymentCents &&
+		p.InstallmentAmountCents == installmentAmountCents &&
+		p.InstallmentCount == installmentCount &&
+		pRecurrence == recurrenceIntervalDays &&
+		p.FirstDueDate.UTC().Format("2006-01-02") == firstDueDate.UTC().Format("2006-01-02") &&
+		p.DacaoAmountCents == composite.DacaoAmountCents &&
+		p.TrocaAmountCents == composite.TrocaAmountCents &&
+		p.SaldoAmountCents == composite.SaldoAmountCents
 }
 
 // HasSaldo reports whether the plan reserves a deferred balance charge.

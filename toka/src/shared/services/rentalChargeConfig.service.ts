@@ -1,7 +1,7 @@
 import api, { unwrapApiData } from "./api";
-import type { BundledItem, CreateRentalChargeConfigDTO, RentalChargeConfig, UpdateRentalChargeConfigDTO } from "../rentals/types";
+import type { BundledItem, CreateRentalChargeConfigDTO, RentalChargeConfig, SyncBundledBillsResult, UpdateRentalChargeConfigDTO } from "../rentals/types";
 
-export type { BundledItem } from "../rentals/types";
+export type { BundledItem, SyncBundledBillsResult } from "../rentals/types";
 
 export const rentalChargeConfigService = {
   create: async (data: CreateRentalChargeConfigDTO): Promise<{ config: RentalChargeConfig; charges_created: number }> => {
@@ -37,5 +37,10 @@ export const rentalChargeConfigService = {
   updateBundledItems: async (id: string, items: BundledItem[]): Promise<{ config: RentalChargeConfig; charges_created: number }> => {
     const response = await api.post<any>(`/rental-charge-configs/${id}/bundled-items`, { items });
     return unwrapApiData(response);
+  },
+
+  syncBundledBills: async (id: string): Promise<SyncBundledBillsResult> => {
+    const response = await api.post<any>(`/rental-charge-configs/${id}/sync-bundled-bills`);
+    return unwrapApiData<SyncBundledBillsResult>(response);
   },
 };

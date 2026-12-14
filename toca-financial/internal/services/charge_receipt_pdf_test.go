@@ -87,3 +87,23 @@ func TestRenderChargeReceiptPDFWithComposition(t *testing.T) {
 		t.Fatal("nil charge should be rejected")
 	}
 }
+
+func TestRenderChargeReceiptPDFPartiallyPaid(t *testing.T) {
+	c := chargeReceiptRentalFixture(t)
+	c.Status = charge.StatusPartiallyPaid
+	c.Payments = []charge.PaymentEntry{
+		{
+			ID:          "pay-partial-1",
+			AmountCents: 150000,
+			Method:      "PIX",
+			PaidAt:      time.Now(),
+		},
+	}
+	out, err := RenderChargeReceiptPDF(ChargeReceiptContext{Charge: c, OrgName: "Agency"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) < 1500 || !strings.HasPrefix(string(out), "%PDF-") {
+		t.Fatalf("invalid partial receipt PDF output: %d bytes", len(out))
+	}
+}

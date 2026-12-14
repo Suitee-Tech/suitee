@@ -22,6 +22,7 @@ import {
   Handshake,
   Home,
   Loader2,
+  Pencil,
   Play,
   Plus,
   Receipt,
@@ -44,6 +45,7 @@ import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import {
   useUtilityAccountsQuery,
+  useRentalChargeConfigQuery,
   useDeleteUtilityAccountMutation,
   useContractTransfersQuery,
   useMarkChargePaidMutation,
@@ -88,6 +90,7 @@ export function RentalDetails() {
   const canApproveTransfer = can("finance:approve_transfer");
 
   const [utilityModalOpen, setUtilityModalOpen] = useState(false);
+  const [editingUtilityAccount, setEditingUtilityAccount] = useState<UtilityAccount | null>(null);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<ReminderRule | null>(null);
   const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
@@ -137,6 +140,7 @@ export function RentalDetails() {
   });
 
   const utilityQuery = useUtilityAccountsQuery(rental?.contract_id ?? null);
+  const rentalConfigQuery = useRentalChargeConfigQuery(rental?.contract_id ?? null);
   const rentalTransferContractIds = useMemo(
     () => (rental ? [rental.contract_id, ...(rental.previous_contract_ids ?? [])].filter(Boolean) : []),
     [rental],
@@ -473,7 +477,7 @@ export function RentalDetails() {
                   <Droplet className="w-4 h-4 text-primary" /> Contas de Consumo
                 </h3>
                 {canWrite && (
-                  <Button size="sm" onClick={() => setUtilityModalOpen(true)}>
+                  <Button size="sm" onClick={() => { setEditingUtilityAccount(null); setUtilityModalOpen(true); }}>
                     <Plus className="w-4 h-4" /> Adicionar Conta
                   </Button>
                 )}
@@ -493,8 +497,14 @@ export function RentalDetails() {
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-foreground truncate">{utilityTypeLabel(account.type)}</p>
                           <p className="text-xs text-muted-foreground truncate">
-                            {account.provider} · {account.responsible_party === "TENANT" ? "Inquilino" : "Proprietário"}
+                            {account.provider} · {account.responsible_party === "TENANT" ? "Inquilino" : account.responsible_party === "OWNER" ? "Proprietário" : "Imobiliária"}
+                            {account.billing_mode === "BUNDLED" ? ` · Inclusa${account.bundled_item_key ? ` (${account.bundled_item_key})` : ""}` : account.billing_mode === "VARIABLE_SEPARATE" ? " · Variável" : ""}
                           </p>
+                          {account.billing_mode === "BUNDLED" && account.responsible_party !== "OWNER" && typeof account.apply_pro_rata === "boolean" && (
+                            <p className="text-caption text-muted-foreground">
+                              {account.apply_pro_rata ? "Pró-rata ativo" : "Integral (sem pró-rata)"}
+                            </p>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -502,16 +512,28 @@ export function RentalDetails() {
                           {formatCurrencyBRL((account.estimated_amount_cents || 0) / 100)}
                         </span>
                         {canWrite && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
-                            onClick={() => handleRemoveUtility(account)}
-                            disabled={deleteUtility.isPending}
-                            aria-label="Remover conta"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-8 text-muted-foreground hover:text-foreground"
+                              onClick={() => { setEditingUtilityAccount(account); setUtilityModalOpen(true); }}
+                              aria-label="Editar conta"
+                              title="Editar conta"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                              onClick={() => handleRemoveUtility(account)}
+                              disabled={deleteUtility.isPending}
+                              aria-label="Remover conta"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </>
                         )}
                       </div>
                     </li>
@@ -689,7 +711,10 @@ export function RentalDetails() {
             client: tenantLead?.name ?? "",
             property_title: property?.title ?? "",
           } as Contract}
-          onClose={() => setUtilityModalOpen(false)}
+          account={editingUtilityAccount}
+          rentalConfig={rentalConfigQuery.data}
+          onConfigurePlan={() => navigate(`/contratos/${rental.contract_id}?aba=locacao`)}
+          onClose={() => { setEditingUtilityAccount(null); setUtilityModalOpen(false); }}
         />
       )}
 

@@ -366,14 +366,28 @@ export function useContractVariableData(contract: Contract | null, overrides?: C
         sellerLead,
         brokersById,
         ownerLeadsById,
-        rentalStartDate: dateOnly(effectiveContract?.start_date),
-        rentalEndDate: dateOnly(effectiveContract?.end_date),
-        computedEndDate: dateOnly(effectiveContract?.end_date),
-        firstChargeDate: dateOnly(effectiveContract?.start_date),
-        firstChargeType: "same_month_pro_rata",
+        rentalStartDate:
+          dateOnly(overrides?.start_date) ||
+          dateOnly(operationalData.rentalChargeConfig?.start_date) ||
+          dateOnly(effectiveContract?.start_date),
+        rentalEndDate:
+          dateOnly(overrides?.end_date) ||
+          dateOnly(operationalData.rentalChargeConfig?.end_date) ||
+          dateOnly(effectiveContract?.end_date),
+        computedEndDate:
+          dateOnly(overrides?.end_date) ||
+          dateOnly(operationalData.rentalChargeConfig?.end_date) ||
+          dateOnly(effectiveContract?.end_date),
+        firstChargeDate:
+          dateOnly(operationalData.rentalChargeConfig?.first_charge_date) ||
+          dateOnly(effectiveContract?.start_date),
+        firstChargeType: operationalData.rentalChargeConfig?.first_charge_type || "same_month_pro_rata",
         // NaN é tratado explicitamente como ausência de configuração para não
         // gerar vencimento fictício.
-        defaultDueDay: effectiveDefaultDueDay,
+        defaultDueDay:
+          operationalData.rentalChargeConfig?.default_due_day && operationalData.rentalChargeConfig.default_due_day > 0
+            ? operationalData.rentalChargeConfig.default_due_day
+            : effectiveDefaultDueDay,
         contract: effectiveContract,
         preferContractDates: true,
         company: currentCompany,
@@ -395,6 +409,8 @@ export function useContractVariableData(contract: Contract | null, overrides?: C
       brokersById,
       ownerLeadsById,
       effectiveContract,
+      overrides?.start_date,
+      overrides?.end_date,
       effectiveDefaultDueDay,
       currentCompany,
       companySettings,

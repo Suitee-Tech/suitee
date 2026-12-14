@@ -30,9 +30,11 @@ import { useOptionalAuthUser } from "../context/AuthUserContext";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import {
   ensureSuperDocTheme,
+  localizeSuperDocUi,
   resetSuperDocScrollToTop,
   SUPERDOC_AMEND_UI_CONFIG,
   SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_ZOOM_CONFIG,
 } from "./contract-editor/superdocConfig";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
@@ -732,12 +734,15 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", p
                     isInternal
                     hideToolbar={false}
                     contained={true}
+                    measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
                     ui={SUPERDOC_AMEND_UI_CONFIG}
                     uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
                     zoom={SUPERDOC_ZOOM_CONFIG}
                     onReady={() => {
+                      const host = document.querySelector<HTMLElement>('[data-superdoc-host="amend-panel-editor"]');
                       void ensureSuperDocTheme();
-                      resetSuperDocScrollToTop(document.querySelector('[data-superdoc-host="amend-panel-editor"]'));
+                      resetSuperDocScrollToTop(host);
+                      localizeSuperDocUi(host);
                     }}
                     className="h-full w-full"
                   />

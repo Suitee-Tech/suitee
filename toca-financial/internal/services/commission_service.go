@@ -505,6 +505,41 @@ func (s *CommissionService) RecordRentalFunding(ctx context.Context, tenantID, i
 	return c, nil
 }
 
+// RevertChargeFunding removes collected-cash funding attributed to a reversed
+// charge. It fails closed once the commission has been approved or paid.
+func (s *CommissionService) RevertChargeFunding(ctx context.Context, tenantID, id, chargeID string) (*commission.Commission, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, errors.New("commission not found")
+	}
+	expectedStatus := c.Status
+	expectedUpdatedAt := c.UpdatedAt
+	changed, err := c.RevertChargeFunding(chargeID)
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return c, nil
+	}
+	if err := s.persistLifecycleTransition(ctx, c, expectedStatus, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "commission.funding_reverted",
+		EntityType: "Commission",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"funded_amount_cents":    c.FundedAmountCents,
+			"funding_required_cents": c.FundingRequiredCents,
+			"charge_id":              chargeID,
+		},
+	})
+	return c, nil
+}
+
 func (s *CommissionService) lifecycleCommission(ctx context.Context, tenantID, id, payoutOrderID string) (*commission.Commission, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {

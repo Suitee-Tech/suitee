@@ -225,7 +225,11 @@ func SetupRouter(
 	collectionHandler := NewCollectionHandler(collectionService)
 
 	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
-	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo).WithRentalRepo(rentalRepo)
+	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo).
+		WithDB(pgDB).
+		WithRentalRepo(rentalRepo).
+		WithBundledChargeSync(rentalConfigService)
+	rentalConfigService.SetUtilityAccounts(utilityAccountService)
 	utilityAccountHandler := NewUtilityAccountHandler(utilityAccountService)
 	utilityChargeHandler := NewUtilityChargeHandler(chargeService, utilityAccountService, transferService, txService)
 
@@ -294,7 +298,10 @@ func SetupRouter(
 	// é o source-of-truth do AdminFeePct (default 10%).
 	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService).
 		WithManagedBillService(managedBillService)
+	rentalConfigService.SetDB(pgDB)
+	rentalConfigService.SetTransferHook(transferChargeHook)
 	chargeService.SetTransferHook(transferChargeHook)
+	chargeService.SetRentalIntermediation(rentalIntermediationService)
 	chargeService.SetTxService(txService)
 	// Retenção de repasse por inadimplência (política opcional do tenant): o
 	// serviço de repasse lê a política e a dívida aberta do contrato, e o serviço
@@ -350,6 +357,7 @@ func SetupRouter(
 		tenantSettingsService,
 	)
 	financialPreviewService.SetCrossCompanyLookup(crossRepo)
+	saleBillingPlanService.WithPlanResolver(financialPreviewService)
 	// Permite que a baixa de uma charge de venda sem composição econômica
 	// (plano criado antes da assinatura) aplique a composição automaticamente.
 	chargeService.WithSalePlanResolver(financialPreviewService)
@@ -747,6 +755,7 @@ func SetupRouter(
 		rentalChargeConfigs.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.Update)
 		rentalChargeConfigs.POST("/:id/generate-charges", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.GenerateCharges)
 		rentalChargeConfigs.POST("/:id/bundled-items", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.UpdateBundledItems)
+		rentalChargeConfigs.POST("/:id/sync-bundled-bills", auth.RequireAnyPermission(permissionProvider, "finance:approve_transfer", "finance:write"), rentalConfigHandler.SyncBundledBills)
 	}
 
 	transfers := securedFast.Group("/transfers")

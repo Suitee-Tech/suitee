@@ -784,6 +784,31 @@ func cashFlowByDaySQL() string {
 			  AND ` + journalEntryDateSQL("entry") + ` BETWEEN $2 AND $3
 			GROUP BY 1
 		),
+		-- Pagamentos (crédito em caixa) e estornos (débito em caixa com sinal negativo)
+		-- de contas administradas: mantêm o Fluxo de Caixa fechado com a saída real
+		-- para condomínios, IPTU e seguradoras.
+		outflows_managed_bills AS (
+			SELECT ` + dayBucketSQL(journalEntryDateSQL("entry")) + ` AS day,
+			       SUM(CASE
+			         WHEN leg->>'direction' = 'credit'
+			           THEN COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)
+			         WHEN leg->>'direction' = 'debit'
+			           THEN -COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)
+			         ELSE 0
+			       END)::bigint AS cents
+			FROM financial.journal_entries entry
+			CROSS JOIN LATERAL jsonb_array_elements(
+			  CASE WHEN jsonb_typeof(entry.metadata->'legs') = 'array'
+			    THEN entry.metadata->'legs' ELSE '[]'::jsonb END
+			) AS leg
+			WHERE entry.tenant_id = $1::uuid
+			  AND entry.deleted_at IS NULL
+			  AND NULLIF(entry.metadata->>'cash_flow_source', '') IS NULL
+			  AND leg->>'account' = 'cash'
+			  AND NULLIF(leg->>'managed_bill_id', '') IS NOT NULL
+			  AND ` + journalEntryDateSQL("entry") + ` BETWEEN $2 AND $3
+			GROUP BY 1
+		),
 		inflow_reversals AS (
 			SELECT ` + dayBucketSQL(transactionCashDateSQL("reversal_tx")) + ` AS day,
 			       -` + transactionCashOutflowCentsSQL("original_tx") + ` AS cents
@@ -845,6 +870,8 @@ func cashFlowByDaySQL() string {
 			SELECT day, SUM(cents)::bigint, 0::bigint FROM inflows_ledger GROUP BY day
 			UNION ALL
 			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_ledger GROUP BY day
+			UNION ALL
+			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_managed_bills GROUP BY day
 		)
 		SELECT day, SUM(inflow)::bigint, SUM(outflow)::bigint
 		FROM all_days

@@ -13,7 +13,7 @@ import {
 import { unwrapApiData } from "../services/api";
 import { formatCurrencyBRL } from "../utils/format";
 import { transferService, type CreateTransferDTO } from "../services/transfer.service";
-import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
+import { rentalChargeConfigService, type SyncBundledBillsResult } from "../services/rentalChargeConfig.service";
 import {
   utilityAccountService,
   type UtilityAccount,
@@ -336,6 +336,42 @@ export function useGenerateRentalChargesMutation(contractId: string | null | und
   });
 }
 
+export function useSyncBundledBillsMutation(contractId: string | null | undefined) {
+  const qc = useQueryClient();
+  const tenantId = useOptionalAuth()?.user?.current_company_id;
+  return useMutation({
+    mutationFn: (configId: string) => rentalChargeConfigService.syncBundledBills(configId),
+    onSuccess: (res: SyncBundledBillsResult) => {
+      if (contractId) {
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: rentalChargeConfigKey(contractId, tenantId) });
+        qc.invalidateQueries({ predicate: (query) => matchContractTransfersQuery(query.queryKey, contractId, tenantId) });
+      }
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers(tenantId) });
+
+      const changes: string[] = [];
+      if (res.pending_charges_updated > 0) changes.push(`${res.pending_charges_updated} cobrança(s) em aberto atualizada(s)`);
+      if (res.paid_charges_reclassified > 0) changes.push(`${res.paid_charges_reclassified} cobrança(s) paga(s) reclassificada(s)`);
+      if (res.managed_bills_created > 0) changes.push(`${res.managed_bills_created} conta(s) administrada(s) criada(s)`);
+      if (res.managed_bills_cancelled > 0) changes.push(`${res.managed_bills_cancelled} conta(s) cancelada(s)`);
+      if (changes.length > 0) {
+        toast.success("Contas inclusas sincronizadas", { description: changes.join(" · ") });
+      } else {
+        toast.message("Contas inclusas já estavam em conformidade");
+      }
+      for (const warn of res.warnings ?? []) {
+        toast.warning(warn, { duration: 8000 });
+      }
+      for (const skipped of res.skipped_charges ?? []) {
+        toast.message(skipped, { duration: 6000 });
+      }
+    },
+    onError: (error: any) => {
+      notifyApiError(error, { context: "Sincronizar contas inclusas" });
+    },
+  });
+}
+
 export const utilityAccountsKey = (contractId: string, tenantId?: string | null) =>
   ["contracts", tenantId ?? "no-tenant", contractId, "utility-accounts"] as const;
 
@@ -356,6 +392,8 @@ export function useCreateUtilityAccountMutation() {
     mutationFn: (data: CreateUtilityAccountDTO) => utilityAccountService.create(data),
     onSuccess: (_res, vars) => {
       qc.invalidateQueries({ queryKey: utilityAccountsKey(vars.contract_id, tenantId) });
+      qc.invalidateQueries({ queryKey: rentalChargeConfigKey(vars.contract_id, tenantId) });
+      qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id, tenantId) });
       toast.success("Conta vinculada com sucesso");
     },
     onError: (error: any) => {
@@ -376,7 +414,16 @@ export function useUpdateUtilityAccountMutation(contractId: string | null | unde
       const previous = qc.getQueryData<UtilityAccount[]>(queryKey);
       qc.setQueryData<UtilityAccount[]>(queryKey, (current = []) =>
         current.map((account) =>
-          account.id === id ? { ...account, ...data } : account,
+          account.id === id
+            ? {
+                ...account,
+                ...data,
+                estimated_amount_cents:
+                  data.estimated_amount !== undefined
+                    ? Math.round(data.estimated_amount * 100)
+                    : account.estimated_amount_cents,
+              }
+            : account,
         ),
       );
       return { previous, queryKey };
@@ -399,6 +446,8 @@ export function useUpdateUtilityAccountMutation(contractId: string | null | unde
     onSettled: () => {
       if (contractId) {
         qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: rentalChargeConfigKey(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
       }
     },
   });
@@ -410,7 +459,11 @@ export function useDeleteUtilityAccountMutation(contractId: string | null | unde
   return useMutation({
     mutationFn: (id: string) => utilityAccountService.remove(id),
     onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId, tenantId) });
+      if (contractId) {
+        qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: rentalChargeConfigKey(contractId, tenantId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId, tenantId) });
+      }
       toast.success("Conta removida");
     },
     onError: (error: any) => {

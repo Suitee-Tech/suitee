@@ -264,6 +264,9 @@ type LineItem struct {
 	// contains both a third-party commission payable and the agency's retained
 	// share, even though both are economically owned by the tenant.
 	AllocationType AllocationType `json:"allocation_type,omitempty"`
+	// CreditorName preserves the linked utility/insurance provider (e.g.
+	// "Seguradora", "Prefeitura") so ManagedBills display the concrete payee.
+	CreditorName string `json:"creditor_name,omitempty"`
 }
 
 // Allocation records how one slice of a payment settles to a charge item and
@@ -387,6 +390,7 @@ func (c *Charge) SetLineItems(items []LineItem) error {
 		if item.AllocationType != "" && !IsValidAllocationType(item.AllocationType) {
 			return fmt.Errorf("line_items[%d]: invalid allocation_type %q", i, item.AllocationType)
 		}
+		item.CreditorName = strings.TrimSpace(item.CreditorName)
 		normalized[i] = item
 	}
 	if err := ValidateLineItems(normalized, c.Amount.Cents()); err != nil {
@@ -748,14 +752,15 @@ func (c *Charge) Cancel() error {
 	return nil
 }
 
-// Reverse transita de PAID para REVERSED, permitindo a reversão contábil
-// de uma charge já paga. Idempotente se já estiver REVERSED.
+// Reverse transita de PAID ou PARTIALLY_PAID para REVERSED, permitindo a
+// reversão contábil de uma cobrança já quitada (ou com baixa parcial).
+// Idempotente se já estiver REVERSED.
 func (c *Charge) Reverse(reason string) error {
 	if c.Status == StatusReversed {
 		return nil
 	}
-	if c.Status != StatusPaid {
-		return errors.New("only PAID charges can be reversed")
+	if c.Status != StatusPaid && c.Status != StatusPartiallyPaid {
+		return fmt.Errorf("%w: only PAID or PARTIALLY_PAID charges can be reversed (current: %s)", ErrInvalidState, c.Status)
 	}
 	c.Status = StatusReversed
 	c.UpdatedAt = time.Now()

@@ -222,6 +222,109 @@ func (s *SaleCommissionFundingService) FundAllocations(ctx context.Context, c *c
 	return result, nil
 }
 
+// RevertChargeFunding unwinds collected-cash funding created by a reversed
+// sale charge. It fails closed if any funded commission or payout order has
+// already been approved or paid.
+func (s *SaleCommissionFundingService) RevertChargeFunding(ctx context.Context, c *charge.Charge, actor, reason string) error {
+	if c == nil || c.Type != charge.TypeSale {
+		return nil
+	}
+	hasSaleFundingAllocation := hasSaleCommissionPool(c)
+	if !hasSaleFundingAllocation {
+		for _, p := range c.Payments {
+			for _, alloc := range p.Allocations {
+				if alloc.Purpose == charge.AllocationPurposeSaleCommissionBroker {
+					hasSaleFundingAllocation = true
+					break
+				}
+			}
+			if hasSaleFundingAllocation {
+				break
+			}
+		}
+	}
+	if !hasSaleFundingAllocation {
+		return nil
+	}
+	if s == nil || s.commission == nil || s.payoutRepo == nil {
+		return errors.New("sale commission and payout funding dependencies are required")
+	}
+	if strings.TrimSpace(c.DealID) == "" || strings.TrimSpace(c.ContractID) == "" {
+		return nil
+	}
+	if tx := database.TxFromCtx(ctx); tx != nil {
+		key := c.TenantID + ":sale-commission-funding:" + c.ContractID
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key); err != nil {
+			return fmt.Errorf("lock sale funding contract: %w", err)
+		}
+	}
+	all, err := s.commission.ListByDeal(ctx, c.TenantID, c.DealID)
+	if err != nil {
+		return err
+	}
+	transitionRepo, ok := s.payoutRepo.(payout_order.TransitionRepository)
+	if !ok {
+		return payout_order.ErrTransitionCompareAndSetMissing
+	}
+	type revertTarget struct {
+		obligation *commission.Commission
+		order      *payout_order.PayoutOrder
+	}
+	targets := make([]revertTarget, 0)
+	// Pass 1: fail closed before mutating any obligation or payout order.
+	for _, obligation := range all {
+		if obligation == nil || obligation.TenantID != c.TenantID || obligation.ContractID != c.ContractID {
+			continue
+		}
+		hasChargeFunding := false
+		for _, entry := range obligation.FundingEntries {
+			if entry.ChargeID == c.ID {
+				hasChargeFunding = true
+				break
+			}
+		}
+		if !hasChargeFunding {
+			continue
+		}
+		if obligation.Status == commission.StatusApproved || obligation.Status == commission.StatusPaid {
+			return fmt.Errorf("%w: comissão %s já está %s e não pode ter o lastro estornado", charge.ErrInvalidState, obligation.ID, obligation.Status)
+		}
+		var order *payout_order.PayoutOrder
+		if strings.TrimSpace(obligation.PayoutOrderID) != "" {
+			loadedOrder, err := s.payoutRepo.GetByID(ctx, c.TenantID, obligation.PayoutOrderID)
+			if err != nil {
+				return err
+			}
+			if loadedOrder != nil {
+				if loadedOrder.Status == payout_order.StatusApproved || loadedOrder.Status == payout_order.StatusPaid {
+					return fmt.Errorf("%w: ordem de pagamento %s já está %s e não pode ter o lastro estornado", charge.ErrInvalidState, loadedOrder.ID, loadedOrder.Status)
+				}
+				order = loadedOrder
+			}
+		}
+		targets = append(targets, revertTarget{obligation: obligation, order: order})
+	}
+	// Pass 2: revert validated targets atomically.
+	for _, target := range targets {
+		if target.order != nil {
+			expectedStatus, expectedUpdatedAt := target.order.Status, target.order.UpdatedAt
+			changed, err := target.order.RevertChargeFunding(c.ID, actor, reason)
+			if err != nil {
+				return fmt.Errorf("%w: %v", charge.ErrInvalidState, err)
+			}
+			if changed {
+				if err := transitionRepo.UpdateIfStatus(ctx, target.order, expectedStatus, expectedUpdatedAt); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := s.commission.RevertChargeFunding(ctx, c.TenantID, target.obligation.ID, c.ID); err != nil {
+			return fmt.Errorf("%w: %v", charge.ErrInvalidState, err)
+		}
+	}
+	return nil
+}
+
 // Funding history is the cash evidence behind both obligations. Check all
 // links before writing, including retries, so a damaged aggregate cannot be
 // repaired by silently crediting one side a second time.

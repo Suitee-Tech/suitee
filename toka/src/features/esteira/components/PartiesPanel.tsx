@@ -203,7 +203,7 @@ export function PartiesPanel({
       <div className="flex items-center justify-between">
         <div>
           <div className="text-lg font-bold text-foreground">Partes</div>
-          <div className="text-sm text-muted-foreground">Gerencie roles, primários e convites.</div>
+          <div className="text-sm text-muted-foreground">Gerencie papéis, primários e convites.</div>
         </div>
         <Button onClick={() => setOpenAdd(true)} className="gap-2">
           <UserPlus className="w-4 h-4" />

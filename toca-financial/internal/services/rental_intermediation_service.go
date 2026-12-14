@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
@@ -203,4 +204,96 @@ func (s *RentalIntermediationService) recordPayoutFunding(ctx context.Context, t
 		return payout_order.ErrTransitionCompareAndSetMissing
 	}
 	return repo.UpdateIfStatus(ctx, order, expectedStatus, expectedUpdatedAt)
+}
+
+// RevertChargeFunding strips intermediation funding attributed to a reversed
+// rent charge across the contract config, commissions and payout orders. It
+// fails closed once any linked commission or payout order is APPROVED or PAID.
+func (s *RentalIntermediationService) RevertChargeFunding(
+	ctx context.Context,
+	tenantID, contractID, chargeID, actor, reason string,
+) error {
+	if s == nil || s.configRepo == nil || strings.TrimSpace(contractID) == "" || strings.TrimSpace(chargeID) == "" {
+		return nil
+	}
+	cfg, err := s.configRepo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil || cfg == nil {
+		return err
+	}
+	removed, changed := cfg.RevertIntermediationFundingByCharge(chargeID)
+	if !changed {
+		return nil
+	}
+	type shareLink struct {
+		commissionID  string
+		payoutOrderID string
+	}
+	links := make([]shareLink, 0)
+	seen := make(map[string]struct{})
+	for _, entry := range removed {
+		for _, bf := range entry.BrokerFunding {
+			key := bf.CommissionID + "|" + bf.PayoutOrderID
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			links = append(links, shareLink{
+				commissionID:  strings.TrimSpace(bf.CommissionID),
+				payoutOrderID: strings.TrimSpace(bf.PayoutOrderID),
+			})
+		}
+	}
+	if len(links) > 0 && (s.commission == nil || s.payoutRepo == nil) {
+		return errors.New("commission and payout funding dependencies are required")
+	}
+	transitionRepo, ok := s.payoutRepo.(payout_order.TransitionRepository)
+	if len(links) > 0 && !ok {
+		return payout_order.ErrTransitionCompareAndSetMissing
+	}
+	// Pre-validate all linked commissions and payout orders before mutating so
+	// even in-memory fakes never leave half-reverted state on fail-closed errors.
+	loadedOrders := make(map[string]*payout_order.PayoutOrder, len(links))
+	for _, link := range links {
+		if link.payoutOrderID != "" {
+			order, err := s.payoutRepo.GetByID(ctx, tenantID, link.payoutOrderID)
+			if err != nil {
+				return err
+			}
+			if order != nil {
+				if order.Status == payout_order.StatusApproved || order.Status == payout_order.StatusPaid {
+					return fmt.Errorf("%w: ordem de pagamento da intermediação %s já está %s", charge.ErrInvalidState, order.ID, order.Status)
+				}
+				loadedOrders[link.payoutOrderID] = order
+			}
+		}
+		if link.commissionID != "" {
+			c, err := s.commission.repo.GetByID(ctx, tenantID, link.commissionID)
+			if err != nil {
+				return err
+			}
+			if c != nil && (c.Status == commission.StatusApproved || c.Status == commission.StatusPaid) {
+				return fmt.Errorf("%w: comissão da intermediação %s já está %s", charge.ErrInvalidState, c.ID, c.Status)
+			}
+		}
+	}
+	for _, link := range links {
+		if order := loadedOrders[link.payoutOrderID]; order != nil {
+			expectedStatus, expectedUpdatedAt := order.Status, order.UpdatedAt
+			reverted, err := order.RevertChargeFunding(chargeID, actor, reason)
+			if err != nil {
+				return fmt.Errorf("%w: %v", charge.ErrInvalidState, err)
+			}
+			if reverted {
+				if err := transitionRepo.UpdateIfStatus(ctx, order, expectedStatus, expectedUpdatedAt); err != nil {
+					return err
+				}
+			}
+		}
+		if link.commissionID != "" {
+			if _, err := s.commission.RevertChargeFunding(ctx, tenantID, link.commissionID, chargeID); err != nil {
+				return fmt.Errorf("%w: %v", charge.ErrInvalidState, err)
+			}
+		}
+	}
+	return s.configRepo.Update(ctx, cfg)
 }

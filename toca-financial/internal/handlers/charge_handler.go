@@ -892,7 +892,7 @@ func internalChargesComAtraso(ctx stdctx.Context, tenantID string, charges []*ch
 
 // GetReceipt godoc
 // @Summary      Download charge receipt PDF
-// @Description  Devolve o recibo PDF da cobrança paga. 400 se status != PAID.
+// @Description  Devolve o recibo PDF da cobrança paga ou parcialmente paga. 400 se status inválido.
 // @Tags         charges
 // @Produce      application/pdf
 // @Security     BearerAuth
@@ -915,8 +915,8 @@ func (h *ChargeHandler) GetReceipt(c *gin.Context) {
 		response.NotFound(c, "charge not found")
 		return
 	}
-	if ch.Status != charge.StatusPaid {
-		response.ValidationError(c, "only PAID charges have a receipt")
+	if ch.Status != charge.StatusPaid && ch.Status != charge.StatusPartiallyPaid {
+		response.ValidationError(c, "only paid or partially paid charges have a receipt")
 		return
 	}
 	rctx := service.ChargeReceiptContext{Charge: ch}

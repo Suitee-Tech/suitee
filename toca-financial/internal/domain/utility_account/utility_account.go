@@ -99,9 +99,24 @@ type UtilityAccount struct {
 	// BundledItemKey ties this account to the matching entry in
 	// RentalChargeConfig.BundledItems when BillingMode=BUNDLED. The actual
 	// monthly value lives on the bundled item; this is just a cross-ref.
-	BundledItemKey string    `json:"bundled_item_key,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	BundledItemKey string `json:"bundled_item_key,omitempty"`
+	// ApplyProRata configures whether partial boundary months (1st and last)
+	// prorate a BUNDLED item paid by tenant or agency. When nil, the bundled
+	// item's own rule or domain default (true for condomínio/IPTU/utilities,
+	// false for seguro_fianca/seguro_incendio) applies.
+	ApplyProRata *bool     `json:"apply_pro_rata,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// SupportsProRataConfig reports whether this account sits inside the rent
+// charge under tenant/agency responsibility and therefore supports an explicit
+// pro-rata toggle on its monthly bundled slice.
+func (u *UtilityAccount) SupportsProRataConfig() bool {
+	if u == nil || u.BillingMode != BillingModeBundled {
+		return false
+	}
+	return u.ResponsibleParty == ResponsibleTenant || u.ResponsibleParty == ResponsibleAgency
 }
 
 func New(tenantID, contractID, propertyID string, t Type, provider, accountNumber string, responsible ResponsibleParty, estimatedAmount int64) (*UtilityAccount, error) {

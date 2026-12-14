@@ -178,6 +178,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  const lastAutoPropertyRef = useRef<string>("");
  const lastAutoTypeRef = useRef<string>("");
  const lastAutoValueRef = useRef<number>(0);
+ const userPickedTypeRef = useRef<boolean>(false);
 
  // Regras de comissão por papel do tenant: definem o rateio inicial de uma
  // VENDA (captador / fechamento / imobiliária). Sem elas, o negócio nasce sem
@@ -293,6 +294,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    lastAutoPropertyRef.current = "";
    lastAutoTypeRef.current = "";
    lastAutoValueRef.current = 0;
+   userPickedTypeRef.current = false;
    reset(formDefaults);
    return;
   }
@@ -305,6 +307,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    lastAutoPropertyRef.current = "";
    lastAutoTypeRef.current = "";
    lastAutoValueRef.current = 0;
+   userPickedTypeRef.current = false;
    if (!dealToEdit) setSelectedParties([]);
    lastFormIdentityRef.current = formIdentity;
    lastServerSnapshotRef.current = serverSnapshot;
@@ -332,7 +335,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     effectiveType = "Locação";
    } else if (selectedPropertyPricing.hasSale && !selectedPropertyPricing.hasRent) {
     effectiveType = "Venda";
-   } else {
+   } else if (!userPickedTypeRef.current) {
     effectiveType = selectedPropertyPricing.listingType === "rent" ? "Locação" : "Venda";
    }
    if (effectiveType !== getValues("type")) {
@@ -625,7 +628,13 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        name="type"
        control={control}
        render={({ field }) => (
-        <Select value={field.value} onValueChange={field.onChange}>
+        <Select
+         value={field.value}
+         onValueChange={(next) => {
+          userPickedTypeRef.current = true;
+          field.onChange(next);
+         }}
+        >
          <SelectTrigger>
           <SelectValue placeholder="Selecione o tipo" />
          </SelectTrigger>
@@ -905,7 +914,13 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        name="stage"
        control={control}
        render={({ field }) => (
-        <Select value={field.value} onValueChange={field.onChange}>
+        <Select
+         value={field.value}
+         onValueChange={(next) => {
+          userPickedTypeRef.current = true;
+          field.onChange(next);
+         }}
+        >
          <SelectTrigger>
           <SelectValue placeholder="Selecione o estágio" />
          </SelectTrigger>

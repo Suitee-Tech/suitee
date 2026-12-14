@@ -113,7 +113,7 @@ func (h *SaleBillingPlanHandler) Create(c *gin.Context) {
 		SaldoDueDate:     req.SaldoDueDate,
 		SaldoDescription: req.SaldoDescription,
 	}
-	plan, created, err := h.service.CreateAndGenerateCharges(
+	plan, created, err := h.service.CreateOrConvergeFromOperator(
 		ctx, tenantID, contractID, req.DealID, req.BuyerPartyID, req.OwnerID, req.PropertyID,
 		sale_billing_plan.Mode(req.Mode),
 		int64(math.Round(req.TotalAmount*100)),
@@ -123,6 +123,10 @@ func (h *SaleBillingPlanHandler) Create(c *gin.Context) {
 		composite,
 	)
 	if err != nil {
+		if errors.Is(err, sale_billing_plan.ErrSaleBillingPlanConflict) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}

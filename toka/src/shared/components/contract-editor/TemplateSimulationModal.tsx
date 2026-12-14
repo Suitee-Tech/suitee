@@ -17,7 +17,9 @@ import {
 import { base64ToFile } from "../../utils/docx";
 import {
   ensureSuperDocTheme,
+  localizeSuperDocUi,
   SUPERDOC_DISPLAY_FONT,
+  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_VIEWING_UI_CONFIG,
   SUPERDOC_ZOOM_CONFIG,
 } from "./superdocConfig";
@@ -118,7 +120,7 @@ export function TemplateSimulationModal({
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-hidden bg-muted">
+        <div data-superdoc-host="template-simulation" className="flex-1 min-h-0 overflow-hidden bg-muted">
           {simulation.error ? (
             <div className="flex h-full items-center justify-center p-6 text-center">
               <div className="max-w-md space-y-2 rounded-xl border border-destructive/30 bg-destructive/10 p-5 text-sm text-destructive">
@@ -136,11 +138,13 @@ export function TemplateSimulationModal({
               documentMode="viewing"
               allowSelectionInViewMode={true}
               contained={true}
+              measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
               ui={SUPERDOC_VIEWING_UI_CONFIG}
               uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
               zoom={SUPERDOC_ZOOM_CONFIG}
               onReady={() => {
                 void ensureSuperDocTheme();
+                localizeSuperDocUi(document.querySelector<HTMLElement>('[data-superdoc-host="template-simulation"]'));
               }}
               className="h-full w-full"
             />

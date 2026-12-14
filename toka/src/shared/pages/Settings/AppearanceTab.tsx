@@ -32,6 +32,7 @@ import {
   readPendingAppearance,
   writePendingAppearance,
 } from "../../lib/pendingAppearance";
+import { clearSidebarExpandedPreference } from "../../lib/sidebarPreference";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS, TENANT_ICON_STYLES } from "./_constants";
 import { normalizeTenantFont, normalizeTenantIconStyle, tenantFontStack, type TenantIconStyle } from "../../lib/tenantAppearance";
@@ -71,7 +72,9 @@ function appearanceMatches(candidate: AppearanceSettings, baseline: AppearanceSe
 export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?: () => void }>(
   ({ onChange, onClean }, ref) => {
   const fieldId = useId();
-  const tenantId = useOptionalAuth()?.user?.current_company_id;
+  const auth = useOptionalAuth();
+  const tenantId = auth?.user?.current_company_id;
+  const authUserId = auth?.user?.id;
   const { theme: themeCtx, updateTheme, setTheme, refreshTheme } = useTheme();
 
   const [settings, setSettings] = useState<AppearanceSettings>({
@@ -198,6 +201,9 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
   };
 
   const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
+    if (key === "sidebarStyle") {
+      clearSidebarExpandedPreference(authUserId);
+    }
     updateTheme(key as keyof ThemeSettings, value as any);
     applyPendingPatch({ [key]: value } as Partial<AppearanceSettings>);
   };
@@ -285,6 +291,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void; onClean?
   };
 
   const resetAppearance = () => {
+    clearSidebarExpandedPreference(authUserId);
     Object.entries(DEFAULT_THEME).forEach(([key, value]) => {
       updateTheme(key as keyof ThemeSettings, value as any);
     });

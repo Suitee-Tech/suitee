@@ -62,6 +62,7 @@ const BUNDLED_ITEM_OPTIONS = [
   { value: "iptu", label: "IPTU" },
   { value: "admin_fee", label: "Taxa de administração" },
   { value: "seguro_fianca", label: "Seguro-fiança" },
+  { value: "seguro_incendio", label: "Seguro-incêndio" },
   { value: "custom", label: "Outro item configurado" },
 ];
 
@@ -97,6 +98,18 @@ const lineItemSchema = z.object({
   economic_owner_id: z.string().optional(),
   settlement_mode: z.enum(["arrecadacao", "liquidacao_direta", "reembolso", "compensacao"]).optional(),
   rule_version_id: z.string().optional(),
+  allocation_type: z
+    .enum([
+      "revenue",
+      "owner_payable",
+      "commission_payable",
+      "partner_payable",
+      "royalty_payable",
+      "tax_withheld",
+      "receivable",
+    ])
+    .optional(),
+  creditor_name: z.string().optional(),
 });
 
 type FormLineItem = z.infer<typeof lineItemSchema>;
@@ -176,6 +189,8 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
       economic_owner_id: li.economic_owner_id,
       settlement_mode: li.settlement_mode,
       rule_version_id: li.rule_version_id,
+      allocation_type: li.allocation_type,
+      creditor_name: li.creditor_name,
     })),
   });
 
@@ -268,6 +283,8 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
       showContractIssueToasts(issues);
       return;
     }
+    const submittedLineItemsTotal = values.line_items.reduce((sum, li) => sum + (li.amount ?? 0), 0);
+    const hadInitialLineItems = (initial?.line_items?.length ?? 0) > 0;
     const lineItemsPayload =
       values.line_items.length > 0
         ? values.line_items.map(({ amount, ...li }) => ({
@@ -279,9 +296,13 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
             ...(li.economic_owner_id ? { economic_owner_id: li.economic_owner_id } : {}),
             ...(li.settlement_mode ? { settlement_mode: li.settlement_mode } : {}),
             ...(li.rule_version_id ? { rule_version_id: li.rule_version_id } : {}),
+            ...(li.allocation_type ? { allocation_type: li.allocation_type } : {}),
+            ...(li.creditor_name?.trim() ? { creditor_name: li.creditor_name.trim() } : {}),
           }))
-        : undefined;
-    const finalAmount = values.line_items.length > 0 ? lineItemsTotal : values.amount;
+        : isEdit && hadInitialLineItems
+          ? []
+          : undefined;
+    const finalAmount = values.line_items.length > 0 ? submittedLineItemsTotal : values.amount;
     const dueDateISO = new Date(values.due_date).toISOString();
 
     try {

@@ -12,7 +12,9 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
@@ -40,8 +42,12 @@ type CreateRentalChargeConfigRequest struct {
 }
 
 type UpdateRentalChargeConfigRequest struct {
-	FirstChargeDate time.Time `json:"first_charge_date" binding:"required"`
-	DefaultDueDay   int       `json:"default_due_day" binding:"required,min=1,max=31"`
+	FirstChargeDate time.Time  `json:"first_charge_date" binding:"required"`
+	DefaultDueDay   int        `json:"default_due_day" binding:"required,min=1,max=31"`
+	FirstChargeType *string    `json:"first_charge_type,omitempty"`
+	StartDate       *time.Time `json:"start_date,omitempty"`
+	EndDate         *time.Time `json:"end_date,omitempty"`
+	MonthlyAmount   *float64   `json:"monthly_amount,omitempty"`
 }
 
 type CreateRentalChargeConfigResponse struct {
@@ -189,8 +195,27 @@ func (h *RentalChargeConfigHandler) Update(c *gin.Context) {
 		return
 	}
 
-	cfg, err := h.service.UpdateConfig(ctx, tenantID, id, req.FirstChargeDate, req.DefaultDueDay)
+	opts := service.RentalScheduleUpdate{
+		FirstChargeDate: req.FirstChargeDate,
+		DefaultDueDay:   req.DefaultDueDay,
+		StartDate:       req.StartDate,
+		EndDate:         req.EndDate,
+	}
+	if req.FirstChargeType != nil {
+		ft := rental_charge_config.FirstChargeType(*req.FirstChargeType)
+		opts.FirstChargeType = &ft
+	}
+	if req.MonthlyAmount != nil {
+		cents := int64(math.Round(*req.MonthlyAmount * 100))
+		opts.MonthlyAmount = &cents
+	}
+
+	cfg, err := h.service.UpdateSchedule(ctx, tenantID, id, opts)
 	if err != nil {
+		if errors.Is(err, service.ErrInvalidRentalScheduleUpdate) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		if err.Error() == "first charge already paid" {
 			response.Forbidden(c, err.Error())
 			return
@@ -216,10 +241,11 @@ type UpdateBundledItemsRequest struct {
 }
 
 type BundledItemPayload struct {
-	Key         string `json:"key" binding:"required"`
-	Description string `json:"description" binding:"required"`
-	AmountCents int64  `json:"amount_cents" binding:"required,gt=0"`
-	Enabled     bool   `json:"enabled"`
+	Key          string `json:"key" binding:"required"`
+	Description  string `json:"description" binding:"required"`
+	AmountCents  int64  `json:"amount_cents" binding:"gte=0"`
+	Enabled      bool   `json:"enabled"`
+	ApplyProRata *bool  `json:"apply_pro_rata,omitempty"`
 }
 
 // UpdateBundledItems replaces the bundled items of an existing rental
@@ -242,10 +268,11 @@ func (h *RentalChargeConfigHandler) UpdateBundledItems(c *gin.Context) {
 	items := make([]rental_charge_config.BundledItem, 0, len(req.Items))
 	for _, it := range req.Items {
 		items = append(items, rental_charge_config.BundledItem{
-			Key:         it.Key,
-			Description: it.Description,
-			AmountCents: it.AmountCents,
-			Enabled:     it.Enabled,
+			Key:          it.Key,
+			Description:  it.Description,
+			AmountCents:  it.AmountCents,
+			Enabled:      it.Enabled,
+			ApplyProRata: it.ApplyProRata,
 		})
 	}
 	cfg, created, err := h.service.UpdateBundledItems(ctx, tenantID, id, items)
@@ -279,4 +306,37 @@ func (h *RentalChargeConfigHandler) GenerateCharges(c *gin.Context) {
 	}
 
 	response.Success(c, "Charges generated", GenerateChargesResponse{ChargesCreated: created})
+}
+
+// SyncBundledBills reconciles pending rental charges and backfills pending
+// owner transfers / missing managed bills for already-paid charges according
+// to the contract's current BUNDLED utility accounts.
+func (h *RentalChargeConfigHandler) SyncBundledBills(c *gin.Context) {
+	ctx := c.Request.Context()
+	id := c.Param("id")
+	log := logger.FromContext(ctx).With("handler", "RentalChargeConfigHandler.SyncBundledBills", "id", id)
+
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	actor, _ := context.GetAccountID(ctx)
+
+	result, err := h.service.SyncBundledBills(ctx, tenantID, id, actor)
+	if err != nil {
+		if err.Error() == "rental charge config not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		if errors.Is(err, charge.ErrConcurrentModification) || errors.Is(err, transfer.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
+		log.Error("failed to sync bundled bills", "error", err)
+		respondInternalError(c, err)
+		return
+	}
+
+	response.Success(c, "Bundled bills synchronized", result)
 }

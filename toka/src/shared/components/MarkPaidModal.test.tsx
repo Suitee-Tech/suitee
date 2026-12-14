@@ -154,4 +154,76 @@ describe("MarkPaidModal", () => {
     expect(alert).toHaveTextContent(/registro financeiro não pôde ser concluído/i);
     expect(alert).not.toHaveTextContent(/armazenamento de comprovantes/i);
   });
+
+  it("escala os destinos proporcionalmente na baixa parcial e considera saldo restante em PARTIALLY_PAID", async () => {
+    const composedCharge: Charge = {
+      ...baseCharge,
+      amount: 1000,
+      total_amount: 1000,
+      line_items: [
+        { description: "Aluguel", amount_cents: 90000, economic_owner_id: "owner-1", allocation_type: "owner_payable" },
+        { description: "Taxa Adm", amount_cents: 10000, economic_owner_id: "tenant-1", allocation_type: "revenue" },
+      ],
+    };
+
+    render(
+      <MarkPaidModal
+        chargeId="charge-partial-scale"
+        defaultAmount={1000}
+        charge={composedCharge}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/valor recebido/i), { target: { value: "500,00" } });
+    await waitFor(() => expect(screen.getByText("R$ 50,00")).toBeInTheDocument());
+    expect(screen.getByText("R$ 450,00")).toBeInTheDocument();
+
+    // Em uma segunda baixa parcial após já ter recebido R$ 500,00 (450 proprietário + 50 taxa):
+    const partiallyPaidCharge: Charge = {
+      ...composedCharge,
+      status: "PARTIALLY_PAID",
+      paid_amount: 500,
+      payments: [
+        {
+          id: "pay-1",
+          amount_cents: 50000,
+          method: "pix",
+          paid_at: "2026-09-10T12:00:00Z",
+          allocations: [
+            {
+              id: "alloc-1",
+              payment_id: "pay-1",
+              charge_item_id: "item-rent",
+              beneficiary_party_id: "owner-1",
+              rule_version_id: "rule-1",
+              allocation_type: "owner_payable",
+              amount_cents: 45000,
+            },
+            {
+              id: "alloc-2",
+              payment_id: "pay-1",
+              charge_item_id: "item-admin",
+              beneficiary_party_id: "tenant-1",
+              rule_version_id: "rule-1",
+              allocation_type: "revenue",
+              amount_cents: 5000,
+            },
+          ],
+        },
+      ],
+    };
+    render(
+      <MarkPaidModal
+        chargeId="charge-partial-2"
+        defaultAmount={250}
+        charge={partiallyPaidCharge}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("R$ 25,00")).toBeInTheDocument());
+    expect(screen.getByText("R$ 225,00")).toBeInTheDocument();
+  });
 });

@@ -42,6 +42,17 @@ const signerRoleLabel: Record<string, string> = {
  curador: "Curador",
 };
 
+const signerStatusLabel: Record<string, string> = {
+ PENDING: "Pendente",
+ VIEWED: "Visualizado",
+ OPENED: "Visualizado",
+ SIGNED: "Assinado",
+ ASSINADO: "Assinado",
+ REJECTED: "Recusado",
+ REFUSED: "Recusado",
+ PENDENTE: "Pendente",
+};
+
 function isPartyRequired(p: PartyDTO): boolean {
  return p.signature_required ?? p.is_primary;
 }
@@ -140,7 +151,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  <Settings2 className="w-5 h-5 text-primary-600" />
  <div>
  <h2 className="text-base font-bold text-foreground">Parâmetros da Proposta Digital</h2>
- <p className="text-xs text-muted-foreground">Configure quais partes e assinantes são obrigatórios neste deal.</p>
+ <p className="text-xs text-muted-foreground">Configure quais partes e assinantes são obrigatórios neste negócio.</p>
  </div>
  </div>
  <div className="flex items-center gap-2">{closeButton}</div>
@@ -156,7 +167,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  </header>
  <p className="text-xs text-muted-foreground">
  Marque quais partes precisam aceitar a proposta para destravar Análise/Contrato.
- Default: partes principais (primárias).
+ Padrão: partes principais (primárias).
  </p>
 
  {parties.length === 0 && (
@@ -168,7 +179,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  {parties.length > 0 && requiredPartiesCount === 0 && (
  <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
- <span>Sem partes obrigatórias, o deal avança sem aceite formal da proposta.</span>
+ <span>Sem partes obrigatórias, o negócio avança sem aceite formal da proposta.</span>
  </div>
  )}
 
@@ -219,8 +230,8 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  <h3 className="text-sm font-semibold text-foreground">Assinatura do Contrato</h3>
  </header>
  <p className="text-xs text-muted-foreground">
- Marque quais signatários precisam assinar o contrato para concluir o deal.
- Default: todos obrigatórios.
+ Marque quais signatários precisam assinar o contrato para concluir o negócio.
+ Padrão: todos obrigatórios.
  </p>
 
  {signers.length === 0 && (
@@ -261,7 +272,7 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  : "text-muted-foreground bg-muted border-border",
  )}
  >
- {signer.status}
+ {signerStatusLabel[signer.status?.toUpperCase?.() ?? ""] ?? signer.status}
  </span>
  </div>
  <div className="text-xs text-muted-foreground">

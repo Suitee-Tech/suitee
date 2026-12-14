@@ -750,7 +750,7 @@ describe("buildContractVariableData · valores semânticos traduzidos", () => {
     expect(data.due_diligence_monthly_income_written).toBe("Trinta e dois mil reais");
 
     expect(norm(data.rent_bundled_items_total)).toBe("R$ 1.550,00");
-    expect(norm(data.rent_bundled_items_summary)).toBe("Condomínio (R$ 1.200,00); IPTU mensal (R$ 350,00)");
+    expect(norm(data.rent_bundled_items_summary)).toBe("Condomínio (R$ 1.200,00) — pró-rata; IPTU mensal (R$ 350,00) — pró-rata");
     expect(norm(data.utility_accounts_summary)).toBe("Energia elétrica (Enel) — Resp.: Inquilino (R$ 250,00)");
     expect(data.inspection_entry_date).toBe("02/10/2026");
     expect(data.inspection_entry_date_iso).toBe("2026-10-02");
@@ -871,5 +871,61 @@ describe("buildContractVariableData · valores semânticos traduzidos", () => {
     const norm = (v: unknown) => String(v ?? "").replace(/\u00a0/g, " ");
     expect(norm(data.rent_monthly_amount)).toBe("R$ 3.450,00");
     expect(norm(data.contract_value)).toBe("R$ 3.450,00");
+  });
+
+  it("annotates rent_bundled_items_summary with integral vs pró-rata rules including utility account overrides", () => {
+    const data = buildContractVariableData({
+      ...rentalArgs,
+      contract: null,
+      defaultDueDay: 10,
+      rentalChargeConfig: {
+        id: "cfg-pr",
+        tenant_id: "t1",
+        property_id: "p1",
+        contract_id: "c1",
+        tenant_party_id: "tp1",
+        owner_id: "o1",
+        start_date: "2026-04-01",
+        end_date: "2027-03-31",
+        first_charge_date: "2026-04-10",
+        first_charge_type: "same_month_pro_rata",
+        default_due_day: 10,
+        monthly_amount: 320000,
+        first_charge_paid: false,
+        monthly_product_revision: 1,
+        bundled_items: [
+          { key: "condominio", description: "Condomínio", amount_cents: 30000, enabled: true },
+          { key: "seguro_fianca", description: "Seguro Fiança", amount_cents: 8000, enabled: true },
+          { key: "seguro_incendio", description: "Seguro Incêndio", amount_cents: 4500, enabled: true },
+        ],
+        created_at: "2026-04-01",
+        updated_at: "2026-04-01",
+      },
+      utilityAccounts: [
+        {
+          id: "ua-seg-inc",
+          tenant_id: "t1",
+          property_id: "p1",
+          contract_id: "c1",
+          type: "SEGURO",
+          provider: "Porto Seguro",
+          account_number: "999",
+          estimated_amount_cents: 4500,
+          auto_pay_enabled: false,
+          responsible_party: "AGENCY",
+          billing_mode: "BUNDLED",
+          bundled_item_key: "seguro_incendio",
+          apply_pro_rata: true,
+          status: "ACTIVE",
+          created_at: "2026-04-01",
+          updated_at: "2026-04-01",
+        },
+      ],
+    });
+
+    const norm = (v: unknown) => String(v ?? "").replace(/\u00a0/g, " ");
+    expect(norm(data.rent_bundled_items_summary)).toBe(
+      "Condomínio (R$ 300,00) — pró-rata; Seguro Fiança (R$ 80,00) — integral; Seguro Incêndio (R$ 45,00) — pró-rata",
+    );
   });
 });

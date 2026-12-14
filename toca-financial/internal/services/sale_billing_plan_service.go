@@ -27,11 +27,19 @@ type SaleBillingPlanService struct {
 	// contract.signed handler depois chama CreateFromDraft para
 	// materializar. Nil-safe: sem ele, CreateFromDraft devolve
 	// (nil, 0, nil) e o handler cai no fallback SINGLE atual.
-	draftRepo sale_billing_plan_draft.Repository
+	draftRepo    sale_billing_plan_draft.Repository
+	planResolver saleCommissionPlanResolver
 }
 
 func NewSaleBillingPlanService(repo sale_billing_plan.Repository, chargeService *ChargeService) *SaleBillingPlanService {
 	return &SaleBillingPlanService{repo: repo, chargeService: chargeService}
+}
+
+// WithPlanResolver wires initial SALE line-item composition for charges
+// materialized directly via the billing-plan wizard.
+func (s *SaleBillingPlanService) WithPlanResolver(r saleCommissionPlanResolver) *SaleBillingPlanService {
+	s.planResolver = r
+	return s
 }
 
 // WithDraftRepo wires o repositório de drafts. Padrão fluent para
@@ -94,6 +102,37 @@ func (s *SaleBillingPlanService) CreateAndGenerateCharges(
 	return canonical, created, nil
 }
 
+// CreateOrConvergeFromOperator is used by the interactive HTTP endpoint. When a
+// billing plan already exists on the contract with different parameters, it
+// fails closed with ErrSaleBillingPlanConflict instead of silently reporting 0
+// created charges; matching parameters converge idempotently.
+func (s *SaleBillingPlanService) CreateOrConvergeFromOperator(
+	ctx context.Context,
+	tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string,
+	mode sale_billing_plan.Mode,
+	totalCents, downPaymentCents, installmentAmountCents int64,
+	installmentCount int,
+	firstDueDate time.Time,
+	recurrenceIntervalDays int,
+	composite sale_billing_plan.CompositeInput,
+) (*sale_billing_plan.SaleBillingPlan, int, error) {
+	existing, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if existing != nil {
+		if !existing.MatchesParameters(mode, totalCents, downPaymentCents, installmentAmountCents, installmentCount, firstDueDate, recurrenceIntervalDays, composite) {
+			return nil, 0, sale_billing_plan.ErrSaleBillingPlanConflict
+		}
+		created, err := s.ensureCharges(ctx, existing)
+		return existing, created, err
+	}
+	return s.CreateAndGenerateCharges(
+		ctx, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID,
+		mode, totalCents, downPaymentCents, installmentAmountCents, installmentCount, firstDueDate, recurrenceIntervalDays, composite,
+	)
+}
+
 func validateCanonicalSaleBillingPlan(plan *sale_billing_plan.SaleBillingPlan, tenantID, contractID string) error {
 	if plan == nil {
 		return errors.New("sale billing plan repository returned no canonical plan")
@@ -120,6 +159,11 @@ func (s *SaleBillingPlanService) ensureCharges(ctx context.Context, plan *sale_b
 		}
 		if wasCreated {
 			created++
+		}
+	}
+	if s.planResolver != nil && strings.TrimSpace(plan.DealID) != "" {
+		if resolvedPlan, err := s.planResolver.ResolvePlanForDeal(ctx, plan.TenantID, plan.DealID); err == nil && resolvedPlan != nil && resolvedPlan.TotalAmountCents > 0 {
+			_ = s.chargeService.ApplySaleEconomicComposition(ctx, plan.TenantID, plan.ContractID, *resolvedPlan, 0, "", 0, "")
 		}
 	}
 	return created, nil

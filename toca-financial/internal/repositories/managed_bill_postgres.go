@@ -169,6 +169,7 @@ func (r *managedBillPostgresRepository) UpdateIfVersion(ctx context.Context, bil
 		return false, err
 	}
 
+	bill.DueDate = civilDateIn(timeutil.LocationForTenant(ctx, bill.TenantID), bill.DueDate)
 	var persistedVersion int64
 	err = r.db.QueryRow(ctx, `
 		UPDATE financial.managed_bills
@@ -187,12 +188,16 @@ func (r *managedBillPostgresRepository) UpdateIfVersion(ctx context.Context, bil
 		    payment_journal_source_id = $12,
 		    reconciliation_reference = $13,
 		    cancel_reason = $14,
-		    history = $15,
-		    payment_attempts = $16,
-		    updated_at = $17
-		WHERE tenant_id = $18
-		  AND id = $19
-		  AND version = $20
+		    creditor = $15,
+		    description = $16,
+		    amount_cents = $17,
+		    due_date = $18,
+		    history = $19,
+		    payment_attempts = $20,
+		    updated_at = $21
+		WHERE tenant_id = $22
+		  AND id = $23
+		  AND version = $24
 		RETURNING version`,
 		bill.Status,
 		string(evidence),
@@ -208,6 +213,10 @@ func (r *managedBillPostgresRepository) UpdateIfVersion(ctx context.Context, bil
 		nullIfBlank(bill.PaymentJournalSourceID),
 		nullIfBlank(bill.ReconciliationReference),
 		nullIfBlank(bill.CancellationReason),
+		bill.Creditor,
+		bill.Description,
+		bill.AmountCents,
+		bill.DueDate,
 		string(history),
 		string(paymentAttempts),
 		bill.UpdatedAt,

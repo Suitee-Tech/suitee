@@ -142,6 +142,125 @@ const classifyByAllocationType = (t: string | undefined): keyof EconomicBreakdow
   }
 };
 
+const BREAKDOWN_DEST_KEYS = [
+  "imobiliaria",
+  "corretor",
+  "proprietario",
+  "parceiro",
+  "tributario",
+  "outros",
+] as const;
+
+type BreakdownDestKey = (typeof BREAKDOWN_DEST_KEYS)[number];
+
+function computePlannedBucketsCents(charge: Charge): Record<BreakdownDestKey, number> {
+  const buckets: Record<BreakdownDestKey, number> = {
+    imobiliaria: 0,
+    corretor: 0,
+    proprietario: 0,
+    parceiro: 0,
+    tributario: 0,
+    outros: 0,
+  };
+  for (const li of charge.line_items ?? []) {
+    const cents = Math.max(0, Math.round(li.amount_cents ?? 0));
+    if (li.allocation_type) {
+      const key = classifyByAllocationType(li.allocation_type) as BreakdownDestKey;
+      buckets[key] += cents;
+    } else if (li.economic_owner_id && li.economic_owner_id === charge.tenant_id) {
+      buckets.imobiliaria += cents;
+    } else if (li.economic_owner_id && li.economic_owner_id === charge.owner_id) {
+      buckets.proprietario += cents;
+    } else if (isImobiliariaItem(li)) {
+      buckets.imobiliaria += cents;
+    } else {
+      buckets.outros += cents;
+    }
+  }
+  return buckets;
+}
+
+/**
+ * Projeta os destinos econômicos da PRÓXIMA baixa considerando apenas o saldo
+ * ainda não alocado nos itens originais e escalando proporcionalmente quando o
+ * valor pago for menor que o saldo aberto (baixa parcial).
+ */
+export function computeRemainingEconomicBreakdown(
+  charge: Charge,
+  paidAmount?: number,
+): EconomicBreakdown {
+  const valor = charge.amount ?? 0;
+  const desconto = charge.discount ?? 0;
+  const total = charge.total_amount ?? valor;
+  const paid = charge.payments?.length
+    ? charge.payments.reduce((sum, p) => sum + (p.amount_cents ?? 0), 0) / 100
+    : (charge.paid_amount ?? 0);
+
+  const result: EconomicBreakdown = {
+    valor,
+    desconto,
+    total,
+    pago: paid,
+    aReceber: Math.max(total - paid, 0),
+    imobiliaria: 0,
+    corretor: 0,
+    proprietario: 0,
+    parceiro: 0,
+    tributario: 0,
+    outros: 0,
+  };
+
+  if (!(charge.line_items ?? []).length) {
+    return result;
+  }
+
+  const remainingCents = computePlannedBucketsCents(charge);
+  for (const p of charge.payments ?? []) {
+    for (const a of p.allocations ?? []) {
+      const key = classifyByAllocationType(a.allocation_type) as BreakdownDestKey;
+      remainingCents[key] = Math.max(0, remainingCents[key] - Math.round(a.amount_cents ?? 0));
+    }
+  }
+
+  const totalRemainingCents = BREAKDOWN_DEST_KEYS.reduce((sum, key) => sum + remainingCents[key], 0);
+  if (totalRemainingCents <= 0) {
+    return result;
+  }
+
+  const targetCents =
+    typeof paidAmount === "number" && Number.isFinite(paidAmount)
+      ? Math.min(totalRemainingCents, Math.max(0, Math.round(paidAmount * 100)))
+      : totalRemainingCents;
+
+  if (targetCents <= 0) {
+    return result;
+  }
+
+  if (targetCents >= totalRemainingCents) {
+    for (const key of BREAKDOWN_DEST_KEYS) {
+      result[key] = remainingCents[key] / 100;
+    }
+    return result;
+  }
+
+  // Distribuição proporcional exata em centavos (Hamilton / maior resto) para a
+  // prévia da baixa parcial fechar exatamente com o valor digitado.
+  const scaled = BREAKDOWN_DEST_KEYS.map((key) => {
+    const exact = (remainingCents[key] * targetCents) / totalRemainingCents;
+    const floored = Math.floor(exact);
+    return { key, floored, remainder: exact - floored };
+  });
+  let leftover = targetCents - scaled.reduce((sum, entry) => sum + entry.floored, 0);
+  const byRemainder = [...scaled].sort((a, b) => b.remainder - a.remainder);
+  for (let i = 0; i < leftover && i < byRemainder.length; i++) {
+    byRemainder[i].floored += 1;
+  }
+  for (const entry of scaled) {
+    result[entry.key] = entry.floored / 100;
+  }
+  return result;
+}
+
 export function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
   const valor = charge.amount ?? 0;
   const desconto = charge.discount ?? 0;

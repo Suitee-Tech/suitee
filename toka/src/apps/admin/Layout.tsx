@@ -23,6 +23,7 @@ import { SuiteeIntelligenceMark } from "../../shared/components/ai/SuiteeIntelli
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../shared/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "../../shared/ui/command";
 import { CompanySwitcherMenu, resolvePostSwitchRoute } from "../../shared/components/CompanySwitcherMenu";
+import { readSidebarExpandedPreference, writeSidebarExpandedPreference } from "../../shared/lib/sidebarPreference";
 import { UserAvatar } from "../../shared/components/UserAvatar";
 import { useGlobalSearch } from "../../shared/hooks/useGlobalSearch";
 import { NotificationBell } from "../../shared/components/NotificationBell";
@@ -91,13 +92,18 @@ export function Layout() {
   const canUseAI = can("ai:use");
   const canUseAIPlan = hasFeature("intelligence");
 
-  const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
+  const sidebarPrefUserId = user?.id;
+  const [isExpanded, setIsExpanded] = useState<boolean>(() => {
+    const stored = readSidebarExpandedPreference(sidebarPrefUserId);
+    return stored !== null ? stored : theme.sidebarStyle === "default";
+  });
 
   const search = useGlobalSearch(searchQuery);
 
   useEffect(() => {
-    setIsExpanded(theme.sidebarStyle === "default");
-  }, [theme.sidebarStyle]);
+    const stored = readSidebarExpandedPreference(sidebarPrefUserId);
+    setIsExpanded(stored !== null ? stored : theme.sidebarStyle === "default");
+  }, [theme.sidebarStyle, sidebarPrefUserId]);
 
   const handleCloseAI = useCallback(() => {
     setIsAIPanelOpen(false);
@@ -329,7 +335,11 @@ export function Layout() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setIsExpanded(!isExpanded)}
+            onClick={() => {
+              const next = !isExpanded;
+              setIsExpanded(next);
+              writeSidebarExpandedPreference(next, sidebarPrefUserId);
+            }}
             className="group hidden lg:flex size-9 shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
             title={isExpanded ? "Recolher menu" : "Expandir menu"}
           >
