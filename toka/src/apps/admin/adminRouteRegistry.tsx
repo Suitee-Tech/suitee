@@ -154,6 +154,8 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // `/esteira` ("Esteira Digital"). Redirect garante que links antigos não
   // retornem "Página não encontrada".
   { path: "negocios", Component: () => <Navigate to="/esteira" replace />, permissions: ["module:portfolio", "deals:read"] },
+  // Redirect defensivo: a rota canônica no admin é `/locacao` (paridade com `/portal/locacoes`).
+  { path: "locacoes", Component: () => <Navigate to="/locacao" replace />, permissions: ["module:rentals", "rentals:read"] },
 ];
 
 export function getAdminLayoutRoutes(): RouteObject[] {
