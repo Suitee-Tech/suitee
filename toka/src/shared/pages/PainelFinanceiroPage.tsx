@@ -1,13 +1,14 @@
-import { ArrowLeftRight, BadgeDollarSign, BookOpenText, ChevronRight, HandCoins, Landmark, Receipt, Repeat, Wallet } from "lucide-react";
+import { AlertCircle, ArrowLeftRight, BadgeDollarSign, Banknote, BookOpenText, ChevronRight, FileBarChart, HandCoins, Landmark, Receipt, Repeat, Stamp, Wallet } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import FinanceDashboard from "./FinanceDashboard";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
+import { PageHeader } from "../ui/page-header";
 
 const SHORTCUTS = [
   {
     to: "/financeiro/lancamentos",
-    label: "Operações",
+    label: "Lançamentos",
     desc: "Uma visão por fato econômico, obrigações e caixa.",
     icon: BookOpenText,
     accent: "bg-muted text-foreground",
@@ -25,6 +26,20 @@ const SHORTCUTS = [
     desc: "Aprovação, pagamento e deduções dos corretores.",
     icon: HandCoins,
     accent: "bg-primary-50 text-primary-600",
+  },
+  {
+    to: "/financeiro/adiantamentos",
+    label: "Adiantamentos",
+    desc: "Valores adiantados a corretores e saldo a recuperar.",
+    icon: Banknote,
+    accent: "bg-status-warning-soft text-status-warning",
+  },
+  {
+    to: "/financeiro/impostos",
+    label: "Impostos retidos",
+    desc: "IRRF, INSS e ISS retidos e baixa de guias.",
+    icon: Stamp,
+    accent: "bg-muted text-foreground",
   },
   {
     to: "/financeiro/repasses",
@@ -50,34 +65,42 @@ const SHORTCUTS = [
   {
     to: "/financeiro/payouts",
     label: "Ordens de pagamento",
-    desc: "Aprovação e liquidação de obrigações off-platform.",
+    desc: "Aprovação e liquidação de pagamentos fora da plataforma.",
     icon: BadgeDollarSign,
     accent: "bg-status-info-soft text-status-info",
+  },
+  {
+    to: "/inadimplencia",
+    label: "Inadimplência",
+    desc: "Cobranças vencidas, garantias e processos.",
+    icon: AlertCircle,
+    accent: "bg-status-critical-soft text-status-critical",
+  },
+  {
+    to: "/fiscal",
+    label: "Fiscal",
+    desc: "DIMOB, informes de rendimentos e calendário fiscal.",
+    icon: FileBarChart,
+    accent: "bg-primary-50 text-primary-600",
   },
 ];
 
 /**
  * Página "Painel financeiro" — visão executiva. O FinanceDashboard já é
  * autônomo (busca via financialReportService). Os cards-atalho guiam do
- * analisar (Painel) para as áreas operacionais, sem barra de abas.
+ * analisar (Painel) para as áreas operacionais.
  */
 export default function PainelFinanceiroPage() {
   const navigate = useNavigate();
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
       <FinanceAreaNav />
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Wallet className="w-6 h-6 text-primary-600" />
-            Painel financeiro
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Visão executiva: KPIs, DRE, fluxo de caixa e saldo do proprietário.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        icon={<Wallet className="w-6 h-6" />}
+        title="Painel financeiro"
+        description="Visão executiva: posição atual, DRE, fluxo de caixa e extrato do proprietário."
+      />
 
       <FinanceDashboard embedded />
 

@@ -18,17 +18,19 @@ type Address struct {
 }
 
 type Company struct {
-	ID        string          `bson:"_id,omitempty"`
-	Name      string          `bson:"name" validate:"required"`
-	LegalName string          `bson:"legal_name" validate:"required"`
-	TaxID     string          `bson:"tax_id" validate:"required,cnpj_valid"`
-	Email     string          `bson:"email" validate:"required,email"`
-	Phone     string          `bson:"phone" validate:"required"`
-	Address   Address         `bson:"address" validate:"required"`
-	Type      string          `bson:"type"` // franchisor, franchisee
-	IsActive  bool            `bson:"is_active"`
-	OwnerID   string          `bson:"owner_id"`
-	Members   []CompanyMember `bson:"members"`
+	ID               string          `bson:"_id,omitempty"`
+	Name             string          `bson:"name" validate:"required"`
+	LegalName        string          `bson:"legal_name" validate:"required"`
+	TaxID            string          `bson:"tax_id" validate:"required,cnpj_valid"`
+	ResponsibleCPF   string          `bson:"responsible_cpf,omitempty"`
+	MunicipalityCode string          `bson:"municipality_code,omitempty"`
+	Email            string          `bson:"email" validate:"required,email"`
+	Phone            string          `bson:"phone" validate:"required"`
+	Address          Address         `bson:"address" validate:"required"`
+	Type             string          `bson:"type"` // franchisor, franchisee
+	IsActive         bool            `bson:"is_active"`
+	OwnerID          string          `bson:"owner_id"`
+	Members          []CompanyMember `bson:"members"`
 }
 
 type CompanyMember struct {

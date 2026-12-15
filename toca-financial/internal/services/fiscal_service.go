@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -11,11 +10,20 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
-	"github.com/oginoino/toca/toca-financial/internal/dimob"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
+	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	"github.com/oginoino/toca/toca-financial/internal/providers"
 )
+
+type chargeReader interface {
+	List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error)
+}
+
+type salePlanReader interface {
+	GetByContractID(ctx context.Context, tenantID, contractID string) (*sale_billing_plan.SaleBillingPlan, error)
+}
 
 // transferLister é a fatia mínima do repositório de transfers que o
 // FiscalService precisa para montar a DIMOB (#418) e os informes de
@@ -74,6 +82,14 @@ type FiscalService struct {
 	// Opcional — sem ele, a validação BLOQUEIA (a RFB não importa sem
 	// endereço/CEP), com mensagem apontando cada contrato pendente.
 	propertyClient *clients.PropertyClient
+	// authClient resolve os dados cadastrais da imobiliária (CNPJ, razão
+	// social, CPF do responsável, endereço, UF, código do município).
+	authClient *clients.AuthClient
+	// charges é a fonte primária (regime de caixa) para rendimentos/aluguéis
+	// pagos no ano e pagamentos de venda.
+	charges chargeReader
+	// salePlans complementa o valor total da operação nos contratos de venda.
+	salePlans salePlanReader
 	// nfseProvider emite a NFS-e no provedor externo (P1-05). Nil mantém o
 	// comportamento legado de emissão local (usado pelos testes antigos);
 	// o router injeta o sandbox por padrão.
@@ -120,11 +136,26 @@ func (s *FiscalService) WithPropertyClient(c *clients.PropertyClient) *FiscalSer
 	return s
 }
 
-// ErrDimobNotReady — a DIMOB do ano não pode ser baixada ainda: não foi
-// gerada, foi gerada sem o CNPJ da declarante, ou os dados agregados não
-// formam uma declaração válida. O handler trata como 400 — o usuário
-// corrige (re)gerando a declaração.
-var ErrDimobNotReady = errors.New("dimob: declaração não está pronta para download")
+// WithAuthClient injeta o cliente do toca-auth para preencher o R01 (dados da
+// declarante, CPF do responsável e código do município). Encadeável.
+func (s *FiscalService) WithAuthClient(c *clients.AuthClient) *FiscalService {
+	s.authClient = c
+	return s
+}
+
+// WithChargeReader injeta o leitor de cobranças para apuração em regime de
+// caixa dos aluguéis (R02) e valores pagos de venda (R03). Encadeável.
+func (s *FiscalService) WithChargeReader(cr chargeReader) *FiscalService {
+	s.charges = cr
+	return s
+}
+
+// WithSalePlanReader injeta o leitor de planos de venda para obter o valor total
+// da operação quando ausente no contrato/negócio. Encadeável.
+func (s *FiscalService) WithSalePlanReader(sp salePlanReader) *FiscalService {
+	s.salePlans = sp
+	return s
+}
 
 // ── Calendar ──
 
@@ -143,119 +174,6 @@ func (s *FiscalService) GetCalendar(ctx context.Context, tenantID string, year i
 }
 
 // Removed getDefaultDeadlines logic since the UI should only display real deadlines from the database.
-
-// ── DIMOB ──
-
-// dimobAggregates reúne as contagens e os valores de locação e venda do ano.
-//
-// As duas consultas são a única fonte dos totais da declaração. Uma falha aqui
-// não pode ser tratada como "não houve operações": os contadores voltam zerados,
-// e publicar esse zero como READY produz uma DIMOB plausível e vazia. Por isso
-// o erro é propagado e interrompe a geração.
-func (s *FiscalService) dimobAggregates(ctx context.Context, tenantID string, year int) (rentals, sales int, amount float64, err error) {
-	rentalCount, rentalAmount, err := s.repo.CountChargesByYear(ctx, tenantID, year, "RENT")
-	if err != nil {
-		return 0, 0, 0, fmt.Errorf("contar cobranças de locação de %d: %w", year, err)
-	}
-	saleCount, saleAmount, err := s.repo.CountChargesByYear(ctx, tenantID, year, "SALE")
-	if err != nil {
-		return 0, 0, 0, fmt.Errorf("contar cobranças de venda de %d: %w", year, err)
-	}
-	return rentalCount, saleCount, rentalAmount + saleAmount, nil
-}
-
-func (s *FiscalService) GetDimobStatus(ctx context.Context, tenantID string, year int) (*fiscal.DimobReport, error) {
-	report, err := s.repo.GetDimobByYear(ctx, tenantID, year)
-	if err != nil {
-		return nil, err
-	}
-	if report == nil {
-		// Return a pending report with aggregated data
-		report = fiscal.NewDimobReport(tenantID, year)
-
-		rentals, sales, amount, err := s.dimobAggregates(ctx, tenantID, year)
-		if err != nil {
-			return nil, err
-		}
-
-		report.TotalRentals = rentals
-		report.TotalSales = sales
-		report.TotalAmount = amount
-	}
-	return report, nil
-}
-
-func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year int, companyCNPJ, companyName string) (*fiscal.DimobReport, error) {
-	// Check if report already exists
-	existing, err := s.repo.GetDimobByYear(ctx, tenantID, year)
-	if err != nil {
-		return nil, err
-	}
-
-	// Falha de agregação interrompe antes de qualquer escrita: nenhum status
-	// READY é persistido com totais que não vieram de consulta bem-sucedida.
-	rentals, sales, amount, err := s.dimobAggregates(ctx, tenantID, year)
-	if err != nil {
-		return nil, err
-	}
-
-	// Dados da declarante (a imobiliária) para o registro R01 do TXT.
-	cnpj := strings.TrimSpace(companyCNPJ)
-	name := strings.TrimSpace(companyName)
-
-	if existing != nil {
-		existing.TotalRentals = rentals
-		existing.TotalSales = sales
-		existing.TotalAmount = amount
-		// Só sobrescreve a declarante quando o caller informa um valor —
-		// regerar a DIMOB sem reenviar o CNPJ preserva o que já está salvo.
-		if cnpj != "" {
-			existing.DeclaranteCNPJ = cnpj
-		}
-		if name != "" {
-			existing.DeclaranteNome = name
-		}
-		now := time.Now()
-		existing.GeneratedAt = &now
-		existing.Status = fiscal.DimobStatusReady
-		if err := s.repo.UpdateDimob(ctx, existing); err != nil {
-			return nil, err
-		}
-
-		// Save to report history — o arquivo é o download por streaming do
-		// endpoint de arquivo (path relativo ao gateway).
-		history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year),
-			fmt.Sprintf("/api/v1/fiscal/dimob/%d/file", year))
-		_ = s.repo.SaveReport(ctx, history)
-
-		return existing, nil
-	}
-
-	report := fiscal.NewDimobReport(tenantID, year)
-	report.TotalRentals = rentals
-	report.TotalSales = sales
-	report.TotalAmount = amount
-	report.DeclaranteCNPJ = cnpj
-	report.DeclaranteNome = name
-	now := time.Now()
-	report.GeneratedAt = &now
-	report.Status = fiscal.DimobStatusReady
-
-	// CreateDimob (INSERT) e não SaveDimob: SaveDimob faz UPDATE e um
-	// relatório novo ainda não tem linha — o UPDATE não afetaria nada,
-	// e o BuildDimobFile nunca encontraria a DIMOB depois.
-	if err := s.repo.CreateDimob(ctx, report); err != nil {
-		return nil, err
-	}
-
-	// Save to report history — o arquivo é o download por streaming do
-	// endpoint de arquivo (path relativo ao gateway).
-	history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year),
-		fmt.Sprintf("/api/v1/fiscal/dimob/%d/file", year))
-	_ = s.repo.SaveReport(ctx, history)
-
-	return report, nil
-}
 
 // ── NFS-e ──
 
@@ -558,7 +476,21 @@ func (s *FiscalService) ListReports(ctx context.Context, tenantID string, filter
 	if filter.Type != "" {
 		filter.Type = strings.ToUpper(strings.TrimSpace(filter.Type))
 	}
-	return s.repo.ListReportHistory(ctx, tenantID, filter)
+	reports, total, err := s.repo.ListReportHistory(ctx, tenantID, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Omit heavy snapshot payload on list endpoint; GetReportByID/DownloadReport delivers it.
+	sanitized := make([]*fiscal.ReportHistory, 0, len(reports))
+	for _, r := range reports {
+		if r == nil {
+			continue
+		}
+		clone := *r
+		clone.FileContent = ""
+		sanitized = append(sanitized, &clone)
+	}
+	return sanitized, total, nil
 }
 
 // ArchiveReport remove um registro do histórico (soft delete). O arquivo
@@ -569,250 +501,6 @@ func (s *FiscalService) ArchiveReport(ctx context.Context, tenantID, id string) 
 
 func (s *FiscalService) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
 	return s.repo.GetReportByID(ctx, tenantID, id)
-}
-
-// ── DIMOB — geração do arquivo TXT (layout RFB, #418) ──
-
-// BuildDimobFile monta o arquivo de importação da DIMOB no leiaute oficial
-// do programa da Receita Federal (registros de largura fixa: Header, R01,
-// R02 e T9) e devolve o nome de arquivo sugerido + o conteúdo pronto para
-// download.
-//
-// As locações (R02) são reconstruídas a partir dos repasses (OwnerTransfer)
-// do ano-base, mês a mês (regime de caixa — o mês do recebimento é o mês da
-// declaração): aluguel bruto por mês e taxa de administração como comissão.
-// Repasses cancelados são ignorados. O enriquecimento via toca-deal (número
-// e data do contrato), toca-crm (CPF/CNPJ e nome de locador e locatário) e
-// toca-core (endereço/CEP/UF do imóvel) preenche os campos que o programa
-// valida — endereço/CEP ausentes BLOQUEIAM a importação na RFB, então a
-// geração falha com a lista de contratos pendentes em vez de entregar um
-// arquivo que será rejeitado.
-//
-// Exige que a DIMOB do ano já tenha sido gerada (GenerateDimob): é de lá
-// que vêm o CNPJ e a razão social da declarante (registro R01).
-//
-// As advertências não bloqueantes (contrato sem número/data) voltam em
-// warnings — o handler as expõe no header X-Dimob-Warnings.
-func (s *FiscalService) BuildDimobFile(ctx context.Context, tenantID string, year int) (filename string, content string, warnings []string, err error) {
-	if s.transfers == nil {
-		// Erro de configuração (router não injetou o transferLister), não
-		// erro do usuário — não embrulha em ErrDimobNotReady.
-		return "", "", nil, fmt.Errorf("dimob: fonte de repasses indisponível para montar o arquivo")
-	}
-
-	report, err := s.repo.GetDimobByYear(ctx, tenantID, year)
-	if err != nil {
-		return "", "", nil, err
-	}
-	if report == nil {
-		return "", "", nil, fmt.Errorf("%w: DIMOB %d ainda não foi gerada", ErrDimobNotReady, year)
-	}
-	if strings.TrimSpace(report.DeclaranteCNPJ) == "" {
-		return "", "", nil, fmt.Errorf("%w: DIMOB %d foi gerada sem o CNPJ da declarante — gere a declaração novamente informando CNPJ e razão social", ErrDimobNotReady, year)
-	}
-
-	byContract := map[string]*dimobRentalAgg{}
-
-	for month := 1; month <= 12; month++ {
-		referenceMonth := fmt.Sprintf("%d-%02d", year, month)
-		monthTransfers, err := s.listTransfersForMonth(ctx, tenantID, referenceMonth)
-		if err != nil {
-			return "", "", nil, err
-		}
-		for _, tr := range monthTransfers {
-			// Apenas repasses liquidados representam aluguel efetivamente
-			// recebido — pendentes, aprovados e cancelados ficam fora da
-			// declaração. Repasses de venda (settlement de intermediação)
-			// entram em outra ficha (R04), ainda não emitida — ver docs/domain/dimob.md.
-			if tr.Status != transfer.StatusProcessed {
-				continue
-			}
-			if tr.SettlementType != "" && tr.SettlementType != "rent" {
-				continue
-			}
-			agg := byContract[tr.ContractID]
-			if agg == nil {
-				agg = &dimobRentalAgg{}
-				byContract[tr.ContractID] = agg
-			}
-			agg.monthlyRent[month-1] += tr.GrossRent
-			agg.monthlyCommission[month-1] += tr.AdminFeeAmount
-			if agg.ownerID == "" {
-				agg.ownerID = tr.OwnerID
-			}
-			if agg.propertyID == "" {
-				agg.propertyID = tr.PropertyID
-			}
-		}
-	}
-
-	if len(byContract) == 0 {
-		return "", "", nil, fmt.Errorf("%w: nenhuma operação de locação no ano-base %d — a RFB não aceita declaração sem movimento", ErrDimobNotReady, year)
-	}
-
-	// Ordena os contratos para um TXT determinístico: a mesma entrada
-	// produz sempre o mesmo arquivo, o que facilita conferência e testes.
-	contractIDs := make([]string, 0, len(byContract))
-	for id := range byContract {
-		contractIDs = append(contractIDs, id)
-	}
-	sort.Strings(contractIDs)
-
-	rentals := make([]dimob.Rental, 0, len(contractIDs))
-	var pending []string
-	for _, id := range contractIDs {
-		agg := byContract[id]
-		r := dimob.Rental{
-			MonthlyRent:       agg.monthlyRent,
-			MonthlyCommission: agg.monthlyCommission,
-		}
-		label := s.enrichRental(ctx, tenantID, id, agg, &r)
-		if strings.TrimSpace(r.Endereco) == "" || strings.TrimSpace(r.CEP) == "" {
-			pending = append(pending, fmt.Sprintf("%s: endereço/CEP do imóvel pendentes", label))
-		}
-		rentals = append(rentals, r)
-	}
-
-	declaration := dimob.Declaration{
-		Declarante: dimob.Declarante{
-			CNPJ:    report.DeclaranteCNPJ,
-			Nome:    report.DeclaranteNome,
-			AnoBase: year,
-		},
-		Rentals: rentals,
-	}
-
-	if len(pending) > 0 {
-		return "", "", nil, fmt.Errorf("%w: %s — a RFB bloqueia a importação sem endereço/CEP; complete o cadastro do imóvel e baixe novamente", ErrDimobNotReady, strings.Join(pending, "; "))
-	}
-
-	result, err := dimob.Render(declaration)
-	if err != nil {
-		// Declaração inconsistente (ex.: documento torto) — erro do usuário.
-		if errors.Is(err, dimob.ErrInvalidDeclaration) {
-			return "", "", nil, fmt.Errorf("%w: %v", ErrDimobNotReady, err)
-		}
-		return "", "", nil, err
-	}
-
-	return fmt.Sprintf("dimob-%d.txt", year), result.Content, result.Warnings, nil
-}
-
-// enrichRental preenche os campos cadastrais da locação a partir dos
-// serviços de origem: contrato (toca-deal), locador e locatário (toca-crm)
-// e imóvel (toca-core). Falhas de enriquecimento não derrubam a geração:
-// os campos ficam vazios e a validação posterior orienta o operador
-// (endereço/CEP são bloqueantes; contrato/data são advertências). Devolve
-// um rótulo amigável (imóvel/contrato) para as mensagens de pendência.
-func (s *FiscalService) enrichRental(ctx context.Context, tenantID, contractID string, agg *dimobRentalAgg, r *dimob.Rental) string {
-	label := "contrato " + contractID
-	var ctr *clients.ContractDTO
-	if s.dealClient != nil {
-		var ctrErr error
-		ctr, ctrErr = s.dealClient.GetContract(ctx, tenantID, contractID)
-		if ctrErr != nil {
-			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "contract_id", contractID, "source", "deal", "error", ctrErr.Error())
-		}
-		if ctrErr == nil && ctr != nil {
-			r.Contrato = onlyContractNumber(ctr.DisplayID)
-			if strings.TrimSpace(ctr.DisplayID) != "" {
-				label = "contrato " + ctr.DisplayID
-			}
-			if strings.TrimSpace(ctr.PropertyTitle) != "" {
-				label = "contrato " + ctr.DisplayID + " (" + ctr.PropertyTitle + ")"
-			}
-			if !ctr.StartDate.IsZero() {
-				// O leiaute da DIMOB escreve data em DDMMAAAA — não AAAAMMDD.
-				r.DataContrato = ctr.StartDate.Format("02012006")
-			}
-			if agg.propertyID == "" {
-				agg.propertyID = ctr.PropertyID
-			}
-			if ctr.DealID != "" && s.crmClient != nil {
-				if deal, derr := s.dealClient.GetDeal(ctx, tenantID, ctr.DealID); derr == nil && deal != nil {
-					if lead, lerr := s.crmClient.GetLead(ctx, tenantID, deal.CustomerID); lerr == nil && lead != nil {
-						r.LocatarioDoc = lead.Documentation
-						r.LocatarioNome = lead.Name
-					}
-				}
-			}
-		}
-	}
-	if s.crmClient != nil && agg.ownerID != "" {
-		lead, leadErr := s.crmClient.GetLead(ctx, tenantID, agg.ownerID)
-		if leadErr != nil {
-			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "contract_id", contractID, "source", "crm-locador", "error", leadErr.Error())
-		}
-		if leadErr == nil && lead != nil {
-			r.LocadorDoc = lead.Documentation
-			r.LocadorNome = lead.Name
-		}
-	}
-	// Fallback: signatários do contrato (locador/locatário) quando o CRM
-	// não resolve o lead — garante ao menos o NOME das partes no R02.
-	s.fillPartiesFromSignatories(ctr, r)
-	if s.propertyClient != nil && agg.propertyID != "" {
-		prop, propErr := s.propertyClient.GetProperty(ctx, tenantID, agg.propertyID)
-		if propErr != nil {
-			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "contract_id", contractID, "property_id", agg.propertyID, "source", "core-property", "error", propErr.Error())
-		}
-		if propErr == nil && prop != nil {
-			r.Endereco = strings.TrimSpace(prop.Address.Street + " " + prop.Address.Number)
-			r.CEP = prop.Address.PostalCode
-			r.UF = prop.Address.StateCode
-			if strings.TrimSpace(prop.Title) != "" {
-				label = "imóvel " + prop.Title
-			}
-		}
-	}
-	return label
-}
-
-// dimobRentalAgg agrega os repasses do ano-base por contrato de locação:
-// 12 valores mensais de aluguel bruto e de comissão (regime de caixa), mais
-// o proprietário (locador) e o imóvel do primeiro repasse para enriquecer o
-// registro R02.
-type dimobRentalAgg struct {
-	monthlyRent       [12]float64
-	monthlyCommission [12]float64
-	ownerID           string
-	propertyID        string
-}
-
-// fillPartiesFromSignatories usa os signatários do contrato como fallback
-// para locador/locatário quando o CRM não resolveu os leads: preenche nome e
-// documento pelos papéis "locador"/"proprietario" e "locatario"/"inquilino".
-func (s *FiscalService) fillPartiesFromSignatories(ctr *clients.ContractDTO, r *dimob.Rental) {
-	if ctr == nil {
-		return
-	}
-	for _, sig := range ctr.Signatories {
-		role := strings.ToLower(strings.TrimSpace(sig.Role))
-		switch {
-		case r.LocadorNome == "" && (role == "locador" || role == "proprietario"):
-			r.LocadorNome = sig.Name
-			if r.LocadorDoc == "" {
-				r.LocadorDoc = sig.Documentation
-			}
-		case r.LocatarioNome == "" && (role == "locatario" || role == "inquilino"):
-			r.LocatarioNome = sig.Name
-			if r.LocatarioDoc == "" {
-				r.LocatarioDoc = sig.Documentation
-			}
-		}
-	}
-}
-
-// onlyContractNumber extrai a porção numérica do número do contrato
-// (o leiaute aceita até 6 dígitos — ex.: "CTR-0001" → "1").
-func onlyContractNumber(displayID string) string {
-	var b strings.Builder
-	for _, r := range displayID {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }
 
 // listTransfersForMonth devolve todos os repasses de um mês de

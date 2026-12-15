@@ -78,3 +78,32 @@ export function notifyApiError(err: unknown, opts: NotifyOptions): void {
     console.error(`[${opts.context}]`, status ?? '', err);
   }
 }
+
+/**
+ * Extrai a mensagem de erro retornada pela API, incluindo respostas em Blob
+ * JSON enviadas por endpoints de download (`responseType: "blob"`).
+ */
+export async function extractApiErrorMessage(err: unknown, fallback: string): Promise<string> {
+  const anyErr = err as { response?: { data?: unknown }; message?: string } | undefined;
+  const data = anyErr?.response?.data;
+
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    try {
+      const text = await data.text();
+      if (text) {
+        try {
+          const parsed = JSON.parse(text) as { message?: string; error?: string };
+          if (parsed.message) return parsed.message;
+          if (parsed.error) return parsed.error;
+        } catch {
+          return text.trim() || fallback;
+        }
+      }
+    } catch {
+      return fallback;
+    }
+  }
+
+  const obj = data as { message?: string; error?: string } | undefined;
+  return obj?.message || obj?.error || anyErr?.message || fallback;
+}

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { parseOperationView } from "./lancamentosView";
+import { PageState, PageStateSkeleton } from "../ui/page-state";
 import { Button } from "../ui/button";
 
 import { LancamentosKpis, type LancamentosKpiView } from "../components/lancamentos/LancamentosKpis";
@@ -805,13 +806,11 @@ export function LancamentosInbox() {
     return getOwnerTransferPresentation(selectedLancamento.source as OwnerTransfer);
   }, [selectedLancamento]);
 
-  if (partialFailures.length > 0) return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError message="Operações incompletas: não foi possível carregar todas as origens. Os totais estão indisponíveis." onRetry={refetchAll} /></div>;
-  if (isLoading) return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando todas as operações…</p></div>;
+  if (partialFailures.length > 0) return <div className="mx-auto max-w-7xl p-4 sm:p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError message="Operações incompletas: não foi possível carregar todas as origens. Os totais estão indisponíveis." onRetry={refetchAll} /></div>;
+  if (isLoading) return <div className="mx-auto max-w-7xl p-4 sm:p-6 space-y-4"><FinanceAreaNav /><PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState></div>;
 
   return (
-    // A carteira é lida em planilha: a página usa a largura disponível em vez
-    // de prender a tabela em 1280px.
-    <div className="mx-auto max-w-[1600px] space-y-4 p-6">
+    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
       <FinanceAreaNav />
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -827,8 +826,8 @@ export function LancamentosInbox() {
 
       <Tabs value={activeTab} onValueChange={(v) => onTabChange(parseKindTab(v))} className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="max-w-full overflow-x-auto pb-1">
-            <TabsList>
+          <div className="max-w-full overflow-x-auto scrollbar-none pb-1">
+            <TabsList className="flex-nowrap sm:flex-wrap h-auto">
               <TabsTrigger value="all">Operações ({operations.length})</TabsTrigger>
               <TabsTrigger value="mensal">Mensal</TabsTrigger>
               <TabsTrigger value="ledger">Livro ({allCount})</TabsTrigger>

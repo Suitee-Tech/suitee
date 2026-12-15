@@ -157,6 +157,9 @@ type Contract struct {
 	AdjustIndex        string  `json:"adjust_index,omitempty" bson:"adjust_index,omitempty"`
 	AutoAdjust         bool    `json:"auto_adjust" bson:"auto_adjust"`
 	NextAdjustment     string  `json:"next_adjustment,omitempty" bson:"next_adjustment,omitempty"`
+	// SaleDimobKind classifica contratos de venda para a DIMOB:
+	// "" / "intermediation" (R04, padrão para imobiliária) ou "construction" (R03).
+	SaleDimobKind string `json:"sale_dimob_kind,omitempty" bson:"sale_dimob_kind,omitempty"`
 
 	// SecurityDeposit (caução) — valor depositado pelo locatário no início do
 	// contrato. Usado pelo TerminateContract para acertar devolução.
@@ -239,6 +242,7 @@ type CreateContractRequest struct {
 	AdjustIndex        string  `json:"adjust_index"`
 	AutoAdjust         bool    `json:"auto_adjust"`
 	NextAdjustment     string  `json:"next_adjustment"`
+	SaleDimobKind      string  `json:"sale_dimob_kind"`
 }
 
 type Signatory struct {

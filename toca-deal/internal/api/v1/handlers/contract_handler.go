@@ -4,6 +4,7 @@ import (
 	stdctx "context"
 	"errors"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -245,6 +246,30 @@ func (h *ContractHandler) GetByIDInternal(c *gin.Context) {
 	}
 
 	response.Success(c, "Contract retrieved successfully", contract)
+}
+
+// ListInternal expõe contratos filtrados (tipo, ano, status) para consumo
+// serviço-a-serviço (ex.: fichas R03/R04 da DIMOB em toca-financial).
+func (h *ContractHandler) ListInternal(c *gin.Context) {
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+	year, _ := strconv.Atoi(strings.TrimSpace(c.Query("year")))
+	contracts, err := h.service.ListContractsInternal(c.Request.Context(), tenantID, c.Query("type"), year, c.QueryArray("status"))
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Contracts retrieved successfully", contracts)
 }
 
 // ListByDeal godoc

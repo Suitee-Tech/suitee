@@ -183,6 +183,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// as leituras internas são cross-tenant e chegam sem claims de JWT.
 	internal.Use(auth.RequireInternalKey(), internalServiceTx(pgDB))
 	{
+		internal.GET("/contracts", contractHandler.ListInternal)
 		internal.GET("/contracts/:id", contractHandler.GetByIDInternal)
 		internal.GET("/documents/:id/content", docHandler.GetContentInternal)
 		// Consumido por toca-financial.FinancialPreviewService para

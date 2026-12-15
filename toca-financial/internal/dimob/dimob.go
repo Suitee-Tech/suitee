@@ -44,6 +44,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 // ── Constantes do leiaute ────────────────────────────────────────────────
@@ -57,7 +59,9 @@ const (
 	widthHeader = 374 // "DIMOB" (5) + reservado (369)
 	widthR01    = 270
 	widthR02    = 797
-	widthT9     = 102 // "T9" (2) + reservado (99)
+	widthR03    = 247
+	widthR04    = 321
+	widthT9     = 102 // "T9" (2) + reservado (100)
 )
 
 // ── Modelos ───────────────────────────────────────────────────────────────
@@ -132,7 +136,7 @@ type SaleConstruction struct {
 	CompradorDoc    string
 	CompradorNome   string
 	Contrato        string
-	DataContrato    string // AAAAMMDD
+	DataContrato    string // DDMMAAAA
 	ValorOperacao   float64
 	ValorPagoAno    float64
 	TipoImovel      string
@@ -149,7 +153,7 @@ type SaleIntermediation struct {
 	VendedorDoc     string
 	VendedorNome    string
 	Contrato        string
-	DataContrato    string // AAAAMMDD
+	DataContrato    string // DDMMAAAA
 	ValorVenda      float64
 	ValorComissao   float64
 	TipoImovel      string
@@ -192,8 +196,8 @@ func (d Declaration) Validate() ([]string, error) {
 	var warnings []string
 
 	digits := onlyDigits(d.Declarante.CNPJ)
-	if !cnpjDigits.MatchString(digits) {
-		return nil, fmt.Errorf("%w: CNPJ da declarante deve ter 14 dígitos", ErrInvalidDeclaration)
+	if !cnpjDigits.MatchString(digits) || !validation.IsValidCNPJ(digits) {
+		return nil, fmt.Errorf("%w: CNPJ da declarante (%q) deve ter 14 dígitos válidos", ErrInvalidDeclaration, d.Declarante.CNPJ)
 	}
 	if strings.TrimSpace(d.Declarante.Nome) == "" {
 		return nil, fmt.Errorf("%w: nome empresarial da declarante obrigatório", ErrInvalidDeclaration)
@@ -204,84 +208,150 @@ func (d Declaration) Validate() ([]string, error) {
 	if d.Declarante.Retificadora && onlyDigits(d.Declarante.Recibo) == "" {
 		return nil, fmt.Errorf("%w: declaração retificadora exige o número do recibo da declaração substituída", ErrInvalidDeclaration)
 	}
-	if onlyDigits(d.Declarante.CPFResponsavel) != "" && !docDigits.MatchString(onlyDigits(d.Declarante.CPFResponsavel)) {
-		return nil, fmt.Errorf("%w: CPF do responsável deve ter 11 dígitos", ErrInvalidDeclaration)
+	if cpf := onlyDigits(d.Declarante.CPFResponsavel); cpf != "" {
+		if len(cpf) != 11 || !validation.IsValidCPF(cpf) {
+			return nil, fmt.Errorf("%w: CPF do responsável (%q) inválido", ErrInvalidDeclaration, d.Declarante.CPFResponsavel)
+		}
 	}
-	// A data do evento de situação especial é DDMMAAAA no leiaute. Validar a
-	// forma evita entregar um arquivo com dia/ano invertidos (o programa leria
-	// um mês inválido, ou pior, aceitaria silenciosamente).
-	if strings.TrimSpace(d.Declarante.SituacaoEspecialData) != "" && !validDimobDate(d.Declarante.SituacaoEspecialData) {
+	sitCod := onlyDigits(d.Declarante.SituacaoEspecialCodigo)
+	if sitCod != "" && sitCod != "00" {
+		if sitCod != "01" && sitCod != "02" && sitCod != "03" && sitCod != "04" {
+			return nil, fmt.Errorf("%w: código de situação especial %q inválido (esperado 01..04)", ErrInvalidDeclaration, d.Declarante.SituacaoEspecialCodigo)
+		}
+		if strings.TrimSpace(d.Declarante.SituacaoEspecialData) == "" || !validDimobDate(d.Declarante.SituacaoEspecialData) {
+			return nil, fmt.Errorf("%w: situação especial exige data do evento no formato DDMMAAAA", ErrInvalidDeclaration)
+		}
+	} else if strings.TrimSpace(d.Declarante.SituacaoEspecialData) != "" && !validDimobDate(d.Declarante.SituacaoEspecialData) {
+		// A data do evento de situação especial é DDMMAAAA no leiaute. Validar a
+		// forma evita entregar um arquivo com dia/ano invertidos.
 		return nil, fmt.Errorf("%w: data do evento de situação especial %q fora do formato DDMMAAAA do leiaute", ErrInvalidDeclaration, d.Declarante.SituacaoEspecialData)
 	}
 
 	for i, r := range d.Rentals {
-		if err := validateDoc(fmt.Sprintf("locação %d (locador)", i+1), r.LocadorDoc); err != nil {
+		parties := []docValidation{
+			{label: fmt.Sprintf("locação %d (locador)", i+1), role: "locador", doc: r.LocadorDoc},
+			{label: fmt.Sprintf("locação %d (locatário)", i+1), role: "locatário", doc: r.LocatarioDoc},
+		}
+		if err := validateOperationCommon(&warnings, "locação", i+1, parties, r.Contrato, r.DataContrato, r.Endereco, r.CEP, r.CodigoMunicipio); err != nil {
 			return nil, err
-		}
-		if err := validateDoc(fmt.Sprintf("locação %d (locatário)", i+1), r.LocatarioDoc); err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(r.Endereco) == "" {
-			return nil, fmt.Errorf("%w: locação %d sem endereço do imóvel — a RFB bloqueia a importação sem endereço", ErrInvalidDeclaration, i+1)
-		}
-		if !cepDigits.MatchString(onlyDigits(r.CEP)) {
-			return nil, fmt.Errorf("%w: locação %d com CEP ausente ou inválido (%q) — a RFB bloqueia a importação sem CEP válido", ErrInvalidDeclaration, i+1, r.CEP)
-		}
-		if onlyDigits(r.LocadorDoc) == "" {
-			warnings = append(warnings, fmt.Sprintf("locação %d sem CPF/CNPJ do locador — a RFB pode exigir o documento", i+1))
-		}
-		if onlyDigits(r.LocatarioDoc) == "" {
-			warnings = append(warnings, fmt.Sprintf("locação %d sem CPF/CNPJ do locatário — a RFB pode exigir o documento", i+1))
-		}
-		if strings.TrimSpace(onlyDigits(r.Contrato)) == "" {
-			warnings = append(warnings, fmt.Sprintf("locação %d sem número de contrato — o programa aceita com advertência", i+1))
-		}
-		if strings.TrimSpace(r.DataContrato) == "" {
-			warnings = append(warnings, fmt.Sprintf("locação %d sem data de contrato — o programa aceita com advertência", i+1))
-		} else if !validDimobDate(r.DataContrato) {
-			return nil, fmt.Errorf("%w: locação %d com data de contrato %q fora do formato DDMMAAAA do leiaute", ErrInvalidDeclaration, i+1, r.DataContrato)
-		}
-		if onlyDigits(r.CodigoMunicipio) != "" && !municipioDigits.MatchString(onlyDigits(r.CodigoMunicipio)) {
-			warnings = append(warnings, fmt.Sprintf("locação %d com código de município inválido (%q)", i+1, r.CodigoMunicipio))
 		}
 		for m := 0; m < 12; m++ {
-			for label, amt := range map[string]float64{
-				"rendimento": r.MonthlyRent[m],
-				"comissão":   r.MonthlyCommission[m],
-				"imposto":    r.MonthlyTax[m],
-			} {
-				if math.IsNaN(amt) || math.IsInf(amt, 0) || amt < 0 {
-					return nil, fmt.Errorf("%w: locação %d mês %02d possui %s inválido (%.2f)", ErrInvalidDeclaration, i+1, m+1, label, amt)
-				}
+			if err := validateAmounts(fmt.Sprintf("locação %d mês %02d", i+1, m+1), []amountField{
+				{label: "rendimento", value: r.MonthlyRent[m]},
+				{label: "comissão", value: r.MonthlyCommission[m]},
+				{label: "imposto", value: r.MonthlyTax[m]},
+			}); err != nil {
+				return nil, err
 			}
 		}
 	}
 	for i, s := range d.SalesConstruction {
-		for label, amt := range map[string]float64{
-			"valor da operação": s.ValorOperacao,
-			"valor pago no ano": s.ValorPagoAno,
-		} {
-			if math.IsNaN(amt) || math.IsInf(amt, 0) || amt < 0 {
-				return nil, fmt.Errorf("%w: construção %d possui %s inválido (%.2f)", ErrInvalidDeclaration, i+1, label, amt)
-			}
+		parties := []docValidation{
+			{label: fmt.Sprintf("construção %d (comprador)", i+1), role: "comprador", doc: s.CompradorDoc},
+		}
+		if err := validateOperationCommon(&warnings, "construção", i+1, parties, s.Contrato, s.DataContrato, s.Endereco, s.CEP, s.CodigoMunicipio); err != nil {
+			return nil, err
+		}
+		if err := validateAmounts(fmt.Sprintf("construção %d", i+1), []amountField{
+			{label: "valor da operação", value: s.ValorOperacao},
+			{label: "valor pago no ano", value: s.ValorPagoAno},
+		}); err != nil {
+			return nil, err
 		}
 	}
 	for i, s := range d.SalesIntermediation {
-		for label, amt := range map[string]float64{
-			"valor da venda":    s.ValorVenda,
-			"valor da comissão": s.ValorComissao,
-		} {
-			if math.IsNaN(amt) || math.IsInf(amt, 0) || amt < 0 {
-				return nil, fmt.Errorf("%w: intermediação %d possui %s inválido (%.2f)", ErrInvalidDeclaration, i+1, label, amt)
-			}
+		parties := []docValidation{
+			{label: fmt.Sprintf("intermediação %d (comprador)", i+1), role: "comprador", doc: s.CompradorDoc},
+			{label: fmt.Sprintf("intermediação %d (vendedor)", i+1), role: "vendedor", doc: s.VendedorDoc},
+		}
+		if err := validateOperationCommon(&warnings, "intermediação", i+1, parties, s.Contrato, s.DataContrato, s.Endereco, s.CEP, s.CodigoMunicipio); err != nil {
+			return nil, err
+		}
+		if err := validateAmounts(fmt.Sprintf("intermediação %d", i+1), []amountField{
+			{label: "valor da venda", value: s.ValorVenda},
+			{label: "valor da comissão", value: s.ValorComissao},
+		}); err != nil {
+			return nil, err
 		}
 	}
 	return warnings, nil
 }
 
+type docValidation struct {
+	label string
+	role  string
+	doc   string
+}
+
+type amountField struct {
+	label string
+	value float64
+}
+
+func validateOperationCommon(
+	warnings *[]string,
+	kind string,
+	idx int,
+	parties []docValidation,
+	contrato, dataContrato, endereco, cep, codigoMunicipio string,
+) error {
+	for _, p := range parties {
+		if err := validateDoc(p.label, p.doc); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(endereco) == "" {
+		return fmt.Errorf("%w: %s %d sem endereço do imóvel — a RFB bloqueia a importação sem endereço", ErrInvalidDeclaration, kind, idx)
+	}
+	if !cepDigits.MatchString(onlyDigits(cep)) {
+		return fmt.Errorf("%w: %s %d com CEP ausente ou inválido (%q) — a RFB bloqueia a importação sem CEP válido", ErrInvalidDeclaration, kind, idx, cep)
+	}
+	for _, p := range parties {
+		if onlyDigits(p.doc) == "" {
+			*warnings = append(*warnings, fmt.Sprintf("%s %d sem CPF/CNPJ do %s — a RFB pode exigir o documento", kind, idx, p.role))
+		}
+	}
+	cleanContract := strings.ReplaceAll(sanitizeASCII(contrato), " ", "")
+	if cleanContract == "" {
+		*warnings = append(*warnings, fmt.Sprintf("%s %d sem número de contrato — o programa aceita com advertência", kind, idx))
+	} else if len(cleanContract) > 6 {
+		*warnings = append(*warnings, fmt.Sprintf("%s %d com número de contrato %q (>6 posições) truncado para %q", kind, idx, cleanContract, contractNumber(cleanContract)))
+	}
+	if strings.TrimSpace(dataContrato) == "" {
+		*warnings = append(*warnings, fmt.Sprintf("%s %d sem data de contrato — o programa aceita com advertência", kind, idx))
+	} else if !validDimobDate(dataContrato) {
+		return fmt.Errorf("%w: %s %d com data de contrato %q fora do formato DDMMAAAA do leiaute", ErrInvalidDeclaration, kind, idx, dataContrato)
+	}
+	if onlyDigits(codigoMunicipio) != "" && !municipioDigits.MatchString(onlyDigits(codigoMunicipio)) {
+		*warnings = append(*warnings, fmt.Sprintf("%s %d com código de município inválido (%q)", kind, idx, codigoMunicipio))
+	}
+	return nil
+}
+
+func validateAmounts(prefix string, items []amountField) error {
+	for _, item := range items {
+		if math.IsNaN(item.value) || math.IsInf(item.value, 0) || item.value < 0 {
+			return fmt.Errorf("%w: %s possui %s inválido (%.2f)", ErrInvalidDeclaration, prefix, item.label, item.value)
+		}
+	}
+	return nil
+}
+
 func validateDoc(label, doc string) error {
 	d := onlyDigits(doc)
-	if d != "" && !docDigits.MatchString(d) {
+	if d == "" {
+		return nil
+	}
+	switch len(d) {
+	case 11:
+		if !validation.IsValidCPF(d) {
+			return fmt.Errorf("%w: %s CPF %q inválido (dígitos verificadores não conferem)", ErrInvalidDeclaration, label, doc)
+		}
+	case 14:
+		if !validation.IsValidCNPJ(d) {
+			return fmt.Errorf("%w: %s CNPJ %q inválido (dígitos verificadores não conferem)", ErrInvalidDeclaration, label, doc)
+		}
+	default:
 		return fmt.Errorf("%w: %s documento %q não é CPF/CNPJ válido — a RFB exige CPF/CNPJ brasileiro, inclusive para não residentes", ErrInvalidDeclaration, label, doc)
 	}
 	return nil
@@ -330,12 +400,13 @@ func Render(d Declaration) (Result, error) {
 		retificadora = "1"
 	}
 	situacao := "0"
-	sitCodigo := padLeft(onlyDigits(d.Declarante.SituacaoEspecialCodigo), 2)
-	sitData := padLeft(onlyDigits(d.Declarante.SituacaoEspecialData), 8)
-	if onlyDigits(d.Declarante.SituacaoEspecialCodigo) != "" {
+	sitRaw := onlyDigits(d.Declarante.SituacaoEspecialCodigo)
+	sitCodigo := "00"
+	sitData := "00000000"
+	if sitRaw != "" && sitRaw != "00" {
 		situacao = "1"
-	} else {
-		sitCodigo, sitData = "00", "00000000"
+		sitCodigo = padLeft(sitRaw, 2)
+		sitData = padLeft(onlyDigits(d.Declarante.SituacaoEspecialData), 8)
 	}
 	if err := writeRecord(widthR01,
 		"R01",
@@ -390,18 +461,63 @@ func Render(d Declaration) (Result, error) {
 		}
 	}
 
+	// R03 — Ficha 03, construção / incorporação / loteamento (247 posições).
+	for i, s := range d.SalesConstruction {
+		if err := writeRecord(widthR03,
+			"R03",
+			cnpj,
+			ano,
+			padLeft(fmt.Sprintf("%d", i+1), 5),
+			padRight(onlyDigits(s.CompradorDoc), 14),
+			padRight(sanitizeASCII(s.CompradorNome), 60),
+			contractNumber(s.Contrato),
+			padLeft(onlyDigits(s.DataContrato), 8),
+			amount(s.ValorOperacao),
+			amount(s.ValorPagoAno),
+			tipoImovel(s.TipoImovel),
+			padRight(sanitizeASCII(s.Endereco), 60),
+			padLeft(onlyDigits(s.CEP), 8),
+			padLeft(onlyDigits(s.CodigoMunicipio), 4),
+			spaces(20),
+			padRight(sanitizeASCII(s.UF), 2),
+			spaces(10),
+		); err != nil {
+			return Result{}, err
+		}
+	}
+
+	// R04 — Ficha 04, intermediação de venda (321 posições).
+	for i, s := range d.SalesIntermediation {
+		if err := writeRecord(widthR04,
+			"R04",
+			cnpj,
+			ano,
+			padLeft(fmt.Sprintf("%d", i+1), 5),
+			padRight(onlyDigits(s.CompradorDoc), 14),
+			padRight(sanitizeASCII(s.CompradorNome), 60),
+			padRight(onlyDigits(s.VendedorDoc), 14),
+			padRight(sanitizeASCII(s.VendedorNome), 60),
+			contractNumber(s.Contrato),
+			padLeft(onlyDigits(s.DataContrato), 8),
+			amount(s.ValorVenda),
+			amount(s.ValorComissao),
+			tipoImovel(s.TipoImovel),
+			padRight(sanitizeASCII(s.Endereco), 60),
+			padLeft(onlyDigits(s.CEP), 8),
+			padLeft(onlyDigits(s.CodigoMunicipio), 4),
+			spaces(20),
+			padRight(sanitizeASCII(s.UF), 2),
+			spaces(10),
+		); err != nil {
+			return Result{}, err
+		}
+	}
+
 	// T9 — encerramento: "T9" e o resto RESERVADO em branco. O leiaute não
 	// prevê CNPJ nem contagem de linhas aqui; o programa conta os registros
 	// ao importar o arquivo.
 	if err := writeRecord(widthT9, "T9", spaces(widthT9-len("T9"))); err != nil {
 		return Result{}, err
-	}
-
-	// As fichas de venda (R03/R04) ainda não são emitidas. Se o chamador
-	// passou operações, avisar em vez de omiti-las em silêncio: omissão de
-	// operação na DIMOB é infração com multa sobre o valor omitido.
-	if omitted := len(d.SalesConstruction) + len(d.SalesIntermediation); omitted > 0 {
-		warnings = append(warnings, fmt.Sprintf("%d operação(ões) de venda não foram emitidas: as fichas R03/R04 ainda não são geradas — declare-as no programa antes de transmitir", omitted))
 	}
 
 	return Result{Content: b.String(), Warnings: warnings}, nil
@@ -433,7 +549,7 @@ func amount(v float64) string {
 // numérico (zeros à esquerda) e valor com letras fica à esquerda, como o campo
 // alfanumérico que é. Vazio vira zeros.
 func contractNumber(raw string) string {
-	trimmed := sanitizeASCII(raw)
+	trimmed := strings.ReplaceAll(sanitizeASCII(raw), " ", "")
 	if trimmed == "" {
 		// Sem número: zeros, como o campo numérico do leiaute (o programa
 		// aceita com advertência).

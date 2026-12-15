@@ -131,10 +131,10 @@ describe("ImpostosRetidosTab · lista e totais", () => {
     renderTab();
 
     // A tela abre em "A recolher" — o passivo do dia é o que ainda não foi pago.
-    expect(await screen.findByText("09/2026")).toBeInTheDocument();
-    expect(screen.getByText("10/2026")).toBeInTheDocument();
-    expect(screen.getByText("08/2026")).toBeInTheDocument();
-    const table = screen.getByRole("table");
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("09/2026")).toBeInTheDocument();
+    expect(within(table).getByText("10/2026")).toBeInTheDocument();
+    expect(within(table).getByText("08/2026")).toBeInTheDocument();
     const irrf = within(table).getByText("IRRF").closest("tr");
     expect(irrf).not.toBeNull();
     expect(within(irrf as HTMLElement).getByText("R$ 1.080,00")).toBeInTheDocument();
@@ -146,7 +146,7 @@ describe("ImpostosRetidosTab · lista e totais", () => {
   it("busca com os filtros padrão e envia status/tipo/competência/atrasadas escolhidos", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     renderTab();
-    await screen.findByText("09/2026");
+    await screen.findByRole("table");
 
     expect(list).toHaveBeenCalledWith(
       expect.objectContaining({ status: "OPEN", kind: undefined, competence: undefined, overdue: undefined }),
@@ -158,7 +158,7 @@ describe("ImpostosRetidosTab · lista e totais", () => {
     await user.selectOptions(screen.getByLabelText("Status"), "ALL");
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: undefined })));
 
-    await user.type(screen.getByLabelText("Competência"), "2026-09");
+    await user.selectOptions(screen.getByLabelText("Competência"), "2026-09");
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ competence: "2026-09" })));
 
     await user.click(screen.getByRole("button", { name: /Atrasadas/i }));

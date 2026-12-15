@@ -630,6 +630,7 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 	c.AdjustIndex = req.AdjustIndex
 	c.AutoAdjust = req.AutoAdjust
 	c.NextAdjustment = req.NextAdjustment
+	c.SaleDimobKind = strings.TrimSpace(req.SaleDimobKind)
 
 	if err := s.contractRepo.Create(ctx, c); err != nil {
 		return nil, err
@@ -1097,6 +1098,53 @@ type tenantPropertyContractLister interface {
 	ListByPropertyAndTenant(ctx context.Context, tenantID, propertyID string, status *contract.Status, contractType string) ([]*contract.Contract, error)
 }
 
+type contractFilterLister interface {
+	ListByFilter(ctx context.Context, tenantID, contractType string, year int, statuses []string) ([]*contract.Contract, error)
+}
+
+// ListContractsInternal lista contratos do tenant para integrações internas
+// (ex.: DIMOB R02/R03/R04 em toca-financial), sem aplicar escopo de corretor.
+func (s *ContractService) ListContractsInternal(ctx context.Context, tenantID, contractType string, year int, statuses []string) ([]*contract.Contract, error) {
+	if lister, ok := s.contractRepo.(contractFilterLister); ok {
+		return lister.ListByFilter(ctx, tenantID, contractType, year, statuses)
+	}
+	all, err := s.contractRepo.List(ctx, tenantID, nil)
+	if err != nil {
+		return nil, err
+	}
+	statusSet := make(map[string]struct{}, len(statuses))
+	for _, st := range statuses {
+		if trimmed := strings.TrimSpace(st); trimmed != "" {
+			statusSet[trimmed] = struct{}{}
+		}
+	}
+	out := make([]*contract.Contract, 0, len(all))
+	for _, item := range all {
+		if item == nil {
+			continue
+		}
+		if contractType != "" && !strings.EqualFold(string(item.Type), contractType) {
+			continue
+		}
+		if len(statusSet) > 0 {
+			if _, ok := statusSet[string(item.Status)]; !ok {
+				continue
+			}
+		}
+		if year > 0 {
+			ref := item.StartDate
+			if ref.IsZero() {
+				ref = item.CreatedAt
+			}
+			if ref.Year() != year {
+				continue
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
 // ListContractsFiltered resolves tenant-scoped contracts applying optional
 // property_id, deal_id, type and status filters while enforcing callerBrokerScope.
 func (s *ContractService) ListContractsFiltered(ctx context.Context, tenantID, brokerID string, filter ContractListFilter) ([]*contract.Contract, error) {
@@ -1224,6 +1272,9 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 	c.AutoAdjust = req.AutoAdjust
 	if req.NextAdjustment != "" {
 		c.NextAdjustment = req.NextAdjustment
+	}
+	if strings.TrimSpace(req.SaleDimobKind) != "" {
+		c.SaleDimobKind = strings.TrimSpace(req.SaleDimobKind)
 	}
 	if req.Content != "" {
 		c.Content = req.Content

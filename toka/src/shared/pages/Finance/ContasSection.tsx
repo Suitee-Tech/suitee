@@ -7,15 +7,15 @@ import {
  Hand,
  Search,
  Zap,
- Loader2,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
 
 import { ContractStatus, type Contract } from "../../contracts/types";
 import type { ExportConfig } from "../../components/ExportReportModal";
+import { FinanceKpiCard, type FinanceKpiTone } from "../../components/finance/FinanceKpiCard";
 import { ManagedBillsPanel } from "../../components/finance/ManagedBillsPanel";
 import { EmptyState } from "../../ui/EmptyState";
+import { PageState, PageStateSkeleton } from "../../ui/page-state";
 import { ResponsiveTable } from "../../ui/responsive-table";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
@@ -58,7 +58,7 @@ const UTILITY_TYPE_COLORS: Record<UtilityAccountType, string> = {
   CONDOMINIO: "bg-status-ok-soft text-status-ok border-status-ok/20",
   IPTU: "bg-muted text-muted-foreground border-border",
   INTERNET: "bg-primary-50 text-primary-600 border-primary-100",
-  SEGURO: "bg-violet-50 text-violet-600 border-violet-100",
+  SEGURO: "bg-status-info-soft text-status-info border-status-info/20",
   OUTROS: "bg-muted text-muted-foreground border-border",
 };
 
@@ -196,70 +196,37 @@ export function ContasSection({
  const countManuais = searchFiltered.filter(c => c.status === 'Manual').length;
  const valorAutomatico = searchFiltered.filter(c => c.status === 'Automático').reduce((acc, curr) => acc + curr.valor, 0);
 
- const dynamicStatsContas = [
- { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
- { label: "Débito configurado", value: countAutomaticas.toString(), icon: Zap, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
- { label: "Manuais", value: countManuais.toString(), icon: Hand, colorClass: "text-muted-foreground", bgClass: "bg-muted" },
- { label: "Estimativa com débito", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-status-ok", bgClass: "bg-status-ok-soft" },
+ const dynamicStatsContas: Array<{
+   label: string;
+   value: string;
+   icon: typeof DollarSign;
+   tone: FinanceKpiTone;
+ }> = [
+   { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, tone: "info" },
+   { label: "Débito configurado", value: countAutomaticas.toString(), icon: Zap, tone: "info" },
+   { label: "Manuais", value: countManuais.toString(), icon: Hand, tone: "default" },
+   { label: "Estimativa com débito", value: formatCurrency(valorAutomatico), icon: CheckCircle2, tone: "ok" },
  ];
 
  if (loadError) return <FinanceLoadError message={loadError} onRetry={() => setAttempt(value => value + 1)} />;
- if (loading) return <p role="status">Carregando contas…</p>;
+ if (loading) return <PageState loading skeleton={<PageStateSkeleton rows={4} />}>{null}</PageState>;
 
  return (
  <div className="space-y-6 animate-in fade-in duration-300">
- <AnimatePresence>
  {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- <div className="bg-sky-50/50 border border-sky-200 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-sky-100 rounded-xl shrink-0">
- <Zap className="w-5 h-5 text-status-info" />
- </div>
-
-  <div>
-  <h3 className="text-base font-bold text-foreground mb-1">Contas de Consumo</h3>
- <p className="text-sm text-muted-foreground">
- Visualize as despesas vinculadas a imóveis locados (água, luz, IPTU, condomínio).<br/>
- Aqui você acompanha configurações de débito; pagamentos e conciliações efetivos ficam nas contas administradas.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <ManagedBillsPanel
- contractId={selectedContractId}
- search={contasSearch}
- propertyLabels={propertyLabels}
- />
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <div className="flex items-center gap-3">
- <h2 className="text-2xl font-bold text-foreground">Gestão de Contas</h2>
- <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{dynamicContas.length} contas configuradas</span>
- </div>
- <p className="text-sm text-muted-foreground mt-1">Gerencie pagamentos realizados e contas configuradas dos contratos de locação</p>
+ <div className="space-y-4">
+ <div className="flex flex-wrap items-center justify-between gap-3">
+ <div className="flex flex-wrap items-center gap-2 text-xs">
+ <span className="px-2.5 py-1 bg-muted text-muted-foreground font-semibold rounded-full border border-border">
+   {dynamicContas.length} contas configuradas
+ </span>
+ <span className="text-muted-foreground hidden sm:inline">
+   Pagamentos e conciliações efetivos ficam nas contas administradas abaixo.
+ </span>
  </div>
  <Button
  variant="outline"
+ size="sm"
  onClick={() => {
  setExportConfig({
  title: "Relatório de Contas de Consumo",
@@ -287,37 +254,29 @@ export function ContasSection({
  <Download className="w-4 h-4" /> Exportar
  </Button>
  </div>
- </motion.div>
- )}
- </AnimatePresence>
 
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
- {dynamicStatsContas.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors min-w-0">
- <div className={clsx("w-12 h-12 shrink-0 rounded-xl flex items-center justify-center border border-border", stat.bgClass)}>
- <stat.icon className={clsx("w-6 h-6", stat.colorClass)} />
- </div>
- <div className="min-w-0 flex-1">
- <p className="text-xs font-medium text-muted-foreground mb-1 truncate">{stat.label}</p>
- <h3 className="text-2xl font-bold text-foreground leading-tight break-words">{stat.value}</h3>
- </div>
- </div>
+ <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+ {dynamicStatsContas.map((stat) => (
+   <FinanceKpiCard
+     key={stat.label}
+     icon={stat.icon}
+     label={stat.label}
+     value={stat.value}
+     valueAs="h3"
+     tone={stat.tone}
+   />
  ))}
  </div>
- </motion.div>
+ </div>
  )}
- </AnimatePresence>
 
- <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+ <ManagedBillsPanel
+ contractId={selectedContractId}
+ search={contasSearch}
+ propertyLabels={propertyLabels}
+ />
+
+ <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
  <div className="p-5 border-b border-border flex flex-col sm:flex-row justify-between sm:items-center gap-4">
  <h3 className="text-lg font-bold text-foreground">Contas Configuradas por Imóvel</h3>
  <div className="relative max-w-xs w-full">
@@ -379,9 +338,7 @@ export function ContasSection({
 
  <div className="overflow-x-auto">
         {loading ? (
-          <div className="p-12 flex items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-          </div>
+          <PageState loading skeleton={<PageStateSkeleton rows={4} />}>{null}</PageState>
         ) : (
         <ResponsiveTable
           data={filtered}

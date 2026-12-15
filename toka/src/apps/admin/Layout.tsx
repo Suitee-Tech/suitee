@@ -55,6 +55,11 @@ export function Layout() {
   const isDedicatedAiRoute = location.pathname.startsWith("/inteligencia");
   const isMessagesRoute =
     location.pathname === "/mensagens" || location.pathname.startsWith("/mensagens/");
+  const isFinanceRoute =
+    location.pathname === "/financeiro" ||
+    location.pathname.startsWith("/financeiro/") ||
+    location.pathname === "/inadimplencia" ||
+    location.pathname === "/fiscal";
   const mobileNavOpen = !isDesktop && sidebarOpen;
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
   const [hasOpenedAI, setHasOpenedAI] = useState(false);
@@ -65,7 +70,7 @@ export function Layout() {
   const { theme } = useTheme();
   const { user, companies, logout, selectCompany } = useAuth();
   const { focusMode, toggleFocusMode } = useFocusMode();
-  const dockAiInNavbar = focusMode || isMessagesRoute;
+  const dockAiInNavbar = focusMode || isMessagesRoute || isFinanceRoute;
   const { can } = usePermissionsContext();
   const canManageCompanies = can("company:read_members");
   const manageCompaniesLabel = canManageCompanies ? "Gerenciar empresas" : "Ver todas as empresas";

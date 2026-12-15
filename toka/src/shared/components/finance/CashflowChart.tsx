@@ -1,9 +1,20 @@
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
 import { Card } from '../../ui/card';
-import { formatMoneyBR } from '../../utils/format';
+import { formatISODateBR, formatMoneyBR } from '../../utils/format';
 import type { CashFlowReport } from '../../services/financialReport.service';
 
 const centsToReais = (v: number) => (typeof v === 'number' ? v / 100 : 0);
+
+function formatCashflowPeriod(raw: string): string {
+  const value = (raw ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const formatted = formatISODateBR(value);
+    return formatted ? formatted.slice(0, 5) : value;
+  }
+  const ym = /^(\d{4})-(\d{2})$/.exec(value);
+  if (ym) return `${ym[2]}/${ym[1].slice(2)}`;
+  return value;
+}
 
 interface CashflowChartProps {
   data: CashFlowReport | null;
@@ -21,7 +32,8 @@ export function CashflowChart({ data, loading }: CashflowChartProps) {
   }
 
   const chartData = data.entries.map((e) => ({
-    period: e.period,
+    period: formatCashflowPeriod(e.period),
+    rawPeriod: e.period,
     Entradas: centsToReais(e.inflow_cents),
     Saídas: centsToReais(e.outflow_cents),
   }));
@@ -54,20 +66,24 @@ export function CashflowChart({ data, loading }: CashflowChartProps) {
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-              <XAxis dataKey="period" tick={{ fontSize: 11 }} />
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+              <XAxis dataKey="period" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
               <YAxis
-                tick={{ fontSize: 11 }}
+                tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
                 tickFormatter={(v) => formatMoneyBR(v, { withSymbol: false, fractionDigits: 0 })}
               />
               <Tooltip
                 formatter={(value) => formatMoneyBR(Number(value))}
+                labelFormatter={(label, payload) => {
+                  const raw = payload?.[0]?.payload?.rawPeriod as string | undefined;
+                  return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? formatISODateBR(raw) || String(label) : String(label);
+                }}
                 labelStyle={{ fontWeight: 'bold' }}
                 contentStyle={{ fontSize: '12px' }}
               />
               <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="Entradas" fill="#16a34a" />
-              <Bar dataKey="Saídas" fill="#dc2626" />
+              <Bar dataKey="Entradas" fill="hsl(var(--status-ok))" maxBarSize={48} radius={[4, 4, 0, 0]} />
+              <Bar dataKey="Saídas" fill="hsl(var(--status-critical))" maxBarSize={48} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}

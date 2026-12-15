@@ -59,4 +59,22 @@ describe("FinanceAreaNav", () => {
     expect(tab).toHaveAttribute("href", "/financeiro/adiantamentos");
     expect(tab).toHaveAttribute("aria-current", "page");
   });
+
+  it("usa nomenclatura canônica (Lançamentos, Contas & encargos, Inadimplência e Fiscal)", () => {
+    render(
+      <MemoryRouter initialEntries={["/inadimplencia"]}>
+        <FinanceAreaNav />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Lançamentos" })).toHaveAttribute("href", "/financeiro/lancamentos");
+    expect(screen.getByRole("link", { name: "Contas & encargos" })).toHaveAttribute("href", "/financeiro/contas");
+    expect(screen.getByRole("link", { name: "Inadimplência" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Fiscal" })).toHaveAttribute("href", "/fiscal");
+  });
+
+  it("não falha quando montado fora de um Router", () => {
+    const { container } = render(<FinanceAreaNav />);
+    expect(container).toBeEmptyDOMElement();
+  });
 });

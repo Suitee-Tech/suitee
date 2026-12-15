@@ -2,6 +2,7 @@ import { AlertCircle, ChevronLeft, ChevronRight, FileText, Gavel, Handshake, Pho
 import { clsx } from 'clsx';
 import type { Collection } from '../../services/collection.service';
 import { Button } from '../../ui/button';
+import { PageState, PageStateSkeleton } from '../../ui/page-state';
 import { formatCurrencyBRL } from '../../utils/format';
 import { DELINQUENCY_TABS, GUARANTEE_STATUS_LABEL, GUARANTEE_TYPE_LABEL, JUDICIAL_STATUS_LABEL, STATUS_LABEL, statusBadgeClass, tabStatus, type DelinquencyTab } from './delinquencyUi';
 import { ResponsiveTable } from '../../ui/responsive-table';
@@ -224,9 +225,15 @@ export function CollectionsTable({
 
       <div className="overflow-x-auto" id="delinquency-tabpanel" role="tabpanel" aria-labelledby={`delinquency-tab-${tab}`}>
         {rows.length === 0 ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">
-            {loading ? 'Carregando casos…' : term ? 'Nenhum caso desta página corresponde à busca.' : emptyMessage}
-          </p>
+          loading ? (
+            <div className="p-4">
+              <PageState loading skeleton={<PageStateSkeleton rows={4} />}>{null}</PageState>
+            </div>
+          ) : (
+            <p className="p-8 text-center text-sm text-muted-foreground">
+              {term ? 'Nenhum caso desta página corresponde à busca.' : emptyMessage}
+            </p>
+          )
         ) : isMobile ? (
           <div className="divide-y divide-border">
             {rows.map((item) => (
@@ -241,7 +248,7 @@ export function CollectionsTable({
                 {showDetail && <p className="text-xs text-muted-foreground mt-1">{detailFor(item)}</p>}
                 <div className="mt-2 flex items-center justify-between gap-3">
                   <div className="text-sm font-bold text-status-critical">{formatCurrencyBRL(item.total_debt)}</div>
-                  <span className="px-2 py-0.5 bg-status-critical/90 text-white text-micro font-bold rounded-full whitespace-nowrap">
+                  <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical border border-status-critical/30 text-micro font-bold rounded-full whitespace-nowrap">
                     {item.days_overdue} dias
                   </span>
                 </div>
@@ -260,7 +267,7 @@ export function CollectionsTable({
               { key: 'inquilino', header: 'Inquilino', cell: (item) => <span className="text-sm font-medium text-foreground">{item.debtor_name}</span> },
               { key: 'valor', header: 'Valor em Atraso', cell: (item) => <span className="text-sm font-bold text-status-critical">{formatCurrencyBRL(item.total_debt)}</span> },
               { key: 'dias', header: 'Dias Atraso', cell: (item) => (
-                <span className="px-2 py-0.5 bg-status-critical/90 text-white text-micro font-bold rounded-full">
+                <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical border border-status-critical/30 text-micro font-bold rounded-full">
                   {item.days_overdue} dias
                 </span>
               )},

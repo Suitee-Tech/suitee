@@ -7,6 +7,8 @@ export interface Company {
  name: string;
  legal_name?: string;
  tax_id: string;
+ responsible_cpf?: string;
+ municipality_code?: string;
  email: string;
  phone?: string;
  address?: {
@@ -32,6 +34,8 @@ interface AccountResponse {
  name: string;
  legal_name?: string;
  tax_id: string;
+ responsible_cpf?: string;
+ municipality_code?: string;
  email: string;
  phone?: string;
  address?: {
@@ -49,6 +53,25 @@ interface AccountResponse {
  members?: Array<{ account_id: string, profile: string }>;
  };
 }
+
+const mapAccountToCompany = (acc: AccountResponse, profile: string): Company => {
+ const c = acc.company!;
+ return {
+  id: acc.id,
+  name: c.name,
+  legal_name: c.legal_name,
+  tax_id: c.tax_id,
+  responsible_cpf: c.responsible_cpf,
+  municipality_code: c.municipality_code,
+  email: c.email,
+  phone: c.phone,
+  address: c.address,
+  type: acc.type,
+  is_active: c.is_active,
+  profile,
+  members: c.members,
+ };
+};
 
 export interface User {
  id: string;
@@ -264,20 +287,9 @@ export const getUserCompanies = async (currentUserParam?: User): Promise<Company
  .filter(acc => acc.type === 'company' && acc.company)
  .map(acc => {
  const member = acc.company?.members?.find((m: any) => m.account_id === currentUser?.id);
- return {
- id: acc.id,
- name: acc.company!.name,
- legal_name: acc.company!.legal_name,
- tax_id: acc.company!.tax_id,
- email: acc.company!.email,
- phone: acc.company!.phone,
- address: acc.company!.address,
- type: acc.type,
- is_active: acc.company!.is_active,
-      profile: member?.profile || (acc.company!.owner_id === currentUser?.id ? 'owner' : 'member'),
-      members: acc.company!.members,
-    };
-  });
+ const profile = member?.profile || (acc.company!.owner_id === currentUser?.id ? 'owner' : 'member');
+ return mapAccountToCompany(acc, profile);
+ });
 };
 
 export interface CreateCompanyRequest {
@@ -306,20 +318,8 @@ export const createCompany = async (data: CreateCompanyRequest): Promise<Company
  const acc = extractData<AccountResponse>(response);
 
  if (acc.type === 'company' && acc.company) {
- return {
- id: acc.id,
- name: acc.company.name,
- legal_name: acc.company.legal_name,
- tax_id: acc.company.tax_id,
- email: acc.company.email,
- phone: acc.company.phone,
- address: acc.company.address,
- type: acc.type,
-      is_active: acc.company.is_active,
-      profile: 'owner',
-      members: acc.company.members,
-    };
-  }
+ return mapAccountToCompany(acc, 'owner');
+ }
  throw new Error("Invalid company response");
 };
 
@@ -332,20 +332,9 @@ export const getCompany = async (id: string): Promise<Company> => {
 
  if (acc.type === 'company' && acc.company) {
  const member = acc.company.members?.find((m: any) => m.account_id === currentUser.id);
- return {
- id: acc.id,
- name: acc.company.name,
- legal_name: acc.company.legal_name,
- tax_id: acc.company.tax_id,
- email: acc.company.email,
- phone: acc.company.phone,
- address: acc.company.address,
- type: acc.type,
- is_active: acc.company.is_active,
-    profile: member?.profile || (acc.company.owner_id === currentUser.id ? 'owner' : 'member'),
-    members: acc.company.members,
-  };
-}
+ const profile = member?.profile || (acc.company.owner_id === currentUser.id ? 'owner' : 'member');
+ return mapAccountToCompany(acc, profile);
+ }
  throw new Error("Invalid company response");
 };
 

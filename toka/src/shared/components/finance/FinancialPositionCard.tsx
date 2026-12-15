@@ -97,7 +97,7 @@ export function FinancialPositionCard({ data, loading }: FinancialPositionCardPr
             <span className={hasCoverageGap ? 'font-semibold text-status-critical' : 'text-muted-foreground'}>
               {hasCoverageGap
                 ? `${formatMoneyBR(centsToReais(data.coverage_gap_cents))} sem cobertura`
-                : `${committedRatio.toFixed(1)}% do caixa comprometido`}
+                : `${committedRatio.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% do caixa comprometido`}
             </span>
           </div>
           <div
@@ -134,7 +134,7 @@ export function FinancialPositionCard({ data, loading }: FinancialPositionCardPr
       )}
 
       <p className="mt-4 text-caption leading-relaxed text-muted-foreground">
-        Posição derivada do journal auditável. Não representa saldo bancário conciliado enquanto não houver integração com extrato ou PSP.
+        Posição derivada do diário contábil auditável. Não representa saldo bancário conciliado enquanto não houver integração com extrato ou PSP.
       </p>
     </Card>
   );

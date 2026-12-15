@@ -74,30 +74,54 @@ export function DelinquencyKpis({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {cards.map((card) => (
-          <div key={card.label} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex flex-col gap-4">
+          <div key={card.label} className="bg-card p-5 rounded-xl border border-border shadow-sm flex flex-col gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center">
-                <card.icon className="w-4 h-4 text-muted-foreground" />
+              <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                <card.icon className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
               </div>
-              <span className="text-sm font-medium text-muted-foreground">{card.label}</span>
+              <span className="text-xs font-medium text-muted-foreground truncate">{card.label}</span>
             </div>
-            <h2 className="text-3xl font-bold text-foreground">{loading ? '…' : card.value}</h2>
-            <p className="text-xs text-muted-foreground">{card.hint}</p>
+            <h2 className="text-2xl font-bold text-foreground tabular-nums whitespace-nowrap">
+              {loading ? (
+                <span className="inline-block h-7 w-24 animate-pulse rounded-md bg-muted align-middle" aria-label={`Carregando ${card.label}`} />
+              ) : (
+                card.value
+              )}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {loading ? (
+                <span className="inline-block h-3.5 w-32 animate-pulse rounded bg-muted" />
+              ) : (
+                card.hint
+              )}
+            </p>
           </div>
         ))}
       </div>
 
-      <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
+      <div className="bg-card rounded-xl border border-border shadow-sm p-5">
         <div className="flex items-center gap-2 mb-4">
-          <Clock className="w-4 h-4 text-muted-foreground" />
+          <Clock className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
           <h3 className="text-sm font-bold text-foreground">Aging da carteira em atraso</h3>
         </div>
         {aging.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {loading ? 'Carregando faixas…' : 'Sem faixas de atraso retornadas pelo servidor.'}
-          </p>
+          loading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Carregando faixas de atraso">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <div key={index} className="bg-muted/50 border border-border rounded-xl p-4 space-y-2 animate-pulse">
+                  <div className="h-3 w-20 rounded bg-muted" />
+                  <div className="h-6 w-12 rounded bg-muted" />
+                  <div className="h-3 w-24 rounded bg-muted" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Sem faixas de atraso retornadas pelo servidor.
+            </p>
+          )
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {aging.map((bucket) => (

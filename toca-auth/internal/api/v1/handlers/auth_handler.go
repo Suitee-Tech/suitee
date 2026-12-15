@@ -136,6 +136,33 @@ func (h *AuthHandler) EnsureClientAccount(c *gin.Context) {
 	})
 }
 
+func (h *AuthHandler) GetCompanyInternal(c *gin.Context) {
+	companyID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Param("id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, pkgAuth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, pkgAuth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+
+	compAcc, err := h.companyService.GetCompanyInternal(c.Request.Context(), companyID)
+	if err != nil {
+		if err.Error() == "company not found" {
+			response.NotFound(c, err.Error())
+		} else {
+			response.InternalError(c, err)
+		}
+		return
+	}
+
+	response.Success(c, "Company retrieved successfully", dto.MapAccountToDTO(compAcc))
+}
+
 func (h *AuthHandler) ListCompanyMembersInternal(c *gin.Context) {
 	companyID, err := pkgAuth.ResolveTenantForInternalRequest(c, c.Param("id"))
 	if err != nil {
@@ -800,12 +827,14 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 	}
 
 	comp := company.Company{
-		Name:      req.Name,
-		LegalName: req.LegalName,
-		TaxID:     req.TaxID,
-		Email:     req.Email,
-		Phone:     req.Phone,
-		Type:      req.Type,
+		Name:             req.Name,
+		LegalName:        req.LegalName,
+		TaxID:            req.TaxID,
+		ResponsibleCPF:   req.ResponsibleCPF,
+		MunicipalityCode: req.MunicipalityCode,
+		Email:            req.Email,
+		Phone:            req.Phone,
+		Type:             req.Type,
 		Address: company.Address{
 			Street:     req.Address.Street,
 			Number:     req.Address.Number,

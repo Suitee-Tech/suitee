@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FiscalReports } from './FiscalReports';
 import { fiscalService } from '../services/fiscal.service';
+import { toast } from 'sonner';
 
 vi.mock('../services/fiscal.service', () => ({
   fiscalService: {
@@ -10,6 +11,7 @@ vi.mock('../services/fiscal.service', () => ({
     getReportHistory: vi.fn(),
     getDimobStatus: vi.fn(),
     generateDimob: vi.fn(),
+    submitDimob: vi.fn(),
     listInformes: vi.fn(),
     generateInformes: vi.fn(),
     downloadFile: vi.fn(),
@@ -42,6 +44,8 @@ beforeEach(() => {
   vi.mocked(fiscalService.getDimobStatus)
     .mockReset()
     .mockResolvedValue({ data: { total_rentals: 0, total_sales: 0, total_amount: 0 } } as never);
+  vi.mocked(fiscalService.generateDimob).mockReset();
+  vi.mocked(fiscalService.submitDimob).mockReset();
   vi.mocked(fiscalService.listInformes).mockReset().mockResolvedValue({ data: [] } as never);
   vi.mocked(fiscalService.downloadFile).mockReset();
   vi.mocked(fiscalService.downloadInformePDF).mockReset();
@@ -151,8 +155,8 @@ describe('Gestão de relatórios fiscais', () => {
     await waitFor(() => expect(screen.getByText('Pronta para envio')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: /baixar arquivo/i })).toBeEnabled();
     expect(screen.getByText(/Imobiliária Modelo · 11222333000181/)).toBeInTheDocument();
-    // Vendas aparecem marcadas como fora do arquivo (ficha R04 ainda não emitida).
-    expect(screen.getByText(/1 vendas \(fora do arquivo nesta versão\)/)).toBeInTheDocument();
+    expect(screen.getByText(/2 locações \(R02\)/)).toBeInTheDocument();
+    expect(screen.getByText(/1 venda \(R03\/R04\)/)).toBeInTheDocument();
   });
 
   it('avisa quando a DIMOB foi gerada sem o CNPJ da declarante', async () => {
@@ -325,5 +329,79 @@ describe('Gestão de relatórios fiscais', () => {
     // A abertura acontece depois do await do download; esperar evita corrida.
     await waitFor(() => expect(openSpy).toHaveBeenCalled());
     expect(createObjectURL).toHaveBeenCalled();
+  });
+
+  it('decodifica erro JSON devolvido como Blob no download da DIMOB', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fiscalService.getDimobStatus).mockResolvedValue({
+      data: {
+        total_rentals: 1,
+        total_sales: 0,
+        total_amount: 1500,
+        status: 'READY',
+        declarante_cnpj: '11222333000181',
+        declarante_nome: 'Imobiliária Modelo',
+      },
+    } as never);
+    const errorBlob = new Blob([JSON.stringify({ message: 'endereço/CEP do imóvel pendentes' })], {
+      type: 'application/json',
+    });
+    vi.mocked(fiscalService.downloadFile).mockRejectedValue({
+      response: { data: errorBlob },
+    });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: /baixar arquivo/i })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /baixar arquivo/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('endereço/CEP do imóvel pendentes'));
+  });
+
+  it('permite registrar transmissão com recibo RFB e gerar retificadora depois de transmitida', async () => {
+    const user = userEvent.setup();
+    let currentDimob = {
+      id: 'd1',
+      year: 2026,
+      total_rentals: 1,
+      total_sales: 1,
+      total_amount: 901500,
+      status: 'READY',
+      retificadora: false,
+      receipt_number: undefined as string | undefined,
+      declarante_cnpj: '11222333000181',
+      declarante_nome: 'Imobiliária Modelo',
+    };
+    vi.mocked(fiscalService.getDimobStatus).mockImplementation(async () => ({ data: currentDimob }) as never);
+    vi.mocked(fiscalService.submitDimob).mockImplementation(async (_y, receipt) => {
+      currentDimob = { ...currentDimob, status: 'SUBMITTED', receipt_number: receipt };
+      return { data: currentDimob } as never;
+    });
+    vi.mocked(fiscalService.generateDimob).mockImplementation(async () => {
+      currentDimob = { ...currentDimob, status: 'READY', retificadora: true };
+      return { data: currentDimob } as never;
+    });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: /registrar transmissão/i })).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: /registrar transmissão/i }));
+    await user.type(screen.getByLabelText(/recibo oficial da receita federal/i), '0012345678');
+    await user.click(screen.getByRole('button', { name: /confirmar envio/i }));
+
+    await waitFor(() => expect(fiscalService.submitDimob).toHaveBeenCalledWith(expect.any(Number), '0012345678'));
+    await waitFor(() => expect(screen.getByText('Transmitida')).toBeInTheDocument());
+    expect(screen.getByText('0012345678')).toBeInTheDocument();
+
+    // Primeiro clique em "Retificar DIMOB" abre o painel preenchendo o recibo anterior; segundo dispara geração retificadora.
+    await user.click(screen.getByRole('button', { name: /retificar dimob/i }));
+    expect(screen.getByLabelText(/número do recibo substituído/i)).toHaveValue('0012345678');
+    await user.click(screen.getByRole('button', { name: /retificar dimob/i }));
+
+    await waitFor(() =>
+      expect(fiscalService.generateDimob).toHaveBeenCalledWith(
+        expect.any(Number),
+        expect.objectContaining({ retificadora: true, receipt_number: '0012345678' }),
+      ),
+    );
   });
 });

@@ -257,6 +257,8 @@ func newDimobEnv(t *testing.T) *dimobEnv {
 
 	dealServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/api/v1/deal/internal/contracts":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []clients.ContractDTO{}})
 		case strings.HasPrefix(r.URL.Path, "/api/v1/deal/internal/contracts/"):
 			id := strings.TrimPrefix(r.URL.Path, "/api/v1/deal/internal/contracts/")
 			if id == "missing" {
@@ -271,7 +273,7 @@ func newDimobEnv(t *testing.T) *dimobEnv {
 					StartDate: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC),
 					Type:      "locacao",
 					Signatories: []clients.ContractSignatoryDTO{
-						{ID: "sig-1", Name: "Ayla Mizuke", Role: "locador", Documentation: "111.222.333-44"},
+						{ID: "sig-1", Name: "Ayla Mizuke", Role: "locador", Documentation: "529.982.247-25"},
 						{ID: "sig-2", Name: "Luana do Crato", Role: "locatario"},
 					},
 				},
@@ -565,7 +567,7 @@ func TestBuildDimobFile_SignatoryFallbackForMissingLead(t *testing.T) {
 	if !strings.Contains(lines[2], "LUANA DO CRATO") {
 		t.Errorf("locatário deveria vir do signatário: %q", lines[2][116:176])
 	}
-	if !strings.Contains(lines[2], "11122233344") {
+	if !strings.Contains(lines[2], "52998224725") {
 		t.Errorf("documento do locador deveria vir do signatário: %q", lines[2][28:42])
 	}
 }
@@ -723,7 +725,12 @@ func TestArchiveReport_DelegatesToRepository(t *testing.T) {
 }
 
 func TestGenerateDimob_StoresDeclarante(t *testing.T) {
-	repo := &fiscalRepoStub{} // sem report existente → cria um novo
+	repo := &fiscalRepoStub{
+		countChargesByType: map[string]struct {
+			count  int
+			amount float64
+		}{"RENT": {count: 1, amount: 1500}},
+	} // sem report existente → cria um novo
 	svc := NewFiscalService(repo)
 	report, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imobiliária Modelo Ltda")
 	if err != nil {
@@ -739,7 +746,13 @@ func TestGenerateDimob_StoresDeclarante(t *testing.T) {
 
 func TestGenerateDimob_RegenPreservesDeclarante(t *testing.T) {
 	existing := newDimobReportWithDeclarante(2025) // já tem CNPJ + nome
-	repo := &fiscalRepoStub{dimobByYear: existing}
+	repo := &fiscalRepoStub{
+		dimobByYear: existing,
+		countChargesByType: map[string]struct {
+			count  int
+			amount float64
+		}{"RENT": {count: 1, amount: 1500}},
+	}
 	svc := NewFiscalService(repo)
 	report, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "", "")
 	if err != nil {
@@ -753,7 +766,12 @@ func TestGenerateDimob_RegenPreservesDeclarante(t *testing.T) {
 func TestGenerateDimob_NewReportPersistsViaCreate(t *testing.T) {
 	// Regressão: relatório novo precisa ser INSERT (CreateDimob). Antes
 	// o caminho usava SaveDimob — que é UPDATE e não persiste linha nova.
-	repo := &fiscalRepoStub{} // sem report existente
+	repo := &fiscalRepoStub{
+		countChargesByType: map[string]struct {
+			count  int
+			amount float64
+		}{"RENT": {count: 1, amount: 1500}},
+	} // sem report existente
 	svc := NewFiscalService(repo)
 	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imob"); err != nil {
 		t.Fatalf("GenerateDimob: %v", err)
@@ -1091,10 +1109,15 @@ func TestIssueNfse_ProviderFailureMarksErrorAndWrapsTypedError(t *testing.T) {
 }
 
 func TestGenerateDimob_HistoryCarriesFileURL(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
 	repo := &fiscalRepoStub{}
-	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-01": {{ContractID: "ctr-1", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 1500, AdminFeeAmount: 150, Status: transfer.StatusProcessed}},
+	}}
+	svc := env.service(repo, transfers)
 
-	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "12345678000199", "Imobiliária Teste"); err != nil {
+	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imobiliária Teste"); err != nil {
 		t.Fatalf("GenerateDimob: %v", err)
 	}
 	if repo.savedReport == nil {
@@ -1102,6 +1125,9 @@ func TestGenerateDimob_HistoryCarriesFileURL(t *testing.T) {
 	}
 	if repo.savedReport.FileURL != "/api/v1/fiscal/dimob/2025/file" {
 		t.Fatalf("file_url = %q, want /api/v1/fiscal/dimob/2025/file", repo.savedReport.FileURL)
+	}
+	if repo.savedReport.FileContent == "" || !strings.Contains(repo.savedReport.FileContent, "R02") {
+		t.Fatalf("histórico deveria guardar snapshot imutável do TXT")
 	}
 }
 

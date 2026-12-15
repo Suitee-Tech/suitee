@@ -25,7 +25,7 @@ func SetupCORS(cfg config.CORSConfig) gin.HandlerFunc {
 	base := cors.DefaultConfig()
 	base.AllowMethods = cfg.AllowedMethods
 	base.AllowHeaders = append(append([]string(nil), cfg.AllowedHeaders...), RequestIDHeader)
-	base.ExposeHeaders = []string{RequestIDHeader}
+	base.ExposeHeaders = mergeExposedHeaders(RequestIDHeader, cfg.ExposeHeaders)
 	base.AllowCredentials = cfg.AllowCredentials
 	base.MaxAge = 12 * time.Hour
 
@@ -86,6 +86,28 @@ func SetupCORS(cfg config.CORSConfig) gin.HandlerFunc {
 		}
 		wildcardHandler(c)
 	}
+}
+
+func mergeExposedHeaders(required string, configured []string) []string {
+	out := make([]string, 0, 1+len(configured))
+	seen := make(map[string]struct{}, 1+len(configured))
+	add := func(h string) {
+		trimmed := strings.TrimSpace(h)
+		if trimmed == "" {
+			return
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
+	}
+	add(required)
+	for _, h := range configured {
+		add(h)
+	}
+	return out
 }
 
 func splitCORSOrigins(origins []string) (exact, wildcard []string) {

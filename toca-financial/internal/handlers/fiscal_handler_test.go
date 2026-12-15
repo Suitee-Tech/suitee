@@ -453,3 +453,50 @@ func TestFiscalListReports_SemTenant(t *testing.T) {
 	// Assert
 	assert.Equal(t, http.StatusForbidden, rec.Code)
 }
+
+func TestFiscalSubmitDimob_SuccessAndValidation(t *testing.T) {
+	repo := &fakeFiscalRepo{
+		getDimobByYearFunc: func(ctx context.Context, tenantID string, year int) (*fiscal.DimobReport, error) {
+			d := fiscal.NewDimobReport(tenantID, year)
+			d.Status = fiscal.DimobStatusReady
+			d.DeclaranteCNPJ = "11.222.333/0001-81"
+			return d, nil
+		},
+	}
+	r := newFiscalHandlerRouter(repo)
+	r.POST("/fiscal/dimob/:year/submit", NewFiscalHandler(service.NewFiscalService(repo)).SubmitDimob)
+
+	body, _ := json.Marshal(map[string]string{"receipt_number": "9876543210"})
+	req := httptest.NewRequest(http.MethodPost, "/fiscal/dimob/2025/submit", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(pkgctx.WithTenantID(req.Context(), "tenant-dimob-1"))
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"status":"SUBMITTED"`)
+	assert.Contains(t, rec.Body.String(), `"receipt_number":"9876543210"`)
+}
+
+func TestFiscalDownloadReport_StreamsImmutableSnapshot(t *testing.T) {
+	repo := &fakeFiscalRepo{
+		getReportByIDFunc: func(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
+			h := fiscal.NewReportHistory(tenantID, "DIMOB", "DIMOB 2025", "/api/v1/fiscal/dimob/2025/file")
+			h.Filename = "dimob-2025.txt"
+			h.ContentType = "text/plain; charset=utf-8"
+			h.FileContent = "DIMOB-SNAPSHOT-CONTENT"
+			return h, nil
+		},
+	}
+	r := newFiscalHandlerRouter(repo)
+	r.GET("/fiscal/reports/:id/download", NewFiscalHandler(service.NewFiscalService(repo)).DownloadReport)
+
+	req := httptest.NewRequest(http.MethodGet, "/fiscal/reports/rep-1/download", nil)
+	req = req.WithContext(pkgctx.WithTenantID(req.Context(), "tenant-rep-1"))
+	rec := httptest.NewRecorder()
+
+	r.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "DIMOB-SNAPSHOT-CONTENT", rec.Body.String())
+	assert.Contains(t, rec.Header().Get("Content-Disposition"), "dimob-2025.txt")
+}

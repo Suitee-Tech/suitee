@@ -14,11 +14,11 @@ import { PayoutViewSwitcher } from "../components/payouts/PayoutViewSwitcher";
 export default function PayoutOrderTablePage() {
   const { search } = useLocation();
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <FinanceAreaNav />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
+          <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
             <BadgeDollarSign className="w-6 h-6 text-primary-600" />
             Ordens de pagamento
           </h1>

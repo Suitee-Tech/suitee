@@ -92,13 +92,18 @@ func (h *FiscalHandler) GetDimobStatus(c *gin.Context) {
 }
 
 type GenerateDimobRequest struct {
-	Year int `json:"year" binding:"required"`
-	// CompanyCNPJ / CompanyName identificam a declarante (a imobiliária)
-	// no registro R01 do TXT da DIMOB (#418). Opcionais no binding para
-	// não quebrar callers atuais, mas necessários para baixar o arquivo —
-	// sem CNPJ, GET /fiscal/dimob/{year}/file responde 400.
-	CompanyCNPJ string `json:"company_cnpj"`
-	CompanyName string `json:"company_name"`
+	Year                   int    `json:"year" binding:"required"`
+	CompanyID              string `json:"company_id"`
+	CompanyCNPJ            string `json:"company_cnpj"`
+	CompanyName            string `json:"company_name"`
+	ResponsibleCPF         string `json:"responsible_cpf"`
+	CompanyAddress         string `json:"company_address"`
+	CompanyUF              string `json:"company_uf"`
+	MunicipalityCode       string `json:"municipality_code"`
+	Retificadora           bool   `json:"retificadora"`
+	ReceiptNumber          string `json:"receipt_number"`
+	SituacaoEspecialCodigo string `json:"situacao_especial_codigo"`
+	SituacaoEspecialData   string `json:"situacao_especial_data"`
 }
 
 // GenerateDimob godoc
@@ -125,14 +130,74 @@ func (h *FiscalHandler) GenerateDimob(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
+	companyID := strings.TrimSpace(req.CompanyID)
+	if companyID == "" {
+		companyID = strings.TrimSpace(c.GetHeader("X-Company-Id"))
+	}
 
-	report, err := h.service.GenerateDimob(c.Request.Context(), tenantID, req.Year, req.CompanyCNPJ, req.CompanyName)
+	report, err := h.service.GenerateDimobWithOptions(c.Request.Context(), tenantID, service.GenerateDimobInput{
+		Year:                   req.Year,
+		CompanyID:              companyID,
+		CompanyCNPJ:            req.CompanyCNPJ,
+		CompanyName:            req.CompanyName,
+		ResponsibleCPF:         req.ResponsibleCPF,
+		CompanyAddress:         req.CompanyAddress,
+		CompanyUF:              req.CompanyUF,
+		MunicipalityCode:       req.MunicipalityCode,
+		Retificadora:           req.Retificadora,
+		ReceiptNumber:          req.ReceiptNumber,
+		SituacaoEspecialCodigo: req.SituacaoEspecialCodigo,
+		SituacaoEspecialData:   req.SituacaoEspecialData,
+	})
 	if err != nil {
+		if errors.Is(err, service.ErrDimobNotReady) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
 
 	response.Created(c, "DIMOB report generated successfully", report)
+}
+
+type SubmitDimobRequest struct {
+	ReceiptNumber string `json:"receipt_number" binding:"required"`
+	SubmittedAt   string `json:"submitted_at"`
+}
+
+// SubmitDimob registra o número do recibo da RFB e move a DIMOB para SUBMITTED.
+func (h *FiscalHandler) SubmitDimob(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	year, err := strconv.Atoi(c.Param("year"))
+	if err != nil {
+		response.ValidationError(c, "invalid year")
+		return
+	}
+
+	var req SubmitDimobRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	report, err := h.service.SubmitDimob(c.Request.Context(), tenantID, year, service.SubmitDimobInput{
+		ReceiptNumber: req.ReceiptNumber,
+		SubmittedAt:   req.SubmittedAt,
+	})
+	if err != nil {
+		if errors.Is(err, service.ErrDimobNotReady) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		respondInternalError(c, err)
+		return
+	}
+
+	response.Success(c, "DIMOB submission registered", report)
 }
 
 // DownloadDimob godoc
@@ -490,16 +555,26 @@ func (h *FiscalHandler) DownloadReport(c *gin.Context) {
 		return
 	}
 
+	if report.FileContent != "" {
+		filename := report.Filename
+		if filename == "" {
+			filename = "relatorio.txt"
+		}
+		contentType := report.ContentType
+		if contentType == "" {
+			contentType = "text/plain; charset=utf-8"
+		}
+		c.Header("Content-Disposition", "attachment; filename=\""+filename+"\"")
+		c.Data(http.StatusOK, contentType, []byte(report.FileContent))
+		return
+	}
+
 	if report.FileURL == "" {
-		// O arquivo do relatório ainda não foi gerado. Antes devolvíamos
-		// 200 + JSON: o frontend salva a resposta como arquivo (o endpoint é
-		// um download), então o usuário baixava um ".txt"/".json" com a
-		// mensagem de placeholder em vez do relatório. Um 409 é honesto e o
-		// cliente mostra o erro em vez de baixar lixo.
 		response.Conflict(c, "report file not yet generated")
 		return
 	}
 
-	// In production, this would redirect to the file URL or stream the file
+	// In production, external documents redirect to the URL; DIMOB snapshots
+	// are streamed directly from FileContent above.
 	c.Redirect(http.StatusTemporaryRedirect, report.FileURL)
 }

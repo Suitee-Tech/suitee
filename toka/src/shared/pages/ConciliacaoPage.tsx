@@ -12,6 +12,7 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { ReconciliationReportSection } from "../components/finance/ReconciliationReportSection";
 import { BankStatementImportDrawer } from "./Finance/BankStatementImportDrawer";
 import { PageHeader } from "../ui/page-header";
+import { PageState, PageStateSkeleton } from "../ui/page-state";
 import { Button } from "../ui/button";
 
 /**
@@ -42,14 +43,14 @@ export default function ConciliacaoPage() {
   const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
   const [bankStatementOpen, setBankStatementOpen] = useState(false);
 
-  if (errors?.charges || errors?.transfers || errors?.transactions) return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError
+  if (errors?.charges || errors?.transfers || errors?.transactions) return <div className="mx-auto max-w-7xl p-4 sm:p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError
     message="Conferência indisponível: não foi possível carregar todas as movimentações."
     onRetry={() => { void refetchCharges(); void refetchTransfers(); void refetchTransactions(); }}
   /></div>;
-  if (loading.charges || loading.transfers || loading.transactions) return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando movimentações…</p></div>;
+  if (loading.charges || loading.transfers || loading.transactions) return <div className="mx-auto max-w-7xl p-4 sm:p-6 space-y-4"><FinanceAreaNav /><PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState></div>;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <FinanceAreaNav />
       {/* PageHeader padronizado com ação "Importar Extrato" no lado direito */}
       <PageHeader

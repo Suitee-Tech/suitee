@@ -375,8 +375,10 @@ func (r *fiscalPostgresRepository) ListReportHistory(ctx context.Context, tenant
 		where += fmt.Sprintf(" AND metadata->>'type' = $%d", len(args))
 	}
 	if filter.Year > 0 {
-		args = append(args, fmt.Sprintf("%%%d", filter.Year))
-		where += fmt.Sprintf(" AND metadata->>'name' LIKE $%d", len(args))
+		yearArg := len(args) + 1
+		likeArg := len(args) + 2
+		args = append(args, filter.Year, fmt.Sprintf("%%%d%%", filter.Year))
+		where += fmt.Sprintf(" AND ((NULLIF(metadata->>'year',''))::int = $%d OR metadata->>'name' LIKE $%d)", yearArg, likeArg)
 	}
 
 	var total int64
@@ -450,16 +452,39 @@ func (r *fiscalPostgresRepository) GetReportByID(ctx context.Context, tenantID, 
 }
 
 func (r *fiscalPostgresRepository) CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error) {
+	// Regime de caixa na competência fiscal brasileira (America/Sao_Paulo):
+	// considera recebimentos efetivos no ano-calendário (payments[].paid_at ou
+	// paid_at), excluindo cobranças canceladas ou estornadas.
 	var cnt int
 	var total float64
 	err := r.db.QueryRowContext(ctx, `
-		SELECT COUNT(1)::int, COALESCE(SUM((metadata->>'total_amount')::numeric), 0)::float8
-		FROM financial.charges
-		WHERE tenant_id = $1
-		  AND deleted_at IS NULL
-		  AND (metadata->>'status') = 'PAID'
-		  AND EXTRACT(YEAR FROM (metadata->>'due_date')::timestamptz)::int = $2
-		  AND ($3 = '' OR (metadata->>'type') = $3)
+		WITH paid_in_year AS (
+			SELECT
+				c.id,
+				COALESCE(
+					(
+						SELECT SUM((p->>'amount_cents')::numeric) / 100.0
+						FROM jsonb_array_elements(COALESCE(c.metadata->'payments', '[]'::jsonb)) p
+						WHERE NULLIF(p->>'paid_at', '') IS NOT NULL
+						  AND EXTRACT(YEAR FROM ((p->>'paid_at')::timestamptz AT TIME ZONE 'America/Sao_Paulo'))::int = $2
+					),
+					CASE
+						WHEN jsonb_array_length(COALESCE(c.metadata->'payments', '[]'::jsonb)) = 0
+						 AND NULLIF(c.metadata->>'paid_at', '') IS NOT NULL
+						 AND EXTRACT(YEAR FROM ((c.metadata->>'paid_at')::timestamptz AT TIME ZONE 'America/Sao_Paulo'))::int = $2
+						THEN COALESCE(NULLIF(c.metadata->>'paid_amount', '')::numeric, NULLIF(c.metadata->>'total_amount', '')::numeric, 0)
+						ELSE 0
+					END
+				) AS received_in_year
+			FROM financial.charges c
+			WHERE c.tenant_id = $1
+			  AND c.deleted_at IS NULL
+			  AND (c.metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
+			  AND ($3 = '' OR (c.metadata->>'type') = $3)
+		)
+		SELECT COUNT(1)::int, COALESCE(SUM(received_in_year), 0)::float8
+		FROM paid_in_year
+		WHERE received_in_year > 0
 	`, tenantID, year, t).Scan(&cnt, &total)
 	if err != nil {
 		return 0, 0, err
