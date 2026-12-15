@@ -448,7 +448,7 @@ export function Dashboard() {
             </div>
           </div>
 
-          <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col">
+          <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col min-w-0">
             <div className="p-5 border-b border-border flex items-center justify-between">
               <h3 className="font-bold text-foreground flex items-center gap-2">
                 <Users className="w-5 h-5 text-primary-600" /> Leads Recentes
@@ -468,32 +468,33 @@ export function Dashboard() {
                         navigate(`/leads/${lead.id}`);
                       }
                     }}
-                    className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-foreground/25 transition-colors cursor-pointer"
+                    className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-foreground/25 transition-colors cursor-pointer min-w-0"
                   >
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="flex items-center gap-3">
+                    <div className="flex items-start justify-between gap-2 mb-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <Avatar className="w-10 h-10 border border-border shrink-0">
                           {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 80)} alt={lead.name} /> : null}
                           <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
                         </Avatar>
-                        <div>
-                          <h4 className="text-sm font-bold text-foreground ">{lead.name}</h4>
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-sm font-bold text-foreground truncate">{lead.name}</h4>
                           <span className="text-micro text-muted-foreground bg-muted px-1.5 py-0.5 rounded uppercase font-medium">
                             {lead.source}
                           </span>
                         </div>
                       </div>
-                      <span className={clsx("text-micro font-bold px-2 py-1 rounded-md", "bg-status-info-soft text-status-info")}>
+                      <span className={clsx("text-micro font-bold px-2 py-1 rounded-md shrink-0 whitespace-nowrap", "bg-status-info-soft text-status-info")}>
                         {lead.status}
                       </span>
                     </div>
-                    <div className="space-y-1.5 mb-4">
-                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Home className="w-3.5 h-3.5 text-muted-foreground" /> {lead.interest}
+                    <div className="space-y-1.5 mb-4 min-w-0">
+                      <p className="text-xs text-muted-foreground flex items-center gap-1.5 min-w-0">
+                        <Home className="w-3.5 h-3.5 text-muted-foreground shrink-0" /> <span className="truncate">{lead.interest}</span>
                       </p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
+                        size="sm"
                         variant="secondary"
                         disabled={!lead.whatsappHref}
                         title={lead.whatsappHref ? "Abrir conversa no WhatsApp" : "Telefone não informado"}
@@ -501,19 +502,20 @@ export function Dashboard() {
                           e.stopPropagation();
                           if (lead.whatsappHref) window.open(lead.whatsappHref, "_blank", "noopener,noreferrer");
                         }}
-                        className="flex-1 text-xs gap-1"
+                        className="flex-1 min-w-0 text-xs gap-1 px-2.5"
                       >
-                        <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" /> WhatsApp
                       </Button>
                       <Button
+                        size="sm"
                         variant="outline"
                         onClick={(e) => {
                           e.stopPropagation();
                           navigate(`/leads/${lead.id}`);
                         }}
-                        className="flex-1 text-xs gap-1"
+                        className="flex-1 min-w-0 text-xs gap-1 px-2.5"
                       >
-                        Ver Ficha <ArrowRight className="w-3.5 h-3.5" />
+                        Ver Ficha <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       </Button>
                     </div>
                   </div>

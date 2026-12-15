@@ -742,12 +742,12 @@ export function Layout() {
           </DialogContent>
         </Dialog>
 
-        <div className="flex-1 flex overflow-hidden relative">
+        <div className="flex-1 min-w-0 flex overflow-hidden relative">
           <main
             id="admin-content"
             tabIndex={-1}
             inert={isAIPanelOpen && canUseAI && !isAtLeastMd}
-            className="flex-1 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+            className="flex-1 min-w-0 overflow-auto relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
           >
             <AcceptLeadModal userId={user?.id} isAuthenticated />
             <TermsAcceptanceModal policyPath="/privacy" termsPath="/terms" onLogout={logout} />

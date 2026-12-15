@@ -247,6 +247,8 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 		source = "captacao"
 	}
 	s.recordCreateHistoryAndAudit(ctx, p, source, now)
+	// Garante projeção imediata de imóveis recém-criados (ex.: já cadastrados como Anunciado) no site e portal.
+	s.emitPropertyUpdated(ctx, p)
 	return nil
 }
 

@@ -32,7 +32,14 @@ import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
 import { signatureService } from "../services/signature.service";
 import { documentService, DocumentDTO } from "../services/document.service";
-import { unwrapApiData } from "../services/api";
+import api, { unwrapApiData } from "../services/api";
+import { financialPreviewService, type FinancialPreview } from "../services/financialPreview.service";
+import { tenantFinancialSettingsService, type TenantFinancialSettings } from "../services/tenantFinancialSettings.service";
+import { SuperDocSurface } from "../components/contract-editor/SuperDocSurface";
+import {
+  formatContractRoleLabel,
+  formatEnvelopeStatusLabel,
+} from "../contracts/contractSemantics";
 import { notifyApiError } from "../services/errorToast";
 import { CONTRACT_DOCUMENT_CATEGORIES } from "../documents/upload";
 import { EntityDocumentsSection } from "../components/documents/EntityDocumentsSection";
@@ -48,13 +55,7 @@ import {
 import { SuperDocEditor } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import {
-  ensureSuperDocTheme,
-  localizeSuperDocUi,
-  resetSuperDocScrollToTop,
-  SUPERDOC_DISPLAY_FONT,
-  SUPERDOC_MEASUREMENT_UNIT,
   SUPERDOC_VIEWING_UI_CONFIG,
-  SUPERDOC_ZOOM_CONFIG,
 } from "../components/contract-editor/superdocConfig";
 import { base64ToFile } from "../utils/docx";
 import { toast } from "sonner";
@@ -107,6 +108,11 @@ export function ContractDetails() {
   // `signed_document_url` guarda um link pré-assinado que expira em minutos.
   const signedDocument = useSignedContractDocument(contract?.id);
   const [deal, setDeal] = useState<any>(null);
+  const [financialPreview, setFinancialPreview] = useState<FinancialPreview | null>(null);
+  const [financialSettings, setFinancialSettings] = useState<TenantFinancialSettings | null>(null);
+  const [fallbackDocxFile, setFallbackDocxFile] = useState<File | null>(null);
+  const [fallbackDocxLoading, setFallbackDocxLoading] = useState(false);
+  const [fallbackDocxUrl, setFallbackDocxUrl] = useState<string | undefined>(undefined);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [charges, setCharges] = useState<Charge[]>([]);
   const [planLoading, setPlanLoading] = useState(false);
@@ -143,10 +149,64 @@ export function ContractDetails() {
     }
   }, [contract, searchParams]);
 
-  const contractPreviewFile = useMemo(
-    () => (contract?.content ? base64ToFile(contract.content, "contrato.docx") : null),
-    [contract?.content],
-  );
+  const inlineContractFile = useMemo(() => {
+    if (!contract?.content) return null;
+    const file = base64ToFile(contract.content, "contrato.docx");
+    return file.size > 0 ? file : null;
+  }, [contract?.content]);
+
+  const contractPreviewFile = inlineContractFile ?? fallbackDocxFile;
+
+  const primaryDocxDocument = useMemo(() => {
+    const isDocx = (d: DocumentDTO) =>
+      d.name?.toLowerCase().endsWith(".docx") ||
+      (d.file_type || "").toLowerCase().includes("wordprocessingml");
+    return (
+      documents.find((d) => d.category === "contrato" && isDocx(d)) ??
+      documents.find(isDocx) ??
+      null
+    );
+  }, [documents]);
+
+  useEffect(() => {
+    if (inlineContractFile || signedFileUrl || !primaryDocxDocument) {
+      setFallbackDocxFile(null);
+      setFallbackDocxUrl(undefined);
+      setFallbackDocxLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setFallbackDocxLoading(true);
+    setFallbackDocxUrl(primaryDocxDocument.file_url);
+    api
+      .get<Blob>(documentService.getDownloadUrl(primaryDocxDocument.id), { responseType: "blob" })
+      .then((res) => {
+        if (cancelled) return;
+        const blob = res.data;
+        if (blob && blob.size > 0) {
+          setFallbackDocxFile(
+            new File([blob], primaryDocxDocument.name || "contrato.docx", {
+              type:
+                primaryDocxDocument.file_type ||
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            }),
+          );
+        } else {
+          setFallbackDocxFile(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFallbackDocxFile(null);
+      })
+      .finally(() => {
+        if (!cancelled) setFallbackDocxLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [inlineContractFile, signedFileUrl, primaryDocxDocument]);
 
   const openSignatureFlow = () => {
     if (canUseSignature) setShowSendModal(true);
@@ -205,6 +265,15 @@ export function ContractDetails() {
 
         invoiceService.list(undefined, data.deal_id as string).then(setInvoices).catch(console.error);
       }
+
+      financialPreviewService
+        .getByContract(contractId)
+        .then(setFinancialPreview)
+        .catch(() => setFinancialPreview(null));
+      tenantFinancialSettingsService
+        .get()
+        .then(setFinancialSettings)
+        .catch(() => setFinancialSettings(null));
 
       // Locação é cobrada por `charges` vinculadas ao contrato — não por
       // invoices do negócio. Sem esta leitura o plano financeiro da locação
@@ -451,8 +520,26 @@ export function ContractDetails() {
   };
 
   const contractValue = deal?.value || contract.value || 0;
-  const commissionPct = deal?.commission ?? deal?.commission_pct ?? contract.commission_pct ?? 0;
-  const commissionValue = (contractValue * commissionPct) / 100;
+  const explicitCommissionPct =
+    (deal?.commission && deal.commission > 0 ? deal.commission : 0) ||
+    (deal?.commission_pct && deal.commission_pct > 0 ? deal.commission_pct : 0) ||
+    (contract.commission_pct && contract.commission_pct > 0 ? contract.commission_pct : 0);
+  const previewPoolCents =
+    financialPreview?.composition?.commission_pool_cents ??
+    financialPreview?.total_commission_cents ??
+    0;
+  const commissionPct =
+    explicitCommissionPct > 0
+      ? explicitCommissionPct
+      : previewPoolCents > 0 && contractValue > 0
+        ? Math.round((previewPoolCents / (contractValue * 100)) * 10000) / 100
+        : isRentalContract
+          ? (financialSettings?.default_commission_pct_rent ?? 100)
+          : (financialSettings?.default_commission_pct_sale ?? 6);
+  const commissionValue =
+    explicitCommissionPct === 0 && previewPoolCents > 0
+      ? previewPoolCents / 100
+      : (contractValue * commissionPct) / 100;
   const clientName =
     contract.signatories.find((s) =>
       ["comprador", "inquilino", "locatario", "cliente", "client"].includes((s.role || "").toLowerCase()),
@@ -838,7 +925,7 @@ export function ContractDetails() {
                     <div className="p-2 bg-stage-contract/10 text-stage-contract rounded-lg">
                       <Briefcase className="w-5 h-5" />
                     </div>
-                    <h3 className="text-sm font-medium text-muted-foreground">Deal ID</h3>
+                    <h3 className="text-sm font-medium text-muted-foreground">Negócio</h3>
                   </div>
                   <p
                     className="text-lg font-bold text-foreground truncate"
@@ -894,8 +981,8 @@ export function ContractDetails() {
                     </Button>
                   )}
                   <div data-superdoc-host="contract-detail-viewer" className="border border-border rounded-lg overflow-hidden h-[520px]">
-                    {signedFileLoading ? (
-                      <p className="p-4 text-sm text-muted-foreground">Carregando documento assinado...</p>
+                    {signedFileLoading || fallbackDocxLoading ? (
+                      <p className="p-4 text-sm text-muted-foreground">Carregando documento do contrato...</p>
                     ) : signedFileUrl ? (
                       <iframe
                         src={signedFileUrl}
@@ -906,27 +993,19 @@ export function ContractDetails() {
                         )}
                       />
                     ) : contractPreviewFile ? (
-                      <SuperDocEditor
-                        key={`${contract.id}-${contractPreviewFile.size}`}
-                        id={`contract-detail-superdoc-${contract.id}`}
+                      <SuperDocSurface
+                        editorComponent={SuperDocEditor}
+                        hostId="contract-detail-viewer"
                         document={contractPreviewFile}
                         user={{ name: "Operador", email: "operador@suitee.com" }}
-                        isInternal
                         hideToolbar
                         documentMode="viewing"
                         allowSelectionInViewMode
-                        contained
-                        measurementUnit={SUPERDOC_MEASUREMENT_UNIT}
                         ui={SUPERDOC_VIEWING_UI_CONFIG}
-                        uiDisplayFallbackFont={SUPERDOC_DISPLAY_FONT}
-                        zoom={SUPERDOC_ZOOM_CONFIG}
-                        onReady={() => {
-                          const host = document.querySelector<HTMLElement>('[data-superdoc-host="contract-detail-viewer"]');
-                          void ensureSuperDocTheme();
-                          resetSuperDocScrollToTop(host);
-                          localizeSuperDocUi(host);
-                        }}
+                        emptyMessage="Este contrato está com o corpo do documento em branco. Regere ou envie o arquivo em Documentos."
+                        externalUrl={fallbackDocxUrl}
                         className="h-full w-full"
+                        stageClassName="bg-card"
                       />
                     ) : (
                       <p className="p-4 text-sm text-muted-foreground">Conteúdo do contrato indisponível.</p>
@@ -958,7 +1037,7 @@ export function ContractDetails() {
                           {envelope.environment ? ` · ${envelope.environment}` : ""}
                         </span>
                         <span className={clsx("ml-2", envelope.status === "ERROR" ? "text-status-critical" : "text-primary-800")}>
-                          Status do envelope: {envelope.status}
+                          Status do envelope: {formatEnvelopeStatusLabel(envelope.status)}
                         </span>
                         {envelope.last_error && <span className="ml-2 text-status-critical">· {envelope.last_error}</span>}
                       </div>
@@ -989,7 +1068,7 @@ export function ContractDetails() {
                       return (
                         <div key={sig.id} className="p-4 border border-border rounded-lg bg-muted">
                           <span className="text-xs font-semibold text-primary-600 bg-primary-50 px-2 py-1 rounded uppercase tracking-wider mb-2 inline-block">
-                            {sig.role}
+                            {formatContractRoleLabel(sig.role)}
                           </span>
                           <p className="font-bold text-foreground text-lg">{sig.name}</p>
                           <p className="text-sm text-muted-foreground">Email: {sig.email}</p>

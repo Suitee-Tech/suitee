@@ -471,7 +471,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         >
           <AlertTriangle className="w-5 h-5 text-status-critical shrink-0 mt-0.5" />
           <div>
-            <p className="text-sm font-bold text-status-critical">Campos obrigatorios pendentes</p>
+            <p className="text-sm font-bold text-status-critical">Campos obrigatórios pendentes</p>
             <p className="text-xs text-status-critical mt-0.5">
               Preencha os campos destacados em vermelho:{" "}
               {REQUIRED_FIELDS.filter((f) => getFieldError(f.key))
@@ -485,7 +485,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
       <SectionCard
         title="Perfil da Empresa"
-        subtitle="Informações basicas que aparecerao em contratos e propostas"
+        subtitle="Informações básicas que aparecerão em contratos e propostas"
         actions={
           <Button
             onClick={handleValidateAll}

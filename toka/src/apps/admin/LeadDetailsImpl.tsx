@@ -78,6 +78,7 @@ function formatBRDate(iso?: string): string {
   return `${d}/${m}/${y}`;
 }
 import { ContractStatus } from "../../shared/contracts/types";
+import { formatContractRoleLabel } from "../../shared/contracts/contractSemantics";
 import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
 import { Button } from "../../shared/ui/button";
 import { ClientContextDrawer } from "../../shared/components/ClientContextDrawer";
@@ -830,7 +831,7 @@ export function LeadDetails() {
         </div>
       </div>
 
-      <div className="flex-1 p-6 lg:p-8">
+      <div className="flex-1 p-6 pb-24 lg:p-8 lg:pb-24">
         <div className="max-w-7xl mx-auto">
           {activeTab === "info" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -1129,23 +1130,24 @@ export function LeadDetails() {
                     <div className="flex items-center justify-between mb-4">
                       <h3 className="text-lg font-bold text-foreground">Registro de Atividades</h3>
                     </div>
-                    <div className="relative">
+                    <div>
                       <textarea
                         value={noteText}
                         onChange={(e) => setNoteText(e.target.value)}
                         placeholder="Registre uma anotação, ligação ou visita..."
-                        className="w-full h-24 text-sm text-foreground bg-card border border-border rounded-xl p-4 pr-32 focus:ring-2 focus:ring-primary-500 outline-none resize-none shadow-inner"
+                        className="w-full h-24 text-sm text-foreground bg-card border border-border rounded-xl p-4 focus:ring-2 focus:ring-primary-500 outline-none resize-none shadow-inner"
                       />
-                      <Button
-                        size="sm"
-                        disabled={!noteText.trim()}
-                        loading={isSubmittingNote}
-                        loadingText="Salvando..."
-                        onClick={handleAddNote}
-                        className="absolute bottom-3 right-3"
-                      >
-                        Salvar Nota
-                      </Button>
+                      <div className="mt-2.5 flex justify-end">
+                        <Button
+                          size="sm"
+                          disabled={!noteText.trim()}
+                          loading={isSubmittingNote}
+                          loadingText="Salvando..."
+                          onClick={handleAddNote}
+                        >
+                          Salvar Nota
+                        </Button>
+                      </div>
                     </div>
                   </div>
 
@@ -1423,11 +1425,11 @@ export function LeadDetails() {
                         </div>
                         {c.signatories && c.signatories.length > 0 && (
                           <div className="mt-4 pt-3 border-t border-border">
-                            <Label>Signatarios</Label>
+                            <Label>Signatários</Label>
                             <div className="flex flex-wrap gap-2 mt-1">
                               {c.signatories.map((s) => (
                                 <span key={s.id} className={clsx("px-2.5 py-1 text-xs font-bold rounded-full border", s.signed_at ? "bg-status-ok-soft border-status-ok/30 text-status-ok" : "bg-muted border-border text-muted-foreground")}>
-                                  {s.name} ({s.role}) {s.signed_at ? "✓" : "⏳"}
+                                  {s.name} ({formatContractRoleLabel(s.role)}) {s.signed_at ? "✓" : "⏳"}
                                 </span>
                               ))}
                             </div>

@@ -49,6 +49,8 @@ export function Messages() {
     isLoading,
     fetchMessages,
     messages,
+    isLoadingMessages,
+    messagesError,
     isSending,
     messageText,
     setMessageText,
@@ -448,6 +450,9 @@ export function Messages() {
 
           <MessageList
             messages={messages}
+            isLoadingMessages={isLoadingMessages}
+            messagesError={messagesError}
+            onRetryMessages={activeChannel ? () => void fetchMessages(activeChannel.id) : undefined}
             messagesWithDates={messagesWithDates}
             typingUsers={typingUsers}
             userId={userId}

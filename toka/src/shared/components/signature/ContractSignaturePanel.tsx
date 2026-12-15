@@ -21,6 +21,10 @@ import {
   type SignatureEnvelope,
   type SignatureEnvelopeSigner,
 } from "../../contracts/types";
+import {
+  formatContractRoleLabel,
+  formatEnvelopeStatusLabel,
+} from "../../contracts/contractSemantics";
 import type { Signer } from "../../services/deal.service";
 import { useContractSignatureEnvelope } from "../../../features/esteira/components/esteira/useContractSignatureEnvelope";
 import { SignerFormModal, type SignerFormValues } from "./SignerFormModal";
@@ -67,18 +71,6 @@ const STATUS_META: Record<string, { label: string; className: string; Icon: type
   WAITING_TURN: { label: "Aguardando a vez", className: "text-muted-foreground", Icon: Clock },
   ERROR: { label: "Falha no envio", className: "text-status-critical", Icon: AlertTriangle },
   REFUSED: { label: "Recusou assinar", className: "text-status-critical", Icon: X },
-};
-
-const ENVELOPE_STATUS_LABEL: Record<string, string> = {
-  PENDING: "Preparando",
-  DRAFT: "Rascunho",
-  RUNNING: "Aguardando assinatura",
-  PARTIALLY_SIGNED: "Parcialmente assinado",
-  FINISHED: "Assinado",
-  REFUSED: "Recusado",
-  CANCELED: "Cancelado",
-  EXPIRED: "Expirado",
-  ERROR: "Erro",
 };
 
 export function ContractSignaturePanel({
@@ -228,7 +220,7 @@ export function ContractSignaturePanel({
                 )}
               >
                 {isFinished ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Hourglass className="h-3.5 w-3.5" />}
-                {ENVELOPE_STATUS_LABEL[activeEnvelope.status] ?? activeEnvelope.status}
+                {formatEnvelopeStatusLabel(activeEnvelope.status)}
                 {!isFinished && progress.total > 0 && ` · ${signatureProgressLabel(progress)}`}
               </span>
             )}
@@ -328,7 +320,7 @@ export function ContractSignaturePanel({
               <div key={signatory.id} className="rounded-lg border border-border bg-muted p-4">
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <span className="inline-block rounded bg-primary-50 px-2 py-1 text-xs font-semibold uppercase tracking-wider text-primary-600">
-                    {signatory.role}
+                    {formatContractRoleLabel(signatory.role)}
                   </span>
                   <div className="flex items-center gap-2">
                     {signerSignatureUrl && turn !== "SIGNED" && safeExternalUrl(signerSignatureUrl, { allowRelative: false }) && (

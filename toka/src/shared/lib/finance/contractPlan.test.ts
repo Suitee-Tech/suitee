@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { Charge } from "../../services/charge.service";
 import type { Invoice } from "../../finance/types";
-import { buildContractPlanRows, summarizeContractPlan } from "./contractPlan";
+import {
+  buildContractPlanRows,
+  organizeRentalCharges,
+  sortRentalChargesChronologically,
+  summarizeContractPlan,
+} from "./contractPlan";
 
 function makeCharge(overrides: Partial<Charge> = {}): Charge {
   return {
@@ -145,5 +150,63 @@ describe("summarizeContractPlan", () => {
 
   it("trata plano vazio sem inventar valores", () => {
     expect(summarizeContractPlan([])).toEqual({ count: 0, emitted: 0, received: 0, open: 0, overdue: 0 });
+  });
+});
+
+describe("sortRentalChargesChronologically", () => {
+  it("ordena cobranças aleatórias por vencimento crescente e desempata pela competência", () => {
+    const sorted = sortRentalChargesChronologically([
+      makeCharge({ id: "c-2029", due_date: "2029-01-10T00:00:00Z", reference_month: "2029-01" }),
+      makeCharge({ id: "c-2028-09", due_date: "2028-09-10T00:00:00Z", reference_month: "2028-09" }),
+      makeCharge({ id: "c-2027-01", due_date: "2027-01-10T00:00:00Z", reference_month: "2027-01", status: "PAID" }),
+      makeCharge({ id: "c-2027-03", due_date: "2027-03-10T00:00:00Z", reference_month: "2027-03" }),
+      makeCharge({ id: "c-2028-01", due_date: "2028-01-10T00:00:00Z", reference_month: "2028-01" }),
+      makeCharge({ id: "c-no-due", due_date: "", reference_month: "2029-02" }),
+    ]);
+
+    expect(sorted.map((item) => item.id)).toEqual([
+      "c-2027-01",
+      "c-2027-03",
+      "c-2028-01",
+      "c-2028-09",
+      "c-2029",
+      "c-no-due",
+    ]);
+  });
+});
+
+describe("organizeRentalCharges", () => {
+  const sample = [
+    makeCharge({ id: "pendente-futuro", due_date: "2028-06-10", status: "PENDING" }),
+    makeCharge({ id: "paga-antiga", due_date: "2027-01-10", status: "PAID" }),
+    makeCharge({ id: "atrasada", due_date: "2027-02-10", status: "OVERDUE" }),
+    makeCharge({ id: "pendente-prox", due_date: "2027-03-10", status: "PENDING" }),
+    makeCharge({ id: "cancelada", due_date: "2026-12-10", status: "CANCELLED" }),
+  ];
+
+  it("prioriza atrasadas e em aberto antes das pagas, mantendo ordem cronológica em cada grupo", () => {
+    const organized = organizeRentalCharges(sample, "all");
+
+    expect(organized.counts).toEqual({ all: 5, open: 3, overdue: 1, paid: 1 });
+    expect(organized.sections.map((section) => section.key)).toEqual(["overdue", "open", "paid", "closed"]);
+    expect(organized.items.map((item) => item.id)).toEqual([
+      "atrasada",
+      "pendente-prox",
+      "pendente-futuro",
+      "paga-antiga",
+      "cancelada",
+    ]);
+  });
+
+  it("filtra apenas em aberto, atrasadas ou pagas preservando a contagem total", () => {
+    expect(organizeRentalCharges(sample, "open").items.map((i) => i.id)).toEqual([
+      "atrasada",
+      "pendente-prox",
+      "pendente-futuro",
+    ]);
+    expect(organizeRentalCharges(sample, "overdue").items.map((i) => i.id)).toEqual(["atrasada"]);
+    const paidOnly = organizeRentalCharges(sample, "paid");
+    expect(paidOnly.items.map((i) => i.id)).toEqual(["paga-antiga"]);
+    expect(paidOnly.counts.all).toBe(5);
   });
 });

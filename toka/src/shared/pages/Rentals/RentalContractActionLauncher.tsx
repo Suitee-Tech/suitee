@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { Building2, Droplet, FileText, Search, Settings2 } from "lucide-react";
 import type { Contract } from "../../contracts/types";
+import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import { EmptyState } from "../../ui/EmptyState";
 import { ExpandableSidePanel } from "../../components/ExpandableSidePanel";
 import { formatMoneyBR } from "../../utils/format";
@@ -77,7 +78,9 @@ export function RentalContractActionLauncher({
             </div>
             <div className="min-w-0">
               <h2 className="truncate text-lg font-bold text-foreground">{copy.title}</h2>
-              <p className="text-sm text-muted-foreground">Selecione uma locação ativa</p>
+              <p className="text-sm text-muted-foreground">
+                {action === "plan" ? "Selecione uma locação" : "Selecione uma locação ativa"}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">{expandButton}{closeButton}</div>
@@ -117,18 +120,19 @@ export function RentalContractActionLauncher({
                   setSearch("");
                   onSelect(contract, action);
                 }}
-                className="group flex w-full items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition hover:border-primary-300 hover:bg-primary-50/40 focus:outline-none focus:ring-2 focus:ring-primary-600/20"
+                className="group flex w-full flex-col gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm transition hover:border-primary-300 hover:bg-primary-50/40 focus:outline-none focus:ring-2 focus:ring-primary-600/20 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold text-foreground">{contract.client || "Inquilino não informado"}</span>
                     <span className="rounded-md bg-muted px-2 py-0.5 text-caption font-bold text-muted-foreground">
                       {contract.display_id ?? contract.id.slice(0, 8)}
                     </span>
+                    <SignatureStatusBadge kind="contract" status={contract.status} size="sm" />
                   </div>
                   <p className="mt-1 truncate text-xs text-muted-foreground">{contract.property_title || "Imóvel não informado"}</p>
                 </div>
-                <div className="flex shrink-0 items-center gap-4">
+                <div className="flex shrink-0 items-center justify-between gap-4 sm:justify-end">
                   <div className="text-right">
                     <p className="text-caption uppercase tracking-wide text-muted-foreground">Aluguel</p>
                     <p className="text-sm font-bold text-foreground">{formatMoneyBR(contract.value || 0)}</p>

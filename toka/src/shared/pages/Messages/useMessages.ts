@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { useWsSubscription } from "../../ws/useWsSubscription";
 import type { WSEvent } from "../../ws/wsManager";
 import { toGatewayUrl } from "../../services/api";
+import { isAbortedError } from "../../lib/retry";
 import { useConfirmAction } from "../../hooks/useConfirmAction";
 
 export function useMessages() {
@@ -90,6 +91,8 @@ export function useMessages() {
 
   // ─── Estado de carregamento / envio ──────────────────────────────────────
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  const [messagesError, setMessagesError] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [attachments, setAttachments] = useState<File[]>([]);
@@ -242,26 +245,34 @@ export function useMessages() {
   const fetchChannels = useCallback(async () => {
     const expectedCompanyId = normalizedCompanyId;
     const seq = ++channelsSeqRef.current;
-    try {
-      const data = await messageService.listChannels();
-      if (companyIdRef.current !== expectedCompanyId || channelsSeqRef.current !== seq) {
+    const load = async (retried = false): Promise<Channel[]> => {
+      try {
+        const data = await messageService.listChannels();
+        if (companyIdRef.current !== expectedCompanyId || channelsSeqRef.current !== seq) {
+          return [];
+        }
+        const mapped = (data || []).map((c) => ({
+          ...c,
+          is_pinned: c.pinned_by?.includes(userId) || false,
+          is_muted: c.muted_by?.includes(userId) || false,
+        }));
+        setChannels(mapped);
+        return mapped;
+      } catch (err) {
+        if (!retried && isAbortedError(err as { code?: string; name?: string; message?: string }) && companyIdRef.current === expectedCompanyId && channelsSeqRef.current === seq) {
+          return load(true);
+        }
         return [];
       }
-      const mapped = (data || []).map((c) => ({
-        ...c,
-        is_pinned: c.pinned_by?.includes(userId) || false,
-        is_muted: c.muted_by?.includes(userId) || false,
-      }));
-      setChannels(mapped);
-      return mapped;
-    } catch {
-      return [];
-    }
+    };
+    return load();
   }, [userId, normalizedCompanyId]);
 
   const fetchMessages = useCallback(async (channelId: string) => {
     const expectedCompanyId = companyIdRef.current;
     const seq = ++messagesSeqRef.current;
+    setMessagesError(false);
+    setIsLoadingMessages(true);
     try {
       const data = await messageService.getMessages(channelId, 100, 0);
       if (
@@ -272,7 +283,16 @@ export function useMessages() {
         return;
       }
       setMessages(() => data?.messages || []);
-    } catch {}
+      setMessagesError(false);
+    } catch {
+      if (companyIdRef.current === expectedCompanyId && activeChannelIdRef.current === channelId) {
+        setMessagesError(true);
+      }
+    } finally {
+      if (companyIdRef.current === expectedCompanyId && activeChannelIdRef.current === channelId) {
+        setIsLoadingMessages(false);
+      }
+    }
   }, []);
 
   const fetchMetrics = useCallback(async () => {
@@ -361,27 +381,49 @@ export function useMessages() {
   const onChannelLoadedRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!activeChannelId) return;
+    if (!activeChannelId) {
+      setIsLoadingMessages(false);
+      setMessagesError(false);
+      return;
+    }
 
     let isMounted = true;
     const expectedCompanyId = normalizedCompanyId;
+    setMessages([]);
+    setMessagesError(false);
+    setIsLoadingMessages(true);
 
-    messageService
-      .getMessages(activeChannelId, 100, 0)
-      .then((data) => {
+    const loadChannelMessages = async (retried = false) => {
+      try {
+        const data = await messageService.getMessages(activeChannelId, 100, 0);
         if (
           isMounted &&
           companyIdRef.current === expectedCompanyId &&
           activeChannelIdRef.current === activeChannelId
         ) {
           setMessages(data?.messages || []);
+          setMessagesError(false);
+          setIsLoadingMessages(false);
           setTimeout(() => {
             onChannelLoadedRef.current?.();
           }, 50);
         }
-      })
-      .catch(() => {});
+      } catch (err) {
+        if (!isMounted || companyIdRef.current !== expectedCompanyId || activeChannelIdRef.current !== activeChannelId) {
+          return;
+        }
+        // Em aborts transitórios (ex.: redirecionamento/remount durante carregamento inicial),
+        // tenta mais uma vez antes de reportar erro ao operador.
+        if (!retried && isAbortedError(err as { code?: string; name?: string; message?: string })) {
+          await loadChannelMessages(true);
+          return;
+        }
+        setMessagesError(true);
+        setIsLoadingMessages(false);
+      }
+    };
 
+    void loadChannelMessages();
     throttledMarkRead(activeChannelId);
 
     return () => {
@@ -1207,6 +1249,8 @@ export function useMessages() {
 
     // mensagens
     messages,
+    isLoadingMessages,
+    messagesError,
     isSending,
     messageText,
     setMessageText,

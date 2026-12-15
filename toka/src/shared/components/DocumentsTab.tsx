@@ -37,6 +37,7 @@ import { motion } from "motion/react";
 import { toast } from "sonner";
 import type { Contract, SignatureEnvelope } from "../contracts/types";
 import { canHaveSignedDocument } from "../contracts/contractSelection";
+import { formatContractRoleLabel } from "../contracts/contractSemantics";
 import type { ContractDocument, DocumentCategory, DocumentStatus, DocumentSigner } from "../types/contractDocument";
 import { useDocumentsContext } from "../context/DocumentsContext";
 import { documentService } from "../services/document.service";
@@ -836,7 +837,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {s.name}
  </p>
  <p className="text-micro text-muted-foreground">
- {s.email} - {s.role}
+ {s.email} - {formatContractRoleLabel(s.role)}
  </p>
  </div>
  </div>
@@ -1097,7 +1098,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {/* Signers Status */}
  <div className="px-6 py-4 bg-muted border-b border-border">
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
- Signatarios
+ Signatários
  </p>
  <div className="space-y-2">
  {showSignModal.signers.map((signer) => (
@@ -1125,7 +1126,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {signer.name}
  </p>
  <p className="text-micro text-muted-foreground">
- {signer.role}
+ {formatContractRoleLabel(signer.role)}
  </p>
  </div>
  </div>
@@ -1353,7 +1354,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </p>
  <div className="flex items-center gap-2">
  <p className="text-micro text-muted-foreground">
- {signer.role}
+ {formatContractRoleLabel(signer.role)}
  </p>
  <span className="text-micro text-muted-foreground/60">
  |
@@ -1777,7 +1778,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {doc.signers.map((s) => (
  <div
  key={s.id}
- title={`${s.name} (${s.role}) - ${s.status === "assinado" ? "Assinado" : "Pendente"
+ title={`${s.name} (${formatContractRoleLabel(s.role)}) - ${s.status === "assinado" ? "Assinado" : "Pendente"
  }`}
  className={clsx(
  "w-6 h-6 rounded-full flex items-center justify-center text-caption font-bold border-2",

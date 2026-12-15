@@ -430,6 +430,7 @@ export function Login() {
 
  const updateRegData = (field: string, value: string) => {
  setRegData(prev => ({ ...prev, [field]: value }));
+ if (error) setError("");
  if (fieldErrors[field]) {
  setFieldErrors(prev => {
  const newErrors = { ...prev };
@@ -850,22 +851,22 @@ export function Login() {
  {step === 4 && (
  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="bg-card rounded-xl border border-border p-5 space-y-4 shadow-sm">
  <div className="flex items-center gap-4 border-b border-border pb-4">
- <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center font-bold text-lg">
+ <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center font-bold text-lg shrink-0">
  {regData.firstName.charAt(0) || 'U'}
  </div>
- <div>
- <p className="font-bold text-foreground">{regData.firstName} {regData.lastName}</p>
+ <div className="min-w-0">
+ <p className="font-bold text-foreground truncate">{regData.firstName} {regData.lastName}</p>
  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{regData.role}</p>
  </div>
  </div>
  <div className="space-y-2 pt-2">
- <div className="flex justify-between items-center text-sm">
- <span className="text-muted-foreground">E-mail:</span>
- <span className="font-medium text-foreground">{regData.email}</span>
+ <div className="flex justify-between items-center gap-3 text-sm">
+ <span className="text-muted-foreground shrink-0 whitespace-nowrap">E-mail:</span>
+ <span className="font-medium text-foreground min-w-0 truncate text-right" title={regData.email}>{regData.email}</span>
  </div>
- <div className="flex justify-between items-center text-sm">
- <span className="text-muted-foreground">Telefone:</span>
- <span className="font-medium text-foreground">{formatPhoneBR(regData.phone)}</span>
+ <div className="flex justify-between items-center gap-3 text-sm">
+ <span className="text-muted-foreground shrink-0 whitespace-nowrap">Telefone:</span>
+ <span className="font-medium text-foreground min-w-0 truncate text-right">{formatPhoneBR(regData.phone)}</span>
  </div>
  </div>
  <div className="bg-status-ok-soft text-status-ok text-xs font-medium p-3 rounded-lg flex items-start gap-2 mt-4">
@@ -888,7 +889,10 @@ export function Login() {
  variant="outline"
  size="icon"
  aria-label="Voltar ao passo anterior"
- onClick={() => setStep(step - 1)}
+ onClick={() => {
+   setError("");
+   setStep(step - 1);
+ }}
  className="h-11 w-11 shrink-0"
  >
  <ArrowLeft className="w-4 h-4" />
@@ -900,7 +904,10 @@ export function Login() {
  aria-label={step === 4 ? 'Criar minha conta' : 'Continuar'}
  onClick={() => {
  if (step < 4) {
- if (validateStep(step)) setStep(step + 1);
+ if (validateStep(step)) {
+   setError("");
+   setStep(step + 1);
+ }
  }
  else handleRegister();
  }}
