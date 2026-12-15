@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -116,4 +117,58 @@ func TestSetupCORS_WildcardNeverSendsCredentialsWhileExactKeepsThem(t *testing.T
 	if got := wAll.Header().Get("Access-Control-Allow-Credentials"); got != "" {
 		t.Fatalf("global wildcard must not emit Allow-Credentials, got %q", got)
 	}
+}
+
+func TestSetupCORS_ExposesConfiguredHeaders(t *testing.T) {
+	r := gin.New()
+	r.Use(SetupCORS(config.CORSConfig{
+		AllowedOrigins:   []string{"https://app.toca.dev"},
+		AllowedMethods:   []string{"GET"},
+		AllowedHeaders:   []string{"Authorization"},
+		ExposeHeaders:    []string{"Content-Disposition", "X-Dimob-Warnings", RequestIDHeader},
+		AllowCredentials: true,
+	}))
+	r.GET("/", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Origin", "https://app.toca.dev")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	exposed := w.Header().Get("Access-Control-Expose-Headers")
+	for _, want := range []string{RequestIDHeader, "Content-Disposition", "X-Dimob-Warnings"} {
+		if !containsFoldHeader(exposed, want) {
+			t.Fatalf("expected %q in Access-Control-Expose-Headers, got %q", want, exposed)
+		}
+	}
+}
+
+func containsFoldHeader(headerVal, target string) bool {
+	for _, part := range splitCommaHeaders(headerVal) {
+		if strings.EqualFold(part, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitCommaHeaders(v string) []string {
+	var out []string
+	start := 0
+	for i := 0; i <= len(v); i++ {
+		if i == len(v) || v[i] == ',' {
+			s := v[start:i]
+			for len(s) > 0 && s[0] == ' ' {
+				s = s[1:]
+			}
+			for len(s) > 0 && s[len(s)-1] == ' ' {
+				s = s[:len(s)-1]
+			}
+			if s != "" {
+				out = append(out, s)
+			}
+			start = i + 1
+		}
+	}
+	return out
 }

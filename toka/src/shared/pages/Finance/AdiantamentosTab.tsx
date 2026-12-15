@@ -10,8 +10,9 @@ import { FinanceLoadError } from '../../components/finance/FinanceLoadError';
 import { BrokerAdvancePanel } from '../../components/finance/BrokerAdvancePanel';
 import { CancelBrokerAdvancePanel } from '../../components/finance/CancelBrokerAdvancePanel';
 import { Button } from '../../ui/button';
-import { ResponsiveTable } from '../../ui/responsive-table';
+import { FinanceKpiCard } from '../../components/finance/FinanceKpiCard';
 import { PageState, PageStateSkeleton } from '../../ui/page-state';
+import { ResponsiveTable } from '../../ui/responsive-table';
 import {
   advanceOutstandingCents,
   brokerAdvanceService,
@@ -124,9 +125,9 @@ export function AdiantamentosTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-2xl text-xs text-muted-foreground">
-          Saldo que a imobiliária adiantou ao corretor e ainda tem a recuperar, com o que já foi abatido nas comissões.
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          Totais da empresa calculados no servidor: independem dos filtros selecionados abaixo.
         </p>
         <Button onClick={() => setCreating(true)}>
           <Plus className="h-4 w-4" aria-hidden="true" /> Novo adiantamento
@@ -135,24 +136,21 @@ export function AdiantamentosTab() {
 
       {/* Totais do tenant */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <TotalCard
+        <FinanceKpiCard
           icon={Wallet}
           label="Saldo a recuperar"
           value={formatCents(outstandingCents)}
-          sub={`${openCount} ${openCount === 1 ? 'adiantamento em aberto' : 'adiantamentos em aberto'}`}
+          subtitle={`${openCount} ${openCount === 1 ? 'adiantamento em aberto' : 'adiantamentos em aberto'}`}
           tone="warning"
         />
-        <TotalCard
+        <FinanceKpiCard
           icon={CheckCircle2}
           label="Já abatido"
           value={formatCents(settledCents)}
-          sub="recuperado em descontos nas comissões"
+          subtitle="recuperado em descontos nas comissões"
           tone="ok"
         />
       </div>
-      <p className="text-xs text-muted-foreground">
-        Totais da empresa, calculados no servidor: não mudam com o filtro da lista abaixo.
-      </p>
 
       {/* Filtros */}
       <div className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -281,39 +279,6 @@ export function AdiantamentosTab() {
   );
 }
 
-function TotalCard({
-  icon: Icon,
-  label,
-  value,
-  sub,
-  tone,
-}: {
-  icon: typeof Wallet;
-  label: string;
-  value: string;
-  sub: string;
-  tone: 'warning' | 'ok';
-}) {
-  const cls =
-    tone === 'warning'
-      ? 'bg-status-warning-soft text-status-warning border-status-warning/30'
-      : 'bg-status-ok-soft text-status-ok border-status-ok/30';
-  return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <div className="flex items-start gap-3">
-        <div className={clsx('rounded-lg border p-2', cls)}>
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-          <p className="mt-1 truncate text-2xl font-bold text-foreground">{value}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Estado vazio: o saldo do adiantamento só é recuperado por um desconto lançado
  * na comissão do corretor, então a saída daqui é o caminho para as comissões —
@@ -342,12 +307,14 @@ function EmptyState({ filtered, onCreate }: { filtered: boolean; onCreate: () =>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-12">
-        <Button variant="outline" size="sm" onClick={onCreate}>
-          <Plus className="h-4 w-4" aria-hidden="true" /> Novo adiantamento
-        </Button>
-        <Button asChild variant="ghost" size="sm">
+        <Button asChild variant="outline" size="sm">
           <Link to="/financeiro/comissoes">Abrir comissões</Link>
         </Button>
+        {filtered && (
+          <Button variant="ghost" size="sm" onClick={onCreate}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Novo adiantamento
+          </Button>
+        )}
       </div>
     </div>
   );

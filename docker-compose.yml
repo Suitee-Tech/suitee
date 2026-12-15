@@ -356,6 +356,9 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - DEAL_SERVICE_URL=http://toca-deal:8085
+      - AUTH_SERVICE_URL=http://toca-auth:8081
+      - CRM_SERVICE_URL=http://toca-crm:8084
+      - COMM_SERVICE_URL=http://toca-comm:8086
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       rabbitmq:
@@ -1011,6 +1014,7 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8090
       - GATEWAY_URL=http://gateway:8080
+      - CORE_SERVICE_URL=http://toca-core:8082
       # As rotas /mcp/* passaram a validar o JWT do usuário com o mesmo
       # middleware dos outros serviços (P0/C7). Sem a URL do Supabase o
       # `pkgAuth.InitJWKS` falha e o grupo inteiro responde 401 — o painel de IA

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, Receipt, RefreshCw, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
@@ -7,6 +7,7 @@ import { clsx } from 'clsx';
 import { formatISODateBR, formatMoneyBR } from '../../utils/format';
 import { useFinancialRead } from '../../hooks/useFinancialRead';
 import { FinanceLoadError } from '../../components/finance/FinanceLoadError';
+import { FinanceKpiCard } from '../../components/finance/FinanceKpiCard';
 import { SettleTaxObligationPanel } from '../../components/finance/SettleTaxObligationPanel';
 import { Button } from '../../ui/button';
 import { ResponsiveTable } from '../../ui/responsive-table';
@@ -55,6 +56,20 @@ const formatCompetenceMonth = (competence?: string): string => {
   return match ? `${match[2]}/${match[1]}` : competence || '—';
 };
 
+function buildCompetenceOptions(): Array<{ value: string; label: string }> {
+  const now = new Date();
+  const options: Array<{ value: string; label: string }> = [];
+  for (let i = 0; i < 18; i += 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    options.push({ value: `${yyyy}-${mm}`, label: `${mm}/${yyyy}` });
+  }
+  return options;
+}
+
+const COMPETENCE_OPTIONS = buildCompetenceOptions();
+
 const isOverdue = (obligation: TaxObligation, now: number) =>
   obligation.status === 'OPEN' && new Date(obligation.due_date).getTime() < now;
 
@@ -93,9 +108,31 @@ export function ImpostosRetidosTab() {
     `tax-obligations/${statusFilter}/${kindFilter}/${competence}/${overdueOnly}`,
     load,
   );
-  const items = read.data?.items ?? [];
+  const rawItems = read.data?.items;
+  const items = rawItems ?? [];
   const totals = read.data?.totals;
   const refresh = read.retry;
+
+  const competenceOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const opt of COMPETENCE_OPTIONS) {
+      map.set(opt.value, opt.label);
+    }
+    for (const item of rawItems ?? []) {
+      if (item.competence && /^\d{4}-\d{2}/.test(item.competence)) {
+        const key = item.competence.slice(0, 7);
+        if (!map.has(key)) {
+          map.set(key, formatCompetenceMonth(key));
+        }
+      }
+    }
+    if (competence && !map.has(competence)) {
+      map.set(competence, formatCompetenceMonth(competence));
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([value, label]) => ({ value, label }));
+  }, [rawItems, competence]);
 
   // "Agora" lido uma vez por render: o vencimento é comparado com a MESMA
   // referência em todas as linhas, para duas linhas da mesma tabela não
@@ -226,13 +263,19 @@ export function ImpostosRetidosTab() {
             <label htmlFor="tax-competence" className="mb-1 block text-xs font-bold text-muted-foreground">
               Competência
             </label>
-            <input
+            <NativeSelect
               id="tax-competence"
-              type="month"
               value={competence}
               onChange={(event) => setCompetence(event.target.value)}
               className="rounded-lg border border-border bg-muted px-3 py-2 text-sm outline-none focus:border-primary-500 focus:bg-card focus:ring-2 focus:ring-primary-500/20"
-            />
+            >
+              <option value="">Todas as competências</option>
+              {competenceOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </NativeSelect>
           </div>
           <Button
             variant={overdueOnly ? 'secondary' : 'outline'}
@@ -343,26 +386,7 @@ function TotalCard({
   sub: string;
   tone: 'warning' | 'critical' | 'ok';
 }) {
-  const cls =
-    tone === 'warning'
-      ? 'bg-status-warning-soft text-status-warning border-status-warning/30'
-      : tone === 'critical'
-        ? 'bg-status-critical-soft text-status-critical border-status-critical/30'
-        : 'bg-status-ok-soft text-status-ok border-status-ok/30';
-  return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <div className="flex items-start gap-3">
-        <div className={clsx('rounded-lg border p-2', cls)}>
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-          <p className="mt-1 truncate text-2xl font-bold text-foreground">{value}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>
-        </div>
-      </div>
-    </div>
-  );
+  return <FinanceKpiCard icon={Icon} label={label} value={value} subtitle={sub} tone={tone} />;
 }
 
 /**

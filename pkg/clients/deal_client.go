@@ -7,7 +7,9 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -49,10 +51,13 @@ type ContractDTO struct {
 	// Optional per-contract financial rules. Zero values mean "use system
 	// defaults" — both the delinquency engine and the transfer (repasse)
 	// pipeline read these and fall back when unset.
-	Value              float64 `json:"value,omitempty"`
-	CommissionPct      float64 `json:"commission_pct,omitempty"`
-	LateFeePct         float64 `json:"late_fee_pct,omitempty"`
-	MonthlyInterestPct float64 `json:"monthly_interest_pct,omitempty"`
+	Value              float64   `json:"value,omitempty"`
+	CommissionPct      float64   `json:"commission_pct,omitempty"`
+	LateFeePct         float64   `json:"late_fee_pct,omitempty"`
+	MonthlyInterestPct float64   `json:"monthly_interest_pct,omitempty"`
+	SaleDimobKind      string    `json:"sale_dimob_kind,omitempty"`
+	CustomerID         string    `json:"customer_id,omitempty"`
+	CreatedAt          time.Time `json:"created_at,omitempty"`
 }
 
 // DealBrokerParticipationDTO mirrors the subset of
@@ -70,6 +75,16 @@ type DealBrokerParticipationDTO struct {
 // extra fields in the JSON payload are ignored. The shape mirrors the
 // canonical deal.Deal struct exposed at
 // GET /api/v1/deal/internal/deals/:id.
+type DealPartyDTO struct {
+	ID        string  `json:"id"`
+	LeadID    string  `json:"lead_id,omitempty"`
+	Name      string  `json:"name"`
+	Document  string  `json:"document,omitempty"`
+	Role      string  `json:"role"`
+	SharePct  float64 `json:"share_pct,omitempty"`
+	IsPrimary bool    `json:"is_primary"`
+}
+
 type DealDTO struct {
 	ID                   string                       `json:"id"`
 	TenantID             string                       `json:"tenant_id"`
@@ -82,6 +97,7 @@ type DealDTO struct {
 	PropertyID           string                       `json:"property_id"`
 	StartDate            *time.Time                   `json:"start_date,omitempty"`
 	EndDate              *time.Time                   `json:"end_date,omitempty"`
+	Parties              []DealPartyDTO               `json:"parties,omitempty"`
 	BrokerParticipations []DealBrokerParticipationDTO `json:"broker_participations,omitempty"`
 }
 
@@ -140,6 +156,42 @@ func (c *DealClient) GetContract(ctx context.Context, tenantID, contractID strin
 	}
 
 	return &response.Data, nil
+}
+
+// ListContractsInternal lista contratos do tenant via rota interna do toca-deal
+// filtrando opcionalmente por tipo (ex.: "venda"), ano-calendário e status.
+func (c *DealClient) ListContractsInternal(ctx context.Context, tenantID, contractType string, year int, statuses ...string) ([]ContractDTO, error) {
+	params := url.Values{}
+	params.Set("tenant_id", tenantID)
+	if strings.TrimSpace(contractType) != "" {
+		params.Set("type", strings.TrimSpace(contractType))
+	}
+	if year > 0 {
+		params.Set("year", fmt.Sprintf("%d", year))
+	}
+	for _, st := range statuses {
+		if trimmed := strings.TrimSpace(st); trimmed != "" {
+			params.Add("status", trimmed)
+		}
+	}
+	path := "/api/v1/deal/internal/contracts?" + params.Encode()
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodGet, path, nil, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer drainAndClose(resp.Body)
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("deal service returned status: %d", resp.StatusCode)
+	}
+
+	var response struct {
+		Data []ContractDTO `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return response.Data, nil
 }
 
 // FetchDocumentContent pulls the raw bytes of a Document already persisted in

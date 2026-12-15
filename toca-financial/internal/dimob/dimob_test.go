@@ -363,19 +363,132 @@ func TestValidate_Advertencias(t *testing.T) {
 	}
 }
 
-func TestRender_AdverteSobreFichasDeVendaNaoEmitidas(t *testing.T) {
+func TestRender_EmiteFichasR03eR04Conformes(t *testing.T) {
 	d := Declaration{
-		Declarante:          sampleDeclarante(),
-		Rentals:             []Rental{sampleRental()},
-		SalesIntermediation: []SaleIntermediation{{CompradorDoc: "12345678909", CompradorNome: "Comprador"}},
+		Declarante: Declarante{
+			CNPJ:            "11.222.333/0001-81",
+			Nome:            "Cariri Imóveis Ltda",
+			AnoBase:         2025,
+			CPFResponsavel:  "529.982.247-25",
+			Endereco:        "Av. Paulista, 1000",
+			UF:              "SP",
+			CodigoMunicipio: LookupMunicipioTOM("SP", "São Paulo"),
+		},
+		Rentals: []Rental{sampleRental()},
+		SalesConstruction: []SaleConstruction{{
+			CompradorDoc:    "123.456.789-09",
+			CompradorNome:   "Comprador Construção",
+			Contrato:        "301",
+			DataContrato:    "10022025",
+			ValorOperacao:   850000.00,
+			ValorPagoAno:    250000.50,
+			TipoImovel:      "U",
+			Endereco:        "Rua das Flores, 100",
+			CEP:             "01310-100",
+			CodigoMunicipio: "7107",
+			UF:              "SP",
+		}},
+		SalesIntermediation: []SaleIntermediation{{
+			CompradorDoc:    "123.456.789-09",
+			CompradorNome:   "Maria Compradora",
+			VendedorDoc:     "987.654.321-00",
+			VendedorNome:    "José Vendedor",
+			Contrato:        "8e38ef08",
+			DataContrato:    "22042025",
+			ValorVenda:      1200000.00,
+			ValorComissao:   72000.00,
+			TipoImovel:      "R",
+			Endereco:        "Estrada Municipal, 55",
+			CEP:             "14032-000",
+			CodigoMunicipio: "7107",
+			UF:              "SP",
+		}},
 	}
 
 	res, err := Render(d)
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "R03/R04") {
-		t.Fatalf("esperava advertência sobre R03/R04, veio %v", res.Warnings)
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "truncado") {
+		t.Fatalf("esperava apenas advertência de truncamento de contrato (>6 chars), veio %v", res.Warnings)
+	}
+
+	lines := strings.Split(strings.TrimSuffix(res.Content, recordEOL), recordEOL)
+	if len(lines) != 6 {
+		t.Fatalf("esperava 6 linhas (DIMOB, R01, R02, R03, R04, T9), veio %d", len(lines))
+	}
+	if got := len(lines[3]); got != 247 || !strings.HasPrefix(lines[3], "R03") {
+		t.Fatalf("R03 esperado com 247 posições, veio tipo=%q len=%d", lines[3][:3], got)
+	}
+	if got := field(lines[3], 115, 14); got != "00000085000000" {
+		t.Errorf("R03 valor operação = %q", got)
+	}
+	if got := field(lines[3], 129, 14); got != "00000025000050" {
+		t.Errorf("R03 valor pago no ano = %q", got)
+	}
+	if got := len(lines[4]); got != 321 || !strings.HasPrefix(lines[4], "R04") {
+		t.Fatalf("R04 esperado com 321 posições, veio tipo=%q len=%d", lines[4][:3], got)
+	}
+	if got := field(lines[4], 175, 6); got != "8E38EF" {
+		t.Errorf("R04 contrato truncado = %q, want 8E38EF", got)
+	}
+	if got := field(lines[4], 189, 14); got != "00000120000000" {
+		t.Errorf("R04 valor venda = %q", got)
+	}
+	if got := field(lines[4], 203, 14); got != "00000007200000" {
+		t.Errorf("R04 comissão = %q", got)
+	}
+	if got := field(lines[4], 217, 1); got != "R" {
+		t.Errorf("R04 tipo imóvel = %q, want R", got)
+	}
+
+	report := ValidateFile(res.Content)
+	if report.HasErrors() {
+		t.Fatalf("arquivo R03/R04 gerado deveria passar no ValidateFile sem erros: %v", report.Errors())
+	}
+}
+
+func TestValidate_RejeitaDigitosVerificadoresInvalidos(t *testing.T) {
+	base := Declaration{Declarante: sampleDeclarante(), Rentals: []Rental{sampleRental()}}
+
+	badCNPJ := base
+	badCNPJ.Declarante.CNPJ = "12345678000199"
+	if _, err := badCNPJ.Validate(); err == nil {
+		t.Error("esperava rejeição de CNPJ declarante com DV inválido")
+	}
+
+	badResp := base
+	badResp.Declarante.CPFResponsavel = "111.222.333-44"
+	if _, err := badResp.Validate(); err == nil {
+		t.Error("esperava rejeição de CPF do responsável com DV inválido")
+	}
+
+	badParty := base
+	badParty.Rentals = []Rental{sampleRental()}
+	badParty.Rentals[0].LocadorDoc = "111.222.333-44"
+	if _, err := badParty.Validate(); err == nil {
+		t.Error("esperava rejeição de CPF do locador com DV inválido")
+	}
+}
+
+func TestLookupMunicipioTOM(t *testing.T) {
+	cases := []struct {
+		uf, city, want string
+	}{
+		{"SP", "São Paulo", "7107"},
+		{"rj", "rio de janeiro", "6001"},
+		{"MG", "Belo Horizonte", "4123"},
+		{"PR", "Curitiba", "7535"},
+		{"DF", "Brasilia", "9701"},
+		{"SP", "Cidade Inexistente", ""},
+	}
+	for _, tc := range cases {
+		if got := LookupMunicipioTOM(tc.uf, tc.city); got != tc.want {
+			t.Errorf("LookupMunicipioTOM(%q, %q) = %q, want %q", tc.uf, tc.city, got, tc.want)
+		}
+	}
+	if got := LookupMunicipioTOMByIBGE("3550308"); got != "7107" {
+		t.Errorf("LookupMunicipioTOMByIBGE(3550308) = %q, want 7107", got)
 	}
 }
 

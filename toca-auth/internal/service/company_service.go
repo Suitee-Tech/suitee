@@ -337,6 +337,8 @@ func (s *CompanyService) UpdateCompanyAccount(ctx context.Context, requestorID, 
 	acc.Company.Name = req.Name
 	acc.Company.LegalName = req.LegalName
 	acc.Company.TaxID = normalizeTaxID(req.TaxID)
+	acc.Company.ResponsibleCPF = normalizeTaxID(req.ResponsibleCPF)
+	acc.Company.MunicipalityCode = strings.TrimSpace(req.MunicipalityCode)
 	acc.Company.Email = req.Email
 	acc.Company.Phone = req.Phone
 	acc.Company.Address = req.Address
@@ -453,6 +455,19 @@ func (s *CompanyService) hydrateCompanyMembers(ctx context.Context, members []co
 		})
 	}
 	return details
+}
+
+// GetCompanyInternal devolve a conta da empresa sem exigir vínculo de usuário;
+// usado por chamadas serviço-a-serviço (ex.: composição de R01 na DIMOB).
+func (s *CompanyService) GetCompanyInternal(ctx context.Context, companyID string) (*account.Account, error) {
+	compAcc, err := s.memberAccount(ctx, companyID)
+	if err != nil {
+		return nil, err
+	}
+	if compAcc == nil || compAcc.Type != account.AccountTypeCompany || compAcc.Company == nil {
+		return nil, errors.New("company not found")
+	}
+	return compAcc, nil
 }
 
 func (s *CompanyService) ListCompanyMembersInternal(ctx context.Context, companyID string) ([]CompanyMemberDetail, error) {

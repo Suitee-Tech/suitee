@@ -15,7 +15,7 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
  */
 export default function ImpostosRetidosPage() {
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
       <FinanceAreaNav />
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">

@@ -13,6 +13,8 @@ export interface ResponsiveTableColumn<T> {
   className?: string;
   primary?: boolean;
   hideOnMobile?: boolean;
+  /** Em layout automático de cards no mobile, ocupa largura total sem truncar conteúdo/ações. */
+  fullWidthOnMobile?: boolean;
 }
 
 export interface ResponsiveTableGroup<T> {
@@ -219,16 +221,24 @@ function AutoMobileCard<T>({
       )}
       {rest.length > 0 && (
         <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-          {rest.map((c) => (
-            <div key={c.key} className="min-w-0">
-              <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide truncate">
-                {c.header}
-              </dt>
-              <dd className="text-caption font-semibold text-foreground/90 truncate">
-                {c.cell(row)}
-              </dd>
-            </div>
-          ))}
+          {rest.map((c) => {
+            const isFullWidth = Boolean(c.fullWidthOnMobile) || c.key === "actions" || c.key === "acoes" || c.key === "action";
+            return (
+              <div key={c.key} className={clsx("min-w-0", isFullWidth && "col-span-2")}>
+                <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide truncate">
+                  {c.header}
+                </dt>
+                <dd
+                  className={clsx(
+                    "text-caption font-semibold text-foreground/90",
+                    isFullWidth ? "mt-1 whitespace-normal break-words" : "truncate",
+                  )}
+                >
+                  {c.cell(row)}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       )}
       {action}

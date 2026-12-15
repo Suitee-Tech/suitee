@@ -7,7 +7,6 @@ import {
  CheckCircle2,
  ChevronDown,
  Clock,
- CreditCard,
  DollarSign,
  Download,
  Eye,
@@ -21,11 +20,10 @@ import {
  Search,
  Send,
  Settings,
- TrendingDown,
+ Wallet,
  XCircle,
  Zap,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
 
 import type { Contract } from "../../contracts/types";
@@ -36,8 +34,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { EmptyState } from "../../ui/EmptyState";
 import { ResponsiveTable } from "../../ui/responsive-table";
 import { PageState, PageStateSkeleton } from "../../ui/page-state";
-import { SkeletonRow } from "../../components/finance/SkeletonRow";
 import { Button } from "../../ui/button";
+import { FinanceKpiCard } from "../../components/finance/FinanceKpiCard";
 import { Can } from "../../../lib/permissions/Can";
 import { availableChargeActions, mapChargeStatus } from "../../utils/charge";
 import type { FilterAction } from "./state";
@@ -219,282 +217,14 @@ export function CobrancasSection({
  const allTotal = pendingTotal + paidTotal + lateTotal;
 
  const dynamicStats = [
- { label: "Total consolidado", value: formatCurrency(allTotal), icon: TrendingDown, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
- { label: "Pagas", value: formatCurrency(paidTotal), icon: CheckCircle2, iconBg: "bg-status-ok-soft", iconColor: "text-status-ok" },
- { label: "Pendentes", value: formatCurrency(pendingTotal), icon: Clock, iconBg: "bg-status-warning-soft", iconColor: "text-status-warning" },
- { label: "Em Atraso", value: formatCurrency(lateTotal), icon: AlertCircle, iconBg: "bg-status-critical-soft", iconColor: "text-status-critical" },
+ { label: "Total consolidado", value: formatCurrency(allTotal), icon: Wallet, tone: "default" as const },
+ { label: "Pagas", value: formatCurrency(paidTotal), icon: CheckCircle2, tone: "ok" as const },
+ { label: "Pendentes", value: formatCurrency(pendingTotal), icon: Clock, tone: "warning" as const },
+ { label: "Em Atraso", value: formatCurrency(lateTotal), icon: AlertCircle, tone: "critical" as const },
  ];
 
- return (
- <div className="space-y-8 animate-in fade-in duration-300">
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- <div className="bg-primary-50/50 border border-primary-200 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-primary-100 rounded-xl shrink-0">
- <CreditCard className="w-5 h-5 text-primary-600" />
- </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Gestão de Cobranças</h3>
- <p className="text-sm text-muted-foreground">
- Acompanhe e gerencie todos os recebimentos. Crie novas cobranças manuais para inquilinos,<br/>
- monitore os pagamentos e registre a confirmação do valor recebido.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- {(reconciliation.consolidatedTransactionIDs.length > 0 || reconciliation.unresolvedProjectionIDs.length > 0) && (
-  <div className="flex flex-wrap items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
-   <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
-   <div>
-    {reconciliation.consolidatedTransactionIDs.length > 0 && (
-     <p><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> projeção(ões) vinculada(s) foram consolidadas na cobrança canônica e não entram novamente nos totais.</p>
-    )}
-    {reconciliation.unresolvedProjectionIDs.length > 0 && (
-     <p><strong className="text-foreground">{reconciliation.unresolvedProjectionIDs.length}</strong> documento(s) aparecem como <strong className="text-foreground">A apurar</strong> e ficam fora do total consolidado até a cobrança vinculada estar disponível.</p>
-    )}
-   </div>
-  </div>
- )}
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <h2 className="text-2xl font-bold text-foreground">Cobranças e Transações</h2>
- <p className="text-sm text-muted-foreground mt-1">Visão geral do faturamento, incluindo cobranças de manutenções</p>
- </div>
- <div className="flex flex-wrap items-center gap-3">
-            <Can permission="finance:export">
-              <Button
- variant="outline"
- onClick={() => setExportConfig({
- title: "Relatório de Cobranças e Transações",
- subtitle: "Módulo Financeiro — Suíte",
- filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutenções'].filter(Boolean).join(' | ') || undefined,
- columns: [
- { key: 'id', label: 'ID' },
- { key: 'pessoa', label: 'Pessoa / Contrato' },
- { key: 'imovel', label: 'Imóvel' },
- { key: 'categoria', label: 'Categoria' },
- { key: 'desc', label: 'Descrição' },
- { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'data', label: 'Vencimento' },
- { key: 'recebidoEm', label: 'Recebido em' },
- { key: 'status', label: 'Status' },
- ],
- data: filteredList,
- dateKey: 'data',
- summaryRows: [
- { label: 'Total', value: formatCurrency(allTotal) },
- { label: 'Pagas', value: formatCurrency(paidTotal), color: '#059669' },
- { label: 'Pendentes', value: formatCurrency(pendingTotal), color: '#d97706' },
- { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
- ],
- recalcSummary: (d) => {
- const trusted = d.filter((t: any) => t._includedInTotals !== false);
- const paid = trusted.reduce((a: number, c: any) => a + (c._paidAmount || 0), 0);
- const pending = trusted.reduce((a: number, c: any) => a + (c._pendingAmount || 0), 0);
- const late = trusted.reduce((a: number, c: any) => a + (c._lateAmount || 0), 0);
- return [
- { label: 'Total', value: formatCurrency(paid + pending + late) },
- { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
- { label: 'Pendentes', value: formatCurrency(pending), color: '#d97706' },
- { label: 'Em Atraso', value: formatCurrency(late), color: '#e11d48' },
- ];
- },
- })}
-              >
-                <Download className="w-4 h-4" /> Exportar
-              </Button>
-            </Can>
-            <Can permission="system:view_audit_trail">
-              <Button
-                variant="outline"
-                onClick={() => setAudit({ entityId: '__all__', label: 'Todas as Transacoes' })}
-              >
-                <History className="w-4 h-4" /> Histórico
-              </Button>
-            </Can>
-            <Can permission="charges:write">
-              <Button variant="outline" onClick={() => navigate('/financeiro/regua')}>
-                <Settings className="w-4 h-4" /> Régua
-              </Button>
-            </Can>
-            <Can permission="finance:write">
-              <Button
-                onClick={() => setShowNovaCobranca(true)}
-              >
-                <Plus className="w-4 h-4" /> Nova Cobrança
-              </Button>
-            </Can>
-          </div>
-        </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
- {dynamicStats.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors min-w-0">
- <div className={`w-12 h-12 shrink-0 rounded-xl flex items-center justify-center border border-border ${stat.iconBg}`}>
- <stat.icon className={`w-6 h-6 ${stat.iconColor}`} />
- </div>
- <div className="min-w-0 flex-1">
- <p className="text-sm font-medium text-muted-foreground mb-1 truncate">{stat.label}</p>
- <h3 className="text-3xl font-bold text-foreground leading-tight break-words">{stat.value}</h3>
- </div>
- </div>
- ))}
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden">
- <div className="p-5 border-b border-border flex flex-col lg:flex-row justify-between lg:items-center gap-4">
- <div>
- <h2 className="text-lg font-bold text-foreground mb-3">Lista de Movimentações</h2>
- <div className="flex items-center gap-4 text-sm text-muted-foreground">
- <div className="flex items-center gap-2 relative">
- <span>Status:</span>
- <Button
- variant="outline"
- size="sm"
- onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'cobranca' })}
- className="font-medium"
- >
- {cobrancaStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
- </Button>
- {cobrancaStatusOpen && (
- <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Parcial', 'Pago', 'Em Atraso', 'Encerrado'].map(s => (
- <Button
- key={s}
- variant="ghost"
- size="sm"
- onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'cobranca', status: s })}
- className={clsx("w-full justify-start font-normal", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
- >
- {s}
- </Button>
- ))}
- </div>
- )}
- </div>
- </div>
- </div>
-
- <div className="flex flex-col items-end gap-2 w-full lg:w-auto">
- <div className="relative w-full max-w-xs">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={cobrancaSearch}
- onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'cobranca', search: e.target.value })}
- placeholder="Buscar pessoa, imóvel, descrição..."
- className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
- />
- </div>
- <span className="text-xs text-muted-foreground">{filteredList.length} de {transactionsList.length} movimentações</span>
- </div>
- </div>
-
- <div className="p-5">
- <div className="bg-primary-50 border border-primary-100 rounded-xl p-3 flex items-center gap-3 mb-5">
- <Info className="w-5 h-5 text-primary-600" />
- <p className="text-sm font-medium text-primary-700">
- As cobranças geradas nas <strong>Manutenções e Vistorias</strong> já estão refletidas aqui de forma unificada.
- </p>
- </div>
-
- <div className="flex bg-muted/50 p-1 rounded-xl mb-5 border border-border">
- <button onClick={() => handleTabChange('todas')} className={clsx("flex-1 text-sm font-bold py-2.5 rounded-lg transition-colors", activeTab === 'todas' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
- Todas Transações
- </button>
- <button onClick={() => handleTabChange('cobrancas')} className={clsx("flex-1 flex items-center justify-center gap-2 text-sm font-bold py-2.5 rounded-lg transition-colors", activeTab === 'cobrancas' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
- <FileText className="w-4 h-4" /> Apenas Manutenções
- </button>
- </div>
-
- <div className="overflow-x-auto">
- {loadingInvoices && filteredList.length === 0 ? (
- <PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState>
- ) : (
- <ResponsiveTable
- data={[]}
- groups={grouped.map((group) => ({
- key: group.key,
- label: <span className="flex items-center gap-2">{group.label}<span className="font-medium normal-case tracking-normal text-muted-foreground">({group.items.length})</span></span>,
- data: group.items,
- }))}
- caption="Cobranças e recebimentos"
- getRowKey={(tx) => tx.id}
- empty={(
- <EmptyState
- icon={Search}
- message={cobrancaSearch || cobrancaStatusFilter !== "Todos" ? "Nenhuma cobrança encontrada para os filtros selecionados." : "Nenhuma cobrança encontrada."}
- className="border-none bg-transparent my-6"
- />
- )}
- columns={[
- { key: "pessoa", header: "Pessoa / Contrato", primary: true, cell: (tx) => <span className="font-bold">{tx.pessoa}</span> },
- { key: "imovel", header: "Imóvel", cell: (tx) => <span className="text-muted-foreground">{tx.imovel}</span> },
- {
- key: "categoria",
- header: "Categoria / Descrição",
- cell: (tx) => (
- <div className="flex flex-col gap-1">
- <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-micro font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-muted text-muted-foreground border-border')}>
- <Zap className="w-3 h-3" /> {tx.categoria}
- </span>
- <span className="text-xs text-muted-foreground truncate max-w-[200px]" title={tx.desc}>{tx.desc}</span>
- </div>
- ),
- },
- { key: "valor", header: "Valor", cell: (tx) => <span className="font-bold">{formatCurrency(tx.valor)}</span> },
- {
- key: "data",
- header: "Vencimento / Recebimento",
- cell: (tx) => (
- <div className="text-muted-foreground">
- <div className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> {tx.data}</div>
- {tx.recebidoEm && <div className="mt-1 text-xs">Recebido em {tx.recebidoEm}</div>}
- </div>
- ),
- },
- { key: "status", header: "Status", cell: (tx) => <StatusBadge status={tx.status} /> },
- {
- key: "actions",
- header: "Ações",
- className: "text-right",
- cell: (tx) => (
-  <div className="flex items-center justify-end gap-2 relative">
+ const renderRowActions = (tx: typeof transactionsList[number], align: "end" | "wrap" = "end") => (
+  <div className={clsx("flex flex-wrap items-center gap-2 relative", align === "end" ? "justify-end" : "justify-start sm:justify-end")}>
   {tx._includedInTotals && (tx.status === 'Pendente' || tx.status === 'Parcial') && (
   <Button
   variant="outline"
@@ -596,13 +326,259 @@ export function CobrancasSection({
   size="icon"
   onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
   className="size-8 text-muted-foreground"
+  aria-label="Histórico de alterações"
   title="Histórico de alterações"
   >
   <History className="w-3.5 h-3.5" />
   </Button>
   </div>
+ );
 
+ return (
+ <div className="space-y-6 animate-in fade-in duration-300">
+ {(reconciliation.consolidatedTransactionIDs.length > 0 || reconciliation.unresolvedProjectionIDs.length > 0) && (
+  <div className="flex flex-wrap items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
+   <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
+   <div>
+    {reconciliation.consolidatedTransactionIDs.length > 0 && (
+     <p><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> projeção(ões) vinculada(s) foram consolidadas na cobrança canônica e não entram novamente nos totais.</p>
+    )}
+    {reconciliation.unresolvedProjectionIDs.length > 0 && (
+     <p><strong className="text-foreground">{reconciliation.unresolvedProjectionIDs.length}</strong> documento(s) aparecem como <strong className="text-foreground">A apurar</strong> e ficam fora do total consolidado até a cobrança vinculada estar disponível.</p>
+    )}
+   </div>
+  </div>
+ )}
+
+ <div className="flex flex-wrap items-center justify-between gap-3">
+  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+   <Info className="w-4 h-4 shrink-0 text-primary-600" aria-hidden="true" />
+   <span>Cobranças de locação, venda e manutenções unificadas em uma única fila de recebimento.</span>
+  </div>
+  <div className="flex flex-wrap items-center gap-2">
+            <Can permission="finance:export">
+              <Button
+ variant="outline"
+ size="sm"
+ onClick={() => setExportConfig({
+ title: "Relatório de Cobranças e Transações",
+ subtitle: "Módulo Financeiro — Suíte",
+ filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutenções'].filter(Boolean).join(' | ') || undefined,
+ columns: [
+ { key: 'id', label: 'ID' },
+ { key: 'pessoa', label: 'Pessoa / Contrato' },
+ { key: 'imovel', label: 'Imóvel' },
+ { key: 'categoria', label: 'Categoria' },
+ { key: 'desc', label: 'Descrição' },
+ { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
+ { key: 'data', label: 'Vencimento' },
+ { key: 'recebidoEm', label: 'Recebido em' },
+ { key: 'status', label: 'Status' },
+ ],
+ data: filteredList,
+ dateKey: 'data',
+ summaryRows: [
+ { label: 'Total', value: formatCurrency(allTotal) },
+ { label: 'Pagas', value: formatCurrency(paidTotal), color: '#059669' },
+ { label: 'Pendentes', value: formatCurrency(pendingTotal), color: '#d97706' },
+ { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
+ ],
+ recalcSummary: (d) => {
+ const trusted = d.filter((t: any) => t._includedInTotals !== false);
+ const paid = trusted.reduce((a: number, c: any) => a + (c._paidAmount || 0), 0);
+ const pending = trusted.reduce((a: number, c: any) => a + (c._pendingAmount || 0), 0);
+ const late = trusted.reduce((a: number, c: any) => a + (c._lateAmount || 0), 0);
+ return [
+ { label: 'Total', value: formatCurrency(paid + pending + late) },
+ { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
+ { label: 'Pendentes', value: formatCurrency(pending), color: '#d97706' },
+ { label: 'Em Atraso', value: formatCurrency(late), color: '#e11d48' },
+ ];
+ },
+ })}
+              >
+                <Download className="w-4 h-4" /> Exportar
+              </Button>
+            </Can>
+            <Can permission="system:view_audit_trail">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAudit({ entityId: '__all__', label: 'Todas as Transacoes' })}
+              >
+                <History className="w-4 h-4" /> Histórico
+              </Button>
+            </Can>
+            <Can permission="charges:write">
+              <Button variant="outline" size="sm" onClick={() => navigate('/financeiro/regua')}>
+                <Settings className="w-4 h-4" /> Régua
+              </Button>
+            </Can>
+            <Can permission="finance:write">
+              <Button
+                size="sm"
+                onClick={() => setShowNovaCobranca(true)}
+              >
+                <Plus className="w-4 h-4" /> Nova Cobrança
+              </Button>
+            </Can>
+          </div>
+ </div>
+
+ {!focusMode && (
+  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+   {dynamicStats.map((stat) => (
+    <FinanceKpiCard
+     key={stat.label}
+     icon={stat.icon}
+     label={stat.label}
+     value={stat.value}
+     tone={stat.tone}
+    />
+   ))}
+  </div>
+ )}
+
+ <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden">
+ <div className="p-4 sm:p-5 border-b border-border flex flex-col lg:flex-row justify-between lg:items-center gap-4">
+ <div className="flex flex-wrap items-center gap-3">
+ <h2 className="text-lg font-bold text-foreground">Lista de Movimentações</h2>
+ <div className="flex items-center gap-2 relative text-sm text-muted-foreground">
+ <span>Status:</span>
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'cobranca' })}
+ className="font-medium"
+ >
+ {cobrancaStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
+ </Button>
+ {cobrancaStatusOpen && (
+ <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
+ {['Todos', 'Pendente', 'Parcial', 'Pago', 'Em Atraso', 'Encerrado'].map(s => (
+ <Button
+ key={s}
+ variant="ghost"
+ size="sm"
+ onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'cobranca', status: s })}
+ className={clsx("w-full justify-start font-normal", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ >
+ {s}
+ </Button>
+ ))}
+ </div>
+ )}
+ </div>
+ </div>
+
+ <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
+ <div className="relative w-full sm:w-72 lg:w-80">
+ <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+ <input
+ type="text"
+ value={cobrancaSearch}
+ onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'cobranca', search: e.target.value })}
+ placeholder="Buscar pessoa, imóvel ou descrição..."
+ aria-label="Buscar cobranças"
+ className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+ />
+ </div>
+ <span className="text-xs text-muted-foreground whitespace-nowrap self-end sm:self-auto">{filteredList.length} de {transactionsList.length} movimentações</span>
+ </div>
+ </div>
+
+ <div className="p-4 sm:p-5">
+ <div role="tablist" aria-label="Filtrar movimentações" className="flex flex-wrap sm:flex-nowrap gap-1 bg-muted/50 p-1 rounded-xl mb-5 border border-border">
+ <button type="button" role="tab" aria-selected={activeTab === 'todas'} onClick={() => handleTabChange('todas')} className={clsx("flex-1 text-xs sm:text-sm font-bold px-3 py-2 rounded-lg transition-colors whitespace-nowrap", activeTab === 'todas' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+ Todas Transações
+ </button>
+ <button type="button" role="tab" aria-selected={activeTab === 'cobrancas'} onClick={() => handleTabChange('cobrancas')} className={clsx("flex-1 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold px-3 py-2 rounded-lg transition-colors whitespace-nowrap", activeTab === 'cobrancas' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+ <FileText className="w-4 h-4 shrink-0" /> Apenas Manutenções
+ </button>
+ </div>
+
+ <div className="overflow-x-auto">
+ {loadingInvoices && filteredList.length === 0 ? (
+ <PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState>
+ ) : (
+ <ResponsiveTable
+ data={[]}
+ groups={grouped.map((group) => ({
+ key: group.key,
+ label: <span className="flex items-center gap-2">{group.label}<span className="font-medium normal-case tracking-normal text-muted-foreground">({group.items.length})</span></span>,
+ data: group.items,
+ }))}
+ caption="Cobranças e recebimentos"
+ getRowKey={(tx) => tx.id}
+ empty={(
+ <EmptyState
+ icon={Search}
+ message={cobrancaSearch || cobrancaStatusFilter !== "Todos" ? "Nenhuma cobrança encontrada para os filtros selecionados." : "Nenhuma cobrança encontrada."}
+ className="border-none bg-transparent my-6"
+ />
+ )}
+ mobileCard={(tx) => (
+  <article className="rounded-xl border border-border bg-card p-3.5 shadow-sm space-y-3">
+   <div className="flex items-start justify-between gap-3">
+    <div className="min-w-0 flex-1">
+     <h3 className="text-sm font-bold text-foreground break-words">{tx.pessoa}</h3>
+     <p className="text-xs text-muted-foreground break-words mt-0.5">{tx.imovel}</p>
+    </div>
+    <div className="flex flex-col items-end gap-1 shrink-0">
+     <span className="text-sm font-bold text-foreground tabular-nums whitespace-nowrap">{formatCurrency(tx.valor)}</span>
+     <StatusBadge status={tx.status} />
+    </div>
+   </div>
+   <div className="space-y-1.5 text-xs">
+    <div className="flex flex-wrap items-center gap-2">
+     <span className={clsx("inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-micro font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-muted text-muted-foreground border-border')}>
+      <Zap className="w-3 h-3 shrink-0" /> {tx.categoria}
+     </span>
+     <span className="inline-flex items-center gap-1 text-muted-foreground whitespace-nowrap">
+      <Calendar className="w-3.5 h-3.5 shrink-0" /> Venc: {tx.data}
+     </span>
+    </div>
+    {tx.desc && <p className="text-muted-foreground break-words">{tx.desc}</p>}
+    {tx.recebidoEm && <p className="text-muted-foreground">Recebido em {tx.recebidoEm}</p>}
+   </div>
+   <div className="pt-2.5 border-t border-border/60">
+    {renderRowActions(tx, "wrap")}
+   </div>
+  </article>
+ )}
+ columns={[
+ { key: "pessoa", header: "Pessoa / Contrato", primary: true, cell: (tx) => <span className="font-bold">{tx.pessoa}</span> },
+ { key: "imovel", header: "Imóvel", cell: (tx) => <span className="text-muted-foreground">{tx.imovel}</span> },
+ {
+ key: "categoria",
+ header: "Categoria / Descrição",
+ cell: (tx) => (
+ <div className="flex flex-col gap-1">
+ <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-micro font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-muted text-muted-foreground border-border')}>
+ <Zap className="w-3 h-3" /> {tx.categoria}
+ </span>
+ <span className="text-xs text-muted-foreground truncate max-w-[200px]" title={tx.desc}>{tx.desc}</span>
+ </div>
  ),
+ },
+ { key: "valor", header: "Valor", cell: (tx) => <span className="font-bold tabular-nums whitespace-nowrap">{formatCurrency(tx.valor)}</span> },
+ {
+ key: "data",
+ header: "Vencimento / Recebimento",
+ cell: (tx) => (
+ <div className="text-muted-foreground">
+ <div className="flex items-center gap-1.5 whitespace-nowrap"><Calendar className="w-3.5 h-3.5" /> {tx.data}</div>
+ {tx.recebidoEm && <div className="mt-1 text-xs whitespace-nowrap">Recebido em {tx.recebidoEm}</div>}
+ </div>
+ ),
+ },
+ { key: "status", header: "Status", cell: (tx) => <StatusBadge status={tx.status} /> },
+ {
+ key: "actions",
+ header: "Ações",
+ className: "text-right",
+ fullWidthOnMobile: true,
+ cell: (tx) => renderRowActions(tx, "end"),
  },
  ]}
  />

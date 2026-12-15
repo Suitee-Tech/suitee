@@ -76,11 +76,21 @@ type DimobReport struct {
 	// DeclaranteCNPJ / DeclaranteNome — dados da pessoa jurídica que
 	// entrega a DIMOB (a imobiliária). Capturados no GenerateDimob e
 	// usados no download do TXT (registro R01 do layout RFB). Issue #418.
-	DeclaranteCNPJ string     `json:"declarante_cnpj,omitempty" bson:"declarante_cnpj,omitempty"`
-	DeclaranteNome string     `json:"declarante_nome,omitempty" bson:"declarante_nome,omitempty"`
-	GeneratedAt    *time.Time `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
-	SubmittedAt    *time.Time `json:"submitted_at,omitempty" bson:"submitted_at,omitempty"`
-	CreatedAt      time.Time  `json:"created_at" bson:"created_at"`
+	DeclaranteCNPJ            string     `json:"declarante_cnpj,omitempty" bson:"declarante_cnpj,omitempty"`
+	DeclaranteNome            string     `json:"declarante_nome,omitempty" bson:"declarante_nome,omitempty"`
+	DeclaranteCPFResponsavel  string     `json:"declarante_cpf_responsavel,omitempty" bson:"declarante_cpf_responsavel,omitempty"`
+	DeclaranteEndereco        string     `json:"declarante_endereco,omitempty" bson:"declarante_endereco,omitempty"`
+	DeclaranteUF              string     `json:"declarante_uf,omitempty" bson:"declarante_uf,omitempty"`
+	DeclaranteMunicipioCodigo string     `json:"declarante_municipio_codigo,omitempty" bson:"declarante_municipio_codigo,omitempty"`
+	Retificadora              bool       `json:"retificadora,omitempty" bson:"retificadora,omitempty"`
+	ReceiptNumber             string     `json:"receipt_number,omitempty" bson:"receipt_number,omitempty"`
+	SituacaoEspecialCodigo    string     `json:"situacao_especial_codigo,omitempty" bson:"situacao_especial_codigo,omitempty"`
+	SituacaoEspecialData      string     `json:"situacao_especial_data,omitempty" bson:"situacao_especial_data,omitempty"`
+	LastWarnings              []string   `json:"last_warnings,omitempty" bson:"last_warnings,omitempty"`
+	ErrorMessage              string     `json:"error_message,omitempty" bson:"error_message,omitempty"`
+	GeneratedAt               *time.Time `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
+	SubmittedAt               *time.Time `json:"submitted_at,omitempty" bson:"submitted_at,omitempty"`
+	CreatedAt                 time.Time  `json:"created_at" bson:"created_at"`
 }
 
 func NewDimobReport(tenantID string, year int) *DimobReport {
@@ -202,7 +212,11 @@ type ReportHistory struct {
 	TenantID    string              `json:"tenant_id" bson:"tenant_id"`
 	Type        string              `json:"type" bson:"type"` // DIMOB, NFSE, INFORME
 	Name        string              `json:"name" bson:"name"`
+	Year        int                 `json:"year,omitempty" bson:"year,omitempty"`
 	FileURL     string              `json:"file_url,omitempty" bson:"file_url,omitempty"`
+	Filename    string              `json:"filename,omitempty" bson:"filename,omitempty"`
+	ContentType string              `json:"content_type,omitempty" bson:"content_type,omitempty"`
+	FileContent string              `json:"file_content,omitempty" bson:"file_content,omitempty"`
 	GeneratedAt time.Time           `json:"generated_at" bson:"generated_at"`
 	Status      ReportHistoryStatus `json:"status" bson:"status"`
 }

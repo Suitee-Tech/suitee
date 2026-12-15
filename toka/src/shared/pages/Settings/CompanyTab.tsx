@@ -13,7 +13,7 @@ import { leadService, type BusinessHours } from "../../services/lead.service";
 import suiteeLogo from "../../../assets/logo.png";
 import { CompanyLogo } from "../../components/CompanyLogo";
 import { type BusinessHoursValue } from "../../components/WeeklyHoursGrid";
-import { isValidCnpj, parseCep, parseCnpj, parsePhoneBR } from "../../utils/masks";
+import { isValidCnpj, isValidCpf, parseCep, parseCnpj, parseCpf, parsePhoneBR } from "../../utils/masks";
 import { SectionCard, SettingsInput, type TabRef } from "./_shared";
 import { TeamSection } from "./company/TeamSection";
 import { GroupsSection } from "./company/GroupsSection";
@@ -24,6 +24,8 @@ interface CompanyFormState {
   razaoSocial: string;
   nomeFantasia: string;
   cnpj: string;
+  responsibleCpf: string;
+  municipalityCode: string;
   creci: string;
   email: string;
   phone: string;
@@ -110,6 +112,8 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     razaoSocial: "",
     nomeFantasia: "",
     cnpj: "",
+    responsibleCpf: "",
+    municipalityCode: "",
     creci: "",
     email: "",
     phone: "",
@@ -155,6 +159,8 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           const nomeFantasia = cc.name;
           const email = cc.email || "";
           const cnpj = parseCnpj(cc.tax_id || "");
+          const responsibleCpf = parseCpf(cc.responsible_cpf || "");
+          const municipalityCode = cc.municipality_code || "";
           const phone = parsePhoneBR(cc.phone || "");
           const endereco = cc.address?.street || "";
           const numero = cc.address?.number || "";
@@ -168,13 +174,17 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
             prev.razaoSocial !== razaoSocial ||
             prev.nomeFantasia !== nomeFantasia ||
             prev.email !== email ||
-            prev.cnpj !== cnpj
+            prev.cnpj !== cnpj ||
+            prev.responsibleCpf !== responsibleCpf ||
+            prev.municipalityCode !== municipalityCode
           ) {
             return {
               ...prev,
               razaoSocial,
               nomeFantasia,
               cnpj,
+              responsibleCpf,
+              municipalityCode,
               email,
               phone,
               endereco,
@@ -261,8 +271,9 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   const getFieldError = useCallback(
     (key: keyof CompanyFormState): string | undefined => {
       const val = company[key];
+      const isRequired = REQUIRED_FIELDS.some((f) => f.key === key);
       if (typeof val === "string" && val.trim() === "") {
-        return "Campo obrigatório";
+        return isRequired ? "Campo obrigatório" : undefined;
       }
       if (key === "email" && typeof val === "string" && val.trim() !== "") {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -273,39 +284,57 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
         if (cnpjClean.length !== 14) return "CNPJ deve ter 14 dígitos";
         if (!isValidCnpj(cnpjClean)) return "CNPJ inválido (dígitos verificadores)";
       }
+      if (key === "responsibleCpf" && typeof val === "string" && val.trim() !== "") {
+        const cpfClean = val.replace(/\D/g, "");
+        if (cpfClean.length !== 11) return "CPF deve ter 11 dígitos";
+        if (!isValidCpf(cpfClean)) return "CPF do responsável inválido";
+      }
+      if (key === "municipalityCode" && typeof val === "string" && val.trim() !== "") {
+        if (!/^\d{4}$/.test(val.trim())) return "Código TOM RFB deve ter 4 dígitos";
+      }
       if (key === "cep" && typeof val === "string" && val.trim() !== "") {
         const cepClean = val.replace(/\D/g, "");
         if (cepClean.length !== 8) return "CEP deve ter 8 dígitos";
       }
       return undefined;
     },
-    [company],
+    [company, REQUIRED_FIELDS],
   );
 
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [showAllErrors, setShowAllErrors] = useState(false);
 
-  const hasAnyError = useMemo(() => REQUIRED_FIELDS.some((f) => getFieldError(f.key)), [getFieldError, REQUIRED_FIELDS]);
+  const VALIDATED_FIELDS = useMemo(
+    () => [
+      ...REQUIRED_FIELDS.map((f) => f.key),
+      "responsibleCpf" as keyof CompanyFormState,
+      "municipalityCode" as keyof CompanyFormState,
+    ],
+    [REQUIRED_FIELDS],
+  );
+  const hasAnyError = useMemo(() => VALIDATED_FIELDS.some((k) => getFieldError(k)), [getFieldError, VALIDATED_FIELDS]);
 
   useImperativeHandle(ref, () => ({
     save: async () => {
       if (!currentCompany) return;
 
-      const hasErrors = REQUIRED_FIELDS.some((f) => getFieldError(f.key));
+      const hasErrors = VALIDATED_FIELDS.some((k) => getFieldError(k));
       if (hasErrors) {
         setShowAllErrors(true);
         const allTouched: Record<string, boolean> = {};
-        REQUIRED_FIELDS.forEach((f) => {
-          allTouched[f.key] = true;
+        VALIDATED_FIELDS.forEach((k) => {
+          allTouched[k] = true;
         });
         setTouched((prev) => ({ ...prev, ...allTouched }));
-        throw new Error("Preencha todos os campos obrigatórios do Perfil da Empresa antes de salvar.");
+        throw new Error("Corrija ou preencha os campos obrigatórios do Perfil da Empresa antes de salvar.");
       }
 
       await settingsService.updateCompanyAccount(currentCompany.id, {
         name: company.nomeFantasia,
         legal_name: company.razaoSocial,
         tax_id: company.cnpj,
+        responsible_cpf: company.responsibleCpf || undefined,
+        municipality_code: company.municipalityCode.trim() || undefined,
         email: company.email || "contato@empresa.com",
         phone: company.phone,
         address: {
@@ -545,6 +574,42 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
                 CRECI <span className="text-status-critical">*</span>
               </label>
               <SettingsInput ariaLabel="CRECI" required value={company.creci} onChange={(v) => update("creci", v)} icon={<Shield className="w-4 h-4" />} error={shouldShowError("creci")} />
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="company-responsible-cpf"
+                className="text-xs font-bold text-muted-foreground uppercase tracking-wider"
+              >
+                CPF do Responsável (RFB / DIMOB)
+              </label>
+              <SettingsInput
+                id="company-responsible-cpf"
+                ariaLabel="CPF do Responsável (RFB / DIMOB)"
+                value={company.responsibleCpf}
+                onChange={(v) => update("responsibleCpf", v)}
+                type="cpf"
+                placeholder="000.000.000-00"
+                icon={<Hash className="w-4 h-4" />}
+                error={shouldShowError("responsibleCpf")}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="company-municipality-code"
+                className="text-xs font-bold text-muted-foreground uppercase tracking-wider"
+              >
+                Código Município TOM (RFB)
+              </label>
+              <SettingsInput
+                id="company-municipality-code"
+                ariaLabel="Código Município TOM (RFB)"
+                value={company.municipalityCode}
+                onChange={(v) => update("municipalityCode", v.replace(/\D/g, "").slice(0, 4))}
+                placeholder="Ex.: 7107 (automático por Cidade/UF)"
+                mono
+                icon={<MapPin className="w-4 h-4" />}
+                error={shouldShowError("municipalityCode")}
+              />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">

@@ -80,6 +80,9 @@ function renderLayout(initialEntry: string) {
           <Route index element={<div>Painel</div>} />
           <Route path="mensagens" element={<div>Mensagens</div>} />
           <Route path="mensagens/:channelId" element={<div>Canal</div>} />
+          <Route path="financeiro/*" element={<div>Financeiro</div>} />
+          <Route path="inadimplencia" element={<div>Inadimplência</div>} />
+          <Route path="fiscal" element={<div>Fiscal</div>} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -115,5 +118,14 @@ describe("Layout AI launcher positioning", () => {
     });
 
     expect(screen.getByTestId("mock-ai-chat")).toBeInTheDocument();
+  });
+
+  it("moves the AI launcher to the top navbar on finance routes so it never covers tables", () => {
+    for (const path of ["/financeiro", "/financeiro/cobrancas", "/inadimplencia", "/fiscal"]) {
+      const { unmount } = renderLayout(path);
+      expect(screen.queryByTestId("suitee-ai-bubble")).not.toBeInTheDocument();
+      expect(screen.getByTestId("suitee-ai-navbar-trigger")).toBeInTheDocument();
+      unmount();
+    }
   });
 });

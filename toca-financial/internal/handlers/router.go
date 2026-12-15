@@ -172,9 +172,11 @@ func SetupRouter(
 	// WithCrmClient resolve o nome do proprietário.
 	fiscalService := service.NewFiscalService(fiscalRepo).
 		WithTransferLister(transferRepo).
+		WithChargeReader(chargeRepo).
 		WithCrmClient(clients.NewCrmClient()).
 		WithDealClient(clients.NewDealClient()).
 		WithPropertyClient(clients.NewPropertyClient()).
+		WithAuthClient(clients.NewAuthClient()).
 		WithNfseProvider(providers.NewSandboxNfseProvider())
 	fiscalHandler := NewFiscalHandler(fiscalService)
 
@@ -235,6 +237,7 @@ func SetupRouter(
 
 	// End-to-end billing feature handlers.
 	saleBillingPlanRepo := repository.NewSaleBillingPlanPostgresRepository(pgDB)
+	fiscalService.WithSalePlanReader(saleBillingPlanRepo)
 	saleBillingPlanDraftRepo := repository.NewSaleBillingPlanDraftPostgresRepository(pgDB)
 	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService).
 		WithDraftRepo(saleBillingPlanDraftRepo)
@@ -859,6 +862,7 @@ func SetupRouter(
 		fiscal.GET("/dimob/:year", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetDimobStatus)
 		fiscal.GET("/dimob/:year/file", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadDimob)
 		fiscal.POST("/dimob/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateDimob)
+		fiscal.POST("/dimob/:year/submit", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.SubmitDimob)
 		fiscal.GET("/nfse", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListNfse)
 		fiscal.POST("/nfse", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.IssueNfse)
 		fiscal.GET("/informes", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListInformes)

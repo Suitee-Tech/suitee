@@ -142,16 +142,18 @@ func TestValidateFile_AcusaOrdemDeRegistros(t *testing.T) {
 }
 
 func TestLayout_TabelaFechaAsLargurasOficiais(t *testing.T) {
-	for _, spec := range Layout() {
-		next := 1
-		for _, f := range spec.Fields {
-			if f.Start != next {
-				t.Errorf("%s: campo %q começa em %d, esperado %d (sem sobreposição nem buraco)", spec.Type, f.Name, f.Start, next)
+	for _, specs := range [][]RecordSpec{Layout(), AllRecordSpecs()} {
+		for _, spec := range specs {
+			next := 1
+			for _, f := range spec.Fields {
+				if f.Start != next {
+					t.Errorf("%s: campo %q começa em %d, esperado %d (sem sobreposição nem buraco)", spec.Type, f.Name, f.Start, next)
+				}
+				next = f.End() + 1
 			}
-			next = f.End() + 1
-		}
-		if next-1 != spec.Width {
-			t.Errorf("%s: campos somam %d posições, largura declarada %d", spec.Type, next-1, spec.Width)
+			if next-1 != spec.Width {
+				t.Errorf("%s: campos somam %d posições, largura declarada %d", spec.Type, next-1, spec.Width)
+			}
 		}
 	}
 }

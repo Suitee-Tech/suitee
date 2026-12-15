@@ -73,6 +73,12 @@ func TestInternalRoutesUseRequireInternalKeyGuard(t *testing.T) {
 		t.Fatalf("chave restrita a tenant-a acessou c1 (status=%d, want 403): %s", forbidden.Code, forbidden.Body.String())
 	}
 
+	// Nova rota /internal/companies/:id segue a mesma guarda e bloqueia cross-tenant.
+	companyDenied := namedKey("/api/v1/auth/internal/companies/c1", "chave-scoped")
+	if companyDenied.Code != http.StatusForbidden {
+		t.Fatalf("chave restrita a tenant-a acessou /internal/companies/c1 (status=%d, want 403)", companyDenied.Code)
+	}
+
 	// Rota mock /customers/:accountId/summary foi removida do toca-auth.
 	deadRoute := httptest.NewRequest(http.MethodGet, "/api/v1/customers/acc-1/summary", nil)
 	deadRec := httptest.NewRecorder()

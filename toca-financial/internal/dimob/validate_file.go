@@ -239,9 +239,11 @@ func checkRecord(report *ValidationReport, line int, kind, value string) {
 			c.add("Numero do recibo", 23, 10, false, "deve ser numérico, veio %q", got)
 		}
 		checkFlag(c, slice(33, 1), "Situacao especial", 33, 1)
-		checkDate(c, slice(34, 8), "Data do evento situacao especial", 34, 8, true)
+		checkDate(c, slice(34, 8), "Data do evento situacao especial", 34, 8, slice(33, 1) != "1")
 		if codigo := slice(42, 2); codigo != "00" && codigo != "01" && codigo != "02" && codigo != "03" && codigo != "04" {
 			c.add("Codigo da situacao especial", 42, 2, false, "deve ser 00 (normal), 01 (extinção), 02 (fusão), 03 (incorporação) ou 04 (cisão), veio %q", codigo)
+		} else if slice(33, 1) == "1" && codigo == "00" {
+			c.add("Codigo da situacao especial", 42, 2, false, "situação especial marcada (1) exige código 01..04")
 		}
 		if strings.TrimSpace(slice(44, 60)) == "" {
 			c.add("Nome empresarial", 44, 60, false, "obrigatório")
@@ -258,10 +260,7 @@ func checkRecord(report *ValidationReport, line int, kind, value string) {
 
 	case "R02":
 		checkYear(c, slice(18, 4), "Ano-calendario", 18, 4)
-		sequencial := slice(22, 5)
-		if digitsOnly(sequencial) != sequencial || sequencial == "00000" {
-			c.add("Sequencial da locacao", 22, 5, false, "deve ser numérico e diferente de zero, veio %q", sequencial)
-		}
+		checkSequencial(c, slice(22, 5), "Sequencial da locacao")
 		checkDocument(c, slice(27, 14), "CPF/CNPJ do locador", 27, 14)
 		checkDocument(c, slice(101, 14), "CPF/CNPJ do locatario", 101, 14)
 		if strings.TrimSpace(slice(41, 60)) == "" {
@@ -270,35 +269,47 @@ func checkRecord(report *ValidationReport, line int, kind, value string) {
 		if strings.TrimSpace(slice(115, 60)) == "" {
 			c.add("Nome do locatario", 115, 60, true, "em branco — a ficha deve identificar a parte")
 		}
-		if contrato := strings.TrimSpace(slice(175, 6)); contrato == "" || digitsOnly(contrato) == strings.Repeat("0", len(contrato)) {
-			c.add("Numero do contrato", 175, 6, true, "em branco/zerado — o programa aceita com advertência, mas a ficha perde a referência do contrato")
-		}
+		checkContractCode(c, slice(175, 6), 175)
 		checkDate(c, slice(181, 8), "Data do contrato", 181, 8, true)
 		position := 189
 		for month := 0; month < 12; month++ {
 			for _, column := range []string{"Aluguel", "Comissao", "Imposto"} {
 				field := fmt.Sprintf("%s de %s", column, monthNames[month])
-				if got := slice(position, 14); digitsOnly(got) != got {
-					c.add(field, position, 14, false, "deve ser numérico (12 posições inteiras + 2 decimais), veio %q", got)
-				}
+				checkMoneyField(c, slice(position, 14), field, position)
 				position += 14
 			}
 		}
-		if tipo := slice(693, 1); tipo != "U" && tipo != "R" {
-			c.add("Tipo do imovel", 693, 1, false, "deve ser U (urbano) ou R (rural), veio %q", tipo)
+		checkPropertyFields(c, slice, 693, 694, 754, 762, 786)
+
+	case "R03":
+		checkYear(c, slice(18, 4), "Ano-calendario", 18, 4)
+		checkSequencial(c, slice(22, 5), "Sequencial da venda")
+		checkDocument(c, slice(27, 14), "CPF/CNPJ do comprador", 27, 14)
+		if strings.TrimSpace(slice(41, 60)) == "" {
+			c.add("Nome do comprador", 41, 60, true, "em branco — a ficha deve identificar a parte")
 		}
-		if strings.TrimSpace(slice(694, 60)) == "" {
-			c.add("Endereco do imovel", 694, 60, false, "obrigatório — a RFB bloqueia a importação sem o endereço do imóvel")
+		checkContractCode(c, slice(101, 6), 101)
+		checkDate(c, slice(107, 8), "Data do contrato", 107, 8, true)
+		checkMoneyField(c, slice(115, 14), "Valor da operacao", 115)
+		checkMoneyField(c, slice(129, 14), "Valor pago no ano", 129)
+		checkPropertyFields(c, slice, 143, 144, 204, 212, 236)
+
+	case "R04":
+		checkYear(c, slice(18, 4), "Ano-calendario", 18, 4)
+		checkSequencial(c, slice(22, 5), "Sequencial da venda")
+		checkDocument(c, slice(27, 14), "CPF/CNPJ do comprador", 27, 14)
+		if strings.TrimSpace(slice(41, 60)) == "" {
+			c.add("Nome do comprador", 41, 60, true, "em branco — a ficha deve identificar a parte")
 		}
-		if cep := digitsOnly(slice(754, 8)); len(cep) != 8 {
-			c.add("CEP", 754, 8, false, "deve ter 8 dígitos, veio %q", slice(754, 8))
+		checkDocument(c, slice(101, 14), "CPF/CNPJ do vendedor", 101, 14)
+		if strings.TrimSpace(slice(115, 60)) == "" {
+			c.add("Nome do vendedor", 115, 60, true, "em branco — a ficha deve identificar a parte")
 		}
-		if isBlankCode(slice(762, 4)) {
-			c.add("Codigo do municipio do imovel", 762, 4, true, "em branco/zerado — o programa usa o código do município da tabela dele (Anexo A das instruções de importação)")
-		}
-		if uf := strings.TrimSpace(slice(786, 2)); len(uf) != 2 {
-			c.add("UF do imovel", 786, 2, true, "UF ausente ou inválida (%q)", slice(786, 2))
-		}
+		checkContractCode(c, slice(175, 6), 175)
+		checkDate(c, slice(181, 8), "Data do contrato", 181, 8, true)
+		checkMoneyField(c, slice(189, 14), "Valor da venda", 189)
+		checkMoneyField(c, slice(203, 14), "Valor da comissao", 203)
+		checkPropertyFields(c, slice, 217, 218, 278, 286, 310)
 
 	case "T9":
 		if got := slice(1, 2); got != "T9" {
@@ -308,6 +319,42 @@ func checkRecord(report *ValidationReport, line int, kind, value string) {
 		if rest := strings.TrimRight(slice(3, 100), " "); rest != "" {
 			c.add("Reservado", 3, 100, false, "o T9 não carrega CNPJ nem contagem de registros: as posições 3..102 são reservadas e devem estar em branco, veio %q", truncate(rest, 40))
 		}
+	}
+}
+
+func checkSequencial(c issueCollector, sequencial, field string) {
+	if digitsOnly(sequencial) != sequencial || sequencial == "00000" {
+		c.add(field, 22, 5, false, "deve ser numérico e diferente de zero, veio %q", sequencial)
+	}
+}
+
+func checkContractCode(c issueCollector, raw string, start int) {
+	if contrato := strings.TrimSpace(raw); contrato == "" || digitsOnly(contrato) == strings.Repeat("0", len(contrato)) {
+		c.add("Numero do contrato", start, 6, true, "em branco/zerado — o programa aceita com advertência, mas a ficha perde a referência do contrato")
+	}
+}
+
+func checkMoneyField(c issueCollector, got, field string, start int) {
+	if digitsOnly(got) != got {
+		c.add(field, start, 14, false, "deve ser numérico (12 posições inteiras + 2 decimais), veio %q", got)
+	}
+}
+
+func checkPropertyFields(c issueCollector, slice func(int, int) string, tipoStart, endStart, cepStart, munStart, ufStart int) {
+	if tipo := slice(tipoStart, 1); tipo != "U" && tipo != "R" {
+		c.add("Tipo do imovel", tipoStart, 1, false, "deve ser U (urbano) ou R (rural), veio %q", tipo)
+	}
+	if strings.TrimSpace(slice(endStart, 60)) == "" {
+		c.add("Endereco do imovel", endStart, 60, false, "obrigatório — a RFB bloqueia a importação sem o endereço do imóvel")
+	}
+	if cep := digitsOnly(slice(cepStart, 8)); len(cep) != 8 {
+		c.add("CEP", cepStart, 8, false, "deve ter 8 dígitos, veio %q", slice(cepStart, 8))
+	}
+	if isBlankCode(slice(munStart, 4)) {
+		c.add("Codigo do municipio do imovel", munStart, 4, true, "em branco/zerado — o programa usa o código do município da tabela dele (Anexo A das instruções de importação)")
+	}
+	if uf := strings.TrimSpace(slice(ufStart, 2)); len(uf) != 2 {
+		c.add("UF do imovel", ufStart, 2, true, "UF ausente ou inválida (%q)", slice(ufStart, 2))
 	}
 }
 

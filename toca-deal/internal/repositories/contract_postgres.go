@@ -378,3 +378,65 @@ func (r *contractPostgresRepository) ListByPropertyAndTenant(ctx context.Context
 	}
 	return out, nil
 }
+
+// ListByFilter lista contratos do tenant filtrando opcionalmente por tipo,
+// ano de assinatura/início e lista de status, sem o teto de 500 contratos
+// genérico que poderia cortar contratos de venda atrás de locações antigas.
+func (r *contractPostgresRepository) ListByFilter(ctx context.Context, tenantID, contractType string, year int, statuses []string) ([]*contract.Contract, error) {
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+
+	if strings.TrimSpace(contractType) != "" {
+		where = append(where, fmt.Sprintf("LOWER(COALESCE(metadata->>'type', '')) = LOWER($%d)", argN))
+		args = append(args, strings.TrimSpace(contractType))
+		argN++
+	}
+	if len(statuses) > 0 {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = ANY($%d)", argN))
+		args = append(args, statuses)
+		argN++
+	}
+	if year > 0 {
+		where = append(where, fmt.Sprintf(
+			"EXTRACT(YEAR FROM (COALESCE(NULLIF(metadata->>'start_date',''), metadata->>'created_at')::timestamptz AT TIME ZONE 'America/Sao_Paulo'))::int = $%d",
+			argN,
+		))
+		args = append(args, year)
+		argN++
+	}
+
+	query := "SELECT metadata FROM deal.contracts WHERE " + strings.Join(where, " AND ") + " ORDER BY created_at DESC LIMIT 2000"
+	scanRows := func(next func() bool, scan func(...any) error, errFn func() error) ([]*contract.Contract, error) {
+		out := make([]*contract.Contract, 0)
+		for next() {
+			var metadata []byte
+			if err := scan(&metadata); err != nil {
+				return nil, err
+			}
+			var c contract.Contract
+			if err := json.Unmarshal(metadata, &c); err != nil {
+				return nil, err
+			}
+			out = append(out, &c)
+		}
+		if err := errFn(); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	if database.TxFromCtx(ctx) != nil {
+		rows, err := r.db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanRows(rows.Next, rows.Scan, rows.Err)
+	}
+	rows, err := r.db.QueryServiceRows(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanRows(rows.Next, rows.Scan, rows.Err)
+}

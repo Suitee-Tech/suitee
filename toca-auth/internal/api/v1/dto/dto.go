@@ -10,12 +10,14 @@ import (
 )
 
 type UpdateCompanyRequest struct {
-	Name      string `json:"name" validate:"required"`
-	LegalName string `json:"legal_name" validate:"required"`
-	TaxID     string `json:"tax_id" validate:"required,cnpj_valid"`
-	Email     string `json:"email" validate:"required,email"`
-	Phone     string `json:"phone" validate:"required"`
-	Address   struct {
+	Name             string `json:"name" validate:"required"`
+	LegalName        string `json:"legal_name" validate:"required"`
+	TaxID            string `json:"tax_id" validate:"required,cnpj_valid"`
+	ResponsibleCPF   string `json:"responsible_cpf" validate:"cpf_valid"`
+	MunicipalityCode string `json:"municipality_code" validate:"omitempty,len=4,numeric"`
+	Email            string `json:"email" validate:"required,email"`
+	Phone            string `json:"phone" validate:"required"`
+	Address          struct {
 		Street     string `json:"street" validate:"required"`
 		Number     string `json:"number" validate:"required"`
 		Complement string `json:"complement"`
@@ -83,17 +85,19 @@ type UserResponse struct {
 
 // CompanyResponse represents the DTO for company.Company
 type CompanyResponse struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	LegalName string          `json:"legal_name"`
-	TaxID     string          `json:"tax_id"`
-	Email     string          `json:"email"`
-	Phone     string          `json:"phone"`
-	Address   company.Address `json:"address"`
-	Type      string          `json:"type"`
-	IsActive  bool            `json:"is_active"`
-	OwnerID   string          `json:"owner_id"`
-	Members   []CompanyMember `json:"members"`
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	LegalName        string          `json:"legal_name"`
+	TaxID            string          `json:"tax_id"`
+	ResponsibleCPF   string          `json:"responsible_cpf,omitempty"`
+	MunicipalityCode string          `json:"municipality_code,omitempty"`
+	Email            string          `json:"email"`
+	Phone            string          `json:"phone"`
+	Address          company.Address `json:"address"`
+	Type             string          `json:"type"`
+	IsActive         bool            `json:"is_active"`
+	OwnerID          string          `json:"owner_id"`
+	Members          []CompanyMember `json:"members"`
 }
 
 type CompanyMember struct {
@@ -155,17 +159,19 @@ func MapCompanyToDTO(c *company.Company) *CompanyResponse {
 	}
 
 	return &CompanyResponse{
-		ID:        c.ID,
-		Name:      c.Name,
-		LegalName: c.LegalName,
-		TaxID:     c.TaxID,
-		Email:     c.Email,
-		Phone:     c.Phone,
-		Address:   c.Address,
-		Type:      c.Type,
-		IsActive:  c.IsActive,
-		OwnerID:   c.OwnerID,
-		Members:   members,
+		ID:               c.ID,
+		Name:             c.Name,
+		LegalName:        c.LegalName,
+		TaxID:            c.TaxID,
+		ResponsibleCPF:   c.ResponsibleCPF,
+		MunicipalityCode: c.MunicipalityCode,
+		Email:            c.Email,
+		Phone:            c.Phone,
+		Address:          c.Address,
+		Type:             c.Type,
+		IsActive:         c.IsActive,
+		OwnerID:          c.OwnerID,
+		Members:          members,
 	}
 }
 

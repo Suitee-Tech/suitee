@@ -56,7 +56,7 @@ export default function RepassesPage() {
 
   if (errors?.transfers || errors?.transactions) {
     return (
-      <div className="p-6 space-y-4">
+      <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
         <FinanceAreaNav />
         <PageState
           error="Repasses incompletos: não foi possível carregar todas as origens."
@@ -67,7 +67,7 @@ export default function RepassesPage() {
   }
   if (loading.transactions || loading.transfers) {
     return (
-      <div className="p-6 space-y-4">
+      <div className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
         <FinanceAreaNav />
         <PageState loading skeleton={<PageStateSkeleton rows={5} />}>{null}</PageState>
       </div>
@@ -75,7 +75,7 @@ export default function RepassesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <FinanceAreaNav />
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">

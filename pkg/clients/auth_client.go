@@ -219,6 +219,64 @@ func durationMillisecondsFromEnv(key string, fallback time.Duration) time.Durati
 	return time.Duration(millis) * time.Millisecond
 }
 
+type CompanyAddressDTO struct {
+	Street     string `json:"street"`
+	Number     string `json:"number"`
+	Complement string `json:"complement,omitempty"`
+	District   string `json:"district"`
+	City       string `json:"city"`
+	State      string `json:"state"`
+	ZipCode    string `json:"zip_code"`
+}
+
+type CompanyDTO struct {
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	LegalName        string            `json:"legal_name"`
+	TaxID            string            `json:"tax_id"`
+	ResponsibleCPF   string            `json:"responsible_cpf,omitempty"`
+	MunicipalityCode string            `json:"municipality_code,omitempty"`
+	Email            string            `json:"email"`
+	Phone            string            `json:"phone"`
+	Address          CompanyAddressDTO `json:"address"`
+	Type             string            `json:"type"`
+	IsActive         bool              `json:"is_active"`
+	OwnerID          string            `json:"owner_id"`
+}
+
+// GetCompanyInternal lê os dados cadastrais da empresa via rota interna de
+// toca-auth (utilizada na composição do registro R01 da DIMOB).
+func (c *AuthClient) GetCompanyInternal(ctx context.Context, tenantID, companyID string) (*CompanyDTO, error) {
+	if strings.TrimSpace(companyID) == "" {
+		companyID = tenantID
+	}
+	path := fmt.Sprintf("/api/v1/auth/internal/companies/%s?tenant_id=%s", url.PathEscape(companyID), url.QueryEscape(tenantID))
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodGet, path, nil, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer drainAndClose(resp.Body)
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("auth service returned status: %d", resp.StatusCode)
+	}
+
+	var response struct {
+		Data struct {
+			ID      string      `json:"id"`
+			Type    string      `json:"type"`
+			Company *CompanyDTO `json:"company"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	if response.Data.Company == nil {
+		return nil, fmt.Errorf("auth service returned empty company payload")
+	}
+	return response.Data.Company, nil
+}
+
 type CompanyMemberDetail struct {
 	AccountID      string `json:"account_id"`
 	Email          string `json:"email"`

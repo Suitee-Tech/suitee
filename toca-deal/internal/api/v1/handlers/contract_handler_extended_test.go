@@ -12,12 +12,15 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
@@ -877,4 +880,44 @@ func TestContractHandler_SendDistratoForSignature_StatusAndValidation(t *testing
 			t.Fatalf("expected 404, got %d", w.Code)
 		}
 	})
+}
+
+func TestContractHandler_ListInternal_FiltersByTypeAndYear(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("INTERNAL_API_KEY", "internal-test-key")
+	t.Setenv("INTERNAL_SERVICE_KEYS", "")
+	auth.ReloadServiceKeyRegistry()
+
+	cRepo := &fakeContractRepo{
+		cs: []*contract.Contract{
+			{ID: "sale-2025", TenantID: "t1", Type: contract.TypeVenda, Status: contract.StatusSigned, StartDate: time.Date(2025, 4, 10, 0, 0, 0, 0, time.UTC)},
+			{ID: "sale-2024", TenantID: "t1", Type: contract.TypeVenda, Status: contract.StatusSigned, StartDate: time.Date(2024, 4, 10, 0, 0, 0, 0, time.UTC)},
+			{ID: "rent-2025", TenantID: "t1", Type: contract.TypeLocacao, Status: contract.StatusActive, StartDate: time.Date(2025, 1, 5, 0, 0, 0, 0, time.UTC)},
+		},
+	}
+	h := NewContractHandler(service.NewContractService(cRepo, &fakeDealByIDRepo{}, &fakeEventBus{}, nil))
+
+	r := gin.New()
+	r.GET("/api/v1/deal/internal/contracts", auth.RequireInternalKey(), h.ListInternal)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/deal/internal/contracts?tenant_id=t1&type=venda&year=2025&status=SIGNED", nil)
+	req.Header.Set("X-Internal-Key", "internal-test-key")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	var payload struct {
+		Data []contract.Contract `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(payload.Data) != 1 || payload.Data[0].ID != "sale-2025" {
+		t.Fatalf("expected [sale-2025], got %+v", payload.Data)
+	}
+	if strings.Contains(w.Body.String(), "rent-2025") {
+		t.Fatalf("rental contract should not be returned for type=venda")
+	}
 }

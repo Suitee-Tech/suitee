@@ -50,7 +50,7 @@ describe('FinancialPositionCard', () => {
     expect(screen.getByText(/R\$\s*23\.670,00/)).toBeInTheDocument();
     expect(screen.getAllByText(/R\$\s*150,00/)).toHaveLength(2);
     expect(screen.getByText(/R\$\s*23\.520,00/)).toBeInTheDocument();
-    expect(screen.getByText(/0\.6% do caixa comprometido/)).toBeInTheDocument();
+    expect(screen.getByText(/0,6% do caixa comprometido/)).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Parcela do caixa comprometida' })).toHaveAttribute('aria-valuenow', '1');
     expect(screen.getByRole('button', { name: /Ver a pagar/ })).toBeInTheDocument();
     expect(screen.getByText(/Não representa saldo bancário conciliado/)).toBeInTheDocument();

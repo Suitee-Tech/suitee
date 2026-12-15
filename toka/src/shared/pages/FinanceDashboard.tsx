@@ -71,13 +71,15 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
   );
 
   return (
-    <div className={embedded ? "space-y-4" : "p-6 max-w-7xl mx-auto space-y-6"}>
-      <PageHeader
-        as={embedded ? "h2" : "h1"}
-        icon={<BarChart3 className="w-6 h-6" />}
-        title={embedded ? "Visão geral" : "Dashboard financeiro"}
-        description="Posição de caixa, obrigações, resultado econômico e movimentação financeira por período."
-      />
+    <div className={embedded ? "space-y-6" : "p-4 sm:p-6 max-w-7xl mx-auto space-y-6"}>
+      {!embedded && (
+        <PageHeader
+          as="h1"
+          icon={<BarChart3 className="w-6 h-6" />}
+          title="Painel financeiro"
+          description="Posição de caixa, obrigações, resultado econômico e movimentação financeira por período."
+        />
+      )}
 
       <section className="space-y-3" aria-labelledby="current-position-title">
         <div>
@@ -139,18 +141,23 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
               />
             </div>
           )}
-          <div className="flex-1" />
-          <span className="text-xs text-muted-foreground">Granularidade:</span>
-          <NativeSelect
-            aria-label="Granularidade"
-            value={granularity}
-            onChange={(e) => setGranularity(e.target.value as CashFlowGranularity)}
-            className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
-          >
-            <option value="day">Diária</option>
-            <option value="week">Semanal</option>
-            <option value="month">Mensal</option>
-          </NativeSelect>
+          <div className="flex items-center gap-2 ml-auto shrink-0">
+            <label htmlFor="cashflow-granularity" className="text-xs text-muted-foreground whitespace-nowrap">
+              Granularidade:
+            </label>
+            <NativeSelect
+              id="cashflow-granularity"
+              aria-label="Granularidade"
+              value={granularity}
+              onChange={(e) => setGranularity(e.target.value as CashFlowGranularity)}
+              className="w-auto px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
+              wrapperClassName="w-auto shrink-0"
+            >
+              <option value="day">Diária</option>
+              <option value="week">Semanal</option>
+              <option value="month">Mensal</option>
+            </NativeSelect>
+          </div>
         </div>
       </Card>
 

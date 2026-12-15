@@ -207,6 +207,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 
 			auth.POST("/internal/accounts/ensure-client", pkgAuth.RequireInternalKey(), authHandler.EnsureClientAccount)
 
+			auth.GET("/internal/companies/:id", pkgAuth.RequireInternalKey(), authHandler.GetCompanyInternal)
 			auth.GET("/internal/companies/:id/members", pkgAuth.RequireInternalKey(), authHandler.ListCompanyMembersInternal)
 
 			// Protected routes

@@ -134,4 +134,23 @@ describe("ConciliacaoSection", () => {
     expect(statValue("Sem saldo")).toBe("0");
     expect(screen.queryByText("Nada a repassar nesta competência")).not.toBeInTheDocument();
   });
+
+  it("mascara UUID bruto de contrato e exibe traço quando o vínculo estiver vazio", () => {
+    renderSection({
+      transfers: [
+        transfer({
+          id: "tr-masked-uuid",
+          contract_id: "c838ef08-50db-4706-910c-bb3c8daa95eb",
+        }),
+        transfer({
+          id: "tr-empty-contract",
+          contract_id: "",
+        }),
+      ],
+    });
+
+    expect(screen.queryByText("c838ef08-50db-4706-910c-bb3c8daa95eb")).not.toBeInTheDocument();
+    expect(screen.getByText("#c838ef08")).toBeInTheDocument();
+    expect(screen.getByText("—")).toBeInTheDocument();
+  });
 });

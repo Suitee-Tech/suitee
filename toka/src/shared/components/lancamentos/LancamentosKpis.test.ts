@@ -103,4 +103,38 @@ describe("classifyLancamentos", () => {
       differenceAmount: 20,
     });
   });
+
+  it("includes partial charges in open receivables matching summarizeOperation net/gross balance", () => {
+    const partialCharge = {
+      id: "charge-partial-1",
+      tenant_id: "t1",
+      contract_id: "c1",
+      type: "RENT",
+      description: "Aluguel parcial 12/2026",
+      reference_month: "2026-12",
+      amount: 2000,
+      paid_amount: 1250.5,
+      status: "PARTIAL",
+      due_date: "2026-12-10",
+      created_at: "2026-12-01T00:00:00Z",
+      updated_at: "2026-12-10T00:00:00Z",
+    };
+
+    const fullOpenCharge = {
+      ...partialCharge,
+      id: "charge-open-2",
+      status: "PENDING",
+      amount: 500,
+      paid_amount: undefined,
+    };
+
+    const result = classifyLancamentos(
+      mapLancamentos({ charges: [partialCharge as never, fullOpenCharge as never] }),
+    );
+
+    expect(result.aReceber).toEqual({
+      count: 2,
+      amount: 1750.5,
+    });
+  });
 });

@@ -4,12 +4,10 @@ import {
  ChevronDown,
  Download,
  Filter,
- Hand,
  History,
  Info,
  Search,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 
@@ -20,7 +18,6 @@ import type { ExportConfig } from "../../components/ExportReportModal";
 import { EmptyState } from "../../ui/EmptyState";
 import { ResponsiveTable } from "../../ui/responsive-table";
 import { PageState, PageStateSkeleton } from "../../ui/page-state";
-import { SkeletonRow } from "../../components/finance/SkeletonRow";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
@@ -206,66 +203,19 @@ export function RepassesSection({
  const grouped = groupFinanceList(filteredRepasses, (r) => r.status);
 
  return (
- <div className="space-y-6 animate-in fade-in duration-300">
- <AnimatePresence>
+ <div className="space-y-4 animate-in fade-in duration-300">
  {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- {/* Banner informativo: usa status-info (azul) — descreve fluxo normal, nao erro */}
- <div className="bg-status-info-soft/50 border border-status-info/30 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-status-info-soft rounded-xl shrink-0">
- <Hand className="w-5 h-5 text-status-info" />
- </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Controle de Repasses</h3>
- <p className="text-sm text-muted-foreground">
- Vendas e locações geram o repasse automaticamente após a quitação da cobrança, com o saldo líquido do proprietário.<br/>
- Confira a origem, aprove o repasse e registre a confirmação do pagamento para concluir a transferência.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- {(reconciliation.consolidatedTransactionIDs.length > 0 || reconciliation.legacyTransactionIDs.length > 0 || unreconciledTransfers.length > 0) && (
-  <div className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
-   <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
-   <p>
-    {reconciliation.consolidatedTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> lançamento(s) com vínculo exato foram consolidados. </>}
-    {reconciliation.legacyTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.legacyTransactionIDs.length}</strong> registro(s) legado(s) aparecem como <strong className="text-foreground">A apurar</strong> e não compõem os totais canônicos.</>}
-    {unreconciledTransfers.length > 0 && <> <strong className="text-foreground">{unreconciledTransfers.length}</strong> repasse(s) sem origem econômica ou cobertura exata aparecem como <strong className="text-foreground">A apurar</strong> e permanecem somente leitura.</>}
-   </p>
-  </div>
- )}
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <div className="flex items-center gap-3">
- <h2 className="text-2xl font-bold text-foreground">Repasses</h2>
- <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">
+ <div className="flex flex-wrap items-center justify-between gap-3">
+ <div className="flex flex-wrap items-center gap-2 text-xs">
+ <span className="px-2.5 py-1 bg-muted text-muted-foreground font-semibold rounded-full border border-border">
   {transfersList.filter(item => item._includedInTotals).length} conciliado(s)
   {unreconciledTransfers.length + legacyRepasses.length > 0 ? ` · ${unreconciledTransfers.length + legacyRepasses.length} a apurar` : ''}
  </span>
+ <span className="text-muted-foreground hidden sm:inline">
+  Aprovação e confirmação exigem transferência bancária apurada para cada proprietário.
+ </span>
  </div>
- <p className="text-sm text-muted-foreground mt-1">Gerencie os repasses aos proprietários de imóveis e parceiros</p>
- </div>
- <div className="flex items-center gap-3">
+ <div className="flex flex-wrap items-center gap-2">
  <Can permission="finance:write">
  <Button
  variant="outline"
@@ -356,11 +306,20 @@ export function RepassesSection({
  </Can>
  </div>
  </div>
- </motion.div>
  )}
- </AnimatePresence>
 
- <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+ {(reconciliation.consolidatedTransactionIDs.length > 0 || reconciliation.legacyTransactionIDs.length > 0 || unreconciledTransfers.length > 0) && (
+  <div className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
+   <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
+   <p>
+    {reconciliation.consolidatedTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> lançamento(s) com vínculo exato foram consolidados. </>}
+    {reconciliation.legacyTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.legacyTransactionIDs.length}</strong> registro(s) legado(s) aparecem como <strong className="text-foreground">A apurar</strong> e não compõem os totais canônicos.</>}
+    {unreconciledTransfers.length > 0 && <> <strong className="text-foreground">{unreconciledTransfers.length}</strong> repasse(s) sem origem econômica ou cobertura exata aparecem como <strong className="text-foreground">A apurar</strong> e permanecem somente leitura.</>}
+   </p>
+  </div>
+ )}
+
+ <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
  <div className="p-4 border-b border-border bg-muted/50 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
  <div className="relative flex-1 max-w-md">
  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -444,16 +403,21 @@ export function RepassesSection({
  </div>
  ),
  },
- { key: "periodo", header: "Referência", cell: (item) => <span className="text-muted-foreground">{item.periodo}</span> },
- { key: "aluguel", header: "Valor Base", cell: (item) => formatCurrency(item.aluguel) },
+ { key: "periodo", header: "Comp. / Repasse", cell: (item) => (
+ <div className="text-muted-foreground whitespace-nowrap">
+ <span>{item.periodo}</span>
+ {item.data && item.data !== '-' && <span className="mt-0.5 block text-caption">Pago: {item.data}</span>}
+ </div>
+ ) },
  {
- key: "taxa",
- header: "Retenções e deduções",
+ key: "aluguel",
+ header: "Base / Retenções",
  cell: (item) => (
- <div className="text-status-critical">
- -{formatCurrency(item.taxa)}
+ <div className="tabular-nums whitespace-nowrap">
+ <span>{formatCurrency(item.aluguel)}</span>
+ <span className="mt-0.5 block text-status-critical">-{formatCurrency(item.taxa)}</span>
  {item._economicBreakdown && (
- <span className="mt-1 block text-caption font-normal leading-relaxed text-muted-foreground">
+ <span className="mt-1 block text-caption font-normal leading-relaxed text-muted-foreground whitespace-normal">
  {item._flow === 'rent' && <>Adm. {formatCurrency((item._economicBreakdown.admin_fee_cents ?? 0) / 100)}</>}
  {(item._economicBreakdown.intermediation_revenue_cents ?? 0) > 0 && `${item._flow === 'rent' ? ' • ' : ''}Intermediação ${formatCurrency((item._economicBreakdown.intermediation_revenue_cents ?? 0) / 100)}`}
  {item._economicBreakdown.commission_payable_cents > 0 && <span className="block">Corretores a pagar {formatCurrency(item._economicBreakdown.commission_payable_cents / 100)}</span>}
@@ -464,30 +428,24 @@ export function RepassesSection({
  },
  {
  key: "liquido",
- header: "Valor Líquido",
+ header: "Líquido",
  cell: (item) => (
- <div className="font-bold">
+ <div className="font-bold tabular-nums whitespace-nowrap">
  {formatCurrency(item.liquido)}
- {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-caption font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
+ {item._ownerBalance && (
+ <span className="mt-0.5 block text-caption font-normal text-muted-foreground whitespace-normal">
+ {formatCurrency(item._ownerBalance.reserved_cents / 100)} res. · {formatCurrency(item._ownerBalance.available_cents / 100)} disp.
+ </span>
+ )}
+ {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-caption font-normal text-muted-foreground whitespace-normal">Nada a transferir nesta competência</span>}
  </div>
  ),
  },
  {
- key: "saldo",
- header: "Reservado / Disponível",
- cell: (item) => item._ownerBalance ? (
- <span className="tabular-nums text-muted-foreground">
- {formatCurrency(item._ownerBalance.reserved_cents / 100)} reservado{' • '}
- {formatCurrency(item._ownerBalance.available_cents / 100)} disponível
- </span>
- ) : '—',
- },
- { key: "data", header: "Data Repasse", cell: (item) => <span className="text-muted-foreground">{item.data}</span> },
- {
  key: "status",
  header: "Status",
  cell: (item) => (
- <span className={clsx("px-2.5 py-1 text-caption font-bold rounded-full", item.status === 'Concluído' ? "bg-primary-900 text-white" : item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" : item.status === 'Liquidado sem saldo' ? "bg-status-ok-soft text-status-ok" : item.status === 'Sem saldo' || item.status === 'Encerrado' ? "bg-muted text-muted-foreground" : "bg-status-warning-soft text-status-warning")}>
+ <span className={clsx("px-2.5 py-1 text-caption font-bold rounded-full", item.status === 'Concluído' ? "bg-primary text-primary-foreground" : item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" : item.status === 'Liquidado sem saldo' ? "bg-status-ok-soft text-status-ok" : item.status === 'Sem saldo' || item.status === 'Encerrado' ? "bg-muted text-muted-foreground" : "bg-status-warning-soft text-status-warning")}>
  {item.status}
  </span>
  ),
@@ -496,8 +454,9 @@ export function RepassesSection({
  key: "actions",
  header: "Ações",
  className: "text-right",
+ fullWidthOnMobile: true,
  cell: (item) => (
-  <div className="flex items-center justify-end gap-2">
+  <div className="flex flex-wrap items-center justify-end gap-2">
   {item._settlementAction === 'approve' && item._transferId && (
   <Can permission="finance:approve_transfer">
   <Button
@@ -588,8 +547,9 @@ export function RepassesSection({
   variant="ghost"
   size="icon"
   onClick={() => setAudit({ entityId: item.id, label: item.prop + ' - ' + item.periodo })}
-  className="size-7 text-muted-foreground"
+  className="size-8 text-muted-foreground"
   title="Histórico de alterações"
+  aria-label={`Histórico de alterações de ${item.prop}`}
   >
   <History className="w-3.5 h-3.5" />
   </Button>

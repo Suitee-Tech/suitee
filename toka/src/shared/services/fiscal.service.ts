@@ -21,11 +21,35 @@ export interface DimobReportDTO {
    */
   declarante_cnpj?: string;
   declarante_nome?: string;
+  declarante_cpf_responsavel?: string;
+  declarante_endereco?: string;
+  declarante_uf?: string;
+  declarante_municipio_codigo?: string;
+  retificadora?: boolean;
+  receipt_number?: string;
+  situacao_especial_codigo?: string;
+  situacao_especial_data?: string;
+  last_warnings?: string[];
+  error_message?: string;
   file_url?: string;
   generated_at?: string;
   submitted_at?: string;
   created_at: string;
   tenant_id: string;
+}
+
+export interface GenerateDimobOptions {
+  company_id?: string;
+  company_cnpj?: string;
+  company_name?: string;
+  responsible_cpf?: string;
+  company_address?: string;
+  company_uf?: string;
+  municipality_code?: string;
+  retificadora?: boolean;
+  receipt_number?: string;
+  situacao_especial_codigo?: string;
+  situacao_especial_data?: string;
 }
 
 export interface InformeDTO {
@@ -103,10 +127,29 @@ class FiscalService {
    * no registro R01 — sem eles a geração funciona, mas o download do TXT
    * responde 400 ("gere a declaração novamente informando CNPJ").
    */
-  async generateDimob(year: number, companyCnpj?: string, companyName?: string) {
+  async generateDimob(
+    year: number,
+    optionsOrCnpj?: string | GenerateDimobOptions,
+    companyName?: string,
+  ) {
+    const payload: GenerateDimobOptions & { year: number } =
+      typeof optionsOrCnpj === "object" && optionsOrCnpj !== null
+        ? { year, ...optionsOrCnpj }
+        : { year, company_cnpj: optionsOrCnpj ?? "", company_name: companyName ?? "" };
     const response = await api.post<{ data: DimobReportDTO }>(
       `${this.baseUrl}/dimob/generate`,
-      { year, company_cnpj: companyCnpj ?? "", company_name: companyName ?? "" },
+      payload,
+    );
+    return response.data;
+  }
+
+  async submitDimob(year: number, receiptNumber: string, submittedAt?: string) {
+    const response = await api.post<{ data: DimobReportDTO }>(
+      `${this.baseUrl}/dimob/${year}/submit`,
+      {
+        receipt_number: receiptNumber,
+        ...(submittedAt ? { submitted_at: submittedAt } : {}),
+      },
     );
     return response.data;
   }

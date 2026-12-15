@@ -123,7 +123,7 @@ export function PayoutOrderTable() {
   };
 
   if (read.error) return <FinanceLoadError message={read.error} onRetry={refresh} />;
-  if (loading) return <p role="status">Carregando ordens de pagamento…</p>;
+  if (loading) return <PageState loading skeleton={<PageStateSkeleton rows={4} />}>{null}</PageState>;
 
   return (
     <div className="space-y-4">
@@ -174,10 +174,10 @@ export function PayoutOrderTable() {
             caption="Ordens de pagamento"
             getRowKey={(order) => order.id}
             empty={(
-              <div className="px-3 py-6 text-center text-sm italic text-muted-foreground space-y-2">
+              <div className="px-4 py-8 text-center text-sm text-muted-foreground space-y-3">
                 <p>Nenhuma ordem {status ? `em ${(STATUS_LABEL[status] || status).toLowerCase()}` : 'cadastrada'}.</p>
                 {status !== '' && (
-                  <Button type="button" variant="link" size="sm" onClick={() => setStatus('')}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setStatus('')}>
                     Ver todas as ordens
                   </Button>
                 )}

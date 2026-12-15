@@ -9,25 +9,29 @@ import {
   Download,
   CheckCircle2,
   FileCode,
-  Loader2,
   RefreshCw,
   Trash2,
   Users,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { PageHeader } from "../ui/page-header";
+import { PageState, PageStateSkeleton } from "../ui/page-state";
 
 import {
   fiscalService,
   type FiscalDeadlineDTO,
   type FiscalReportHistoryDTO,
   type DimobReportDTO,
+  type GenerateDimobOptions,
   type InformeDTO,
 } from "../services/fiscal.service";
 import { Button } from "../ui/button";
 import { ResponsiveTable } from "../ui/responsive-table";
+import { useOptionalAuth } from "../context/AuthContext";
 import { getCompany } from "../services/auth.service";
+import { extractApiErrorMessage } from "../services/errorToast";
 import { Can } from "../../lib/permissions/Can";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { NativeSelect } from "../ui/native-select";
@@ -50,13 +54,13 @@ const DEADLINE_STYLE: Record<
   },
   DUE_SOON: {
     bg: "bg-status-critical-soft border-status-critical/20",
-    badge: "bg-status-critical/90 text-white",
+    badge: "bg-status-critical-soft text-status-critical border border-status-critical/30",
     badgeText: "Próximo",
     icon: "text-status-critical",
   },
   OVERDUE: {
     bg: "bg-status-critical-soft border-status-critical/30",
-    badge: "bg-status-critical/90 text-white",
+    badge: "bg-status-critical-soft text-status-critical border border-status-critical/30",
     badgeText: "Atrasado",
     icon: "text-status-critical",
   },
@@ -145,7 +149,22 @@ function saveBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+const SITUACAO_ESPECIAL_OPTIONS = [
+  { value: "", label: "Normal (sem evento especial)" },
+  { value: "01", label: "01 · Extinção" },
+  { value: "02", label: "02 · Fusão" },
+  { value: "03", label: "03 · Incorporação" },
+  { value: "04", label: "04 · Cisão" },
+];
+
 export function FiscalReports() {
+  const auth = useOptionalAuth();
+  const activeCompany = useMemo(() => {
+    const companies = auth?.companies ?? [];
+    return companies.find((c) => c.id === auth?.user?.current_company_id) || companies[0];
+  }, [auth?.companies, auth?.user?.current_company_id]);
+  const activeCompanyId = activeCompany?.id ?? "";
+
   const [year, setYear] = useState(currentYear);
   const [deadlines, setDeadlines] = useState<FiscalDeadlineDTO[]>([]);
   const [reportHistory, setReportHistory] = useState<FiscalReportHistoryDTO[]>([]);
@@ -159,6 +178,18 @@ export function FiscalReports() {
   const [downloadingDimob, setDownloadingDimob] = useState(false);
   const [historyType, setHistoryType] = useState("");
   const [reportToArchive, setReportToArchive] = useState<FiscalReportHistoryDTO | null>(null);
+
+  // Opções avançadas de entrega da DIMOB (Retificadora e Situação Especial)
+  const [showDimobOptions, setShowDimobOptions] = useState(false);
+  const [retificadora, setRetificadora] = useState(false);
+  const [previousReceipt, setPreviousReceipt] = useState("");
+  const [situacaoCodigo, setSituacaoCodigo] = useState("");
+  const [situacaoData, setSituacaoData] = useState("");
+
+  // Registro de transmissão (recibo oficial RFB -> SUBMITTED)
+  const [showSubmitForm, setShowSubmitForm] = useState(false);
+  const [submitReceiptInput, setSubmitReceiptInput] = useState("");
+  const [submittingDimob, setSubmittingDimob] = useState(false);
 
   const fetchData = useCallback(async (targetYear: number, type: string, offset = 0, append = false) => {
     if (!append) setLoading(true);
@@ -200,35 +231,90 @@ export function FiscalReports() {
   }, []);
 
   useEffect(() => {
+    setShowDimobOptions(false);
+    setShowSubmitForm(false);
+    setRetificadora(false);
+    setPreviousReceipt("");
+    setSubmitReceiptInput("");
     void fetchData(year, historyType);
-  }, [fetchData, year, historyType]);
+  }, [fetchData, year, historyType, activeCompanyId]);
 
-  const handleGenerateDimob = async () => {
+  const handleGenerateDimob = async (forceRetificadora?: boolean) => {
+    const isRetificadora = forceRetificadora ?? retificadora;
+    const cleanRecibo = (previousReceipt || dimobStatus?.receipt_number || "").replace(/\D/g, "");
+    if (isRetificadora && !cleanRecibo) {
+      toast.error("Informe o número do recibo da declaração substituída (até 10 dígitos).");
+      return;
+    }
+
     setGeneratingDimob(true);
     try {
-      // A declarante (R01) vem da empresa atual: sem CNPJ o arquivo não pode
-      // ser montado e o download responde 400. O fallback preserva o
-      // comportamento antigo — o backend avisa com mensagem própria.
-      let companyCnpj = "";
-      let companyName = "";
-      try {
-        const companyId = localStorage.getItem("current_company_id");
-        if (companyId) {
-          const company = await getCompany(companyId);
-          companyCnpj = company?.tax_id ?? "";
-          companyName = company?.legal_name || company?.name || "";
+      let company = activeCompany;
+      if (!company) {
+        try {
+          const companyId = localStorage.getItem("current_company_id");
+          if (companyId) {
+            company = await getCompany(companyId);
+          }
+        } catch {
+          // fallback para resolução interna no backend via AuthClient
         }
-      } catch {
-        // segue sem a declarante — o download exibirá a mensagem do backend
       }
-      const res = await fiscalService.generateDimob(year, companyCnpj, companyName);
+      const addressParts = [
+        company?.address?.street
+          ? `${company.address.street}${company.address.number ? `, ${company.address.number}` : ""}`
+          : "",
+        company?.address?.complement || "",
+        company?.address?.district || "",
+      ].filter(Boolean);
+
+      const opts: GenerateDimobOptions = {
+        company_id: company?.id,
+        company_cnpj: company?.tax_id ?? "",
+        company_name: company?.legal_name || company?.name || "",
+        responsible_cpf: company?.responsible_cpf ?? "",
+        company_address: addressParts.join(" - "),
+        company_uf: company?.address?.state ?? "",
+        municipality_code: company?.municipality_code ?? "",
+        retificadora: isRetificadora,
+        receipt_number: isRetificadora ? cleanRecibo : undefined,
+        situacao_especial_codigo: situacaoCodigo || undefined,
+        situacao_especial_data: situacaoCodigo && situacaoData ? situacaoData : undefined,
+      };
+      const res = await fiscalService.generateDimob(year, opts);
       setDimobStatus(res.data);
-      toast.success(`DIMOB ${year} gerada. Baixe o arquivo e importe no programa da Receita Federal.`);
+      setShowDimobOptions(false);
+      toast.success(
+        isRetificadora
+          ? `DIMOB retificadora ${year} gerada. Baixe o arquivo e transmita na Receita Federal.`
+          : `DIMOB ${year} gerada. Baixe o arquivo e importe no programa da Receita Federal.`,
+      );
       void fetchData(year, historyType);
-    } catch {
-      toast.error("Erro ao gerar DIMOB.");
+    } catch (error) {
+      toast.error(await extractApiErrorMessage(error, "Erro ao gerar DIMOB."));
     } finally {
       setGeneratingDimob(false);
+    }
+  };
+
+  const handleSubmitDimob = async () => {
+    const cleanReceipt = submitReceiptInput.replace(/\D/g, "");
+    if (!cleanReceipt || cleanReceipt.length > 10) {
+      toast.error("Informe o número do recibo da RFB (até 10 dígitos numéricos).");
+      return;
+    }
+    setSubmittingDimob(true);
+    try {
+      const res = await fiscalService.submitDimob(year, cleanReceipt);
+      setDimobStatus(res.data);
+      setShowSubmitForm(false);
+      setSubmitReceiptInput("");
+      toast.success(`Transmissão da DIMOB ${year} registrada (recibo ${res.data.receipt_number || cleanReceipt}).`);
+      void fetchData(year, historyType);
+    } catch (error) {
+      toast.error(await extractApiErrorMessage(error, "Erro ao registrar envio da DIMOB."));
+    } finally {
+      setSubmittingDimob(false);
     }
   };
 
@@ -237,9 +323,6 @@ export function FiscalReports() {
     try {
       const response = await fiscalService.downloadFile(`/fiscal/dimob/${year}/file`);
       saveBlob(response.data, `dimob-${year}.txt`);
-      // Advertências não bloqueantes (contrato sem número/data, CPF/CNPJ de
-      // parte ausente) chegam no header — o operador precisa vê-las antes de
-      // transmitir.
       const warnings = (response.headers as Record<string, string> | undefined)?.["x-dimob-warnings"];
       if (typeof warnings === "string" && warnings.trim() !== "") {
         toast.warning(`DIMOB gerada com advertências: ${warnings}`, { duration: 15000 });
@@ -247,8 +330,7 @@ export function FiscalReports() {
         toast.success(`Arquivo dimob-${year}.txt baixado.`);
       }
     } catch (error) {
-      const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(message || "Erro ao baixar a DIMOB.");
+      toast.error(await extractApiErrorMessage(error, "Erro ao baixar a DIMOB."));
     } finally {
       setDownloadingDimob(false);
     }
@@ -279,15 +361,27 @@ export function FiscalReports() {
   };
 
   const handleDownloadReport = async (report: FiscalReportHistoryDTO) => {
-    if (!report.file_url) {
+    if (!report.file_url && report.type !== "DIMOB") {
       toast.error("O arquivo deste relatório ainda não foi gerado.");
       return;
     }
+    const normalizePath = (url: string) => (url.startsWith("/api/v1") ? url.slice("/api/v1".length) : url);
     try {
-      const apiPath = report.file_url.startsWith("/api/v1")
-        ? report.file_url.slice("/api/v1".length)
-        : report.file_url;
-      const response = await fiscalService.downloadFile(apiPath);
+      // Para DIMOB no histórico, prioriza o snapshot imutável armazenado na geração.
+      let response;
+      if (report.type === "DIMOB") {
+        try {
+          response = await fiscalService.downloadFile(`/fiscal/reports/${report.id}/download`);
+        } catch (snapshotErr) {
+          if (report.file_url) {
+            response = await fiscalService.downloadFile(normalizePath(report.file_url));
+          } else {
+            throw snapshotErr;
+          }
+        }
+      } else {
+        response = await fiscalService.downloadFile(normalizePath(report.file_url!));
+      }
       const filename = filenameFromHeaders(response.headers, `${report.name}.txt`);
       saveBlob(response.data, filename);
       const warnings = (response.headers as Record<string, string> | undefined)?.["x-dimob-warnings"];
@@ -295,8 +389,7 @@ export function FiscalReports() {
         toast.warning(`Arquivo gerado com advertências: ${warnings}`, { duration: 15000 });
       }
     } catch (error) {
-      const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(message || "Erro ao baixar relatório.");
+      toast.error(await extractApiErrorMessage(error, "Erro ao baixar relatório."));
     }
   };
 
@@ -329,9 +422,10 @@ export function FiscalReports() {
   const hasMoreReports = reportHistory.length < reportTotal;
 
   return (
-    <div className="flex flex-col h-full bg-muted/50 font-sans overflow-hidden">
-      <PageHeader title="Relatórios Fiscais" description="DIMOB, IR e informes de rendimentos." className="px-6 py-4 lg:px-8 border-b border-border bg-background">
-        <div className="flex items-center gap-3">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 font-sans">
+      <FinanceAreaNav />
+      <PageHeader title="Relatórios Fiscais" description="DIMOB, IR e informes de rendimentos.">
+        <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             <span className="hidden sm:inline">Ano-calendário</span>
             <NativeSelect
@@ -355,11 +449,9 @@ export function FiscalReports() {
         </div>
       </PageHeader>
 
-      <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
+      <div className="space-y-6">
         {loading && (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 text-primary-500 animate-spin" />
-          </div>
+          <PageState loading skeleton={<PageStateSkeleton rows={4} />}>{null}</PageState>
         )}
 
         {!loading && (
@@ -384,7 +476,7 @@ export function FiscalReports() {
                         <FileText className="w-6 h-6" />
                       </div>
                       <div>
-                        <h2 className="text-lg font-bold text-foreground dark:text-white">DIMOB</h2>
+                        <h2 className="text-lg font-bold text-foreground">DIMOB</h2>
                         <p className="text-xs text-muted-foreground font-medium">
                           Declaração de Atividades Imobiliárias
                         </p>
@@ -404,16 +496,18 @@ export function FiscalReports() {
                     </span>
                   </div>
                   <p className="text-sm text-muted-foreground flex-1">
-                    Arquivo para envio à Receita Federal com os aluguéis recebidos no ano-calendário {year}, no leiaute
-                    oficial do programa da DIMOB.
+                    Arquivo para envio à Receita Federal com locações (R02) e vendas (R03/R04) do ano-calendário {year}, no
+                    leiaute oficial da DIMOB.
                   </p>
 
                   {dimobStatus && (dimobStatus.total_rentals > 0 || dimobStatus.total_sales > 0) && (
-                    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-muted-foreground">
-                      <span>{dimobStatus.total_rentals} locações no arquivo</span>
+                    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-muted-foreground">
+                      <span>
+                        {dimobStatus.total_rentals} {dimobStatus.total_rentals === 1 ? "locação" : "locações"} (R02)
+                      </span>
                       {dimobStatus.total_sales > 0 && (
-                        <span title="A intermediação de venda entra na ficha R04, ainda não emitida nesta versão">
-                          {dimobStatus.total_sales} vendas (fora do arquivo nesta versão)
+                        <span>
+                          · {dimobStatus.total_sales} {dimobStatus.total_sales === 1 ? "venda" : "vendas"} (R03/R04)
                         </span>
                       )}
                     </div>
@@ -429,10 +523,30 @@ export function FiscalReports() {
                             : "não informada"}
                         </dd>
                       </div>
+                      {dimobStatus?.retificadora && (
+                        <div className="flex gap-1.5">
+                          <dt className="text-muted-foreground">Modalidade:</dt>
+                          <dd className="font-medium text-foreground">
+                            Retificadora (substitui recibo {dimobStatus.receipt_number || "—"})
+                          </dd>
+                        </div>
+                      )}
+                      {dimobStatus?.status === "SUBMITTED" && dimobStatus?.receipt_number && (
+                        <div className="flex gap-1.5">
+                          <dt className="text-muted-foreground">Recibo RFB:</dt>
+                          <dd className="font-mono font-semibold text-status-ok">{dimobStatus.receipt_number}</dd>
+                        </div>
+                      )}
                       {dimobStatus?.generated_at && (
                         <div className="flex gap-1.5">
                           <dt className="text-muted-foreground">Gerada em:</dt>
                           <dd className="font-medium text-foreground">{formatDateTime(dimobStatus.generated_at)}</dd>
+                        </div>
+                      )}
+                      {dimobStatus?.submitted_at && (
+                        <div className="flex gap-1.5">
+                          <dt className="text-muted-foreground">Transmitida em:</dt>
+                          <dd className="font-medium text-foreground">{formatDateTime(dimobStatus.submitted_at)}</dd>
                         </div>
                       )}
                     </dl>
@@ -448,36 +562,188 @@ export function FiscalReports() {
                     </p>
                   )}
 
+                  {dimobStatus?.last_warnings && dimobStatus.last_warnings.length > 0 && (
+                    <div className="mt-3 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning space-y-1">
+                      <p className="font-semibold flex items-center gap-1.5">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        Avisos / pendências de cadastro
+                      </p>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {dimobStatus.last_warnings.slice(0, 3).map((warn, idx) => (
+                          <li key={idx}>{warn}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <Can permission="fiscal:generate">
+                    <div className="mt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDimobOptions((prev) => !prev);
+                          if (!previousReceipt && dimobStatus?.receipt_number) {
+                            setPreviousReceipt(dimobStatus.receipt_number);
+                          }
+                        }}
+                        className="text-xs font-medium text-primary-600 dark:text-primary-400 hover:underline"
+                      >
+                        {showDimobOptions ? "Ocultar opções de envio" : "Retificadora ou situação especial"}
+                      </button>
+
+                      {showDimobOptions && (
+                        <div className="mt-2 rounded-xl border border-border bg-muted/40 p-3 space-y-2.5 text-xs">
+                          <label className="flex items-center gap-2 font-medium text-foreground cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={retificadora}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setRetificadora(checked);
+                                if (checked && !previousReceipt && dimobStatus?.receipt_number) {
+                                  setPreviousReceipt(dimobStatus.receipt_number);
+                                }
+                              }}
+                            />
+                            Declaração retificadora
+                          </label>
+                          {retificadora && (
+                            <input
+                              type="text"
+                              aria-label="Número do recibo substituído"
+                              value={previousReceipt}
+                              onChange={(e) => setPreviousReceipt(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                              placeholder="Recibo da declaração substituída (10 dígitos)"
+                              className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground font-mono"
+                            />
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <NativeSelect
+                              aria-label="Situação especial"
+                              value={situacaoCodigo}
+                              onChange={(e) => setSituacaoCodigo(e.target.value)}
+                              className="h-8 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+                            >
+                              {SITUACAO_ESPECIAL_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </NativeSelect>
+                            {situacaoCodigo && (
+                              <input
+                                type="date"
+                                aria-label="Data da situação especial"
+                                value={situacaoData}
+                                onChange={(e) => setSituacaoData(e.target.value)}
+                                className="h-8 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+                              />
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {showSubmitForm && dimobStatus?.status === "READY" && (
+                      <div className="mt-3 rounded-xl border border-primary-200 dark:border-primary-800 bg-primary-50/40 dark:bg-primary-900/10 p-3 space-y-2">
+                        <label
+                          htmlFor="dimob-submit-receipt"
+                          className="block text-xs font-medium text-foreground"
+                        >
+                          Recibo oficial da Receita Federal
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="dimob-submit-receipt"
+                            type="text"
+                            aria-label="Recibo oficial da Receita Federal"
+                            value={submitReceiptInput}
+                            onChange={(e) => setSubmitReceiptInput(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                            placeholder="0012345678"
+                            className="flex-1 min-w-0 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-mono text-foreground"
+                          />
+                          <Button
+                            size="sm"
+                            onClick={() => void handleSubmitDimob()}
+                            loading={submittingDimob}
+                            loadingText="Salvando..."
+                          >
+                            Confirmar envio
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </Can>
+
                   <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground">
                     <span className="flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5" /> Anual · entrega até o último dia útil de fevereiro
                     </span>
                   </div>
                 </div>
-                <div className="p-4 bg-muted/50 border-t border-border flex gap-2">
+                <div className="p-4 bg-muted/50 border-t border-border flex flex-wrap gap-2">
                   <Can permission="fiscal:generate">
-                    <Button
-                      onClick={handleGenerateDimob}
-                      loading={generatingDimob}
-                      loadingText="Gerando..."
-                      className="flex-1"
-                      variant={dimobReady ? "outline" : "default"}
-                    >
-                      <RefreshCw className="w-4 h-4" />
-                      {dimobReady ? "Gerar novamente" : "Gerar DIMOB"}
-                    </Button>
+                    {dimobStatus?.status === "SUBMITTED" ? (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          if (!showDimobOptions || !retificadora) {
+                            setShowDimobOptions(true);
+                            setRetificadora(true);
+                            if (dimobStatus?.receipt_number) {
+                              setPreviousReceipt(dimobStatus.receipt_number);
+                            }
+                            return;
+                          }
+                          void handleGenerateDimob(true);
+                        }}
+                        loading={generatingDimob}
+                        loadingText="Retificando..."
+                        className="flex-1 min-w-[130px]"
+                        variant="outline"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        Retificar DIMOB
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        onClick={() => void handleGenerateDimob()}
+                        loading={generatingDimob}
+                        loadingText="Gerando..."
+                        className="flex-1 min-w-[130px]"
+                        variant={dimobReady ? "outline" : "default"}
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                        {dimobReady ? "Gerar novamente" : "Gerar DIMOB"}
+                      </Button>
+                    )}
                   </Can>
                   <Button
-                    onClick={handleDownloadDimob}
+                    size="sm"
+                    onClick={() => void handleDownloadDimob()}
                     loading={downloadingDimob}
                     loadingText="Baixando..."
                     disabled={!dimobReady}
                     title={dimobReady ? "Baixar o arquivo de importação" : "Gere a DIMOB primeiro"}
-                    className="flex-1"
+                    className="flex-1 min-w-[130px]"
                   >
                     <Download className="w-4 h-4" />
                     Baixar arquivo
                   </Button>
+                  {dimobStatus?.status === "READY" && (
+                    <Can permission="fiscal:generate">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setShowSubmitForm((prev) => !prev)}
+                        className="w-full justify-center text-xs"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        {showSubmitForm ? "Cancelar registro de envio" : "Registrar transmissão (recibo)"}
+                      </Button>
+                    </Can>
+                  )}
                 </div>
               </div>
 
@@ -490,7 +756,7 @@ export function FiscalReports() {
                         <Receipt className="w-6 h-6" />
                       </div>
                       <div>
-                        <h2 className="text-lg font-bold text-foreground dark:text-white">Nota Fiscal de Serviço</h2>
+                        <h2 className="text-lg font-bold text-foreground">Nota Fiscal de Serviço</h2>
                         <p className="text-xs text-muted-foreground font-medium">NFS-e de administração</p>
                       </div>
                     </div>
@@ -533,7 +799,7 @@ export function FiscalReports() {
                         <DollarSign className="w-6 h-6" />
                       </div>
                       <div>
-                        <h2 className="text-lg font-bold text-foreground dark:text-white">Informe de Rendimentos</h2>
+                        <h2 className="text-lg font-bold text-foreground">Informe de Rendimentos</h2>
                         <p className="text-xs text-muted-foreground font-medium">Para proprietários</p>
                       </div>
                     </div>
@@ -584,7 +850,7 @@ export function FiscalReports() {
                 <div className="flex items-center gap-3 mb-6">
                   <Calendar className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                   <div>
-                    <h2 className="text-lg font-bold text-foreground dark:text-white">Calendário Fiscal</h2>
+                    <h2 className="text-lg font-bold text-foreground">Calendário Fiscal</h2>
                     <p className="text-xs text-muted-foreground mt-0.5">Próximos prazos e vencimentos importantes</p>
                   </div>
                 </div>
@@ -611,7 +877,7 @@ export function FiscalReports() {
                               <DollarSign className={clsx("w-5 h-5 mt-0.5", style.icon)} />
                             )}
                             <div>
-                              <h3 className="text-sm font-bold text-foreground dark:text-white">{deadline.title}</h3>
+                              <h3 className="text-sm font-bold text-foreground">{deadline.title}</h3>
                               <p className="text-xs text-muted-foreground mt-0.5">{deadline.description}</p>
                               <p className="text-xs font-medium text-foreground mt-1">
                                 Prazo: {formatDate(deadline.due_date)}
@@ -639,7 +905,7 @@ export function FiscalReports() {
                   <div className="flex items-center gap-3">
                     <History className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                     <div>
-                      <h2 className="text-lg font-bold text-foreground dark:text-white">Histórico de Relatórios</h2>
+                      <h2 className="text-lg font-bold text-foreground">Histórico de Relatórios</h2>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {reportTotal > 0 ? `${reportTotal} arquivo(s) em ${year}` : `Nenhum arquivo em ${year}`}
                       </p>
@@ -673,7 +939,7 @@ export function FiscalReports() {
                     </p>
                     {!historyType && (
                       <Can permission="fiscal:generate">
-                        <Button variant="outline" size="sm" className="mt-4" onClick={handleGenerateDimob}>
+                        <Button variant="outline" size="sm" className="mt-4" onClick={() => void handleGenerateDimob()}>
                           <FileText className="w-4 h-4" />
                           Gerar DIMOB {year}
                         </Button>
@@ -756,7 +1022,7 @@ export function FiscalReports() {
                 <div className="flex items-center gap-3">
                   <Users className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                   <div>
-                    <h2 className="text-lg font-bold text-foreground dark:text-white">
+                    <h2 className="text-lg font-bold text-foreground">
                       Informes de Rendimentos — {year}
                     </h2>
                     <p className="text-xs text-muted-foreground mt-0.5">

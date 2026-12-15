@@ -31,6 +31,8 @@ import { clsx } from "clsx";
 import { useDealsContext } from "../../context/DealsContext";
 import { useAgentsContext } from "../../context/AgentsContext";
 import { ResponsiveTable } from "../../ui/responsive-table";
+import { EmptyState } from "../../ui/EmptyState";
+import { FinanceKpiCard } from "../../components/finance/FinanceKpiCard";
 import { NativeSelect } from "../../ui/native-select";
 
 const STATUS_OPTIONS: { value: CommissionStatus | "ALL"; label: string }[] = [
@@ -254,26 +256,26 @@ export function ComissoesTab() {
       </p>
       {/* KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <KpiCard
+        <FinanceKpiCard
           icon={AlertTriangle}
           label="Pendentes (bruto)"
           value={formatBRL(kpis.pendingGross)}
           tone="warning"
-          sub={`${kpis.byStatus["PENDING"] || 0} ${(kpis.byStatus["PENDING"] || 0) === 1 ? "comissão" : "comissões"}`}
+          subtitle={`${kpis.byStatus["PENDING"] || 0} ${(kpis.byStatus["PENDING"] || 0) === 1 ? "comissão" : "comissões"}`}
         />
-        <KpiCard
+        <FinanceKpiCard
           icon={Briefcase}
           label="Aprovadas a pagar (líquido)"
           value={formatBRL(kpis.approvedNet)}
           tone="info"
-          sub={`${kpis.byStatus["APPROVED"] || 0} ${(kpis.byStatus["APPROVED"] || 0) === 1 ? "comissão" : "comissões"}`}
+          subtitle={`${kpis.byStatus["APPROVED"] || 0} ${(kpis.byStatus["APPROVED"] || 0) === 1 ? "comissão" : "comissões"}`}
         />
-        <KpiCard
+        <FinanceKpiCard
           icon={CheckCircle2}
           label="Pagas (líquido)"
           value={formatBRL(kpis.paidNet)}
           tone="ok"
-          sub={`${kpis.byStatus["PAID"] || 0} ${(kpis.byStatus["PAID"] || 0) === 1 ? "comissão" : "comissões"}`}
+          subtitle={`${kpis.byStatus["PAID"] || 0} ${(kpis.byStatus["PAID"] || 0) === 1 ? "comissão" : "comissões"}`}
         />
       </div>
 
@@ -288,7 +290,7 @@ export function ComissoesTab() {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="ID, corretor, deal, contrato..."
+                placeholder="ID, corretor, negócio ou contrato..."
                 className="w-full pl-9 pr-3 py-2 rounded-lg border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none text-sm"
               />
             </div>
@@ -355,16 +357,54 @@ export function ComissoesTab() {
             data={filtered}
             caption="Comissões"
             getRowKey={(c) => c.id}
-            forceLayout="table"
             empty={
-              <p className="px-4 py-10 text-center text-muted-foreground">
-                Nenhuma comissão atende aos filtros.
-              </p>
+              <EmptyState
+                icon={Briefcase}
+                message={
+                  items.length === 0
+                    ? "Nenhuma comissão gerada. Elas nascem ao concluir negócios ou liquidar recebimentos."
+                    : "Nenhuma comissão atende aos filtros."
+                }
+                className="border-none bg-transparent my-6"
+              />
             }
+            mobileCard={(c) => {
+              const net = c.net_amount ?? c.gross_amount ?? c.amount;
+              const gross = c.gross_amount ?? c.amount;
+              const deductionsTotal = Math.max(0, gross - net);
+              const meta = STATUS_PILL[c.status];
+              return (
+                <article className="rounded-xl border border-border bg-card p-3.5 shadow-sm space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm font-bold text-foreground break-words">{dealLabel(c.deal_id)}</h3>
+                      <p className="text-xs text-muted-foreground mt-0.5 break-words">
+                        {brokerName(c.broker_id)} · {c.role ? ROLE_LABEL[c.role] || c.role : "—"}
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span className="text-sm font-bold text-status-ok tabular-nums whitespace-nowrap">{formatBRL(net)}</span>
+                      <span className={clsx("inline-flex px-2 py-0.5 rounded-full text-xs font-bold border", meta)}>
+                        {STATUS_LABEL[c.status] || c.status}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>Bruto: {formatBRL(gross)}{deductionsTotal > 0 ? ` · Desc.: −${formatBRL(deductionsTotal)}` : ""}</span>
+                    <span>{formatDate(c.created_at)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-border/60">
+                    <Button variant="ghost" size="sm" onClick={() => setSelectedId(c.id)}>
+                      <Eye className="w-4 h-4" aria-hidden="true" /> Detalhes
+                    </Button>
+                  </div>
+                </article>
+              );
+            }}
             columns={[
               {
                 key: "contrato",
-                header: "Contrato / Deal",
+                header: "Contrato / Negócio",
                 cell: (c) => <span className="font-medium text-foreground">{dealLabel(c.deal_id)}</span>,
               },
               {
@@ -374,7 +414,7 @@ export function ComissoesTab() {
               },
               {
                 key: "role",
-                header: "Role",
+                header: "Papel",
                 cell: (c) => <span className="text-muted-foreground">{c.role ? ROLE_LABEL[c.role] || c.role : "—"}</span>,
               },
               {
@@ -588,29 +628,6 @@ export function ComissoesTab() {
           }}
         />
       )}
-    </div>
-  );
-}
-
-function KpiCard({ icon: Icon, label, value, tone, sub }: { icon: typeof DollarSign; label: string; value: string; tone: "warning" | "info" | "ok"; sub?: string }) {
-  const cls =
-    tone === "warning"
-      ? "bg-status-warning-soft text-status-warning border-status-warning/30"
-      : tone === "info"
-      ? "bg-status-info-soft text-status-info border-status-info/30"
-      : "bg-status-ok-soft text-status-ok border-status-ok/30";
-  return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <div className="flex items-start gap-3">
-        <div className={clsx("p-2 rounded-lg border", cls)}>
-          <Icon className="w-5 h-5" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
-          <p className="text-2xl font-bold text-foreground mt-1 truncate">{value}</p>
-          {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-        </div>
-      </div>
     </div>
   );
 }

@@ -124,6 +124,7 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 	r.Use(pkgmw.SetupCORS(pkgconfig.CORSConfig{
 		AllowedOrigins:   origins,
 		AllowedHeaders:   gatewayCORSAllowedHeaders,
+		ExposeHeaders:    []string{"Content-Disposition", "X-Dimob-Warnings"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowCredentials: true,
 	}))

@@ -7,9 +7,10 @@ import {
  Clock,
  Download,
  Filter,
+ MinusCircle,
  Search,
+ Wallet,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
 
 import type { Contract } from "../../contracts/types";
@@ -24,6 +25,7 @@ import { formatCurrency } from "./presentation";
 import { normalizeStatus } from "../../lib/lancamentos/status";
 import { hasNoPayableBalance } from "../../lib/finance/ownerTransferFlow";
 import { ResponsiveTable } from "../../ui/responsive-table";
+import { FinanceKpiCard, type FinanceKpiTone } from "../../components/finance/FinanceKpiCard";
 
 /**
  * Estados de baixa desta conferência. "Sem saldo" é uma categoria própria: o
@@ -48,6 +50,19 @@ type ConciliacaoSectionProps = {
  setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
 };
 
+const formatContractLabel = (contract: Contract | undefined, fallbackId?: string): string => {
+ if (contract) {
+   return contract.display_id || contract.property_title || contract.client || `#${contract.id.slice(0, 8)}`;
+ }
+ return fallbackId ? `#${fallbackId.slice(0, 8)}` : "";
+};
+
+const buildConciliacaoDesc = (base: string, contract: Contract | undefined, fallbackId?: string): string => {
+ const context = contract?.property_title || contract?.client || (fallbackId && !contract ? `#${fallbackId.slice(0, 8)}` : "");
+ const party = contract?.property_title && contract?.client ? contract.client : "";
+ return [base, context, party].filter(Boolean).join(" · ");
+};
+
 export function ConciliacaoSection({
  contracts,
  transactions,
@@ -70,6 +85,7 @@ export function ConciliacaoSection({
   const isCredit = tx.type === 'receita';
   const isDebit = tx.type === 'despesa' || tx.type === 'repasse' || tx.type === 'comissao';
   const valor = isDebit ? -Math.abs(tx.value) : Math.abs(tx.value);
+  const contratoLabel = formatContractLabel(contract, tx.contractId);
 
   const canonicalStatus = normalizeStatus('transaction', tx.status);
   let concStatus: ConciliacaoStatus = 'Aguardando baixa';
@@ -94,10 +110,11 @@ export function ConciliacaoSection({
     id: tx.id,
     data: tx.date,
     tipo: isCredit ? 'Crédito' as const : 'Débito' as const,
-    desc: [tx.description, tx.contractId, contract?.client].filter(Boolean).join(' - '),
+    desc: buildConciliacaoDesc(tx.description || 'Movimentação', contract, tx.contractId),
     subdesc,
     isAlert,
-    contrato: tx.contractId,
+    contrato: contratoLabel,
+    contratoRawId: tx.contractId || '',
     valor,
     status: concStatus,
   };
@@ -106,6 +123,7 @@ export function ConciliacaoSection({
  // Recebimentos de cobranças: entrada de caixa originada pelo charge pago.
  const chargeRows = charges.map(c => {
   const contract = contracts.find(item => item.id === c.contract_id);
+  const contratoLabel = formatContractLabel(contract, c.contract_id);
   const canonicalStatus = normalizeStatus('charge', c.status);
   let concStatus: ConciliacaoStatus = 'Aguardando baixa';
   let subdesc: string | undefined;
@@ -127,10 +145,11 @@ export function ConciliacaoSection({
     id: c.id,
     data: c.paid_at ?? c.due_date,
     tipo: 'Crédito' as const,
-    desc: [c.description, c.contract_id, contract?.client].filter(Boolean).join(' - '),
+    desc: buildConciliacaoDesc(c.description || 'Cobrança', contract, c.contract_id),
     subdesc,
     isAlert,
-    contrato: c.contract_id,
+    contrato: contratoLabel,
+    contratoRawId: c.contract_id || '',
     valor: (c.paid_amount ?? c.total_amount) ?? c.amount,
     status: concStatus,
   };
@@ -139,6 +158,7 @@ export function ConciliacaoSection({
  // Repasses ao proprietário: saída de caixa quando processados.
  const transferRows = transfers.map(t => {
   const contract = contracts.find(c => c.id === t.contract_id);
+  const contratoLabel = formatContractLabel(contract, t.contract_id);
   const canonicalStatus = normalizeStatus('transfer', t.status);
   let concStatus: ConciliacaoStatus = 'Aguardando baixa';
   let subdesc: string | undefined;
@@ -164,10 +184,11 @@ export function ConciliacaoSection({
     id: t.id,
     data: t.processed_at ?? t.approved_at ?? t.created_at,
     tipo: 'Débito' as const,
-    desc: ['Repasse ao proprietário', t.contract_id, contract?.client].filter(Boolean).join(' - '),
+    desc: buildConciliacaoDesc('Repasse ao proprietário', contract, t.contract_id),
     subdesc,
     isAlert: false,
-    contrato: t.contract_id,
+    contrato: contratoLabel,
+    contratoRawId: t.contract_id || '',
     valor: -Math.abs(t.net_amount),
     status: concStatus,
   };
@@ -176,7 +197,7 @@ export function ConciliacaoSection({
  const conciliacaoItems = [...chargeRows, ...transferRows, ...transactionRows]
   .filter(item => {
     const q = conciliacaoSearch.trim().toLocaleLowerCase('pt-BR');
-    return (!q || `${item.desc} ${item.contrato}`.toLocaleLowerCase('pt-BR').includes(q)) &&
+    return (!q || `${item.desc} ${item.contrato} ${item.contratoRawId}`.toLocaleLowerCase('pt-BR').includes(q)) &&
       (conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter);
   })
   .sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''));
@@ -194,59 +215,33 @@ export function ConciliacaoSection({
  const totalCreditos = conciliacaoItems.filter(i => i.valor >= 0).reduce((acc, i) => acc + i.valor, 0);
  const totalDebitos = conciliacaoItems.filter(i => i.valor < 0).reduce((acc, i) => acc + Math.abs(i.valor), 0);
 
- const dynamicStatsConciliacao = [
- { label: "Total de Movimentações", value: totalItems.toString(), highlight: "", color: "" },
- { label: "Baixadas", value: baixados.length.toString(), highlight: `(${pctBaixado}%)`, color: "text-status-ok" },
- { label: "Aguardando baixa", value: pendentes.length.toString(), highlight: "", color: "text-status-warning" },
- { label: "Vencidas", value: vencidos.length.toString(), highlight: "", color: "text-status-critical" },
- { label: "Sem saldo", value: semSaldo.length.toString(), highlight: "", color: "text-status-info" },
- { label: "Encerradas", value: encerrados.length.toString(), highlight: "", color: "text-muted-foreground" },
+ const dynamicStatsConciliacao: Array<{
+  label: string;
+  value: string;
+  subtitle?: string;
+  icon: typeof CheckCircle2;
+  tone: FinanceKpiTone;
+ }> = [
+ { label: "Total de Movimentações", value: totalItems.toString(), icon: Wallet, tone: "default" },
+ { label: "Baixadas", value: baixados.length.toString(), subtitle: `${pctBaixado}% do recorte`, icon: CheckCircle2, tone: "ok" },
+ { label: "Aguardando baixa", value: pendentes.length.toString(), icon: Clock, tone: "warning" },
+ { label: "Vencidas", value: vencidos.length.toString(), icon: AlertCircle, tone: "critical" },
+ { label: "Sem saldo", value: semSaldo.length.toString(), icon: MinusCircle, tone: "info" },
+ { label: "Encerradas", value: encerrados.length.toString(), icon: MinusCircle, tone: "default" },
  ];
 
  return (
  <div className="space-y-6 animate-in fade-in duration-300">
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- <div className="bg-status-ok-soft/50 border border-status-ok/30 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-status-ok-soft rounded-xl shrink-0">
- <CheckCircle2 className="w-5 h-5 text-status-ok" />
- </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Conferência e conciliação de baixas</h3>
- <p className="text-sm text-muted-foreground">
- Organize o estado dos lançamentos internos e utilize "Importar Extrato" para cruzar extratos OFX/CSV quando necessário.<br/>
- Recebimentos, repasses e contas são registrados na área de origem; Contas &amp; encargos persiste a referência de conciliação quando aplicável.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <h2 className="text-2xl font-bold text-foreground">Movimentações por estado de baixa</h2>
- <p className="text-sm text-muted-foreground mt-1">Conferência operacional dos lançamentos internos; para comparação com o extrato bancário, importe o arquivo OFX ou CSV na conciliação.</p>
+ <div className="flex flex-wrap items-center justify-between gap-3">
+ <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+ <CheckCircle2 className="w-4 h-4 shrink-0 text-status-ok" aria-hidden="true" />
+ <span>
+ <strong className="font-semibold text-foreground">Conferência e conciliação de baixas</strong> — use Importar Extrato (OFX/CSV) para cruzar os lançamentos internos com o banco.
+ </span>
  </div>
  <Button
  variant="outline"
+ size="sm"
  onClick={() => {
  const filteredConciliacao = conciliacaoItems.filter(item => {
  const matchesSearch = !conciliacaoSearch ||
@@ -291,32 +286,23 @@ export function ConciliacaoSection({
  <Download className="w-4 h-4" /> Exportar
  </Button>
  </div>
- </motion.div>
- )}
- </AnimatePresence>
 
- <AnimatePresence>
  {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
- {dynamicStatsConciliacao.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm min-w-0">
- <p className="text-sm font-medium text-muted-foreground mb-2 truncate">{stat.label}</p>
- <div className="flex items-baseline gap-2 min-w-0">
- <h3 className={clsx("text-3xl font-bold leading-tight break-words", stat.color || "text-foreground")}>{stat.value}</h3>
- {stat.highlight && <span className={clsx("text-sm font-medium whitespace-nowrap", stat.color)}>{stat.highlight}</span>}
- </div>
- </div>
- ))}
- </div>
- </motion.div>
+  <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6 gap-3">
+   {dynamicStatsConciliacao.map((stat) => (
+    <FinanceKpiCard
+     key={stat.label}
+     icon={stat.icon}
+     label={stat.label}
+     value={stat.value}
+     subtitle={stat.subtitle}
+     tone={stat.tone}
+     emphasizeValue={stat.tone !== "default"}
+     valueAs="h3"
+    />
+   ))}
+  </div>
  )}
- </AnimatePresence>
 
  <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
  <div className="p-5 border-b border-border space-y-4">
@@ -366,13 +352,13 @@ export function ConciliacaoSection({
   data={conciliacaoItems.filter(item => {
   const matchesSearch = !conciliacaoSearch ||
   item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
-  item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase());
+  item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
+  item.contratoRawId.toLowerCase().includes(conciliacaoSearch.toLowerCase());
   const matchesStatus = conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter;
   return matchesSearch && matchesStatus;
   })}
   caption="Movimentações por estado de baixa"
   getRowKey={(item) => item.id}
-  forceLayout="table"
   empty={
    <EmptyState
    icon={Search}
@@ -380,11 +366,45 @@ export function ConciliacaoSection({
    className="border-none bg-transparent my-6"
    />
   }
+  mobileCard={(item) => (
+   <article className="rounded-xl border border-border bg-card p-3.5 shadow-sm space-y-2.5">
+    <div className="flex items-start justify-between gap-3">
+     <div className="min-w-0 flex-1 space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+       <span className={clsx(
+        "px-2 py-0.5 text-micro font-bold uppercase tracking-wider rounded-md border",
+        item.tipo === 'Crédito' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-status-critical/20"
+       )}>
+        {item.tipo}
+       </span>
+       <span className="text-xs text-muted-foreground">{formatISODateBR(item.data)}</span>
+       {item.contrato && (
+        <span className="px-2 py-0.5 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md">
+         {item.contrato}
+        </span>
+       )}
+      </div>
+      <p className="text-sm font-medium text-foreground break-words">{item.desc}</p>
+      {item.subdesc && (
+       <p className={clsx("text-xs", item.isAlert ? "text-status-critical font-medium" : "text-muted-foreground")}>
+        {item.subdesc}
+       </p>
+      )}
+     </div>
+     <div className="flex flex-col items-end gap-1 shrink-0">
+      <span className={clsx("text-sm font-bold tabular-nums whitespace-nowrap", item.valor >= 0 ? "text-status-ok" : "text-status-critical")}>
+       {item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`}
+      </span>
+      <span className="text-caption font-medium text-muted-foreground">{item.status}</span>
+     </div>
+    </div>
+   </article>
+  )}
   columns={[
    {
     key: "data",
     header: "Data",
-    cell: (item) => <span className="text-sm font-medium text-foreground">{formatISODateBR(item.data)}</span>,
+    cell: (item) => <span className="text-sm font-medium text-foreground whitespace-nowrap">{formatISODateBR(item.data)}</span>,
    },
    {
     key: "tipo",
@@ -415,10 +435,12 @@ export function ConciliacaoSection({
    {
     key: "contrato",
     header: "Contrato",
-    cell: (item) => (
-     <span className="px-2.5 py-1 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md">
+    cell: (item) => item.contrato ? (
+     <span className="inline-flex px-2.5 py-1 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md whitespace-nowrap">
       {item.contrato}
      </span>
+    ) : (
+     <span className="text-xs text-muted-foreground">—</span>
     ),
    },
    {
@@ -465,13 +487,6 @@ export function ConciliacaoSection({
    },
   ]}
  />
- {conciliacaoItems.length === 0 && (
- <EmptyState
- icon={Search}
- message="Nenhuma movimentação para conferir."
- className="border-none bg-transparent my-6"
- />
- )}
  </div>
 
  <div className="p-6 border-t border-border bg-muted/80 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -1,3 +1,4 @@
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { PageHeader } from "../ui/page-header";
 import { useCallback, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -139,25 +140,24 @@ export function Inadimplencia() {
   }, [list, openCases, overdue, overview]);
 
   return (
-    <div className="flex flex-col h-full bg-muted/50 font-sans relative overflow-hidden">
-      <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
-        <PageHeader
-          title="Inadimplência"
-          description="Cobranças, garantias e processos judiciais com dados do servidor"
-        >
-          {canProcess ? (
-            <Button onClick={handleProcess} loading={processing} loadingText="Processando...">
-              Processar Inadimplência
-            </Button>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Seu perfil não tem <strong>delinquency:run</strong>: a tela está em modo somente leitura.
-            </p>
-          )}
-        </PageHeader>
-      </div>
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 font-sans">
+      <FinanceAreaNav />
+      <PageHeader
+        title="Inadimplência"
+        description="Cobranças, garantias e processos judiciais com dados do servidor"
+      >
+        {canProcess ? (
+          <Button onClick={handleProcess} loading={processing} loadingText="Processando...">
+            Processar Inadimplência
+          </Button>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Seu perfil não tem <strong>delinquency:run</strong>: a tela está em modo somente leitura.
+          </p>
+        )}
+      </PageHeader>
 
-      <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-8">
+      <div className="space-y-6">
         <AnimatePresence>
           {!focusMode && (
             <motion.div

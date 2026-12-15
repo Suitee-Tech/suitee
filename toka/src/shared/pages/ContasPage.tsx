@@ -27,7 +27,7 @@ export default function ContasPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
       <FinanceAreaNav />
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">

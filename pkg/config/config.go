@@ -80,6 +80,7 @@ type CORSConfig struct {
 	AllowedOrigins   []string
 	AllowedMethods   []string
 	AllowedHeaders   []string
+	ExposeHeaders    []string
 	AllowCredentials bool
 }
 
