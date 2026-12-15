@@ -200,7 +200,7 @@ export function Onboarding() {
 
   return (
     <Form {...form}>
-      <div className="min-h-screen bg-muted flex flex-col font-sans">
+      <div className="min-h-screen w-full overflow-x-hidden bg-muted flex flex-col font-sans">
         <div className="flex items-center justify-between px-6 lg:px-10 py-5 bg-card border-b border-border">
           <div className="flex items-center gap-2 text-foreground">
             <img src={suiteeLogo} alt="suitee Logo" className="h-6 object-contain" />
@@ -304,7 +304,7 @@ export function Onboarding() {
                       name="address.street"
                       label="Rua / Logradouro"
                       required
-                      className="col-span-2"
+                      className="sm:col-span-2"
                     />
                   </div>
 
@@ -320,7 +320,7 @@ export function Onboarding() {
                       control={form.control}
                       name="address.complement"
                       label="Complemento"
-                      className="col-span-2"
+                      className="sm:col-span-2"
                     />
                   </div>
 

@@ -300,4 +300,44 @@ describe("useMessages", () => {
     expect(result.current.messages.filter((m) => m.id === "msg-real-att")).toHaveLength(1);
     expect(result.current.messages.filter((m) => m.id.startsWith("temp-"))).toHaveLength(0);
   });
+
+  it("repete uma vez o fetch inicial quando abortado e sinaliza messagesError em falha persistente", async () => {
+    const abortErr = Object.assign(new Error("canceled"), { code: "ERR_CANCELED" });
+    const recoveredMsg = {
+      id: "msg-rec",
+      channel_id: "ch-1",
+      tenant_id: "comp-1",
+      sender_id: "user-2",
+      sender_name: "Carlos Corretor",
+      content: "Olá Carlos, alinhamento E2E!",
+      content_type: "text" as const,
+      sent_at: "2026-12-03T10:00:00Z",
+    };
+
+    mocks.getMessages
+      .mockRejectedValueOnce(abortErr)
+      .mockResolvedValueOnce({ messages: [recoveredMsg] });
+
+    const { result, unmount } = renderHook(() => useMessages());
+    await waitFor(() => {
+      expect(result.current.isLoadingMessages).toBe(false);
+      expect(result.current.messages).toHaveLength(1);
+    });
+    expect(result.current.messagesError).toBe(false);
+    expect(mocks.getMessages).toHaveBeenCalledTimes(2);
+    unmount();
+
+    vi.clearAllMocks();
+    mocks.listChannels.mockResolvedValue([
+      { id: "ch-1", type: "direct", name: "Carlos", status: "active", participants: [], updated_at: "2026-12-03T10:00:00Z" },
+    ]);
+    mocks.getMessages.mockRejectedValue(abortErr);
+
+    const { result: errResult } = renderHook(() => useMessages());
+    await waitFor(() => {
+      expect(errResult.current.isLoadingMessages).toBe(false);
+      expect(errResult.current.messagesError).toBe(true);
+    });
+    expect(errResult.current.messages).toHaveLength(0);
+  });
 });

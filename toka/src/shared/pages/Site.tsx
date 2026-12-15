@@ -244,6 +244,12 @@ export function Site() {
       queryClient.setQueryData(["site", "me", currentCompanyId], data);
       void queryClient.invalidateQueries({ queryKey: ["site", "readiness", currentCompanyId] });
       hydrate(data);
+      if (enabled) {
+        // O backfill da vitrine roda em background no toca-sites; revalida brevemente depois.
+        window.setTimeout(() => {
+          void queryClient.invalidateQueries({ queryKey: ["site", "me", currentCompanyId] });
+        }, 1500);
+      }
       toast.success(enabled ? "Site de imóveis atualizado." : "Site de imóveis desligado.");
     },
     onError: (error) => {
@@ -316,6 +322,9 @@ export function Site() {
     onSuccess: () => {
       toast.success("Sincronização da vitrine iniciada.");
       void queryClient.invalidateQueries({ queryKey: ["site", "me", currentCompanyId] });
+      window.setTimeout(() => {
+        void queryClient.invalidateQueries({ queryKey: ["site", "me", currentCompanyId] });
+      }, 1500);
     },
     onError: (error) => notifyApiError(error, { context: "Sincronizar vitrine" }),
   });
@@ -479,11 +488,18 @@ export function Site() {
       ) : null}
 
       {stats ? (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Metric icon={<Eye className="size-4" aria-hidden="true" />} label="Visualizações (7d)" value={stats.views_7d} />
-          <Metric icon={<Users className="size-4" aria-hidden="true" />} label="Leads (7d)" value={stats.leads_7d} />
-          <Metric icon={<Building2 className="size-4" aria-hidden="true" />} label="Imóveis publicados" value={stats.published_listings} />
-          <Metric icon={<Globe className="size-4" aria-hidden="true" />} label="Imóveis na vitrine" value={stats.total_listings} />
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Metric icon={<Eye className="size-4" aria-hidden="true" />} label="Visualizações (7d)" value={stats.views_7d} />
+            <Metric icon={<Users className="size-4" aria-hidden="true" />} label="Leads (7d)" value={stats.leads_7d} />
+            <Metric icon={<Building2 className="size-4" aria-hidden="true" />} label="Imóveis publicados" value={stats.published_listings} />
+            <Metric icon={<Globe className="size-4" aria-hidden="true" />} label="Imóveis na vitrine" value={stats.total_listings} />
+          </div>
+          {!overview.data?.site?.enabled && (
+            <p className="rounded-xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
+              Os contadores acima refletem a vitrine pública. Ative a chave <strong className="text-foreground">Site de imóveis ativo</strong> e salve para publicar os imóveis com status Anunciado.
+            </p>
+          )}
         </div>
       ) : null}
 

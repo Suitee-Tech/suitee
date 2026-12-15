@@ -98,20 +98,20 @@ export function RentalListView({
  >
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
  {perms.chargesWrite && (
- <Button variant="outline" onClick={handleHeaderConfigurarPlano} className="flex-1 sm:flex-none"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Plano financeiro</span></Button>
+ <Button variant="outline" onClick={handleHeaderConfigurarPlano} aria-label="Plano financeiro" title="Plano financeiro" className="flex-1 sm:flex-none"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Plano financeiro</span></Button>
  )}
  {perms.chargesWrite && (
- <Button variant="outline" onClick={handleHeaderRegistrarConta} className="flex-1 sm:flex-none"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Vincular conta</span></Button>
+ <Button variant="outline" onClick={handleHeaderRegistrarConta} aria-label="Vincular conta" title="Vincular conta" className="flex-1 sm:flex-none"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Vincular conta</span></Button>
  )}
  {perms.financeWrite && (
- <Button variant="outline" onClick={handleHeaderGerarRepasse} className="flex-1 sm:flex-none"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Preparar repasse</span></Button>
+ <Button variant="outline" onClick={handleHeaderGerarRepasse} aria-label="Preparar repasse" title="Preparar repasse" className="flex-1 sm:flex-none"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Preparar repasse</span></Button>
  )}
- <Button onClick={handleHeaderNovoContrato} className="flex-1 sm:flex-none"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></Button>
+ <Button onClick={handleHeaderNovoContrato} aria-label="Novo Contrato" title="Novo Contrato" className="flex-1 sm:flex-none"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></Button>
  </div>
  </PageHeader>
  </div>
 
- <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
+ <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-6 sm:space-y-8">
  {/* KPIs */}
  <AnimatePresence>
  {!focusMode && (
@@ -120,6 +120,7 @@ export function RentalListView({
  animate={{ opacity: 1, height: "auto" }}
  exit={{ opacity: 0, height: 0 }}
  transition={{ duration: 0.3, ease: "easeInOut" }}
+ className="overflow-hidden"
  >
  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
@@ -149,7 +150,7 @@ export function RentalListView({
  <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col">
  {/* Filters */}
  <div className="p-4 border-b border-border flex flex-wrap gap-3 sm:gap-4 items-center justify-between bg-muted/50">
- <div className="relative flex-1 min-w-full sm:min-w-[240px] max-w-md">
+ <div className="relative w-full min-w-0 sm:w-auto sm:flex-1 sm:min-w-[240px] max-w-md">
  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
  <input
    type="text"
@@ -270,6 +271,7 @@ export function RentalListView({
      {
        key: "tipo",
        header: "Tipo",
+       hideOnMobile: true,
        cell: (contract) => (
          <div className={clsx(
            "w-8 h-8 rounded-lg flex items-center justify-center",
@@ -314,6 +316,7 @@ export function RentalListView({
      {
        key: "indice",
        header: "Índice/Cond.",
+       hideOnMobile: true,
        cell: (contract) => (
          <div className="flex items-center gap-1.5">
            <span className="text-xs font-bold text-foreground">{contract.adjust_index || contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
@@ -324,6 +327,7 @@ export function RentalListView({
      {
        key: "reajuste",
        header: "Prox. Reajuste",
+       hideOnMobile: true,
        cell: (contract) => <span className="text-sm text-muted-foreground">{formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span>,
      },
      {

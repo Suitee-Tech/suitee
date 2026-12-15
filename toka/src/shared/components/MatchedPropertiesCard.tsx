@@ -65,7 +65,7 @@ export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: Ma
         </div>
         {!loading && data && data.length > 0 && (
           <span className="text-caption text-muted-foreground tabular-nums">
-            {data.length} match{data.length === 1 ? "" : "es"}
+            {data.length} {data.length === 1 ? "imóvel compatível" : "imóveis compatíveis"}
           </span>
         )}
       </header>

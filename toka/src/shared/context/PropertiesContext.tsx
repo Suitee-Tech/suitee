@@ -365,6 +365,7 @@ export function PropertiesProvider({
           const createdProp = mapPropertyDtoToProperty(responseData);
 
           setProperties((prev) => prev.map((p) => (p.id === tempId ? createdProp : p)));
+          void queryClient.invalidateQueries({ queryKey: ["site"] });
 
           if (onPropertyCreated) {
             try {
@@ -664,6 +665,7 @@ export function PropertiesProvider({
               : [updatedProperty, ...prev];
           });
           reconcilePropertyQueryCaches(queryClient, companyId, responseData, updatedProperty);
+          void queryClient.invalidateQueries({ queryKey: ["site"] });
           return updatedProperty;
         } catch (err) {
           if (!isCurrent()) return null;

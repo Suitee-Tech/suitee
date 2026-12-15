@@ -366,7 +366,7 @@ function PrevisibilidadeSection({
       </div>
 
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-border bg-muted/40 flex items-center justify-between">
+        <div className="p-4 sm:p-5 border-b border-border bg-muted/40 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-base font-bold text-foreground flex items-center gap-2">
             <Calendar className="w-5 h-5 text-primary-600" />
             Calendário de cobranças
@@ -807,7 +807,7 @@ function VistoriasSection({
       </div>
 
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-border bg-muted/40 flex items-center justify-between">
+        <div className="p-4 sm:p-5 border-b border-border bg-muted/40 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-base font-bold text-foreground flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-primary-600" />
             Vistorias agendadas e concluídas

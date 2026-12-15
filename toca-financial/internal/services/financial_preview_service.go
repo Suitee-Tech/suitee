@@ -454,7 +454,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 	s.appendCommissionPreview(out, d.Value, plan)
 	s.computeTotals(out)
 	s.buildEconomicComposition(out, d.Value)
-	out.Notes = append(out.Notes, "Sem gateway de pagamento — cobranças são criadas em PENDING e quitadas manualmente.")
+	out.Notes = append(out.Notes, "Sem gateway de pagamento — cobranças são criadas como pendentes e quitadas manualmente.")
 	return out, nil
 }
 

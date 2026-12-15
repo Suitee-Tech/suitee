@@ -515,9 +515,9 @@ export function FiscalReports() {
 
                   {dimobReady && (
                     <dl className="mt-4 space-y-1 text-xs">
-                      <div className="flex gap-1.5">
-                        <dt className="text-muted-foreground">Declarante:</dt>
-                        <dd className="font-medium text-foreground truncate">
+                      <div className="flex flex-wrap gap-x-1.5 gap-y-0.5 min-w-0">
+                        <dt className="text-muted-foreground shrink-0">Declarante:</dt>
+                        <dd className="font-medium text-foreground min-w-0 break-words">
                           {dimobStatus?.declarante_cnpj
                             ? `${dimobStatus.declarante_nome || "—"} · ${dimobStatus.declarante_cnpj}`
                             : "não informada"}
@@ -617,12 +617,12 @@ export function FiscalReports() {
                               className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground font-mono"
                             />
                           )}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 gap-2">
                             <NativeSelect
                               aria-label="Situação especial"
                               value={situacaoCodigo}
                               onChange={(e) => setSituacaoCodigo(e.target.value)}
-                              className="h-8 rounded-lg border border-border bg-card px-2 text-xs text-foreground"
+                              className="h-8 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"
                             >
                               {SITUACAO_ESPECIAL_OPTIONS.map((opt) => (
                                 <option key={opt.value} value={opt.value}>

@@ -104,7 +104,7 @@ export function DelinquencyKpis({
       <div className="bg-card rounded-xl border border-border shadow-sm p-5">
         <div className="flex items-center gap-2 mb-4">
           <Clock className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
-          <h3 className="text-sm font-bold text-foreground">Aging da carteira em atraso</h3>
+          <h3 className="text-sm font-bold text-foreground">Faixas de atraso da carteira</h3>
         </div>
         {aging.length === 0 ? (
           loading ? (

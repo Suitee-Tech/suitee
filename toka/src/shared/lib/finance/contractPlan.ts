@@ -98,3 +98,129 @@ export function summarizeContractPlan(charges: readonly Charge[] = []): Contract
   totals.emitted = totals.received + totals.open;
   return totals;
 }
+
+export type RentalChargeFilter = "all" | "open" | "overdue" | "paid";
+export type RentalChargeSectionKey = "overdue" | "open" | "paid" | "closed";
+
+export interface RentalChargeCounts {
+  all: number;
+  open: number;
+  overdue: number;
+  paid: number;
+}
+
+export interface RentalChargeSection {
+  key: RentalChargeSectionKey;
+  label: string;
+  charges: Charge[];
+}
+
+export interface OrganizedRentalCharges {
+  counts: RentalChargeCounts;
+  sections: RentalChargeSection[];
+  items: Charge[];
+}
+
+const ISO_DAY_PREFIX = /^\d{4}-\d{2}-\d{2}$/;
+
+function chargeDueSortKey(charge: Pick<Charge, "due_date" | "reference_month">): string {
+  const day = charge.due_date?.trim().slice(0, 10) ?? "";
+  if (ISO_DAY_PREFIX.test(day)) return day;
+
+  const ref = charge.reference_month?.trim() ?? "";
+  if (ref) return `${ref}-99`;
+
+  return "9999-99-99";
+}
+
+function classifyChargeSection(status: string): RentalChargeSectionKey {
+  const normalized = normalizeChargeStatus(status);
+  if (normalized === "OVERDUE") return "overdue";
+  if (normalized === "PAID") return "paid";
+  if (normalized === "CANCELLED" || normalized === "REVERSED") return "closed";
+  return "open";
+}
+
+/**
+ * Ordena cobranças de locação em ordem cronológica determinística de
+ * vencimento (e competência/descrição/id no desempate) para evitar listagens
+ * em ordem arbitrária de atualização no banco.
+ */
+export function sortRentalChargesChronologically(charges: readonly Charge[] = []): Charge[] {
+  return [...charges].sort((a, b) => {
+    const dueCmp = chargeDueSortKey(a).localeCompare(chargeDueSortKey(b));
+    if (dueCmp !== 0) return dueCmp;
+
+    const refA = a.reference_month?.trim() || "9999-99";
+    const refB = b.reference_month?.trim() || "9999-99";
+    const refCmp = refA.localeCompare(refB);
+    if (refCmp !== 0) return refCmp;
+
+    const descCmp = (a.description || a.type || "").localeCompare(b.description || b.type || "");
+    if (descCmp !== 0) return descCmp;
+
+    return (a.id || "").localeCompare(b.id || "");
+  });
+}
+
+const SECTION_META: ReadonlyArray<{ key: RentalChargeSectionKey; label: string }> = [
+  { key: "overdue", label: "Em atraso" },
+  { key: "open", label: "Em aberto" },
+  { key: "paid", label: "Pagas" },
+  { key: "closed", label: "Canceladas e reversadas" },
+];
+
+const FILTER_SECTIONS: Record<RentalChargeFilter, ReadonlyArray<RentalChargeSectionKey>> = {
+  all: ["overdue", "open", "paid", "closed"],
+  open: ["overdue", "open"],
+  overdue: ["overdue"],
+  paid: ["paid"],
+};
+
+/**
+ * Agrupa e ordena cobranças da locação por prioridade operacional
+ * (em atraso → em aberto → pagas → canceladas) mantendo ordem cronológica
+ * crescente dentro de cada grupo.
+ */
+export function organizeRentalCharges(
+  charges: readonly Charge[] = [],
+  filter: RentalChargeFilter = "all",
+): OrganizedRentalCharges {
+  const buckets: Record<RentalChargeSectionKey, Charge[]> = {
+    overdue: [],
+    open: [],
+    paid: [],
+    closed: [],
+  };
+
+  for (const charge of charges) {
+    buckets[classifyChargeSection(charge.status)].push(charge);
+  }
+
+  const counts: RentalChargeCounts = {
+    all: charges.length,
+    open: buckets.overdue.length + buckets.open.length,
+    overdue: buckets.overdue.length,
+    paid: buckets.paid.length,
+  };
+
+  const allowedKeys = new Set<RentalChargeSectionKey>(FILTER_SECTIONS[filter]);
+  const sections: RentalChargeSection[] = [];
+
+  for (const meta of SECTION_META) {
+    if (!allowedKeys.has(meta.key)) continue;
+    const raw = buckets[meta.key];
+    if (raw.length === 0) continue;
+    sections.push({
+      key: meta.key,
+      label: meta.label,
+      charges: sortRentalChargesChronologically(raw),
+    });
+  }
+
+  return {
+    counts,
+    sections,
+    items: sections.flatMap((section) => section.charges),
+  };
+}

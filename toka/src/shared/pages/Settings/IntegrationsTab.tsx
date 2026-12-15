@@ -506,13 +506,18 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
           </div>
           <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-3 rounded-xl border border-status-warning/30">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <p className="text-xs">Nunca compartilhe sua chave API publicamente. Ao regenerar, todas as integrações existentes precisarao ser atualizadas.</p>
+            <p className="text-xs">Nunca compartilhe sua chave API publicamente. Ao regenerar, todas as integrações existentes precisarão ser atualizadas.</p>
           </div>
         </div>
       </SectionCard>
 
       {Object.entries(integrationsByCategory).map(([category, ints], catIdx) => (
-        <SectionCard key={category} title={category} subtitle={`${ints.length} integrações disponíveis`} delay={0.05 * (catIdx + 1)}>
+        <SectionCard
+          key={category}
+          title={category}
+          subtitle={`${ints.length} ${ints.length === 1 ? "integração disponível" : "integrações disponíveis"}`}
+          delay={0.05 * (catIdx + 1)}
+        >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {ints.map((int) => {
               const Icon = getIntIcon(int.icon);

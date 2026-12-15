@@ -40,7 +40,7 @@ export function WeeklyHoursGrid(props: {
 
   return (
     <div className="space-y-2">
-      <div className="text-xs text-muted-foreground">Timezone: {timezone}</div>
+      <div className="text-xs text-muted-foreground">Fuso horário: {timezone}</div>
       <div className="grid grid-cols-1 gap-2">
         {DAYS.map((d) => {
           const enabled = !!windows[d.key];

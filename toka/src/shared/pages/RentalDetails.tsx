@@ -68,6 +68,7 @@ import type { Contract } from "../contracts/types";
 import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia, formatISODateBR } from "../utils/format";
 import { availableChargeActions, mapChargeStatus } from "../utils/charge";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
+import { organizeRentalCharges, type RentalChargeFilter } from "../lib/finance/contractPlan";
 import { getOwnerTransferPresentation, type OwnerTransferDisplayStatus } from "../lib/finance/ownerTransferFlow";
 import { notifyApiError } from "../services/errorToast";
 
@@ -96,6 +97,7 @@ export function RentalDetails() {
   const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
   const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
   const [processingTransferId, setProcessingTransferId] = useState<string | null>(null);
+  const [chargeFilter, setChargeFilter] = useState<RentalChargeFilter>("all");
 
   const rentalQuery = useQuery({
     queryKey: rentalQueryKey(id ?? "", tenantId),
@@ -127,6 +129,11 @@ export function RentalDetails() {
     enabled: Boolean(rental?.id),
     staleTime: 30_000,
   });
+
+  const organizedCharges = useMemo(
+    () => organizeRentalCharges(chargesQuery.data ?? [], chargeFilter),
+    [chargesQuery.data, chargeFilter],
+  );
 
   const ticketsQuery = useQuery({
     queryKey: ["rentals", tenantId ?? "no-tenant", id, "maintenance"],
@@ -286,9 +293,9 @@ export function RentalDetails() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-muted overflow-auto">
+    <div className="flex flex-col h-full bg-muted overflow-y-auto overflow-x-hidden min-w-0">
       {confirmationDialog}
-      <div className="px-6 pt-4 lg:px-8">
+      <div className="px-4 sm:px-6 pt-4 lg:px-8">
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
@@ -303,7 +310,7 @@ export function RentalDetails() {
           </BreadcrumbList>
         </Breadcrumb>
       </div>
-      <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
+      <div className="flex-none px-4 sm:px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Button variant="ghost" size="icon" onClick={() => navigate(-1)} className="shrink-0" aria-label="Voltar">
@@ -331,9 +338,9 @@ export function RentalDetails() {
         </div>
       </div>
 
-      <div className="flex-1 p-6 lg:p-8">
-        <div className="max-w-6xl mx-auto space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">
+        <div className="max-w-6xl mx-auto space-y-6 min-w-0">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 min-w-0">
             <ParticipantCard
               icon={UserCheck}
               accent="text-status-info"
@@ -363,7 +370,7 @@ export function RentalDetails() {
             />
           </div>
 
-          <div className="bg-card rounded-2xl border border-border p-5 grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-card rounded-2xl border border-border p-4 sm:p-5 grid grid-cols-2 md:grid-cols-4 gap-4 min-w-0">
             <Fact icon={Calendar} label="Início" value={startFmt} />
             <Fact icon={Calendar} label="Fim previsto" value={endFmt} />
             <Fact icon={DollarSign} label="Aluguel mensal" value={formatCurrencyBRL0(monthlyValue)} />
@@ -372,31 +379,104 @@ export function RentalDetails() {
             )}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-card rounded-2xl border border-border p-5">
-              <h3 className="text-base font-bold text-foreground flex items-center gap-2 mb-4">
-                <Wallet className="w-4 h-4 text-primary" /> Cobranças
-              </h3>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
+            <div className="bg-card rounded-2xl border border-border p-4 sm:p-5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-primary" /> Cobranças
+                </h3>
+                {charges.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar cobranças">
+                    {(
+                      [
+                        { key: "all", label: `Todas (${organizedCharges.counts.all})`, show: true },
+                        { key: "open", label: `Em aberto (${organizedCharges.counts.open})`, show: true },
+                        { key: "overdue", label: `Atrasadas (${organizedCharges.counts.overdue})`, show: organizedCharges.counts.overdue > 0 },
+                        { key: "paid", label: `Pagas (${organizedCharges.counts.paid})`, show: true },
+                      ] as const
+                    )
+                      .filter((pill) => pill.show)
+                      .map((pill) => {
+                        const active = chargeFilter === pill.key;
+                        const activeClass =
+                          pill.key === "overdue"
+                            ? "bg-status-critical-soft text-status-critical border-status-critical/30"
+                            : "bg-primary text-primary-foreground border-primary";
+                        return (
+                          <button
+                            key={pill.key}
+                            type="button"
+                            onClick={() => setChargeFilter(pill.key)}
+                            aria-pressed={active}
+                            className={clsx(
+                              "px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors",
+                              active
+                                ? activeClass
+                                : "bg-background text-muted-foreground border-border hover:text-foreground",
+                            )}
+                          >
+                            {pill.label}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
               {chargesQuery.isLoading ? (
                 <p className="text-sm text-muted-foreground">Carregando…</p>
               ) : charges.length === 0 ? (
                 <EmptyState icon={Wallet} message="Sem cobranças geradas ainda." />
+              ) : organizedCharges.sections.length === 0 ? (
+                <div className="py-8 text-center space-y-2">
+                  <p className="text-sm text-muted-foreground">Nenhuma cobrança encontrada neste filtro.</p>
+                  <Button variant="outline" size="sm" onClick={() => setChargeFilter("all")}>
+                    Ver todas as cobranças
+                  </Button>
+                </div>
               ) : (
-                <ul className="space-y-2 max-h-[420px] overflow-y-auto">
-                  {charges.map((charge) => {
-                    const status = mapChargeStatus(charge.status);
-                    const actions = availableChargeActions(charge.status);
-                    return (
-                      <li key={charge.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-foreground truncate">{charge.description || charge.type}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {/* Vencimento é dia do calendário (gravado em UTC): formatar
-                                no fuso local mostrava 09/10 para a cobrança de 10/10. */}
-                            Vence: {formatISODateBR(charge.due_date) || "—"}
-                          </p>
+                <div className="space-y-4 max-h-[420px] overflow-y-auto pr-0.5">
+                  {organizedCharges.sections.map((section) => (
+                    <div key={section.key} className="space-y-2">
+                      {organizedCharges.sections.length > 1 && (
+                        <div className="flex items-center justify-between px-1">
+                          <span
+                            className={clsx(
+                              "text-xs font-bold uppercase tracking-wide",
+                              section.key === "overdue" ? "text-status-critical" : "text-muted-foreground",
+                            )}
+                          >
+                            {section.label}
+                          </span>
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            {section.charges.length}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                      )}
+                      <ul className="space-y-2">
+                        {section.charges.map((charge) => {
+                          const status = mapChargeStatus(charge.status);
+                          const actions = availableChargeActions(charge.status);
+                          const displayAmount = charge.total_amount || charge.amount || 0;
+                          return (
+                            <li key={charge.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-3 rounded-xl border border-border bg-background/50 min-w-0">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold text-foreground break-words sm:truncate">{charge.description || charge.type}</p>
+                                <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  {charge.reference_month && (
+                                    <span>{formatCompetencia(charge.reference_month)} ·</span>
+                                  )}
+                                  {/* Vencimento é dia do calendário (gravado em UTC): formatar
+                                      no fuso local mostrava 09/10 para a cobrança de 10/10. */}
+                                  <span>Vence: {formatISODateBR(charge.due_date) || "—"}</span>
+                                  {displayAmount > 0 && (
+                                    <>
+                                      <span>·</span>
+                                      <span className="font-semibold text-foreground">{formatCurrencyBRL(displayAmount)}</span>
+                                    </>
+                                  )}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:shrink-0">
                           <span
                             className={clsx(
                               "px-2 py-0.5 text-xs font-bold rounded-full",
@@ -427,17 +507,22 @@ export function RentalDetails() {
                             </Button>
                           )}
                         </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
 
-            <div className="bg-card rounded-2xl border border-border p-5">
-              <h3 className="text-base font-bold text-foreground flex items-center gap-2 mb-4">
-                <Wrench className="w-4 h-4 text-primary" /> Manutenção
-                <Link className="ml-auto text-label text-primary" to={`/manutencao?contrato=${encodeURIComponent(rental.contract_id)}`}>Novo chamado</Link>
+            <div className="bg-card rounded-2xl border border-border p-4 sm:p-5 min-w-0">
+              <h3 className="text-base font-bold text-foreground flex flex-wrap items-center justify-between gap-2 mb-4">
+                <span className="flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-primary" /> Manutenção
+                </span>
+                <Link className="text-label text-primary" to={`/manutencao?contrato=${encodeURIComponent(rental.contract_id)}`}>Novo chamado</Link>
               </h3>
               {ticketsQuery.isLoading ? (
                 <p className="text-sm text-muted-foreground">Carregando…</p>
@@ -446,7 +531,7 @@ export function RentalDetails() {
               ) : (
                 <ul className="space-y-2 max-h-[420px] overflow-y-auto">
                   {tickets.map((t) => (
-                    <li key={t.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                    <li key={t.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-3 rounded-xl border border-border bg-background/50 min-w-0">
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-foreground truncate">{t.category || "Manutenção"}</p>
                         <p className="text-xs text-muted-foreground line-clamp-1">{t.description || "—"}</p>
@@ -472,9 +557,9 @@ export function RentalDetails() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="bg-card rounded-2xl border border-border p-5">
-              <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0">
+            <div className="bg-card rounded-2xl border border-border p-4 sm:p-5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Droplet className="w-4 h-4 text-primary" /> Contas de Consumo
                 </h3>
@@ -491,7 +576,7 @@ export function RentalDetails() {
               ) : (
                 <ul className="space-y-2 max-h-[420px] overflow-y-auto">
                   {utilityAccounts.map((account) => (
-                    <li key={account.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                    <li key={account.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-3 rounded-xl border border-border bg-background/50 min-w-0">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="w-9 h-9 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
                           {utilityTypeIcon(account.type)}
@@ -509,7 +594,7 @@ export function RentalDetails() {
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center justify-between sm:justify-end gap-2 sm:shrink-0">
                         <span className="text-sm font-bold text-foreground">
                           {formatCurrencyBRL((account.estimated_amount_cents || 0) / 100)}
                         </span>
@@ -544,7 +629,7 @@ export function RentalDetails() {
               )}
             </div>
 
-            <div className="bg-card rounded-2xl border border-border p-5">
+            <div className="bg-card rounded-2xl border border-border p-4 sm:p-5 min-w-0">
               <h3 className="text-base font-bold text-foreground flex items-center gap-2 mb-4">
                 <Banknote className="w-4 h-4 text-primary" /> Repasses ao Proprietário
               </h3>
@@ -558,12 +643,12 @@ export function RentalDetails() {
                     const presentation = getOwnerTransferPresentation(transfer);
                     const badge = transferStatusBadge(presentation.status);
                     return (
-                      <li key={transfer.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                      <li key={transfer.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-3 rounded-xl border border-border bg-background/50 min-w-0">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold text-foreground truncate">{formatCompetencia(transfer.reference_month)}</p>
                           <p className="text-xs text-muted-foreground">Líquido: {formatCurrencyBRL(transfer.net_amount || 0)}</p>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:shrink-0">
                           <span className={clsx("px-2 py-0.5 text-xs font-bold rounded-full", badge.cls)}>{badge.label}</span>
                           {presentation.action === "approve" && canApproveTransfer && (
                             <Button
@@ -616,13 +701,13 @@ export function RentalDetails() {
             </div>
           </div>
 
-          <div className="bg-card rounded-2xl border border-border p-5">
-            <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="bg-card rounded-2xl border border-border p-4 sm:p-5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <Bell className="w-4 h-4 text-primary" /> Régua de Lembretes
               </h3>
               {canWrite && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button variant="outline" size="sm" onClick={() => runReminders.mutate()} disabled={runReminders.isPending}>
                     <Play className="w-3.5 h-3.5" /> Executar lembretes
                   </Button>
@@ -641,14 +726,14 @@ export function RentalDetails() {
             ) : (
               <ul className="space-y-2">
                 {reminderRules.map((rule) => (
-                  <li key={rule.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                  <li key={rule.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 p-3 rounded-xl border border-border bg-background/50 min-w-0">
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-foreground truncate">{rule.name}</p>
                       <p className="text-xs text-muted-foreground truncate">
                         {reminderTriggerLabel(rule)} · {rule.channels.join(", ")}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:shrink-0">
                       <span
                         className={clsx(
                           "px-2 py-0.5 text-xs font-bold rounded-full",
@@ -684,7 +769,7 @@ export function RentalDetails() {
           {rental.contract_id && (
             <Link
               to={`/contratos/${rental.contract_id}`}
-              className="bg-card rounded-2xl border border-border p-5 flex items-center gap-4 hover:border-primary-300 hover:shadow-md transition-all group"
+              className="bg-card rounded-2xl border border-border p-4 sm:p-5 flex items-center gap-4 hover:border-primary-300 hover:shadow-md transition-all group min-w-0"
             >
               <div className="w-12 h-12 rounded-xl bg-status-ok-soft flex items-center justify-center shrink-0">
                 <FileCheck className="w-6 h-6 text-status-ok" />
@@ -700,10 +785,9 @@ export function RentalDetails() {
               <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
             </Link>
           )}
+          {rental.contract_id && <RentalInspectionsPanel contract={{ id: rental.contract_id, property_id: rental.property_id } as Contract} />}
         </div>
       </div>
-
-      {rental.contract_id && <RentalInspectionsPanel contract={{ id: rental.contract_id, property_id: rental.property_id } as Contract} />}
 
       {utilityModalOpen && (
         <UtilityAccountModal

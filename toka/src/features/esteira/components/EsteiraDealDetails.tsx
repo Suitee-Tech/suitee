@@ -329,7 +329,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             {[
               { id: 'proposta', label: 'Propostas', icon: FileCheck, badge: proposalsCount, warn: false },
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
-              { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: uploadedDocs > 0 ? `${uploadedDocs} p/ revisar` : checklist.length, warn: hasPendingDocs },
+              { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: uploadedDocs > 0 ? `${uploadedDocs} rev.` : checklist.length, warn: hasPendingDocs },
               { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: analysisBadge, warn: hasAnalysisWarn },
               { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners },
               // Financeiro — antes do CONVERTED mostra prévia
@@ -342,18 +342,18 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as TabType)}
                 className={clsx(
-                  "flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium rounded-lg transition-all",
+                  "shrink-0 sm:flex-1 whitespace-nowrap flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all",
                   activeTab === tab.id
                     ? "bg-card text-primary-600 shadow-sm border border-border"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted"
                 )}
               >
-                <tab.icon className="w-4 h-4" />
+                <tab.icon className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">{tab.label}</span>
                 {tab.badge ? (
                   <span
                     className={clsx(
-                      "ml-1 text-caption font-bold px-2 py-0.5 rounded-full border",
+                      "ml-0.5 text-caption font-bold px-1.5 py-0.5 rounded-full border",
                       activeTab === tab.id
                         ? "bg-muted text-foreground border-border"
                         : "bg-card text-muted-foreground border-border"
@@ -362,7 +362,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                     {tab.badge}
                   </span>
                 ) : null}
-                {tab.warn ? <span className="w-2 h-2 rounded-full bg-status-warning" /> : null}
+                {tab.warn ? <span className="w-2 h-2 rounded-full bg-status-warning shrink-0" /> : null}
               </button>
             ))}
           </div>

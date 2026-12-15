@@ -54,7 +54,7 @@ const CATEGORY_OPTIONS: Record<NovaTransacaoDirection, { value: string; label: s
 };
 
 const selectClassName =
-  "h-9 w-full rounded-md border border-input bg-input-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20";
+  "h-9 w-full min-w-0 rounded-md border border-input bg-input-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20";
 
 function todayISO(): string {
   return formatDateISOBRT();
@@ -208,9 +208,9 @@ export function NovaTransacaoModal({
         side="right"
         expandable
         expandedWidth="sm:max-w-3xl lg:max-w-5xl"
-        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+        className="flex h-[100dvh] w-full max-w-[100vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
       >
-        <div className="border-b border-border bg-muted/50 px-6 py-4 pr-20">
+        <div className="border-b border-border bg-muted/50 px-4 py-4 pr-20 sm:px-6">
           <SheetTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
             <Icon className={`h-5 w-5 ${accent}`} />
             {isEntrada ? "Nova Entrada" : "Nova Saída"}
@@ -220,7 +220,7 @@ export function NovaTransacaoModal({
           </SheetDescription>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-4">
+        <div className="flex-1 min-h-0 min-w-0 space-y-3 overflow-y-auto overflow-x-hidden p-4">
           <div className="min-w-0">
             <label htmlFor={descriptionId} className="mb-1 block text-xs font-bold text-foreground">Descrição *</label>
             <Input
@@ -238,12 +238,12 @@ export function NovaTransacaoModal({
             </div>
             <div className="min-w-0 min-h-[76px]">
               <label htmlFor={dateId} className="mb-1 block text-xs font-bold text-foreground">Data do fato gerador *</label>
-              <Input id={dateId} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <Input id={dateId} type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full min-w-0" />
               <p className="mt-1 text-caption text-muted-foreground">Quando a receita ou despesa passou a existir.</p>
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
+          <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border bg-muted/30 p-3 space-y-3">
             <div>
               <p className="text-sm font-bold text-foreground">Relacionamento financeiro</p>
               <p className="text-xs text-muted-foreground">
@@ -305,7 +305,7 @@ export function NovaTransacaoModal({
             </div>
 
             {(!contractId || entityRef === MANUAL_OPTION) && (
-              <div>
+              <div className="min-w-0">
                 <label htmlFor={payerNameId} className="mb-1 block text-xs font-bold text-foreground">{isEntrada ? "Pagador" : "Recebedor / fornecedor"}</label>
                 <Input id={payerNameId} value={payerName} onChange={(event) => setPayerName(event.target.value)} placeholder="Nome da entidade externa" />
               </div>
@@ -315,7 +315,7 @@ export function NovaTransacaoModal({
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <div className="min-w-0 min-h-[76px]">
               <label htmlFor={dueDateId} className="mb-1 block text-xs font-bold text-foreground">Vencimento</label>
-              <Input id={dueDateId} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <Input id={dueDateId} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full min-w-0" />
               <p className="mt-1 text-caption text-muted-foreground">Prazo esperado para receber ou pagar.</p>
             </div>
             <div className="min-w-0 min-h-[76px]">
@@ -343,14 +343,14 @@ export function NovaTransacaoModal({
           </div>
 
           {categoryChoice === MANUAL_OPTION && (
-            <div>
+            <div className="min-w-0">
               <label className="mb-1 block text-xs font-bold text-foreground">Categoria personalizada</label>
               <Input value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Ex.: Despesa fixa" />
             </div>
           )}
         </div>
 
-        <div className="mt-auto flex items-center justify-end gap-2 border-t border-border bg-muted/30 px-6 py-4">
+        <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-border bg-muted/30 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
           <Button variant="ghost" onClick={onClose}>Cancelar</Button>
           <Button onClick={handleSubmit} disabled={!canSubmit}>
             {submitting ? "Salvando…" : isEntrada ? "Registrar entrada" : "Registrar saída"}

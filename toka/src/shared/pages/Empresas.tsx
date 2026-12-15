@@ -29,7 +29,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useFormCepAutocomplete } from "../hooks/useCepAutocomplete";
 import { CompanyLogo } from "../components/CompanyLogo";
 import { createCompany } from "../services/auth.service";
-import { formatCep, formatCnpj } from "../utils/masks";
+import { formatCep, formatCnpj, formatPhoneBR } from "../utils/masks";
 import { Form } from "../ui/form";
 import { CepField, DocumentField, PhoneField, SelectField, TextField } from "../ui/fields";
 import { zCep, zDocument, zPhone, zUF } from "../validation/fields";
@@ -243,7 +243,7 @@ export function Empresas() {
                     )}
                     {current.phone && (
                       <span className={clsx("flex items-center gap-1 text-xs min-w-0", "text-muted-foreground")}>
-                        <Phone className="w-3 h-3 shrink-0" /> <span className="truncate">{current.phone}</span>
+                        <Phone className="w-3 h-3 shrink-0" /> <span className="truncate">{formatPhoneBR(current.phone)}</span>
                       </span>
                     )}
                   </div>

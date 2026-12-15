@@ -25,7 +25,7 @@ import { AuditTrailPanel as SharedAuditTrailPanel } from "../components/AuditTra
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useOptionalAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
-import { useIsMobile } from "../ui/use-mobile";
+import { useIsMobile } from "../hooks/useMediaQuery";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useFinanceContext } from "../context/FinanceContext";
@@ -181,6 +181,20 @@ export function Rentals() {
      (c) =>
        isRentalContractType(c.type) &&
        (c.status === ContractStatus.SIGNED || c.status === ContractStatus.ACTIVE)
+   ),
+   [contracts]
+ );
+
+ // O cabeçalho "Plano financeiro" também permite abrir contratos de locação
+ // já criados e aguardando assinatura (em alinhamento com o botão da linha).
+ const configurableRentalContracts = useMemo(
+   () => contracts.filter(
+     (c) =>
+       isRentalContractType(c.type) &&
+       c.status !== ContractStatus.DRAFT &&
+       c.status !== ContractStatus.TERMINATED &&
+       c.status !== ContractStatus.EXPIRED &&
+       c.status !== ContractStatus.SUPERSEDED
    ),
    [contracts]
  );
@@ -1018,26 +1032,14 @@ export function Rentals() {
  };
 
  const handleHeaderRegistrarConta = () => {
-   if (activeContracts.length === 0) {
-     toast.error("Nenhum contrato ativo de locação disponível.");
-     return;
-   }
    setHeaderAction('account');
  };
 
  const handleHeaderGerarRepasse = () => {
-   if (activeContracts.length === 0) {
-     toast.error("Nenhum contrato ativo de locação disponível.");
-     return;
-   }
    setHeaderAction('transfer');
  };
 
  const handleHeaderConfigurarPlano = () => {
-   if (activeContracts.length === 0) {
-     toast.error("Nenhum contrato ativo de locação disponível.");
-     return;
-   }
    setHeaderAction('plan');
  };
 
@@ -1333,11 +1335,11 @@ export function Rentals() {
 
  // ====== MAIN RETURN ======
  return (
- <div className="flex flex-col h-full bg-muted/50 font-sans relative overflow-hidden">
+ <div className="flex flex-col h-full min-w-0 bg-muted/50 font-sans relative overflow-hidden">
  {confirmationDialog}
  <RentalContractActionLauncher
  action={headerAction}
- contracts={activeContracts}
+ contracts={headerAction === 'plan' ? configurableRentalContracts : activeContracts}
  onClose={() => setHeaderAction(null)}
  onSelect={handleHeaderContractSelected}
  />

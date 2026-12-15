@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { MessageSquare, ArrowDown } from "lucide-react";
+import { MessageSquare, ArrowDown, Loader2, RefreshCw } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import type { Message, Attachment } from "../../../services/message.service";
@@ -8,6 +8,9 @@ import { formatDateSeparator } from "../presentation";
 
 interface MessageListProps {
   messages: Message[];
+  isLoadingMessages?: boolean;
+  messagesError?: boolean;
+  onRetryMessages?: () => void;
   messagesWithDates: Array<{ type: "date"; date: string } | { type: "message"; msg: Message }>;
   typingUsers: Record<string, { userId: string; senderName: string; timeoutId: NodeJS.Timeout }>;
   userId: string;
@@ -37,6 +40,9 @@ interface MessageListProps {
 
 export function MessageList({
   messages,
+  isLoadingMessages = false,
+  messagesError = false,
+  onRetryMessages,
   messagesWithDates,
   typingUsers,
   userId,
@@ -66,13 +72,37 @@ export function MessageList({
         style={{ backgroundImage: "radial-gradient(circle at 1px 1px, rgb(226 232 240 / 0.3) 1px, transparent 0)", backgroundSize: "24px 24px" }}
       >
         {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="w-16 h-16 rounded-2xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center mb-4">
-              <MessageSquare className="w-8 h-8 text-primary-400" />
+          isLoadingMessages ? (
+            <div className="flex flex-col items-center justify-center h-full text-center gap-2 text-muted-foreground">
+              <Loader2 className="w-6 h-6 animate-spin text-primary-500" />
+              <p className="text-xs font-medium">Carregando mensagens...</p>
             </div>
-            <h3 className="text-sm font-bold text-foreground mb-1">Nenhuma mensagem ainda</h3>
-            <p className="text-xs text-muted-foreground max-w-[220px]">Envie a primeira mensagem para iniciar a conversa neste canal</p>
-          </div>
+          ) : messagesError ? (
+            <div className="flex flex-col items-center justify-center h-full text-center">
+              <div className="w-16 h-16 rounded-2xl bg-status-critical-soft flex items-center justify-center mb-4">
+                <MessageSquare className="w-8 h-8 text-status-critical" />
+              </div>
+              <h3 className="text-sm font-bold text-foreground mb-1">Não foi possível carregar as mensagens</h3>
+              <p className="text-xs text-muted-foreground max-w-[240px] mb-3">A conexão foi interrompida antes de concluir o carregamento deste canal.</p>
+              {onRetryMessages && (
+                <button
+                  type="button"
+                  onClick={onRetryMessages}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-card border border-border text-foreground hover:bg-muted transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Tentar novamente
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center h-full text-center">
+              <div className="w-16 h-16 rounded-2xl bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center mb-4">
+                <MessageSquare className="w-8 h-8 text-primary-400" />
+              </div>
+              <h3 className="text-sm font-bold text-foreground mb-1">Nenhuma mensagem ainda</h3>
+              <p className="text-xs text-muted-foreground max-w-[220px]">Envie a primeira mensagem para iniciar a conversa neste canal</p>
+            </div>
+          )
         ) : (
           messagesWithDates.map((item, idx) => {
             if (item.type === "date") {

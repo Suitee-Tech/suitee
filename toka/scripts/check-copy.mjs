@@ -89,6 +89,7 @@ const WORDS = [
   'Conciliacao', 'conciliacao', 'Rescisao', 'rescisao', 'Renovacao', 'renovacao',
   'Orcamento', 'orcamento', 'Metricas', 'metricas', 'Importacao', 'importacao',
   'Validacao', 'validacao', 'Simulacao', 'simulacao', 'Aprovacao', 'aprovacao', 'Reprovacao', 'reprovacao',
+  'Basicas', 'basicas', 'Aparecerao', 'aparecerao', 'Precisarao', 'precisarao', 'Signatarios', 'signatarios',
 ];
 
 const WORD_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${WORDS.join('|')})(?![\\p{L}\\p{N}])`, 'gu');

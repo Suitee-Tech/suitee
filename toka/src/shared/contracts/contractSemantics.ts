@@ -283,3 +283,21 @@ export function formatUtilityAccountTypeLabel(raw?: string | null): string {
 export function formatUtilityResponsibleLabel(raw?: string | null): string {
   return lookupMapped(raw, UTILITY_RESPONSIBLE_LABELS, "upper");
 }
+
+const ENVELOPE_STATUS_LABELS: Record<string, string> = {
+  PENDING: "Preparando",
+  DRAFT: "Rascunho",
+  RUNNING: "Aguardando assinatura",
+  PARTIALLY_SIGNED: "Parcialmente assinado",
+  FINISHED: "Assinado",
+  REFUSED: "Recusado",
+  CANCELED: "Cancelado",
+  CANCELLED: "Cancelado",
+  EXPIRED: "Expirado",
+  ERROR: "Erro",
+};
+
+/** Traduz o status técnico do envelope de assinatura (`RUNNING`, `FINISHED`, etc.) para PT-BR. */
+export function formatEnvelopeStatusLabel(raw?: string | null): string {
+  return lookupMapped(raw, ENVELOPE_STATUS_LABELS, "upper");
+}
