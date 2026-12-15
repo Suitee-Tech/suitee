@@ -292,7 +292,9 @@ export function RentalDetails() {
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
-              <BreadcrumbLink href="/locacoes">Locações</BreadcrumbLink>
+              <BreadcrumbLink asChild>
+                <Link to="/locacao">Locações</Link>
+              </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
             <BreadcrumbItem>

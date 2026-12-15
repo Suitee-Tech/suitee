@@ -52,4 +52,11 @@ describe("adminRouteRegistry", () => {
     const paths = (layout.children ?? []).map((child: any) => child.path);
     expect(paths).not.toContain("*");
   });
+
+  it("declara redirect de /locacoes para /locacao com permissão", () => {
+    const legacyRentals: any = getAdminLayoutRoutes().find((route: any) => route.path === "locacoes");
+    expect(legacyRentals).toBeTruthy();
+    const declared = JSON.stringify(legacyRentals.element);
+    expect(declared).toContain("rentals:read");
+  });
 });
